@@ -25,7 +25,11 @@
 - The cover of the video or song across the whole media card in the notification shade and the
   control centre, with the title and the buttons on top of it, instead of a small square. On
   HyperOS the system draws that card from what Wunoo gives it (white, with a small picture), so
-  find out first what it lets an app change, or whether a notification of our own is needed.
+  it takes a notification of our own. Looked into on 2026-12-25: Android lets an app give the
+  title, the cover, the progress and the buttons, not the layout, and nothing published says that
+  HyperOS offers more. Still to try on the phone: whether our own can stand in for the system's
+  card in the shade without losing the one in the control centre and on the lock screen, which
+  Android makes from the same notification, and without showing two.
   Edge gives covers of only 150x83, so a sharper one is needed as well.
 - Previews of videos and documents that are on a computer; pictures have them, and so do
   photos, videos and songs on a phone.
