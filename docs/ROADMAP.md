@@ -15,6 +15,20 @@
   call log and SMS permissions strictly; a store version may have to leave those out.
 - An outside review of pairing and transport.
 
+## Now: screens and cameras
+In this order, each useful alone. Nothing starts without a yes on the device that is shown, and it
+says all the time that it is being shown.
+1. See the screen of any device on any other, live, encrypted like the rest.
+2. Share it in a call. In a call on the phone, the other screen is open in Wunoo and the calling
+   app shares that. In a call in the browser of the computer, the phone's window is what is shared.
+3. The camera of the phone as a camera of the computer, for calls in the browser, Meet or Zoom.
+   On Linux through v4l2loopback, which needs an administrator once.
+4. Use the shown device with mouse, keyboard and touch.
+
+The other way around, the camera of the computer inside WhatsApp on the phone, is not something an
+ordinary app can offer: a virtual camera takes permissions of the system. Its picture can be shared
+as a screen instead, as in 2.
+
 ## Next
 - Phone to phone on two real phones.
 - Calls from phone to phone. Android gives apps no way to the sound; forwarding by the carrier
@@ -35,6 +49,5 @@
   Google's Android 14, which wants a media route for that.
 
 ## Later
-- Use phone apps on the computer (screen mirroring with input).
 - HarmonyOS: ArkTS interface over the core through N-API.
 - Reach devices outside the home network, with an encrypted relay or a VPN.
