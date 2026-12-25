@@ -3,6 +3,14 @@ package app.wunoo.ui
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import kotlin.math.roundToInt
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -95,6 +103,7 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
             },
             moveLabel = "Continue here",
             canMove = d.isOnline,
+            volume = s.volumes[d.id],
             compact = several,
             fills = fills,
             modifier = m,
@@ -130,7 +139,7 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
         val text = LocalDensity.current.fontScale
         val room = maxHeight
         val plays = others.filter { d -> d.isOnline && !s.there[d.id]?.players.isNullOrEmpty() }
-        val rest = (212.dp * plays.size + 88.dp * (others.size - plays.size)) * text
+        val rest = ((212 + 38).dp * plays.size + 88.dp * (others.size - plays.size)) * text
         val idle = s.here.isEmpty()
         Column(Modifier.fillMaxSize(), Arrangement.spacedBy(6.dp)) {
             // With nothing on it, this phone gives its room to the others first.
@@ -171,6 +180,8 @@ private fun Slab(
     fills: Boolean,
     modifier: Modifier,
     moving: Boolean = false,
+    /** How loud it is there, if it says. */
+    volume: Int? = null,
     onFiles: (() -> Unit)? = null,
     onPass: ((Player) -> Unit)? = null,
     onMove: (Player) -> Unit,
@@ -233,7 +244,8 @@ private fun Slab(
                 Round(R.drawable.ic_next, "Next", ink, enabled = player.canNext) { act(MediaAction.Next) }
             }
         }
-        Spacer(Modifier.height(10.dp))
+        if (on != null && volume != null) Volume(on, device, volume, ink)
+        Spacer(Modifier.height(if (on != null && volume != null) 4.dp else 10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (onPass != null) Pill("Send to…", fill = ink.copy(alpha = .12f), ink = ink) { onPass(player) }
             Pill(
@@ -302,6 +314,47 @@ private fun Timeline(player: Player, on: String?, readAt: Long?, ink: Color) {
         Row {
             Txt(time(position), Modifier.weight(1f), Type.small, ink)
             Txt(time(total), style = Type.small, color = ink)
+        }
+    }
+}
+
+/** Android gives the volume keys to other devices only sometimes, so this is always here. */
+@Composable
+private fun Volume(on: String, device: String, percent: Int, ink: Color) {
+    // What the finger says, until the device agrees.
+    var held by remember { mutableStateOf<Float?>(null) }
+    val now by rememberUpdatedState(percent)
+    LaunchedEffect(percent, held) {
+        if (held != null) {
+            delay(1500)
+            held = null
+        }
+    }
+    fun set(f: Float) {
+        val to = (f.coerceIn(0f, 1f) * 100).roundToInt()
+        if (to != held?.let { (it * 100).roundToInt() } ?: now) Wunoo.setVolume(on, to)
+        held = f.coerceIn(0f, 1f)
+    }
+    val shown = held ?: (percent / 100f)
+    Row(Modifier.padding(top = 2.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Icon(painterResource(R.drawable.ic_volume), null, Modifier.size(20.dp), ink)
+        Box(
+            Modifier.weight(1f).height(36.dp)
+                .semantics {
+                    contentDescription = "Volume of $device"
+                    progressBarRangeInfo = ProgressBarRangeInfo(shown, 0f..1f)
+                    setProgress { set(it); true }
+                }
+                .pointerInput(on) { detectTapGestures { set(it.x / size.width) } }
+                .pointerInput(on) { detectHorizontalDragGestures { c, _ -> set(c.position.x / size.width) } },
+            Alignment.CenterStart,
+        ) {
+            Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(ink.copy(alpha = .22f))) {
+                Box(Modifier.fillMaxWidth(shown).fillMaxHeight().background(ink))
+            }
+            Box(Modifier.fillMaxWidth(shown.coerceAtLeast(.05f)), Alignment.CenterEnd) {
+                Box(Modifier.size(16.dp).clip(CircleShape).background(ink))
+            }
         }
     }
 }

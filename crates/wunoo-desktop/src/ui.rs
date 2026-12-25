@@ -226,6 +226,9 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_dismiss, |key| Action::Dismiss { key: key.into() });
     on!(on_answer, || Action::Answer);
     on!(on_hangup, || Action::Hangup);
+    on!(on_set_volume, |on, v| Action::SetVolume { on: on.into(), percent: v.clamp(0, 100) as u8 });
+    on!(on_look_at_photos, || Action::LookAtPhotos);
+    on!(on_fetch_photo, |on, id| Action::FetchPhoto { on: on.into(), id: id.into() });
     on!(on_silence, || Action::Silence);
     on!(on_talk, |here| Action::Talk { here });
     on!(on_dial, |n| Action::Dial { number: n.into() });
@@ -397,6 +400,7 @@ impl Screen {
             status: status.into(),
             has_media: d.media.is_some(),
             media: d.media.as_ref().map(|m| self.media(m)).unwrap_or_default(),
+            volume: d.volume.map_or(-1, i32::from),
         }
     }
 
@@ -529,6 +533,18 @@ impl Screen {
             let rows = rows.collect();
             api.set_alerts(model(rows));
         }
+        if v.photos != old.photos {
+            let rows = v.photos.iter().map(|p| PhotoRow {
+                on: (&p.on).into(),
+                device: (&p.device).into(),
+                id: (&p.id).into(),
+                name: (&p.name).into(),
+                thumb: self.image(Some(&p.thumb)).unwrap_or_default(),
+            });
+            let rows = rows.collect();
+            api.set_photos(model(rows));
+        }
+        api.set_no_photos(v.no_photos.join(" and ").into());
         if v.transfers != old.transfers {
             let rows = v.transfers.iter().map(|t| TransferRow {
                 id: (&t.id).into(),

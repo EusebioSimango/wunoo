@@ -34,6 +34,8 @@ pub enum Request {
     Call { number: String },
     Answer,
     Hangup,
+    Photo { name: Option<String> },
+    Volume { percent: u8, on: Option<String> },
     Talk { back: bool },
     Contacts { query: String },
     Media { action: String, on: Option<String> },

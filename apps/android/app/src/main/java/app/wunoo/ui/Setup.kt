@@ -59,6 +59,7 @@ import app.wunoo.WunooState
 import com.google.zxing.BarcodeFormat
 import com.journeyapps.barcodescanner.BarcodeView
 import com.journeyapps.barcodescanner.DefaultDecoderFactory
+import app.wunoo.device.Photos
 import uniffi.wunoo.PeerStatus
 
 /** Pairing: scan, pick a nearby device, or type an address. */
@@ -195,6 +196,7 @@ private val abilities: List<Ability> = buildList {
     add(Ability("Calls", "See who is calling, answer, hang up and dial from your other devices.", { granted(it, *calls) }, Ask.Permissions(*calls)))
     add(Ability("Contacts", "Names instead of numbers, and search when you dial.", { granted(it, permission.READ_CONTACTS) }, Ask.Permissions(permission.READ_CONTACTS)))
     add(Ability("Text messages", "Start a new text message from another device.", { granted(it, permission.SEND_SMS) }, Ask.Permissions(permission.SEND_SMS)))
+    add(Ability("Photos", "See your latest photos and screenshots on your other devices, and open them there.", { Photos.allowed(it) }, Ask.Permissions(*Photos.permissions)))
     add(
         Ability("Stay connected", "Keeps the connection while the phone sleeps.",
             { it.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(it.packageName) },
@@ -214,7 +216,10 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
     // Most of these are changed in system screens; look again on the way back.
     var visit by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { visit++ }
-    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { visit++ }
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        visit++
+        Photos.permissionChanged(context)
+    }
 
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),

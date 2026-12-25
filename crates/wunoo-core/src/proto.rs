@@ -190,6 +190,19 @@ pub struct FileProgress {
     pub done: bool,
 }
 
+/// A picture on a phone, small enough to look through many.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+#[serde(default)]
+pub struct Photo {
+    pub id: String,
+    pub name: String,
+    pub taken_ms: u64,
+    /// JPEG, square.
+    #[serde(with = "serde_bytes")]
+    pub thumb: Vec<u8>,
+}
+
 /// A device of the group, as one member describes it to another.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
@@ -349,6 +362,20 @@ pub enum Msg {
     ContactsResult {
         id: u32,
         contacts: Vec<Contact>,
+    },
+
+    // The latest pictures
+    /// "Show me, and tell me about new ones." Answered with `Photos`.
+    PhotosAsk,
+    Photos {
+        /// The user lets Wunoo see them.
+        allowed: bool,
+        #[serde(default)]
+        photos: Vec<Photo>,
+    },
+    /// "Send me this one." It comes as a transfer.
+    PhotoWant {
+        id: String,
     },
 
     // Find my device

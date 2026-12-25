@@ -63,6 +63,10 @@ enum Cmd {
     Answer,
     /// Bring the sound of the call to this computer, or give it back to the phone
     Talk { #[arg(long)] back: bool },
+    /// Get the newest picture from a phone, or the one with this name, and open it
+    Photo { name: Option<String> },
+    /// How loud another device is, 0 to 100
+    Volume { #[arg(value_parser = clap::value_parser!(u8).range(0..=100))] percent: u8, #[arg(long)] on: Option<String> },
     /// Hang up or decline
     Hangup,
     /// Search the phone's contacts
@@ -123,6 +127,8 @@ fn main() -> Result<()> {
         Cmd::Call { number } => Request::Call { number },
         Cmd::Answer => Request::Answer,
         Cmd::Hangup => Request::Hangup,
+        Cmd::Photo { name } => Request::Photo { name },
+        Cmd::Volume { percent, on } => Request::Volume { percent, on },
         Cmd::Talk { back } => Request::Talk { back },
         Cmd::Contacts { query } => Request::Contacts { query },
         Cmd::Media { action, on } => Request::Media { action, on },

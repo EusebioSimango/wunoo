@@ -18,7 +18,7 @@
 - Windows and macOS: the core and window are portable; media, notifications, clipboard and
   input each need a platform module next to `src/linux`.
 - iOS app: Swift interface over the same core. Share sheet, files, clipboard, handoff.
-- Browse the phone's files and photos from the computer.
+- Browse all of the phone's files from the computer, not just the latest photos.
 
 ## Later
 - Use phone apps on the computer (screen mirroring with input).

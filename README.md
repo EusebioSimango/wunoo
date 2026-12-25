@@ -13,7 +13,8 @@ systems are where it is going; see [the roadmap](docs/ROADMAP.md).
 | | |
 |---|---|
 | **All devices in one place** | Pair once: a new device joins all the ones you have. Every device shows what every other one plays, as it happens. |
-| **Where you already look** | What plays elsewhere sits in Android's control centre and notifications, and in the sound menu and tray on Linux, with its cover, play and pause, and "Continue here". On the phone, the volume keys set the volume of the other device. |
+| **Where you already look** | What plays elsewhere sits in Android's control centre and notifications, and in the sound menu and tray on Linux, with its cover, play and pause, and "Continue here". Each device's card has its volume. |
+| **Photos** | The latest photos and screenshots of your phones, on every other device. New ones turn up within seconds; one click gets and opens them. |
 | **Continue anywhere** | Moves what is playing, with its position, to or from this device, or between two others. The first device pauses only once the second has opened it. |
 | **Files** | From the app, drag and drop, the file manager, or Share on the phone, where each device has its own button. Resumes after a lost connection and waits for a device that is away. |
 | **Messages** | WhatsApp, SMS, Telegram, Signal and any other app whose notifications have a Reply button. Tested with SMS and a stand-in chat app so far; real WhatsApp accounts are next. |
@@ -29,7 +30,7 @@ systems are where it is going; see [the roadmap](docs/ROADMAP.md).
 | Linux, X11 | Works |
 | Linux, Wayland | Works, except controlling the pointer; background clipboard depends on the desktop |
 | Computer to computer | Works between Linux machines |
-| Phone to phone | New; tried only between an emulator and test devices |
+| Phone to phone | Works between two emulated phones; not tried on two real ones |
 | Browsers | Extension for Chrome, Edge, Brave and Firefox. Optional: gives exact links and positions |
 | iOS, Windows, macOS, HarmonyOS | Not started. See [docs/ROADMAP.md](docs/ROADMAP.md) |
 
@@ -73,6 +74,7 @@ The window is not needed; `wunoo --headless` runs without one.
     wunoo open https://example.com   wunoo reply "<chat>" "On my way"
     wunoo call 600111222             wunoo ring
     wunoo talk                       wunoo talk --back
+    wunoo photo                      wunoo volume 40 --on "Pixel 9"
 
 With several devices, say which: `wunoo send photo.jpg --to "Pixel 9"`,
 `wunoo take --from "Pixel 9"`, `wunoo ring "Pixel 9"`. From one device to another:

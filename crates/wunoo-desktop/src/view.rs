@@ -17,6 +17,10 @@ pub struct View {
     pub chats: Vec<Chat>,
     pub alerts: Vec<Alert>,
     pub transfers: Vec<Transfer>,
+    /// The latest pictures on the phones, newest first.
+    pub photos: Vec<Photo>,
+    /// Phones that do not let Wunoo see their pictures.
+    pub no_photos: Vec<String>,
     pub call: Option<Call>,
     pub contacts: Vec<ContactRow>,
     pub pairing: Pairing,
@@ -34,6 +38,20 @@ pub struct Device {
     pub charging: bool,
     /// What it plays.
     pub media: Option<Media>,
+    /// How loud it is, of 100.
+    pub volume: Option<u8>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct Photo {
+    /// The device it is on.
+    pub on: String,
+    pub device: String,
+    pub id: String,
+    pub name: String,
+    pub taken_ms: u64,
+    #[serde(skip)]
+    pub thumb: std::sync::Arc<Vec<u8>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]

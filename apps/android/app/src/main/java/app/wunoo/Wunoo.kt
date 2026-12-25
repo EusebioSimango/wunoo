@@ -16,6 +16,7 @@ import app.wunoo.device.Elsewhere
 import app.wunoo.device.Media
 import app.wunoo.device.Notices
 import app.wunoo.device.Opener
+import app.wunoo.device.Photos
 import app.wunoo.device.Ringer
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -44,6 +45,7 @@ import uniffi.wunoo.Node
 import uniffi.wunoo.NodeConfig
 import uniffi.wunoo.Peer
 import uniffi.wunoo.PeerStatus
+import uniffi.wunoo.Photo
 import uniffi.wunoo.Player
 import uniffi.wunoo.TransferState
 import uniffi.wunoo.TransferUpdate
@@ -73,6 +75,8 @@ data class WunooState(
     val call: String? = null,
     val callSound: String? = null,
     val transfers: List<TransferUpdate> = emptyList(),
+    /** The latest pictures on other phones; null for one that does not allow it. */
+    val photos: Map<String, List<Photo>?> = emptyMap(),
     val code: PairCode? = null,
     val pairing: Boolean = false,
     val pairError: String? = null,
@@ -319,6 +323,32 @@ object Wunoo {
         }
     }
 
+    fun setVolume(on: String, percent: Int) {
+        _state.update { it.copy(volumes = it.volumes + (on to percent)) }
+        send(Msg.SetVolume(percent.toUByte()), on)
+    }
+
+    /** Files that [to] asked for. Nobody here needs to hear about it. */
+    fun answer(files: List<FileSource>, to: String) {
+        try {
+            node?.sendFiles(to, files)
+        } catch (e: WunooException) {
+            send(Msg.Problem(e.message ?: "Could not send"), to)
+        }
+    }
+
+    private var looking = false
+
+    /** The latest pictures on other phones, from now on. */
+    fun lookAtPhotos() {
+        looking = true
+        broadcast(Msg.PhotosAsk)
+    }
+
+    fun fetchPhoto(on: String, photo: Photo) {
+        trySend(Msg.PhotoWant(photo.id), on)
+    }
+
     fun cancelTransfer(id: String) = node?.cancelTransfer(id)
 
     fun clearTransfers() = _state.update { s ->
@@ -521,12 +551,14 @@ object Wunoo {
             is Event.Joined -> toast("${e.name} joined your devices, through ${e.through}")
             is Event.Connected -> {
                 PhoneState.send(e.peer)
+                if (looking) send(Msg.PhotosAsk, e.peer)
                 send(Msg.Volume(Loudness.now(context).toUByte()), e.peer)
                 send(Msg.Media(_state.value.here.map(Media::now)), e.peer)
                 PhoneListener.sendCurrent(e.peer)
             }
             is Event.Disconnected -> {
-                _state.update { it.copy(there = it.there - e.peer, volumes = it.volumes - e.peer) }
+                _state.update { it.copy(there = it.there - e.peer, volumes = it.volumes - e.peer, photos = it.photos - e.peer) }
+                Photos.gone(context, e.peer)
                 passing.remove(e.peer)
                 Ringer.stop(context, e.peer)
             }
@@ -571,6 +603,9 @@ object Wunoo {
             }
             is Msg.MediaCommand -> Media.control(msg.player, msg.action)
             is Msg.Volume -> _state.update { it.copy(volumes = it.volumes + (peer to msg.percent.toInt())) }
+            Msg.PhotosAsk -> Photos.ask(context, peer)
+            is Msg.PhotoWant -> scope.launch(Dispatchers.IO) { Photos.send(context, peer, msg.id) }
+            is Msg.Photos -> _state.update { it.copy(photos = it.photos + (peer to msg.photos.takeIf { msg.allowed })) }
             is Msg.CallSound -> if (msg.phone == node?.id()) _state.update {
                 // The one that lets go may speak after the one that took over.
                 if (msg.here) it.copy(callSound = peer) else if (it.callSound == peer) it.copy(callSound = null) else it

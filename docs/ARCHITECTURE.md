@@ -42,6 +42,13 @@ stands for each other device, which is what puts it in the control centre; on Li
 player does the same for the sound menu. Wunoo skips its own players, and those of KDE
 Connect, when it looks for what plays here, or devices would echo each other.
 
+## The latest photos
+
+A device asks once and is told about new pictures until it disconnects. What travels is a
+small square of each of the last 18; the picture itself only when somebody opens it, as an
+ordinary transfer. It needs its own permission on the phone, and works with "Select photos"
+on Android 14 and later, which then shows only those.
+
 ## Moving a call
 
 To a phone, a computer can be a Bluetooth hands-free unit, like a car. When one connects
@@ -87,6 +94,8 @@ accounts get banned for it, so Wunoo does not use them.
 - **Calls:** Android gives the sound of a call only to the system and to Bluetooth. So it can
   move to a computer in Bluetooth range, but not over Wi-Fi, and not to another phone:
   Android phones do not act as hands-free units.
+- **Volume keys:** the media session of another device takes them, but recent Android versions
+  pass them on only to apps that also act as an audio route. Hence the slider on the card.
 - **Wayland:** pointer control needs the remote desktop portal, not implemented yet.
 - **iOS:** no app may read other apps' notifications or control calls, and background time
   is short. Handoff through sharing, files and clipboard will be possible.

@@ -67,6 +67,13 @@ pub enum Action {
     KeepIt,
     /// `on` is a device, or this one.
     Media { on: Option<String>, player: String, action: MediaAction },
+    /// How loud another device is.
+    SetVolume { on: String, percent: u8 },
+    /// The latest pictures on the phones, from now on.
+    LookAtPhotos,
+    FetchPhoto { on: String, id: String },
+    /// The newest one, or the one with this name, wherever it is.
+    GetPhoto { name: Option<String> },
     Reply { chat: String, text: String },
     ReadChat { chat: String },
     Act { key: String, action: String },
@@ -188,6 +195,14 @@ struct App {
     /// When each player here was last heard, to put the latest first.
     played: HashMap<String, Instant>,
     volume: Option<u8>,
+    volumes: HashMap<String, u8>,
+    /// By device; `None` if it does not allow it.
+    photos: HashMap<String, Option<Vec<Photo>>>,
+    look_at_photos: bool,
+    /// To be fetched once the phones have told what they have.
+    photo_wanted: Option<Option<String>>,
+    /// Asked for here: opened when they arrive. Device and file name.
+    fetching: Vec<(String, String, Instant)>,
     /// Someone could be listening here, and watching from another device.
     volume_wanted: tokio::sync::watch::Sender<bool>,
     seek: Option<Seek>,
@@ -205,6 +220,7 @@ struct App {
 
 const MAX_LINES: usize = 200;
 const MAX_ALERTS: usize = 60;
+const MAX_PHOTOS: usize = 24;
 const MAX_TRANSFERS: usize = 40;
 
 pub fn run(headless: bool, hidden: bool) -> Result<()> {
@@ -265,6 +281,11 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         elsewhere: Elsewhere::new(tx.clone(), data_dir().join("covers")),
         played: HashMap::new(),
         volume: None,
+        volumes: HashMap::new(),
+        photos: HashMap::new(),
+        look_at_photos: false,
+        photo_wanted: None,
+        fetching: vec![],
         volume_wanted: tokio::sync::watch::Sender::new(false),
         seek: None,
         page_wanted_by: None,
@@ -680,10 +701,15 @@ impl App {
                 if let Some(percent) = self.volume {
                     self.node.send(peer.clone(), Msg::Volume { percent });
                 }
+                if self.look_at_photos {
+                    self.node.send(peer.clone(), Msg::PhotosAsk);
+                }
                 self.node.send(peer, Msg::Media { players: self.shared_players() });
             }
             Event::Disconnected { peer } => {
                 self.there.remove(&peer);
+                self.volumes.remove(&peer);
+                self.photos.remove(&peer);
                 self.passing.remove(&peer);
                 self.end_call(&peer);
                 self.remote = None;
@@ -735,6 +761,27 @@ impl App {
                 self.there.insert(peer, v.collect());
             }
             Msg::MediaCommand { player, action } => self.control(&player, action),
+            Msg::Volume { percent } => {
+                self.volumes.insert(peer, percent.min(100));
+            }
+            Msg::Photos { allowed, photos } => {
+                let device = self.name_of(&peer);
+                let list = photos.into_iter().take(MAX_PHOTOS).map(|p| Photo {
+                    on: peer.clone(),
+                    device: device.clone(),
+                    id: p.id,
+                    name: p.name,
+                    taken_ms: p.taken_ms,
+                    thumb: Arc::new(p.thumb),
+                });
+                let list = list.collect();
+                self.photos.insert(peer, allowed.then_some(list));
+                if let Some(name) = self.photo_wanted.take()
+                    && let Err(e) = self.get_photo(name).await
+                {
+                    self.toast(format!("{e:#}"));
+                }
+            }
             Msg::SetVolume { percent } => {
                 self.volume = Some(percent.min(100));
                 tokio::spawn(volume::set(percent));
@@ -1267,7 +1314,14 @@ impl App {
     // Transfers
 
     fn on_transfer(&mut self, u: TransferUpdate) {
-        if u.state == TransferState::Done && u.direction == Direction::Incoming {
+        let done = u.state == TransferState::Done && u.direction == Direction::Incoming;
+        self.fetching.retain(|f| f.2.elapsed() < Duration::from_secs(300));
+        if done && let Some(i) = self.fetching.iter().position(|f| f.0 == u.peer && f.1 == u.title) {
+            self.fetching.remove(i);
+            if let Some(p) = u.saved.first() {
+                open_file(p);
+            }
+        } else if done {
             let name = self.name_of(&u.peer);
             self.popup(Popup {
                 tag: format!("t:{}", u.id),
@@ -1287,6 +1341,14 @@ impl App {
             kept += 1;
             kept <= MAX_TRANSFERS || !finished(t.state)
         });
+    }
+
+    async fn get_photo(&mut self, name: Option<String>) -> Result<()> {
+        let all = self.photos.values().flatten().flatten();
+        let found = all.filter(|p| name.as_ref().is_none_or(|n| p.name == *n)).max_by_key(|p| p.taken_ms);
+        let p = found.context("There is no such photo, or the phone does not allow it")?;
+        let a = Action::FetchPhoto { on: p.on.clone(), id: p.id.clone() };
+        Box::pin(self.act(a)).await
     }
 
     fn send_paths(&mut self, peer: String, paths: Vec<PathBuf>) -> Result<String> {
@@ -1447,6 +1509,28 @@ impl App {
                 let target = if t.0.saved.len() == 1 { p } else { p.parent().map(Into::into).unwrap_or(p) };
                 open::that_detached(target)?;
             }
+            Action::SetVolume { on, percent } => {
+                self.volumes.insert(on.clone(), percent);
+                self.send(&on, Msg::SetVolume { percent })?;
+            }
+            Action::LookAtPhotos => {
+                self.look_at_photos = true;
+                self.node.broadcast(Msg::PhotosAsk);
+            }
+            Action::GetPhoto { name } if self.photos.is_empty() => {
+                self.phone().filter(|p| is_online(p)).context("No phone is reachable right now")?;
+                self.photo_wanted = Some(name);
+                self.look_at_photos = true;
+                self.node.broadcast(Msg::PhotosAsk);
+            }
+            Action::GetPhoto { name } => self.get_photo(name).await?,
+            Action::FetchPhoto { on, id } => {
+                let all = self.photos.get(&on).and_then(|p| p.as_ref());
+                let name = all.and_then(|v| v.iter().find(|p| p.id == id)).context("It is gone")?.name.clone();
+                self.send(&on, Msg::PhotoWant { id })?;
+                self.toast(format!("Getting {name} from {}", self.name_of(&on)));
+                self.fetching.push((on, name, Instant::now()));
+            }
             Action::ClearTransfers => self.transfers.retain(|(t, _)| {
                 matches!(t.state, TransferState::Active | TransferState::Waiting | TransferState::Paused)
             }),
@@ -1580,6 +1664,8 @@ impl App {
                 Request::Answer => Action::Answer,
                 Request::Hangup => Action::Hangup,
                 Request::Talk { back } => Action::Talk { here: !back },
+                Request::Photo { name } => Action::GetPhoto { name },
+                Request::Volume { percent, on } => Action::SetVolume { on: self.peer_named(on.as_deref())?, percent },
                 Request::Quit => {
                     let _ = self.tx.send(Input::Ui(Action::Quit));
                     return Ok(Value::Null);
@@ -1623,6 +1709,7 @@ impl App {
             online: p.status == PeerStatus::Connected,
             battery: p.battery,
             charging: p.charging,
+            volume: self.volumes.get(&p.id).copied(),
             media: self
                 .there
                 .get(&p.id)
@@ -1637,11 +1724,21 @@ impl App {
         here.sort_by_key(|m| !m.playing);
         let mut devices: Vec<Device> = self.paired().map(device).collect();
         devices.sort_by_key(|d| (!d.online, d.name.to_lowercase()));
+        let mut photos: Vec<Photo> = self.photos.values().flatten().flatten().cloned().collect();
+        photos.sort_by_key(|p| std::cmp::Reverse(p.taken_ms));
+        photos.truncate(MAX_PHOTOS);
         // Saying where something comes from is noise while there is only one place.
         let several = phones(&self.peers).count() > 1;
         let source = |peer: &str| if several { self.name_of(peer) } else { String::new() };
         View {
             devices,
+            photos,
+            no_photos: self
+                .photos
+                .iter()
+                .filter(|(_, p)| p.is_none())
+                .map(|(id, _)| self.name_of(id))
+                .collect(),
             nearby: self.peers.iter().filter(|p| p.status == PeerStatus::Nearby).map(device).collect(),
             phone: self.phone().map(|p| p.id.clone()),
             here,
@@ -1807,6 +1904,15 @@ fn targets<'a>(peers: &'a [Peer], p: &Parcel) -> Vec<&'a Peer> {
 /// What a device is about: what plays, or else what was there first.
 fn best(v: &[LocalPlayer]) -> Option<&LocalPlayer> {
     v.iter().find(|p| p.player.playing).or(v.first())
+}
+
+fn open_file(path: &str) {
+    // Tests run without programs to open things with.
+    if std::env::var_os("WUNOO_DRY_OPEN").is_some() {
+        tracing::info!("would open {path}");
+    } else if let Err(e) = open::that_detached(path) {
+        tracing::warn!("cannot open {path}: {e}");
+    }
 }
 
 /// Covers are shown at a few hundred pixels at most; sending more wastes the link.

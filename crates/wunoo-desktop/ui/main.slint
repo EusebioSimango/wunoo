@@ -7,7 +7,8 @@ export struct Media {
     progress: float, elapsed: string, total: string,
     can-seek: bool, can-next: bool, can-previous: bool, has-art: bool, art: image,
 }
-export struct Device { id: string, name: string, kind: string, online: bool, status: string, has-media: bool, media: Media }
+export struct Device { id: string, name: string, kind: string, online: bool, status: string, has-media: bool, media: Media, volume: int }
+export struct PhotoRow { on: string, device: string, id: string, name: string, thumb: image }
 export struct ChatRow { id: string, app: string, device: string, title: string, preview: string, time: string, unread: bool, can-reply: bool, on-web: bool, has-icon: bool, icon: image }
 export struct Line { mine: bool, sender: string, text: string, time: string }
 export struct Act { id: string, title: string }
@@ -44,6 +45,9 @@ export global Api {
     in property <[AlertRow]> alerts;
     in property <[TransferRow]> transfers;
     in property <int> active-transfers;
+    in property <[PhotoRow]> photos;
+    // Names of phones that keep them to themselves.
+    in property <string> no-photos;
     in property <bool> in-call;
     in property <bool> ringing;
     in property <string> caller;
@@ -86,6 +90,9 @@ export global Api {
     callback answer();
     callback hangup();
     callback silence();
+    callback set-volume(/* device */ string, int);
+    callback look-at-photos();
+    callback fetch-photo(/* device */ string, string);
     callback talk(/* here */ bool);
     callback dial(string);
     callback find-contacts(string);
@@ -153,6 +160,56 @@ component NavItem inherits Rectangle {
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { Api.page = root.page; } }
     if keys.has-focus: Rectangle { border-radius: 12px; border-width: 2px; border-color: Theme.here-text; }
+}
+
+// How loud another device is.
+component Loudness inherits HorizontalLayout {
+    in property <Device> d;
+    in property <color> ink;
+    // What the pointer says, until the device agrees.
+    property <float> held: -1;
+    property <float> now: held >= 0 ? held : d.volume / 100;
+    spacing: 4px;
+    visible: d.volume >= 0;
+    VerticalLayout { alignment: center; Icon { source: @image-url("icons/volume.svg"); tint: root.ink; width: 18px; height: 18px; } }
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 72px;
+            height: 28px;
+            accessible-role: slider;
+            accessible-label: "Volume of " + d.name;
+            accessible-value: round(root.now * 100);
+            accessible-value-minimum: 0;
+            accessible-value-maximum: 100;
+            accessible-value-step: 5;
+            accessible-action-increment => { Api.set-volume(d.id, min(100, d.volume + 5)); }
+            accessible-action-decrement => { Api.set-volume(d.id, max(0, d.volume - 5)); }
+            Rectangle { height: 6px; border-radius: 3px; background: root.ink.with-alpha(0.22); }
+            Rectangle { x: 0; height: 6px; border-radius: 3px; background: root.ink; width: parent.width * max(0, min(1, root.now)); }
+            Rectangle { x: (parent.width - self.width) * max(0, min(1, root.now)); width: 14px; height: 14px; border-radius: 7px; background: root.ink; }
+            keys := FocusScope {
+                key-pressed(e) => {
+                    if (e.text == Key.LeftArrow) { Api.set-volume(d.id, max(0, d.volume - 5)); return accept; }
+                    if (e.text == Key.RightArrow) { Api.set-volume(d.id, min(100, d.volume + 5)); return accept; }
+                    reject
+                }
+            }
+            function drag() {
+                root.held = max(0, min(1, touch.mouse-x / touch.width));
+                Api.set-volume(d.id, round(root.held * 100));
+            }
+            touch := TouchArea {
+                mouse-cursor: pointer;
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down) { drag(); }
+                    if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) { root.held = -1; }
+                }
+                moved => { drag(); }
+            }
+            if keys.has-focus: Rectangle { border-radius: 8px; border-width: 2px; border-color: root.ink; }
+        }
+    }
 }
 
 component RoundBtn inherits Rectangle {
@@ -236,7 +293,8 @@ component Tile inherits Rectangle {
             spacing: 6px;
             height: 40px;
             RoundBtn { icon: d.media.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg"); label: (d.media.playing ? "Pause on " : "Play on ") + d.name; ink: root.ink; clicked => { Api.media(d.id, d.media.id, "play_pause"); } }
-            Txt { text: d.media.elapsed; color: root.ink; font-size: Theme.small; font-weight: 500; horizontal-stretch: 1; }
+            Loudness { d: d; ink: root.ink; }
+            Rectangle { horizontal-stretch: 1; }
             if Api.online > 1: Btn { border-radius: 20px; text: "Send to…"; fill: root.ink.with-alpha(0.12); ink: root.ink; clicked => { Api.pass(d.id, d.media.id); } }
             Btn { border-radius: 20px; text: "Continue here"; fill: Theme.here; ink: Theme.on-here; clicked => { Api.continue-here(d.id, d.media.id); } }
         }
@@ -403,6 +461,7 @@ component Slab inherits Rectangle {
                 VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/previous.svg"); label: "Previous"; ink: root.ink; enabled: root.media.can-previous; clicked => { Api.media(root.id, root.media.id, "previous"); } } }
                 RoundBtn { large: true; icon: root.media.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg"); label: root.media.playing ? "Pause" : "Play"; ink: root.ink; clicked => { Api.media(root.id, root.media.id, "play_pause"); } }
                 VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/next.svg"); label: "Next"; ink: root.ink; enabled: root.media.can-next; clicked => { Api.media(root.id, root.media.id, "next"); } } }
+                if root.remote: Loudness { d: Api.device; ink: root.ink; }
                 Rectangle { horizontal-stretch: 1; }
                 VerticalLayout {
                     alignment: center;
@@ -801,6 +860,43 @@ component FilesPage inherits Rectangle {
                 VerticalLayout { alignment: center; Btn { height: 48px; border-radius: 24px; text: "Choose folder"; fill: Theme.on-there.with-alpha(0.12); ink: Theme.on-there; clicked => { Api.pick-folder(); } } }
             }
         }
+        if Api.photos.length > 0: VerticalLayout {
+            spacing: 10px;
+            vertical-stretch: 0;
+            Txt { text: "Latest photos"; font-size: Theme.title; font-weight: 700; }
+            Flickable {
+                height: 116px;
+                content-width: strip.preferred-width;
+                strip := HorizontalLayout {
+                    spacing: 8px;
+                    for p in Api.photos: Rectangle {
+                        width: 116px;
+                        height: 116px;
+                        border-radius: 18px;
+                        clip: true;
+                        accessible-role: button;
+                        accessible-label: "Open " + p.name + " from " + p.device;
+                        accessible-action-default => { Api.fetch-photo(p.on, p.id); }
+                        Image { width: 100%; height: 100%; source: p.thumb; image-fit: cover; }
+                        keys := FocusScope {
+                            key-pressed(e) => {
+                                if (e.text == Key.Return || e.text == Key.Space) { Api.fetch-photo(p.on, p.id); return accept; }
+                                reject
+                            }
+                        }
+                        touch := TouchArea { mouse-cursor: pointer; clicked => { Api.fetch-photo(p.on, p.id); } }
+                        // Says what a click does, in the colour of where it goes.
+                        if touch.has-hover || keys.has-focus: Rectangle {
+                            y: parent.height - self.height;
+                            height: 34px;
+                            background: Theme.here;
+                            Txt { text: "Open here"; color: Theme.on-here; font-weight: 600; font-size: Theme.small; horizontal-alignment: center; }
+                        }
+                    }
+                }
+            }
+        }
+        if Api.no-photos != "": Txt { text: "To see the latest photos here, allow Photos in Wunoo's settings on " + Api.no-photos + "."; color: Theme.muted; wrap: word-wrap; overflow: clip; }
         if Api.transfers.length > 0: HorizontalLayout {
             Txt { text: "Transfers"; font-size: Theme.title; font-weight: 700; horizontal-stretch: 1; }
             Btn { text: "Clear finished"; clicked => { Api.clear-transfers(); } }
@@ -980,6 +1076,8 @@ export component MainWindow inherits Window {
     min-height: 600px;
     background: Theme.ground;
     default-font-family: Theme.font;
+    property <Page> page: Api.page;
+    changed page => { if (page == Page.files) { Api.look-at-photos(); } }
     changed height => { Api.art-size = max(96px, min(176px, self.height * 0.2)); }
 
     HorizontalLayout {
