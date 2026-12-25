@@ -34,9 +34,8 @@ import app.wunoo.R
 import app.wunoo.Wunoo
 import app.wunoo.WunooState
 import app.wunoo.finished
+import app.wunoo.isOnline
 import app.wunoo.outgoing
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import uniffi.wunoo.TransferState
 import uniffi.wunoo.TransferUpdate
 
@@ -44,22 +43,20 @@ import uniffi.wunoo.TransferUpdate
 fun FilesScreen(s: WunooState, modifier: Modifier = Modifier) {
     val p = palette
     val context = LocalContext.current
-    val send = { uris: List<Uri> ->
-        if (uris.isNotEmpty()) Wunoo.scope.launch(Dispatchers.IO) {
-            Wunoo.sendFiles(uris.mapNotNull { Files.open(context, it) })
-        }
-        Unit
-    }
+    val send = { uris: List<Uri> -> Files.send(context, uris, null) }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(), send)
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), send)
-    val name = s.peer?.name ?: return
+    val only = s.paired.singleOrNull()
 
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         item {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(p.there).padding(20.dp)) {
-                Txt("Send to $name", style = Type.title, color = p.onThere)
+                Txt(if (only != null) "Send to ${only.name}" else "Send to any device", style = Type.title, color = p.onThere)
                 Txt(
-                    if (s.online) "Or use Share, then Wunoo, in any app." else "It waits until $name is back.",
+                    when {
+                        only != null && !only.isOnline -> "It waits until ${only.name} is back."
+                        else -> "Or use Share, then Wunoo, in any app."
+                    },
                     color = p.onThere,
                 )
                 Spacer(Modifier.height(18.dp))
@@ -89,6 +86,7 @@ fun FilesScreen(s: WunooState, modifier: Modifier = Modifier) {
 private fun Transfer(t: TransferUpdate) {
     val p = palette
     val context = LocalContext.current
+    val name = Wunoo.nameOf(t.peer)
     fun size(b: ULong) = Formatter.formatShortFileSize(context, b.toLong())
     Row(
         Modifier.fillMaxWidth().padding(8.dp),
@@ -113,10 +111,10 @@ private fun Transfer(t: TransferUpdate) {
             }
             Txt(
                 when (t.state) {
-                    TransferState.WAITING -> "Waiting for the computer"
+                    TransferState.WAITING -> "Starts when $name is back"
                     TransferState.PAUSED -> "Paused, resumes by itself"
                     TransferState.ACTIVE -> "${size(t.doneBytes)} of ${size(t.totalBytes)}, ${size(t.bytesPerSecond)}/s"
-                    TransferState.DONE -> "${size(t.totalBytes)}, ${if (t.outgoing) "sent" else "saved in Downloads"}"
+                    TransferState.DONE -> "${size(t.totalBytes)} ${if (t.outgoing) "sent to" else "from"} $name"
                     TransferState.FAILED -> t.error ?: "It did not work"
                     TransferState.CANCELLED -> "Cancelled"
                 },

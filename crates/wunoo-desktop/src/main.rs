@@ -37,16 +37,16 @@ enum Cmd {
     Send {
         #[arg(required = true)]
         paths: Vec<PathBuf>,
-        /// Device name; the connected one by default
+        /// Device name; needed only if there are several
         #[arg(long)]
         to: Option<String>,
     },
     /// Open a link on another device
     Open { url: String, #[arg(long)] to: Option<String> },
-    /// Move what is playing here to the other device
-    Continue { player: Option<String> },
-    /// Move what is playing on the other device here
-    Take { player: Option<String> },
+    /// Move what is playing here to another device
+    Continue { player: Option<String>, #[arg(long)] to: Option<String> },
+    /// Move what is playing on another device here, or on to a third one
+    Take { player: Option<String>, #[arg(long)] from: Option<String>, #[arg(long)] to: Option<String> },
     /// Pair: shows a QR code, or connects to a wunoo:// link or an address
     Pair { target: Option<String> },
     /// Answer whether the pairing codes match
@@ -66,12 +66,12 @@ enum Cmd {
     /// Search the phone's contacts
     Contacts { query: String },
     /// Control playback: play-pause, next, previous, or seconds to seek to
-    Media { action: String, /// On the other device
-        #[arg(long)] there: bool },
-    /// Put text on the other device's clipboard
-    Copy { text: String },
-    /// Make the other device ring
-    Ring { #[arg(long)] off: bool },
+    Media { action: String, /// On another device
+        #[arg(long)] on: Option<String> },
+    /// Put text on the clipboard of your other devices, or of one
+    Copy { text: String, #[arg(long)] to: Option<String> },
+    /// Make a device ring
+    Ring { device: Option<String>, #[arg(long)] off: bool },
     /// Add Wunoo to the application menu, the file manager and browsers
     Install,
     /// Stop the running instance
@@ -111,8 +111,8 @@ fn main() -> Result<()> {
             Request::Send { paths, to }
         }
         Cmd::Open { url, to } => Request::Open { url, to },
-        Cmd::Continue { player } => Request::Continue { player },
-        Cmd::Take { player } => Request::Take { player },
+        Cmd::Continue { player, to } => Request::Continue { player, to },
+        Cmd::Take { player, from, to } => Request::Take { player, from, to },
         Cmd::Pair { target } => Request::Pair { target },
         Cmd::Confirm { yes } => Request::Confirm { yes },
         Cmd::Unpair { device } => Request::Unpair { device },
@@ -122,9 +122,9 @@ fn main() -> Result<()> {
         Cmd::Answer => Request::Answer,
         Cmd::Hangup => Request::Hangup,
         Cmd::Contacts { query } => Request::Contacts { query },
-        Cmd::Media { action, there } => Request::Media { action, there },
-        Cmd::Copy { text } => Request::Copy { text },
-        Cmd::Ring { off } => Request::Ring { off },
+        Cmd::Media { action, on } => Request::Media { action, on },
+        Cmd::Copy { text, to } => Request::Copy { text, to },
+        Cmd::Ring { device, off } => Request::Ring { device, off },
         Cmd::Quit => Request::Quit,
     };
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;

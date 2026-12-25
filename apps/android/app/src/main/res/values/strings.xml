@@ -1,7 +1,7 @@
 <resources>
     <color name="launcher_background">#171B33</color>
     <string name="app_name">Wunoo</string>
-    <string name="share_label">Send to computer</string>
-    <string name="tile_continue">Continue on computer</string>
+    <string name="share_label">Send to a device</string>
+    <string name="tile_continue">Continue elsewhere</string>
     <string name="tile_clipboard">Send clipboard</string>
 </resources>

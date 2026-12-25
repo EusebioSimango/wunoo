@@ -2,16 +2,16 @@ import { ScrollView, ListView } from "std-widgets.slint";
 import { Theme, Txt, Icon, Btn, Field, Toggle } from "theme.slint";
 export { Theme }
 
-export struct Device { id: string, name: string, kind: string, online: bool, battery: int, charging: bool }
 export struct Media {
     id: string, app: string, title: string, artist: string, playing: bool,
     progress: float, elapsed: string, total: string,
     can-seek: bool, can-next: bool, can-previous: bool, has-art: bool, art: image,
 }
-export struct ChatRow { id: string, app: string, title: string, preview: string, time: string, unread: bool, can-reply: bool, on-web: bool, has-icon: bool, icon: image }
+export struct Device { id: string, name: string, kind: string, online: bool, status: string, has-media: bool, media: Media }
+export struct ChatRow { id: string, app: string, device: string, title: string, preview: string, time: string, unread: bool, can-reply: bool, on-web: bool, has-icon: bool, icon: image }
 export struct Line { mine: bool, sender: string, text: string, time: string }
 export struct Act { id: string, title: string }
-export struct AlertRow { key: string, app: string, title: string, text: string, time: string, actions: [Act], has-icon: bool, icon: image }
+export struct AlertRow { key: string, device: string, app: string, title: string, text: string, time: string, actions: [Act], has-icon: bool, icon: image }
 export struct TransferRow { id: string, title: string, outgoing: bool, state: string, progress: float, detail: string }
 export struct ContactRow { name: string, number: string, label: string }
 
@@ -19,13 +19,22 @@ export enum Page { now, messages, calls, files, devices, settings }
 
 export global Api {
     in property <bool> has-device;
+    // The only device, or the first of several. Texts use its name when it is alone.
     in property <Device> device;
+    in property <bool> several;
+    in property <int> online;
+    in property <bool> has-phone;
+    in property <Device> phone;
+    in property <[Device]> phones;
+    in property <string> caller-device;
+    // "Send to": what goes, and where it could go.
+    in property <bool> sending;
+    in property <string> sending-title;
+    in property <[Device]> targets;
     in property <[Device]> devices;
     in property <[Device]> nearby;
     in property <bool> has-here;
     in property <Media> here;
-    in property <bool> has-there;
-    in property <Media> there;
     in property <[ChatRow]> chats;
     in property <int> unread;
     in-out property <string> open-chat;
@@ -48,6 +57,7 @@ export global Api {
     in property <string> pair-error;
     in property <string> toast;
     in property <string> name;
+    in property <string> kind;
     in property <string> download-dir;
     in property <bool> sync-clipboard;
     in property <bool> show-notifications;
@@ -59,9 +69,13 @@ export global Api {
     in-out property <length> art-size: 132px;
 
     callback continue-there();
-    callback continue-here();
-    callback media(/* there */ bool, string, string);
-    callback seek(/* there */ bool, string, float);
+    callback continue-here(/* device */ string, string);
+    callback pass(/* device */ string, string);
+    callback deliver(string);
+    callback keep-it();
+    // An empty device is this one.
+    callback media(/* device */ string, string, string);
+    callback seek(/* device */ string, string, float);
     callback select-chat(string);
     callback reply(string, string);
     callback open-chat-on-web(string);
@@ -73,7 +87,7 @@ export global Api {
     callback dial(string);
     callback find-contacts(string);
     callback sms(string, string);
-    callback pick-files();
+    callback pick-files(/* device, or empty to ask */ string);
     callback pick-folder();
     callback cancel-transfer(string);
     callback open-transfer(string);
@@ -84,7 +98,7 @@ export global Api {
     callback pair-text(string);
     callback copy-link();
     callback confirm-code(bool);
-    callback select-device(string);
+    callback use-phone(string);
     callback unpair(string);
     callback ring(string);
     pure callback initial(string) -> string;
@@ -165,9 +179,140 @@ component RoundBtn inherits Rectangle {
     if keys.has-focus: Rectangle { border-radius: self.width / 2; border-width: 2px; border-color: root.ink; }
 }
 
+component KindIcon inherits Icon {
+    in property <string> kind;
+    source: kind == "phone" ? @image-url("icons/phone.svg") : kind == "tablet" ? @image-url("icons/tablet.svg")
+        : kind == "laptop" ? @image-url("icons/laptop.svg") : @image-url("icons/desktop.svg");
+}
+
+component Cover inherits Rectangle {
+    in property <Media> media;
+    in property <color> ink;
+    clip: true;
+    background: ink.with-alpha(0.14);
+    if media.has-art: Image { width: 100%; height: 100%; source: root.media.art; image-fit: cover; }
+    if !media.has-art: Icon { source: @image-url("icons/play.svg"); tint: root.ink; width: parent.width / 3; height: self.width; opacity: 0.7; }
+}
+
+// One of several other devices: the same as a slab, in less room.
+component Tile inherits Rectangle {
+    in property <Device> d;
+    property <color> ink: d.online ? Theme.on-there : Theme.muted;
+    border-radius: 24px;
+    // Colour means it is there. Out of reach, it has none.
+    background: d.online ? Theme.there : Theme.surface;
+    clip: true;
+    accessible-role: groupbox;
+    accessible-label: d.name;
+    VerticalLayout {
+        padding: 18px;
+        padding-top: 14px;
+        padding-bottom: 16px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 10px;
+            height: 40px;
+            VerticalLayout { alignment: center; KindIcon { kind: d.kind; tint: root.ink; width: 22px; height: 22px; } }
+            Txt { text: d.name; color: root.ink; font-size: 17px; font-weight: 700; horizontal-stretch: 1; }
+            Txt { text: d.status; color: root.ink; font-size: Theme.small; font-weight: 500; horizontal-stretch: 0; }
+            RoundBtn { icon: @image-url("icons/up.svg"); label: "Send files to " + d.name; ink: root.ink; clicked => { Api.pick-files(d.id); } }
+        }
+        if d.online && d.has-media: Rectangle { vertical-stretch: 1; }
+        if d.online && d.has-media: HorizontalLayout {
+            spacing: 14px;
+            height: 52px;
+            Cover { width: 52px; border-radius: 12px; media: d.media; ink: root.ink; }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Txt { text: d.media.title; color: root.ink; font-weight: 700; }
+                Txt { text: d.media.artist == "" ? d.media.app : d.media.app + ", " + d.media.artist; color: root.ink; font-size: Theme.small; }
+            }
+        }
+        if d.online && d.has-media: HorizontalLayout {
+            spacing: 6px;
+            height: 40px;
+            RoundBtn { icon: d.media.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg"); label: (d.media.playing ? "Pause on " : "Play on ") + d.name; ink: root.ink; clicked => { Api.media(d.id, d.media.id, "play_pause"); } }
+            Txt { text: d.media.elapsed; color: root.ink; font-size: Theme.small; font-weight: 500; horizontal-stretch: 1; }
+            if Api.online > 1: Btn { border-radius: 20px; text: "Send to…"; fill: root.ink.with-alpha(0.12); ink: root.ink; clicked => { Api.pass(d.id, d.media.id); } }
+            Btn { border-radius: 20px; text: "Continue here"; fill: Theme.here; ink: Theme.on-here; clicked => { Api.continue-here(d.id, d.media.id); } }
+        }
+    }
+}
+
+// The other devices next to this one. They share the height, and scroll when there
+// is not enough of it.
+component Others inherits Rectangle {
+    flick := Flickable {
+        content-height: max(self.height, col.preferred-height);
+        col := VerticalLayout {
+            spacing: 6px;
+            for d in Api.devices: Tile { d: d; vertical-stretch: d.online ? 1 : 0; }
+        }
+    }
+    // Scrolled content ends at the corners of the slab beside it.
+    if flick.content-height > flick.height + 1px && flick.content-y > flick.height - flick.content-height + 1px: Rectangle {
+        y: parent.height - 28px;
+        height: 28px;
+        background: @linear-gradient(180deg, Theme.ground.with-alpha(0) 0%, Theme.ground 100%);
+    }
+}
+
+// "Send to". The devices look the way they do everywhere else.
+component SendSheet inherits Rectangle {
+    background: #12152a.with-alpha(0.55);
+    init => { keys.focus(); }
+    TouchArea { clicked => { Api.keep-it(); } }
+    keys := FocusScope { key-pressed(e) => { if (e.text == Key.Escape) { Api.keep-it(); return accept; } reject } }
+    Rectangle {
+        width: 440px;
+        height: min(root.height - 48px, sheet.preferred-height);
+        border-radius: 28px;
+        background: Theme.ground;
+        TouchArea { }
+        sheet := VerticalLayout {
+            padding: 24px;
+            spacing: 6px;
+            Txt { text: Api.sending-title; font-size: 22px; font-weight: 700; wrap: word-wrap; max-height: 58px; }
+            Rectangle { height: 8px; }
+            for d in Api.targets: Rectangle {
+                property <color> ink: d.online ? Theme.on-there : Theme.ink;
+                height: 60px;
+                border-radius: 20px;
+                background: d.online ? (touch.has-hover ? Theme.there.darker(6%) : Theme.there) : Theme.surface;
+                accessible-role: button;
+                accessible-label: d.name;
+                accessible-action-default => { Api.deliver(d.id); }
+                HorizontalLayout {
+                    padding-left: 18px;
+                    padding-right: 18px;
+                    spacing: 14px;
+                    VerticalLayout { alignment: center; KindIcon { kind: d.kind; tint: ink; width: 24px; height: 24px; } }
+                    Txt { text: d.name; color: ink; font-size: 17px; font-weight: 700; horizontal-stretch: 1; }
+                    Txt { text: d.online ? d.status : "When it is back"; color: ink; horizontal-stretch: 0; }
+                }
+                pick := FocusScope {
+                    key-pressed(e) => {
+                        if (e.text == Key.Return || e.text == Key.Space) { Api.deliver(d.id); return accept; }
+                        if (e.text == Key.Escape) { Api.keep-it(); return accept; }
+                        reject
+                    }
+                }
+                touch := TouchArea { mouse-cursor: pointer; clicked => { Api.deliver(d.id); } }
+                if pick.has-focus: Rectangle { border-radius: 20px; border-width: 3px; border-color: Theme.here-text; }
+            }
+            Rectangle { height: 6px; }
+            HorizontalLayout { alignment: end; Btn { text: "Cancel"; clicked => { Api.keep-it(); } } }
+        }
+    }
+}
+
 // One device on the stage. What it is playing, and the button that moves it across.
 component Slab inherits Rectangle {
     in property <bool> remote;
+    in property <bool> online: true;
+    in property <string> id;
+    in property <string> kind;
     in property <string> device;
     in property <string> status;
     in property <bool> playing-something;
@@ -178,12 +323,12 @@ component Slab inherits Rectangle {
     in property <bool> can-move;
     in property <bool> drop-target;
     callback move();
-    out property <color> ink: remote ? Theme.on-there : Theme.on-here;
+    out property <color> ink: !remote ? Theme.on-here : online ? Theme.on-there : Theme.ink;
     property <float> flight: 0;
     property <length> art-size: Api.art-size;
 
     border-radius: 28px;
-    background: remote ? Theme.there : Theme.here;
+    background: !remote ? Theme.here : online ? Theme.there : Theme.surface;
     clip: true;
 
     // The thing itself crosses the seam when it is sent.
@@ -192,10 +337,14 @@ component Slab inherits Rectangle {
     VerticalLayout {
         padding: 26px;
         spacing: 0px;
+        padding-top: 20px;
         HorizontalLayout {
             spacing: 12px;
+            height: 40px;
+            VerticalLayout { alignment: center; KindIcon { kind: root.kind; tint: root.ink; width: 24px; height: 24px; } }
             Txt { text: root.device; color: root.ink; font-size: Theme.title; font-weight: 700; horizontal-stretch: 1; }
             Txt { text: root.status; color: root.ink; font-weight: 500; horizontal-stretch: 0; }
+            if root.remote: RoundBtn { icon: @image-url("icons/up.svg"); label: "Send files to " + root.device; ink: root.ink; clicked => { Api.pick-files(root.id); } }
         }
         Rectangle { vertical-stretch: 1; min-height: 12px; }
 
@@ -207,19 +356,13 @@ component Slab inherits Rectangle {
                 Rectangle {
                     width: root.art-size;
                     height: root.art-size;
-                    Rectangle {
+                    Cover {
                         x: root.flight * (root.remote ? -1 : 1) * root.width;
                         opacity: 1 - root.flight * 0.6;
                         border-radius: 18px;
-                        clip: true;
-                        background: root.ink.with-alpha(0.14);
+                        media: root.media;
+                        ink: root.ink;
                         animate x, opacity { duration: root.flight > 0 ? 400ms : 0ms; easing: ease-in; }
-                        if root.media.has-art: Image {
-                            width: 100%; height: 100%;
-                            source: root.media.art;
-                            image-fit: cover;
-                        }
-                        if !root.media.has-art: Icon { source: @image-url("icons/play.svg"); tint: root.ink; width: 44px; height: 44px; opacity: 0.7; }
                     }
                 }
                 VerticalLayout {
@@ -241,7 +384,7 @@ component Slab inherits Rectangle {
                     TouchArea {
                         enabled: root.media.can-seek && root.media.total != "";
                         mouse-cursor: self.enabled ? MouseCursor.pointer : MouseCursor.default;
-                        clicked => { Api.seek(root.remote, root.media.id, self.mouse-x / self.width); }
+                        clicked => { Api.seek(root.id, root.media.id, self.mouse-x / self.width); }
                     }
                 }
                 HorizontalLayout {
@@ -254,9 +397,9 @@ component Slab inherits Rectangle {
             HorizontalLayout {
                 spacing: 6px;
                 height: 52px;
-                VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/previous.svg"); label: "Previous"; ink: root.ink; enabled: root.media.can-previous; clicked => { Api.media(root.remote, root.media.id, "previous"); } } }
-                RoundBtn { large: true; icon: root.media.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg"); label: root.media.playing ? "Pause" : "Play"; ink: root.ink; clicked => { Api.media(root.remote, root.media.id, "play_pause"); } }
-                VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/next.svg"); label: "Next"; ink: root.ink; enabled: root.media.can-next; clicked => { Api.media(root.remote, root.media.id, "next"); } } }
+                VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/previous.svg"); label: "Previous"; ink: root.ink; enabled: root.media.can-previous; clicked => { Api.media(root.id, root.media.id, "previous"); } } }
+                RoundBtn { large: true; icon: root.media.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg"); label: root.media.playing ? "Pause" : "Play"; ink: root.ink; clicked => { Api.media(root.id, root.media.id, "play_pause"); } }
+                VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/next.svg"); label: "Next"; ink: root.ink; enabled: root.media.can-next; clicked => { Api.media(root.id, root.media.id, "next"); } } }
                 Rectangle { horizontal-stretch: 1; }
                 VerticalLayout {
                     alignment: center;
@@ -268,7 +411,11 @@ component Slab inherits Rectangle {
                         fill: root.remote ? Theme.here : Theme.there;
                         ink: root.remote ? Theme.on-here : Theme.on-there;
                         enabled: root.can-move;
-                        clicked => { root.flight = 1; timer.running = true; root.move(); }
+                        clicked => {
+                            // With several devices, where it goes is asked first.
+                            if (root.remote || Api.online == 1) { root.flight = 1; timer.running = true; }
+                            root.move();
+                        }
                     }
                 }
             }
@@ -323,7 +470,7 @@ component AlertItem inherits Rectangle {
                 HorizontalLayout {
                     spacing: 10px;
                     Txt { text: a.title == "" ? a.app : a.title; font-weight: 600; horizontal-stretch: 1; }
-                    Txt { text: a.time; font-size: Theme.small; color: Theme.muted; horizontal-stretch: 0; }
+                    Txt { text: a.device == "" ? a.time : a.device + "  " + a.time; font-size: Theme.small; color: Theme.muted; horizontal-stretch: 0; }
                 }
                 Txt { text: a.text; color: Theme.muted; }
             }
@@ -377,7 +524,7 @@ component TransferItem inherits Rectangle {
 
 component NowPage inherits Rectangle {
     VerticalLayout {
-        spacing: 22px;
+        spacing: 14px;
         // The seam between the slabs is the subject of the page.
         Rectangle {
             vertical-stretch: 3;
@@ -386,42 +533,72 @@ component NowPage inherits Rectangle {
                     x: 0;
                     width: (parent.width - 6px) / 2;
                     height: parent.height;
+                    kind: Api.kind;
                     device: Api.name;
                     playing-something: Api.has-here;
                     media: Api.here;
                     empty-title: "Nothing playing here";
-                    empty-hint: "Start a video or a song and it can move to " + (Api.has-device ? Api.device.name : "your phone") + ".";
-                    move-label: "Continue on " + Api.device.name;
-                    can-move: Api.device.online;
+                    empty-hint: "Start a video or a song and it can move to " + (Api.several ? "any of your devices." : Api.device.name + ".");
+                    move-label: Api.online > 1 ? "Continue on…" : "Continue on " + Api.device.name;
+                    can-move: Api.online > 0;
                     move => { Api.continue-there(); }
                 }
-                Slab {
+                if Api.several: Others {
+                    visible: !Api.dragging;
+                    x: (parent.width + 6px) / 2;
+                    width: (parent.width - 6px) / 2;
+                    height: parent.height;
+                }
+                if Api.several && Api.dragging: Rectangle {
+                    x: (parent.width + 6px) / 2;
+                    width: (parent.width - 6px) / 2;
+                    height: parent.height;
+                    border-radius: 28px;
+                    background: Theme.there;
+                    border-width: 4px;
+                    border-color: Theme.on-there;
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 10px;
+                        HorizontalLayout { alignment: center; Icon { source: @image-url("icons/down.svg"); tint: Theme.on-there; width: 44px; height: 44px; } }
+                        Txt { text: "Drop, then choose where"; color: Theme.on-there; font-size: Theme.title; font-weight: 700; horizontal-alignment: center; }
+                    }
+                }
+                if !Api.several: Slab {
                     remote: true;
+                    online: Api.device.online;
+                    id: Api.device.id;
+                    kind: Api.device.kind;
                     x: (parent.width + 6px) / 2;
                     width: (parent.width - 6px) / 2;
                     height: parent.height;
                     device: Api.device.name;
-                    status: !Api.device.online ? "Out of reach" : Api.device.battery < 0 ? "" : Api.device.battery + "%" + (Api.device.charging ? " charging" : "");
-                    playing-something: Api.has-there;
-                    media: Api.there;
+                    status: Api.device.status;
+                    playing-something: Api.device.online && Api.device.has-media;
+                    media: Api.device.media;
                     empty-title: Api.device.online ? "Drop files here" : "Waiting for " + Api.device.name;
                     empty-hint: Api.device.online ? "They land on " + Api.device.name + " straight away." : "It connects by itself when both devices are on the same network.";
                     move-label: "Continue here";
                     can-move: Api.device.online;
                     drop-target: true;
-                    move => { Api.continue-here(); }
+                    move => { Api.continue-here(Api.device.id, Api.device.media.id); }
                 }
         }
-        for t[i] in Api.transfers: Rectangle {
-            property <bool> shown: i < 2 && (t.state == "active" || t.state == "paused" || t.state == "waiting");
-            visible: shown;
-            height: shown ? 68px : 0px;
-            if shown: TransferItem { width: 100%; t: t; }
-        }
+        // In a layout of their own, or each hidden row would still take its spacing.
         VerticalLayout {
+            vertical-stretch: 0;
+            for t[i] in Api.transfers: Rectangle {
+                property <bool> shown: i < 2 && (t.state == "active" || t.state == "paused" || t.state == "waiting");
+                visible: shown;
+                height: shown ? 68px : 0px;
+                if shown: TransferItem { width: 100%; t: t; }
+            }
+        }
+        if Api.alerts.length == 0: Txt { text: "No notifications"; color: Theme.muted; height: 24px; }
+        if Api.alerts.length > 0: VerticalLayout {
             vertical-stretch: 2;
             min-height: 120px;
-            Txt { text: Api.alerts.length == 0 ? "No notifications on " + Api.device.name : "On " + Api.device.name; font-size: Theme.title; font-weight: 700; vertical-stretch: 0; }
+            Txt { text: "Notifications"; font-size: Theme.title; font-weight: 700; vertical-stretch: 0; }
             ListView { for a in Api.alerts: AlertItem { width: parent.visible-width; a: a; } }
         }
     }
@@ -462,7 +639,7 @@ component Empty inherits Rectangle {
 component MessagesPage inherits Rectangle {
     if Api.chats.length == 0: Empty {
         title: "No conversations yet";
-        hint: "Messages from any app on your phone show up here as they arrive, and you can answer them from this keyboard.";
+        hint: "Messages from any app on your phones show up here as they arrive, and you can answer them from this keyboard.";
     }
     if Api.chats.length > 0: HorizontalLayout {
         spacing: 18px;
@@ -501,7 +678,7 @@ component MessagesPage inherits Rectangle {
                 HorizontalLayout {
                     spacing: 10px;
                     Txt { text: Api.chat.title; font-size: Theme.title; font-weight: 700; horizontal-stretch: 1; }
-                    Txt { text: Api.chat.app; color: Theme.muted; horizontal-stretch: 0; }
+                    Txt { text: Api.chat.device == "" ? Api.chat.app : Api.chat.app + " on " + Api.chat.device; color: Theme.muted; horizontal-stretch: 0; }
                     if Api.chat.on-web: VerticalLayout { alignment: center; horizontal-stretch: 0; Btn { text: "Open " + Api.chat.app + " Web"; clicked => { Api.open-chat-on-web(Api.chat.id); } } }
                 }
                 scroll := ScrollView {
@@ -534,8 +711,20 @@ component MessagesPage inherits Rectangle {
 component CallsPage inherits Rectangle {
     property <string> texting;
     property <string> texting-name;
-    VerticalLayout {
+    if !Api.has-phone: Empty { title: "No phone yet"; hint: "Pair a phone to call and text from this keyboard."; }
+    if Api.has-phone: VerticalLayout {
         spacing: 18px;
+        if Api.phones.length > 1: HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            for d in Api.phones: Btn {
+                text: d.name;
+                enabled: d.online;
+                fill: d.id == Api.phone.id ? Theme.there : Theme.surface;
+                ink: d.id == Api.phone.id ? Theme.on-there : Theme.ink;
+                clicked => { Api.use-phone(d.id); }
+            }
+        }
         HorizontalLayout {
             spacing: 10px;
             query := Field {
@@ -543,7 +732,7 @@ component CallsPage inherits Rectangle {
                 edited(t) => { Api.find-contacts(t); }
                 accepted(t) => { Api.find-contacts(t); }
             }
-            VerticalLayout { alignment: center; Btn { height: 44px; text: "Call"; fill: Theme.there; ink: Theme.on-there; enabled: query.text != "" && Api.device.online; clicked => { Api.dial(query.text); } } }
+            VerticalLayout { alignment: center; Btn { height: 44px; text: "Call"; fill: Theme.there; ink: Theme.on-there; enabled: query.text != "" && Api.phone.online; clicked => { Api.dial(query.text); } } }
         }
         if root.texting != "": Rectangle {
             border-radius: 20px;
@@ -580,8 +769,8 @@ component CallsPage inherits Rectangle {
         }
         if Api.contacts.length == 0: Empty {
             vertical-stretch: 1;
-            title: query.text == "" ? "Call someone through " + Api.device.name : "No contact matches";
-            hint: query.text == "" ? "Search the contacts on your phone, or type a number. The call rings on the phone; answer and hang up from either." : "You can still call the number you typed.";
+            title: query.text == "" ? "Call someone through " + Api.phone.name : "No contact matches";
+            hint: query.text == "" ? "Search its contacts, or type a number. The call rings on the phone; answer and hang up from either." : "You can still call the number you typed.";
         }
     }
 }
@@ -603,9 +792,9 @@ component FilesPage inherits Rectangle {
                     horizontal-stretch: 1;
                     spacing: 6px;
                     Txt { text: Api.dragging ? "Drop to send" : "Drop files or folders here"; color: Theme.on-there; font-size: 22px; font-weight: 700; }
-                    Txt { text: Api.device.online ? "They go straight to " + Api.device.name + "." : "They wait until " + Api.device.name + " is back."; color: Theme.on-there; }
+                    Txt { text: Api.several ? "Then choose which device gets them." : Api.device.online ? "They go straight to " + Api.device.name + "." : "They wait until " + Api.device.name + " is back."; color: Theme.on-there; wrap: word-wrap; overflow: clip; }
                 }
-                VerticalLayout { alignment: center; Btn { height: 48px; border-radius: 24px; text: "Choose files"; fill: Theme.on-there; ink: Theme.there; clicked => { Api.pick-files(); } } }
+                VerticalLayout { alignment: center; Btn { height: 48px; border-radius: 24px; text: "Choose files"; fill: Theme.on-there; ink: Theme.there; clicked => { Api.pick-files(""); } } }
                 VerticalLayout { alignment: center; Btn { height: 48px; border-radius: 24px; text: "Choose folder"; fill: Theme.on-there.with-alpha(0.12); ink: Theme.on-there; clicked => { Api.pick-folder(); } } }
             }
         }
@@ -696,15 +885,14 @@ component DevicesPage inherits Rectangle {
             HorizontalLayout {
                 padding: 20px;
                 spacing: 12px;
-                VerticalLayout { alignment: center; Rectangle { width: 12px; height: 34px; border-radius: 6px; background: d.online ? Theme.there : Theme.line; } }
+                VerticalLayout { alignment: center; Rectangle { width: 44px; height: 44px; border-radius: 14px; background: d.online ? Theme.there : Theme.raised; KindIcon { kind: d.kind; tint: d.online ? Theme.on-there : Theme.muted; width: 24px; height: 24px; } } }
                 VerticalLayout {
                     alignment: center;
                     horizontal-stretch: 1;
                     Txt { text: d.name; font-weight: 700; font-size: 17px; }
-                    Txt { text: !d.online ? "Out of reach" : d.battery < 0 ? "Connected" : "Connected, battery at " + d.battery + "%"; color: Theme.muted; }
+                    Txt { text: d.status == "" ? "Connected" : d.status; color: Theme.muted; }
                 }
                 VerticalLayout { alignment: center; Btn { text: "Ring"; icon: @image-url("icons/bell.svg"); enabled: d.online; clicked => { Api.ring(d.id); } } }
-                if Api.devices.length > 1 && d.id != Api.device.id: VerticalLayout { alignment: center; Btn { text: "Use this one"; clicked => { Api.select-device(d.id); } } }
                 VerticalLayout {
                     property <bool> sure;
                     alignment: center;
@@ -738,7 +926,7 @@ component SettingsPage inherits Rectangle {
                 Btn { text: "Change"; clicked => { Api.pick-download-dir(); } }
             }
             Rectangle { height: 14px; }
-            Toggle { label: "Share the clipboard"; hint: "Copy on one device, paste on the other. Passwords from password managers are never sent."; on: Api.sync-clipboard; toggled => { Api.toggle-clipboard(); } }
+            Toggle { label: "Share the clipboard"; hint: "Copy on one device, paste on the others. Passwords from password managers are never sent."; on: Api.sync-clipboard; toggled => { Api.toggle-clipboard(); } }
             Toggle { label: "Show phone notifications"; hint: "Pop up on this computer as they arrive."; on: Api.show-notifications; toggled => { Api.toggle-notifications(); } }
             Toggle { label: "Pause media during calls"; hint: "Playback here stops when the phone rings and picks up afterwards."; on: Api.pause-on-call; toggled => { Api.toggle-pause-on-call(); } }
             Rectangle { height: 14px; }
@@ -760,7 +948,7 @@ component CallBanner inherits Rectangle {
             alignment: center;
             horizontal-stretch: 1;
             Txt { text: Api.caller; color: Theme.on-there; font-size: Theme.title; font-weight: 700; }
-            Txt { text: Api.ringing ? "Calling " + Api.device.name : "On a call on " + Api.device.name; color: Theme.on-there; }
+            Txt { text: Api.ringing ? "Calling " + Api.caller-device : "On a call on " + Api.caller-device; color: Theme.on-there; }
         }
         if Api.ringing: Btn { height: 48px; border-radius: 24px; text: "Silence"; fill: Theme.on-there.with-alpha(0.12); ink: Theme.on-there; clicked => { Api.silence(); } }
         if Api.ringing: Btn { height: 48px; border-radius: 24px; text: "Answer"; icon: @image-url("icons/call.svg"); fill: #0b6b3f; ink: #ffffff; clicked => { Api.answer(); } }
@@ -773,7 +961,7 @@ export component MainWindow inherits Window {
     icon: @image-url("../../../assets/wunoo.svg");
     preferred-width: 1080px;
     preferred-height: 740px;
-    min-width: 860px;
+    min-width: 960px;
     min-height: 600px;
     background: Theme.ground;
     default-font-family: Theme.font;
@@ -807,6 +995,8 @@ export component MainWindow inherits Window {
             if Api.page == Page.settings: SettingsPage { vertical-stretch: 1; }
         }
     }
+
+    if Api.sending: SendSheet { }
 
     if Api.toast != "": Rectangle {
         y: root.height - self.height - 24px;

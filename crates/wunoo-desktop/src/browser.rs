@@ -17,7 +17,7 @@ pub enum FromBrowser {
     /// The user clicked "Send this page", or chose it for a link.
     SendPage { url: String, #[serde(default)] title: String, #[serde(default)] to: Option<String> },
     /// The user clicked "Continue" for a tab.
-    ContinueTab { id: String },
+    ContinueTab { id: String, #[serde(default)] to: Option<String> },
     /// Answer to `get_active`.
     Active { url: String, #[serde(default)] title: String },
     #[serde(other)]

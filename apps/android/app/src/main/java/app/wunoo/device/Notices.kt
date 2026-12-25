@@ -59,11 +59,11 @@ object Notices {
     fun link(c: Context, s: WunooState): Notification {
         val on = s.paired.filter { it.status == PeerStatus.CONNECTED }.joinToString { it.name }
         return builder(c, LINK)
-            .setContentTitle(if (on.isEmpty()) "Looking for your computer" else "Connected to $on")
+            .setContentTitle(if (on.isEmpty()) "Looking for your devices" else "Connected to $on")
             .setContentIntent(app(c))
             .setOngoing(true)
             .setShowWhen(false)
-            .addAction(0, "Continue there", quick(c, QuickActivity.CONTINUE))
+            .addAction(0, "Continue elsewhere", quick(c, QuickActivity.CONTINUE))
             .addAction(0, "Send clipboard", quick(c, QuickActivity.CLIPBOARD))
             .build()
     }

@@ -58,11 +58,19 @@ function publish() {
 function paint() {
   api.action.setBadgeText({ text: port ? "" : "!" });
   api.action.setBadgeBackgroundColor({ color: "#B8243F" });
-  const phone = devices.find((d) => d.online) ?? devices[0];
+  // A page is about now, so only what can open it now is offered.
+  const online = devices.filter((d) => d.online);
+  const list = online.length ? online : devices.slice(0, 1);
   api.contextMenus.removeAll(() => {
-    if (!phone) return;
-    api.contextMenus.create({ id: "page", title: `Send page to ${phone.name}`, contexts: ["page"] });
-    api.contextMenus.create({ id: "link", title: `Send link to ${phone.name}`, contexts: ["link"] });
+    for (const what of list.length ? ["page", "link"] : []) {
+      const add = (id, title, parentId) => api.contextMenus.create({ id, title, parentId, contexts: [what] });
+      if (list.length === 1) {
+        add(`${what}:${list[0].id}`, `Send ${what} to ${list[0].name}`);
+      } else {
+        add(what, `Send ${what} to`);
+        for (const d of list) add(`${what}:${d.id}`, d.name, what);
+      }
+    }
   });
 }
 
@@ -123,7 +131,7 @@ api.runtime.onMessage.addListener((m, sender, reply) => {
     });
     return true;
   } else if (m.type === "continue") {
-    toApp({ type: "continue_tab", id: m.id });
+    toApp({ type: "continue_tab", id: m.id, to: m.to });
   } else if (m.type === "send_page") {
     toApp({ type: "send_page", url: m.url, title: m.title, to: m.to });
   }
@@ -141,8 +149,9 @@ api.tabs.onRemoved.addListener((id) => {
 });
 
 api.contextMenus.onClicked.addListener((info, tab) => {
-  const link = info.menuItemId === "link";
-  toApp({ type: "send_page", url: link ? info.linkUrl : tab.url, title: link ? "" : tab.title });
+  const [what, to] = info.menuItemId.split(":");
+  const link = what === "link";
+  toApp({ type: "send_page", url: link ? info.linkUrl : tab.url, title: link ? "" : tab.title, to });
 });
 
 // If Wunoo was not running, try again every so often.

@@ -8,6 +8,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.os.Environment
+import android.os.ParcelFileDescriptor
 import android.os.PersistableBundle
 import android.provider.Settings
 import app.wunoo.device.Calls
@@ -16,6 +17,7 @@ import app.wunoo.device.Notices
 import app.wunoo.device.Opener
 import app.wunoo.device.Ringer
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +33,7 @@ import uniffi.wunoo.DeviceKind
 import uniffi.wunoo.Direction
 import uniffi.wunoo.Event
 import uniffi.wunoo.EventSink
+import uniffi.wunoo.FileSource
 import uniffi.wunoo.Handoff
 import uniffi.wunoo.MediaAction
 import uniffi.wunoo.Msg
@@ -70,17 +73,45 @@ data class WunooState(
     /** The player being handed over, while its link is looked up and opened. */
     val moving: String? = null,
     val syncClipboard: Boolean = true,
+    /** Something waits for the user to choose a device. */
+    val sending: Parcel? = null,
 ) {
     data class Remote(val players: List<Player>, val at: Long)
     data class PairCode(val peer: String, val name: String, val code: String, val waiting: Boolean = false)
 
+    /** Everything paired, reachable ones first. */
     val paired get() = peers.filter { it.status != PeerStatus.NEARBY }
+        .sortedWith(compareBy({ it.status != PeerStatus.CONNECTED }, { it.name.lowercase() }))
     val nearby get() = peers.filter { it.status == PeerStatus.NEARBY }
-    val peer: Peer?
-        get() = paired.find { it.id == selected && it.status == PeerStatus.CONNECTED }
-            ?: paired.find { it.status == PeerStatus.CONNECTED }
-            ?: paired.firstOrNull()
-    val online get() = peer?.status == PeerStatus.CONNECTED
+    val online get() = peers.filter { it.status == PeerStatus.CONNECTED }
+
+    /** What the touchpad moves the pointer on. */
+    val computers get() = paired.filter { it.kind == DeviceKind.LAPTOP || it.kind == DeviceKind.DESKTOP }
+    val computer: Peer?
+        get() = computers.find { it.id == selected && it.isOnline } ?: computers.firstOrNull()
+
+    /** Where [p] could go. Files wait for a device that is away; the rest is about now. */
+    fun targets(p: Parcel): List<Peer> = when (p) {
+        is Parcel.Files -> paired
+        is Parcel.Playing -> online.filter { it.id != p.from }
+        else -> online
+    }
+}
+
+val Peer.isOnline get() = status == PeerStatus.CONNECTED
+
+/** Something to send, while it may not be decided yet where. */
+sealed interface Parcel {
+    /** What plays on [from], or on this phone. */
+    data class Playing(val player: Player, val from: String?) : Parcel
+    data class Link(val item: Handoff, val player: String?) : Parcel
+    data class Text(val text: String) : Parcel
+    data class Files(val files: List<FileSource>) : Parcel {
+        /** Not sent after all: they are open, and nobody else will close them. */
+        fun close() = files.forEach { f ->
+            f.fd?.let { runCatching { ParcelFileDescriptor.adoptFd(it).close() } }
+        }
+    }
 }
 
 /**
@@ -101,8 +132,15 @@ object Wunoo {
     private val started = AtomicBoolean(false)
     private val prefs by lazy { context.getSharedPreferences("wunoo", Context.MODE_PRIVATE) }
 
-    /** Handoffs on their way to a computer, and the player to pause on arrival. */
+    /** Handoffs on their way out, and the player to pause on arrival. */
     private val leaving = mutableMapOf<String, String?>()
+
+    /** Asked of the key, to be passed on to the value. */
+    private val passing = ConcurrentHashMap<String, Pair<String, Long>>()
+
+    /** Handoffs passed on between two other devices. */
+    private class Passed(val from: String, val to: String, val title: String)
+    private val passed = ConcurrentHashMap<String, Passed>()
 
     fun init(app: Context) {
         context = app
@@ -161,20 +199,84 @@ object Wunoo {
 
     // Outgoing
 
-    fun send(msg: Msg, to: String? = _state.value.peer?.id): Boolean =
-        to != null && node?.send(to, msg) == true
+    fun send(msg: Msg, to: String): Boolean = node?.send(to, msg) == true
+
+    /** Pointer and keys. Losing one because the computer just left needs no words. */
+    fun toComputer(msg: Msg) {
+        _state.value.computer?.let { send(msg, it.id) }
+    }
 
     fun broadcast(msg: Msg) {
         node?.broadcast(msg)
     }
 
-    /** Sends, and says so if there is nobody to send to. */
-    private fun trySend(msg: Msg) {
-        if (!send(msg)) toast(offlineText())
+    /** Sends, and says so if it cannot. */
+    private fun trySend(msg: Msg, to: String) {
+        if (!send(msg, to)) toast(unreachable(to))
     }
 
-    private fun offlineText() =
-        _state.value.peer?.let { "${it.name} is not reachable right now" } ?: "Pair a computer first"
+    private fun unreachable(id: String) = "${nameOf(id)} is not reachable right now"
+
+    // What, then where
+
+    /**
+     * Sends if there is one place to send to, and asks if there are more. Returns
+     * whether it asks; the screen that called then shows [WunooState.sending].
+     */
+    fun offer(p: Parcel, to: String? = null): Boolean {
+        if (to != null) return false.also { deliver(p, to) }
+        val s = _state.value
+        val targets = s.targets(p)
+        when (targets.size) {
+            0 -> {
+                (p as? Parcel.Files)?.close()
+                val only = s.paired.singleOrNull()
+                toast(
+                    when {
+                        only != null -> unreachable(only.id)
+                        s.paired.isEmpty() -> "Pair a device first"
+                        else -> "No other device is reachable right now"
+                    },
+                )
+            }
+            1 -> deliver(p, targets[0].id)
+            else -> {
+                (s.sending as? Parcel.Files)?.close()
+                _state.update { it.copy(sending = p) }
+                return true
+            }
+        }
+        return false
+    }
+
+    fun chosen(to: String) {
+        val p = _state.value.sending ?: return
+        _state.update { it.copy(sending = null) }
+        deliver(p, to)
+    }
+
+    fun keepIt() {
+        val p = _state.value.sending ?: return
+        _state.update { it.copy(sending = null) }
+        (p as? Parcel.Files)?.close()
+    }
+
+    private fun deliver(p: Parcel, to: String) {
+        when (p) {
+            is Parcel.Files -> sendFiles(p, to)
+            is Parcel.Link -> hand(p.item, p.player, to)
+            is Parcel.Text ->
+                if (send(Msg.Clipboard(p.text.take(MAX_CLIPBOARD)), to)) toast("Sent to ${nameOf(to)}'s clipboard")
+                else toast(unreachable(to))
+            is Parcel.Playing -> {
+                if (p.from == null) return give(Media.now(p.player), to)
+                passing[p.from] = to to Media.clock()
+                if (send(Msg.HandoffRequest(p.player.id), p.from)) return
+                passing.remove(p.from)
+                toast(unreachable(p.from))
+            }
+        }
+    }
 
     fun reconnect() {
         node?.reconnect()
@@ -184,11 +286,11 @@ object Wunoo {
         node?.networkChanged()
     }
 
-    fun sendFiles(files: List<uniffi.wunoo.FileSource>) {
-        val peer = _state.value.peer?.id ?: return toast("Pair a computer first")
+    private fun sendFiles(p: Parcel.Files, to: String) {
         try {
-            node?.sendFiles(peer, files)
-            if (!_state.value.online) toast("Will be sent when ${_state.value.peer?.name} is back")
+            node?.sendFiles(to, p.files)
+            if (_state.value.online.none { it.id == to }) toast("Will be sent when ${nameOf(to)} is back")
+            else if (!MainActivity.visible) toast("Sending to ${nameOf(to)}")
         } catch (e: WunooException) {
             toast(e.message ?: "Could not send")
         }
@@ -202,16 +304,19 @@ object Wunoo {
 
     // Handoff
 
-    /** Moves what plays on this phone to the computer. */
-    fun continueThere(playerId: String? = null) {
+    /** Moves what plays on this phone to another device. Returns whether it has to ask which. */
+    fun continueThere(playerId: String? = null): Boolean {
         val here = _state.value.here
         val player = here.find { it.id == playerId } ?: here.find { it.playing } ?: here.firstOrNull()
-            ?: return toast("Nothing is playing on this phone")
-        give(Media.now(player), _state.value.peer?.id)
+        if (player == null) {
+            toast("Nothing is playing on this phone")
+            return false
+        }
+        return offer(Parcel.Playing(player, null))
     }
 
-    private fun give(player: Player, to: String?) {
-        if (!_state.value.online || to == null) return toast(offlineText())
+    private fun give(player: Player, to: String) {
+        if (_state.value.online.none { it.id == to }) return toast(unreachable(to))
         _state.update { it.copy(moving = player.id) }
         scope.launch {
             val item = withContext(Dispatchers.IO) { handoffFromPlayer(player) }
@@ -235,10 +340,14 @@ object Wunoo {
      * A link shared from another app. If that app is playing, the position goes along:
      * sharing a video from YouTube continues it at the same second.
      */
-    fun sendLink(url: String, title: String, fromPackage: String?) {
-        val item = handoffFromLink(url, title) ?: return toast("Only web links can be sent")
+    fun sendLink(url: String, title: String, fromPackage: String?, to: String?): Boolean {
+        val item = handoffFromLink(url, title)
+        if (item == null) {
+            toast("Only web links can be sent")
+            return false
+        }
         val source = Media.playerForLink(url, fromPackage)?.let(Media::now)
-        hand(
+        val link = Parcel.Link(
             item.copy(
                 title = item.title.ifEmpty { source?.title.orEmpty() },
                 positionMs = source?.positionMs,
@@ -247,21 +356,38 @@ object Wunoo {
             ),
             source?.id,
         )
+        return offer(link, to)
     }
 
-    private fun hand(item: Handoff, player: String?, to: String? = _state.value.peer?.id) {
+    private fun hand(item: Handoff, player: String?, to: String) {
         synchronized(leaving) { leaving[item.id] = player }
         if (!send(Msg.Handoff(item), to)) {
             synchronized(leaving) { leaving.remove(item.id) }
-            toast(offlineText())
+            toast(unreachable(to))
         }
     }
 
-    /** Brings what plays on the computer to this phone. */
-    fun continueHere(playerId: String?) = trySend(Msg.HandoffRequest(playerId))
+    /** Brings what plays on another device to this phone. */
+    fun continueHere(from: String, playerId: String?) {
+        passing.remove(from)
+        trySend(Msg.HandoffRequest(playerId), from)
+    }
 
-    fun control(there: Boolean, player: String, action: MediaAction) =
-        if (there) trySend(Msg.MediaCommand(player, action)) else Media.control(player, action)
+    /** [on] is another device, or this phone. */
+    fun control(on: String?, player: String, action: MediaAction) =
+        if (on != null) trySend(Msg.MediaCommand(player, action), on) else Media.control(player, action)
+
+    /**
+     * Hands what [from] gave us to the device it is meant for. The two need not know
+     * each other.
+     */
+    private fun passOn(from: String, to: String, item: Handoff) {
+        passed[item.id] = Passed(from, to, item.title)
+        if (send(Msg.Handoff(item), to)) return
+        passed.remove(item.id)
+        toast(unreachable(to))
+        send(Msg.HandoffResult(item.id, false, unreachable(to)), from)
+    }
 
     // Clipboard
 
@@ -270,8 +396,12 @@ object Wunoo {
         val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
         when {
             text.isNullOrEmpty() -> toast("The clipboard is empty")
-            send(Msg.Clipboard(text.take(MAX_CLIPBOARD))) -> toast("Sent to ${_state.value.peer?.name}'s clipboard")
-            else -> toast(offlineText())
+            _state.value.online.isEmpty() -> toast("No device is reachable right now")
+            else -> {
+                broadcast(Msg.Clipboard(text.take(MAX_CLIPBOARD)))
+                val one = _state.value.online.singleOrNull()
+                toast(if (one != null) "Sent to ${one.name}'s clipboard" else "Sent to the clipboard of your devices")
+            }
         }
     }
 
@@ -341,6 +471,7 @@ object Wunoo {
             is Event.Peers -> {
                 _state.update { it.copy(peers = e.peers) }
                 LinkService.update(context)
+                ShareTargets.update(context, _state.value)
             }
             is Event.Connected -> {
                 PhoneState.send(e.peer)
@@ -349,7 +480,8 @@ object Wunoo {
             }
             is Event.Disconnected -> {
                 _state.update { it.copy(there = it.there - e.peer) }
-                Ringer.stop(context)
+                passing.remove(e.peer)
+                Ringer.stop(context, e.peer)
             }
             is Event.PairCode -> {
                 _state.update { it.copy(code = WunooState.PairCode(e.peer, e.name, e.code), pairing = true) }
@@ -382,7 +514,7 @@ object Wunoo {
         Notices.transfer(context, u, nameOf(u.peer))
     }
 
-    fun nameOf(peer: String) = _state.value.peers.find { it.id == peer }?.name ?: "the computer"
+    fun nameOf(peer: String) = _state.value.peers.find { it.id == peer }?.name ?: "the other device"
 
     private fun onMessage(peer: String, msg: Msg) {
         when (msg) {
@@ -391,13 +523,27 @@ object Wunoo {
                 it.copy(there = it.there + (peer to WunooState.Remote(msg.players, Media.clock())))
             }
             is Msg.MediaCommand -> Media.control(msg.player, msg.action)
-            is Msg.Handoff -> Opener.receive(context, peer, msg.item)
+            is Msg.Handoff -> {
+                val to = passing.remove(peer)?.takeIf { Media.clock() - it.second < 20_000 }?.first
+                if (to != null) passOn(peer, to, msg.item) else Opener.receive(context, peer, msg.item)
+            }
             is Msg.HandoffRequest -> {
                 val here = _state.value.here
                 val p = here.find { it.id == msg.player } ?: here.find { it.playing } ?: here.firstOrNull()
-                if (p == null) send(Msg.Problem("Nothing is playing on the phone"), peer) else give(Media.now(p), peer)
+                if (p == null) send(Msg.Problem("Nothing is playing on ${_state.value.name}"), peer) else give(Media.now(p), peer)
             }
             is Msg.HandoffResult -> {
+                val via = passed[msg.id]?.takeIf { it.to == peer }
+                if (via != null) {
+                    passed.remove(msg.id)
+                    toast(
+                        if (msg.ok) "Continuing ${via.title} on ${nameOf(peer)}".replace("  ", " ")
+                        else msg.detail.ifEmpty { "${nameOf(peer)} could not open it" },
+                    )
+                    // Lets the first device pause.
+                    send(msg, via.from)
+                    return
+                }
                 val player = synchronized(leaving) { leaving.remove(msg.id) }
                 _state.update { it.copy(moving = null) }
                 if (msg.ok) player?.let { Media.control(it, MediaAction.Pause) }
@@ -411,8 +557,11 @@ object Wunoo {
             Msg.CallEnd -> Calls.end(context, peer)
             Msg.CallSilence -> Calls.silence(context)
             is Msg.ContactsQuery -> scope.launch(Dispatchers.IO) { Calls.contacts(context, peer, msg.id, msg.query) }
-            is Msg.Ring -> if (msg.on) Ringer.start(context, nameOf(peer)) else Ringer.stop(context)
-            is Msg.Problem -> toast(msg.text)
+            is Msg.Ring -> if (msg.on) Ringer.start(context, peer, nameOf(peer)) else Ringer.stop(context, peer)
+            is Msg.Problem -> {
+                passing.remove(peer)
+                toast(msg.text)
+            }
             else -> {}
         }
     }

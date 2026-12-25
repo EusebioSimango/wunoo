@@ -5,17 +5,18 @@ continue it there at the same second, send files, answer messages and calls, sha
 clipboard. Everything goes directly between your own devices, encrypted, with no account
 and no server.
 
-Today that means Linux computers and Android phones. Other systems, and any device to any
-other, are where it is going; see [the roadmap](docs/ROADMAP.md).
+Today that means Linux computers and Android phones, as many of each as you like. Other
+systems are where it is going; see [the roadmap](docs/ROADMAP.md).
 
 ## What it does
 
 | | |
 |---|---|
-| **Continue there / here** | Moves what is playing, with its position. The first device pauses only once the second has opened it. |
-| **Files** | From the app, drag and drop, the file manager, or Share on the phone. Resumes after a lost connection and waits for a device that is away. |
+| **All devices in one place** | Every device shows what it plays. Choose what to send, then where; with only one place to go, it just goes. |
+| **Continue anywhere** | Moves what is playing, with its position, to or from this device, or between two others. The first device pauses only once the second has opened it. |
+| **Files** | From the app, drag and drop, the file manager, or Share on the phone, where each device has its own button. Resumes after a lost connection and waits for a device that is away. |
 | **Messages** | WhatsApp, SMS, Telegram, Signal and any other app whose notifications have a Reply button. Tested with SMS and a stand-in chat app so far; real WhatsApp accounts are next. |
-| **Calls** | See who is calling, answer, silence, hang up, dial, search contacts. Music on the computer pauses. |
+| **Calls** | See who is calling, answer, silence, hang up, dial, search contacts. Music on the computer pauses. With several phones, choose which one calls. |
 | **Clipboard, touchpad, keyboard, find my phone** | |
 
 ## Status
@@ -26,6 +27,7 @@ other, are where it is going; see [the roadmap](docs/ROADMAP.md).
 | Linux, X11 | Works |
 | Linux, Wayland | Works, except controlling the pointer; background clipboard depends on the desktop |
 | Computer to computer | Works between Linux machines |
+| Phone to phone | New; tried only between an emulator and test devices |
 | Browsers | Extension for Chrome, Edge, Brave and Firefox. Optional: gives exact links and positions |
 | iOS, Windows, macOS, HarmonyOS | Not started. See [docs/ROADMAP.md](docs/ROADMAP.md) |
 
@@ -65,6 +67,10 @@ The window is not needed; `wunoo --headless` runs without one.
     wunoo continue                   wunoo take
     wunoo open https://example.com   wunoo reply "<chat>" "On my way"
     wunoo call 600111222             wunoo ring
+
+With several devices, say which: `wunoo send photo.jpg --to "Pixel 9"`,
+`wunoo take --from "Pixel 9"`, `wunoo ring "Pixel 9"`. From one device to another:
+`wunoo take --from "Pixel 9" --to "Work laptop"`.
 
 ## Layout
 

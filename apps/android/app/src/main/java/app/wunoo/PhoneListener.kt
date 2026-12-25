@@ -61,7 +61,9 @@ class PhoneListener : NotificationListenerService() {
         // The phone app's calls are sent as calls; this is for the ones inside other apps.
         if (call && Calls.reported(this) && sbn.packageName == getSystemService(TelecomManager::class.java).defaultDialerPackage) return null
 
-        val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n)
+        // Phone apps write a missed call like a message from oneself. It is not one.
+        val missed = n.category == "missed_call"
+        val style = if (missed) null else NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n)
         val title = (x.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)
             ?: x.getCharSequence(Notification.EXTRA_TITLE))?.toString().orEmpty()
         val text = (x.getCharSequence(Notification.EXTRA_BIG_TEXT)

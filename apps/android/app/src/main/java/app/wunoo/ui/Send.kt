@@ -1,0 +1,110 @@
+package app.wunoo.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import app.wunoo.Parcel
+import app.wunoo.R
+import app.wunoo.Wunoo
+import app.wunoo.WunooState
+import app.wunoo.isOnline
+import uniffi.wunoo.DeviceKind
+import uniffi.wunoo.Peer
+
+fun kindIcon(k: DeviceKind) = when (k) {
+    DeviceKind.PHONE -> R.drawable.ic_phone
+    DeviceKind.TABLET -> R.drawable.ic_tablet
+    DeviceKind.LAPTOP -> R.drawable.ic_laptop
+    DeviceKind.DESKTOP -> R.drawable.ic_desktop
+}
+
+fun Peer.status() = when {
+    !isOnline -> "Out of reach"
+    battery != null -> "$battery%"
+    else -> ""
+}
+
+private fun question(p: Parcel) = when (p) {
+    is Parcel.Files -> p.files.singleOrNull()?.let { "Send ${it.name} to" } ?: "Send ${p.files.size} files to"
+    is Parcel.Link -> if (p.item.title.isEmpty()) "Open the link on" else "Continue ${p.item.title} on"
+    is Parcel.Playing -> if (p.player.title.isEmpty()) "Continue on" else "Continue ${p.player.title} on"
+    is Parcel.Text -> "Send the text to"
+}
+
+/** "Send to". The devices look the way they do everywhere else. */
+@Composable
+fun SendSheet(s: WunooState) {
+    val parcel = s.sending ?: return
+    val p = palette
+    val rise = remember { Animatable(1f) }
+    LaunchedEffect(Unit) { rise.animateTo(0f, tween(220)) }
+    BackHandler { Wunoo.keepIt() }
+    Box(
+        Modifier.fillMaxSize().background(Color(0xFF12152A).copy(alpha = .55f * (1 - rise.value)))
+            .pointerInput(Unit) { detectTapGestures { Wunoo.keepIt() } },
+        Alignment.BottomCenter,
+    ) {
+        Column(
+            Modifier.statusBarsPadding().padding(top = 24.dp).fillMaxWidth()
+                .graphicsLayer { translationY = rise.value * size.height }
+                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                .background(p.ground)
+                .pointerInput(Unit) { detectTapGestures { } }
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(16.dp),
+            Arrangement.spacedBy(6.dp),
+        ) {
+            Txt(question(parcel), Modifier.padding(8.dp, 8.dp, 8.dp, 10.dp), Type.title, lines = 2)
+            for (d in s.targets(parcel)) {
+                val ink = if (d.isOnline) p.onThere else p.ink
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                        .background(if (d.isOnline) p.there else p.surface)
+                        .clickable(role = Role.Button) { Wunoo.chosen(d.id) }
+                        .heightIn(min = 64.dp).padding(horizontal = 20.dp, vertical = 12.dp),
+                    Arrangement.spacedBy(14.dp),
+                    Alignment.CenterVertically,
+                ) {
+                    Icon(painterResource(kindIcon(d.kind)), null, Modifier.size(24.dp), ink)
+                    Txt(d.name, Modifier.weight(1f), Type.strong, ink, 1)
+                    Txt(if (d.isOnline) d.status() else "When it is back", style = Type.small, color = ink, lines = 1)
+                }
+            }
+            Spacer(Modifier.height(2.dp))
+            Pill("Cancel", Modifier.fillMaxWidth(), p.surface) { Wunoo.keepIt() }
+        }
+    }
+}

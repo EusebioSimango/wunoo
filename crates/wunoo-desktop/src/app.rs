@@ -50,13 +50,21 @@ impl LocalPlayer {
 pub enum Action {
     Show,
     OpenChatOnWeb { chat: String },
-    SelectDevice { id: String },
-    SendPaths { paths: Vec<PathBuf> },
-    PickFiles,
-    PickFolder,
-    ContinueThere { player: Option<String> },
-    ContinueHere { player: Option<String> },
-    Media { there: bool, player: String, action: MediaAction },
+    /// Which phone makes the calls, when there are several.
+    UsePhone { id: String },
+    /// Wherever `to` is missing and several devices would do, the user is asked.
+    SendPaths { paths: Vec<PathBuf>, to: Option<String> },
+    PickFiles { to: Option<String> },
+    PickFolder { to: Option<String> },
+    ContinueThere { player: Option<String>, to: Option<String> },
+    ContinueHere { from: String, player: Option<String> },
+    /// From one device to another, neither of them this one.
+    Pass { from: String, player: Option<String>, to: Option<String> },
+    /// The answer to "where to?".
+    Deliver { to: String },
+    KeepIt,
+    /// `on` is a device, or this one.
+    Media { on: Option<String>, player: String, action: MediaAction },
     Reply { chat: String, text: String },
     ReadChat { chat: String },
     Act { key: String, action: String },
@@ -113,6 +121,15 @@ impl EventSink for Sink {
     }
 }
 
+/// Something to send, while it may not be decided yet where.
+#[derive(Debug, Clone)]
+enum Parcel {
+    /// What plays on `from`, or here.
+    Media { from: Option<String>, player: Option<String> },
+    Files { paths: Vec<PathBuf> },
+    Page { url: String, title: String },
+}
+
 struct ChatState {
     chat: Chat,
     peer: String,
@@ -131,7 +148,8 @@ struct App {
     node: Arc<Node>,
     settings: Settings,
     peers: Vec<Peer>,
-    selected: Option<String>,
+    /// The phone used for calls, texts and contacts.
+    chosen_phone: Option<String>,
     mpris: Vec<LocalPlayer>,
     tabs: Vec<LocalPlayer>,
     browser: Option<UnboundedSender<Value>>,
@@ -140,7 +158,7 @@ struct App {
     chats: Vec<ChatState>,
     alerts: Vec<(String, Notification)>,
     transfers: Vec<(TransferUpdate, Instant)>,
-    call: Option<(String, Call)>,
+    calls: Vec<(String, Call)>,
     paused_for_call: Vec<String>,
     contacts: Vec<ContactRow>,
     contact_query: u32,
@@ -151,6 +169,12 @@ struct App {
     toast_seq: u64,
     /// Handoffs on their way out, and the local player to pause once they land.
     leaving: HashMap<String, Option<String>>,
+    /// Waiting for the user to say where.
+    sending: Option<Parcel>,
+    /// Asked of the key, to be passed on to the value.
+    passing: HashMap<String, (String, Instant)>,
+    /// Handoffs passed on: id to where from, where to, and what.
+    passed: HashMap<String, (String, String, String)>,
     seek: Option<Seek>,
     /// Who asked for the page in front of the user.
     page_wanted_by: Option<String>,
@@ -185,7 +209,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
             data_dir: dir.display().to_string(),
             download_dir: settings.download_dir.display().to_string(),
             name: settings.name.clone(),
-            kind: if has_battery() { DeviceKind::Laptop } else { DeviceKind::Desktop },
+            kind: own_kind(),
             os: "Linux".into(),
             port: std::env::var("WUNOO_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(0),
             discovery: std::env::var_os("WUNOO_NO_DISCOVERY").is_none(),
@@ -200,7 +224,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         peers: node.peers(),
         node: node.clone(),
         settings,
-        selected: None,
+        chosen_phone: None,
         mpris: vec![],
         tabs: vec![],
         browser: None,
@@ -209,7 +233,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         chats: vec![],
         alerts: vec![],
         transfers: vec![],
-        call: None,
+        calls: vec![],
         paused_for_call: vec![],
         contacts: vec![],
         contact_query: 0,
@@ -219,6 +243,9 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         toast: None,
         toast_seq: 0,
         leaving: HashMap::new(),
+        sending: None,
+        passing: HashMap::new(),
+        passed: HashMap::new(),
         seek: None,
         page_wanted_by: None,
         clipboard: None,
@@ -247,6 +274,28 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
 fn has_battery() -> bool {
     std::fs::read_dir("/sys/class/power_supply")
         .is_ok_and(|d| d.flatten().any(|e| e.file_name().to_string_lossy().starts_with("BAT")))
+}
+
+fn own_kind() -> DeviceKind {
+    static KIND: std::sync::LazyLock<DeviceKind> = std::sync::LazyLock::new(|| {
+        // For development: how the others see this one.
+        match std::env::var("WUNOO_KIND").as_deref() {
+            Ok("phone") => DeviceKind::Phone,
+            Ok("tablet") => DeviceKind::Tablet,
+            _ if has_battery() => DeviceKind::Laptop,
+            _ => DeviceKind::Desktop,
+        }
+    });
+    *KIND
+}
+
+fn kind_name(k: DeviceKind) -> &'static str {
+    match k {
+        DeviceKind::Phone => "phone",
+        DeviceKind::Tablet => "tablet",
+        DeviceKind::Laptop => "laptop",
+        DeviceKind::Desktop => "desktop",
+    }
 }
 
 fn now_ms() -> u64 {
@@ -279,7 +328,7 @@ impl App {
             }
         });
         // With nothing paired, the window opens on a ready-to-scan code.
-        if self.peer().is_none() && !headless {
+        if self.paired().next().is_none() && !headless {
             let _ = self.act(Action::StartPairing).await;
         }
         self.render(true);
@@ -308,44 +357,92 @@ impl App {
 
     // Helpers
 
-    fn peer(&self) -> Option<&Peer> {
-        let connected = |p: &&Peer| p.status == PeerStatus::Connected;
-        let chosen = self.selected.as_ref().and_then(|id| self.peers.iter().find(|p| p.id == *id));
-        chosen
-            .filter(|p| p.status == PeerStatus::Connected)
-            .or_else(|| self.peers.iter().find(connected))
-            .or(chosen)
-            .or_else(|| self.peers.iter().find(|p| p.status == PeerStatus::Offline))
+    fn paired(&self) -> impl Iterator<Item = &Peer> {
+        paired(&self.peers)
     }
 
-    fn online_peer(&self) -> Result<String> {
-        match self.peer() {
-            Some(p) if p.status == PeerStatus::Connected => Ok(p.id.clone()),
-            Some(p) => bail!("{} is not reachable right now", p.name),
-            None => bail!("Pair a device first"),
-        }
+    fn online(&self) -> impl Iterator<Item = &Peer> {
+        self.peers.iter().filter(|p| is_online(p))
+    }
+
+    fn phone(&self) -> Option<&Peer> {
+        phone(&self.peers, self.chosen_phone.as_deref())
+    }
+
+    fn to_phone(&self, msg: Msg) -> Result<()> {
+        let id = self.phone().context("Pair a phone first")?.id.clone();
+        self.send(&id, msg)
     }
 
     fn peer_named(&self, name: Option<&str>) -> Result<String> {
-        match name {
-            None => self.peer().map(|p| p.id.clone()).context("Pair a device first"),
-            Some(n) => self
-                .peers
-                .iter()
-                .filter(|p| p.status != PeerStatus::Nearby)
-                .find(|p| p.name.eq_ignore_ascii_case(n) || p.id == n)
-                .map(|p| p.id.clone())
-                .with_context(|| format!("No paired device is called {n}")),
-        }
+        named(&self.peers, name)
     }
 
     fn name_of(&self, id: &str) -> String {
         self.peers.iter().find(|p| p.id == id).map(|p| p.name.clone()).unwrap_or("the other device".into())
     }
 
-    fn send(&self, msg: Msg) -> Result<()> {
-        let id = self.online_peer()?;
-        if self.node.send(id, msg) { Ok(()) } else { bail!("The device just disconnected") }
+    fn send(&self, id: &str, msg: Msg) -> Result<()> {
+        if self.node.send(id.into(), msg) { Ok(()) } else { bail!("{} is not reachable right now", self.name_of(id)) }
+    }
+
+    // What, then where
+
+    /// Sends if there is one place to send to, and asks if there are more.
+    fn offer(&mut self, parcel: Parcel, to: Option<String>) -> Result<()> {
+        if let Some(to) = to {
+            return self.deliver(parcel, to);
+        }
+        let ids: Vec<String> = targets(&self.peers, &parcel).iter().map(|p| p.id.clone()).collect();
+        match ids.as_slice() {
+            [] => match self.paired().next() {
+                Some(p) if self.paired().count() == 1 => bail!("{} is not reachable right now", p.name),
+                Some(_) => bail!("No other device is reachable right now"),
+                None => bail!("Pair a device first"),
+            },
+            [one] => self.deliver(parcel, one.clone()),
+            // Without a window there is nobody to ask.
+            _ if self.ui.is_none() => {
+                let to = self.peer_named(None)?;
+                self.deliver(parcel, to)
+            }
+            _ => {
+                self.sending = Some(parcel);
+                self.show();
+                Ok(())
+            }
+        }
+    }
+
+    fn deliver(&mut self, parcel: Parcel, to: String) -> Result<()> {
+        match parcel {
+            Parcel::Files { paths } => {
+                self.send_paths(to, paths)?;
+            }
+            Parcel::Page { url, title } => self.send_link(to, url, title),
+            Parcel::Media { from: None, player } => self.give(to, player),
+            Parcel::Media { from: Some(from), player } => {
+                if !self.online().any(|p| p.id == to) {
+                    bail!("{} is not reachable right now", self.name_of(&to));
+                }
+                self.send(&from, Msg::HandoffRequest { player })?;
+                self.passing.insert(from, (to, Instant::now()));
+            }
+        }
+        Ok(())
+    }
+
+    /// Hands what `from` gave us to the device it is meant for. The two need not know
+    /// each other.
+    fn pass_on(&mut self, from: String, to: String, item: Handoff) {
+        let (id, title) = (item.id.clone(), item.title.clone());
+        if self.node.send(to.clone(), Msg::Handoff { item }) {
+            self.passed.insert(id, (from, to, title));
+        } else {
+            let detail = format!("{} is not reachable right now", self.name_of(&to));
+            self.toast(detail.clone());
+            self.node.send(from, Msg::HandoffResult { id, ok: false, detail });
+        }
     }
 
     fn toast(&mut self, text: impl Into<String>) {
@@ -465,7 +562,7 @@ impl App {
             }
             Input::BrowserSilent => {
                 if let Some(peer) = self.page_wanted_by.take() {
-                    self.node.send(peer, Msg::Problem { text: "Nothing is open on the computer to continue".into() });
+                    self.node.send(peer, Msg::Problem { text: format!("Nothing is open on {} to continue", self.settings.name) });
                 }
             }
         }
@@ -476,13 +573,8 @@ impl App {
             Event::Peers { peers } => {
                 self.peers = peers;
                 if let Some(t) = &self.tray {
-                    let p = self.peer().filter(|p| p.status == PeerStatus::Connected);
-                    let (device, battery) = (p.map(|p| p.name.clone()), p.and_then(|p| p.battery));
-                    t.update(move |i| {
-                        i.device = device;
-                        i.battery = battery;
-                    })
-                    .await;
+                    let on = self.online().map(|p| (p.id.clone(), p.name.clone(), p.battery)).collect();
+                    t.update(move |i| i.devices = on).await;
                 }
                 self.tell_browser_devices();
             }
@@ -491,9 +583,8 @@ impl App {
             }
             Event::Disconnected { peer } => {
                 self.there.remove(&peer);
-                if self.call.as_ref().is_some_and(|c| c.0 == peer) {
-                    self.end_call();
-                }
+                self.passing.remove(&peer);
+                self.end_call(&peer);
                 self.remote = None;
             }
             Event::PairCode { peer, name, code } => {
@@ -519,7 +610,7 @@ impl App {
                 self.pairing.waiting = false;
                 if ok {
                     self.pairing = Pairing::default();
-                    self.selected = Some(peer);
+                    self.chosen_phone = Some(peer);
                     self.toast(format!("Paired with {name}"));
                 } else {
                     self.pairing.error = Some(reason);
@@ -545,6 +636,18 @@ impl App {
             Msg::MediaCommand { player, action } => self.control(&player, action),
             Msg::Handoff { item } => self.receive_handoff(peer, item),
             Msg::HandoffRequest { player } => self.give(peer, player),
+            Msg::HandoffResult { id, ok, detail } if self.passed.get(&id).is_some_and(|p| p.1 == peer) => {
+                let (from, _, title) = self.passed.remove(&id).unwrap();
+                let name = self.name_of(&peer);
+                self.toast(match (ok, detail.is_empty(), title.is_empty()) {
+                    (true, _, false) => format!("Continuing {title} on {name}"),
+                    (true, ..) => format!("Continuing on {name}"),
+                    (false, true, _) => format!("{name} could not open it"),
+                    (false, false, _) => detail.clone(),
+                });
+                // Lets the first device pause.
+                self.node.send(from, Msg::HandoffResult { id, ok, detail });
+            }
             Msg::HandoffResult { id, ok, detail } => {
                 let Some(player) = self.leaving.remove(&id) else { return };
                 if ok {
@@ -575,7 +678,10 @@ impl App {
                 }
             }
             Msg::Ring { on } => self.ring_here(peer, on),
-            Msg::Problem { text } => self.toast(text),
+            Msg::Problem { text } => {
+                self.passing.remove(&peer);
+                self.toast(text);
+            }
             m @ (Msg::PointerMove { .. }
             | Msg::PointerButton { .. }
             | Msg::Scroll { .. }
@@ -673,7 +779,7 @@ impl App {
                 let _ = tx.send(Input::BrowserSilent);
             });
         } else {
-            let text = "Nothing is playing on the computer".to_string();
+            let text = format!("Nothing is playing on {}", self.settings.name);
             self.toast("Nothing is playing here");
             self.node.send(peer, Msg::Problem { text });
         }
@@ -705,6 +811,11 @@ impl App {
     }
 
     fn receive_handoff(&mut self, peer: String, item: Handoff) {
+        if let Some((to, at)) = self.passing.remove(&peer)
+            && at.elapsed() < Duration::from_secs(20)
+        {
+            return self.pass_on(peer, to, item);
+        }
         let ok = handoff::is_safe_to_open(&item.url);
         let mut detail = String::new();
         if ok {
@@ -725,14 +836,14 @@ impl App {
                     });
                 }
                 if let Err(e) = open_link(&url) {
-                    detail = format!("The computer could not open the link: {e}");
+                    detail = format!("{} could not open the link: {e}", self.settings.name);
                 }
             }
             let what = if item.title.is_empty() { url } else { item.title.clone() };
             let name = self.name_of(&peer);
             self.toast(format!("Continuing {what} from {name}"));
         } else {
-            detail = "The computer refused to open that kind of link".into();
+            detail = format!("{} refused to open that kind of link", self.settings.name);
         }
         let ok = ok && detail.is_empty();
         self.node.send(peer, Msg::HandoffResult { id: item.id, ok, detail });
@@ -744,14 +855,17 @@ impl App {
                 self.tabs = players.into_iter().map(|p| p.into_local()).collect();
                 self.media_changed();
             }
-            FromBrowser::SendPage { url, title, to } => match self.peer_named(to.as_deref()) {
-                Ok(peer) => self.send_link(peer, url, title),
-                Err(e) => self.toast(format!("{e:#}")),
-            },
-            FromBrowser::ContinueTab { id } => match self.online_peer() {
-                Ok(peer) => self.give(peer, Some(format!("{ID_PREFIX}{id}"))),
-                Err(e) => self.toast(format!("{e:#}")),
-            },
+            FromBrowser::SendPage { url, title, to } => {
+                if let Err(e) = self.offer(Parcel::Page { url, title }, to) {
+                    self.toast(format!("{e:#}"));
+                }
+            }
+            FromBrowser::ContinueTab { id, to } => {
+                let player = Some(format!("{ID_PREFIX}{id}"));
+                if let Err(e) = self.offer(Parcel::Media { from: None, player }, to) {
+                    self.toast(format!("{e:#}"));
+                }
+            }
             FromBrowser::Active { url, title } => {
                 if let Some(peer) = self.page_wanted_by.take() {
                     self.send_link(peer, url, title);
@@ -789,8 +903,9 @@ impl App {
         let is_chat = !n.is_call && (reply.is_some() || !n.conversation.is_empty());
         if is_chat {
             let known = if n.chat_id.is_empty() { &n.title } else { &n.chat_id };
-            let id = format!("{}|{known}", n.app_id);
-            let i = match self.chats.iter().position(|c| c.chat.id == id && c.peer == peer) {
+            // Two phones may well have the same conversation.
+            let id = format!("{}|{}|{known}", peer.get(..8).unwrap_or(&peer), n.app_id);
+            let i = match self.chats.iter().position(|c| c.chat.id == id) {
                 Some(i) => i,
                 None => {
                     self.chats.push(ChatState {
@@ -892,7 +1007,7 @@ impl App {
                     );
                 } else {
                     // Replying needs a text field, which popups here do not have.
-                    let chat = self.chats.iter().find(|c| c.key == key).map(|c| c.chat.id.clone());
+                    let chat = self.chats.iter().find(|c| c.peer == peer && c.key == key).map(|c| c.chat.id.clone());
                     if let Some(ui) = &self.ui {
                         ui.open_chat(chat);
                     }
@@ -917,57 +1032,74 @@ impl App {
         }
         let msg = Msg::NotificationAct { key: c.key.clone(), action: c.reply_action.clone(), text: Some(text.clone()) };
         if !self.node.send(c.peer.clone(), msg) {
-            bail!("The phone is not reachable, so the reply was not sent");
+            let peer = c.peer.clone();
+            bail!("{} is not reachable, so the reply was not sent", self.name_of(&peer));
         }
         c.chat.lines.push(Line { sender: None, text, time_ms: now_ms() });
         c.chat.unread = false;
         Ok(())
     }
 
+    /// The one to act on: ringing first.
+    fn call(&self) -> Option<&(String, Call)> {
+        self.calls.iter().find(|c| c.1.ringing).or(self.calls.last())
+    }
+
     fn on_call(&mut self, peer: String, phase: CallPhase, number: String, name: String) {
         if phase == CallPhase::Idle {
-            self.end_call();
+            self.end_call(&peer);
             return;
         }
         let who = [name, number].into_iter().find(|s| !s.is_empty()).unwrap_or("Unknown number".into());
         let ringing = phase == CallPhase::Ringing;
-        if self.call.is_none() && self.settings.pause_on_call {
+        if self.calls.is_empty() && self.settings.pause_on_call {
             self.paused_for_call =
                 self.players().filter(|p| p.player.playing).map(|p| p.player.id.clone()).collect();
             for p in &self.paused_for_call {
                 self.control(p, MediaAction::Pause);
             }
         }
-        if ringing {
-            self.popup(Popup {
-                tag: "call".into(),
-                title: format!("{who} is calling"),
-                body: self.name_of(&peer),
-                actions: vec![
-                    ("default".into(), "Open".into()),
-                    ("answer".into(), "Answer".into()),
-                    ("decline".into(), "Decline".into()),
-                ],
-                urgent: true,
-                ..Default::default()
-            });
-        } else {
-            self.close_popup("call".into());
-        }
-        self.call = Some((peer, Call { ringing, who }));
+        let device = self.name_of(&peer);
+        self.calls.retain(|c| c.0 != peer);
+        self.calls.push((peer, Call { ringing, who, device }));
+        self.show_ringing();
     }
 
-    fn end_call(&mut self) {
-        self.call = None;
-        self.close_popup("call".into());
-        for p in std::mem::take(&mut self.paused_for_call) {
-            self.control(&p, MediaAction::Play);
+    fn end_call(&mut self, peer: &str) {
+        let before = self.calls.len();
+        self.calls.retain(|c| c.0 != peer);
+        if self.calls.len() == before {
+            return;
         }
+        self.show_ringing();
+        if self.calls.is_empty() {
+            for p in std::mem::take(&mut self.paused_for_call) {
+                self.control(&p, MediaAction::Play);
+            }
+        }
+    }
+
+    fn show_ringing(&self) {
+        let Some((_, c)) = self.calls.iter().find(|c| c.1.ringing) else {
+            return self.close_popup("call".into());
+        };
+        self.popup(Popup {
+            tag: "call".into(),
+            title: format!("{} is calling", c.who),
+            body: c.device.clone(),
+            actions: vec![
+                ("default".into(), "Open".into()),
+                ("answer".into(), "Answer".into()),
+                ("decline".into(), "Decline".into()),
+            ],
+            urgent: true,
+            ..Default::default()
+        });
     }
 
     fn call_msg(&self, m: Msg) -> Result<()> {
-        let (peer, _) = self.call.as_ref().context("There is no call")?;
-        if self.node.send(peer.clone(), m) { Ok(()) } else { bail!("The phone just disconnected") }
+        let (peer, _) = self.call().context("There is no call")?;
+        self.send(peer, m)
     }
 
     fn ring_here(&mut self, peer: String, on: bool) {
@@ -1037,32 +1169,37 @@ impl App {
         match a {
             Action::Show => self.show(),
             Action::Quit => {}
-            Action::SelectDevice { id } => self.selected = Some(id),
-            Action::SendPaths { paths } => {
-                let peer = self.peer_named(None)?;
-                self.send_paths(peer, paths)?;
-            }
-            Action::PickFiles | Action::PickFolder => {
-                self.peer_named(None)?;
-                let (tx, folder) = (self.tx.clone(), matches!(a, Action::PickFolder));
+            Action::UsePhone { id } => self.chosen_phone = Some(id),
+            Action::SendPaths { paths, to } => self.offer(Parcel::Files { paths }, to)?,
+            Action::PickFiles { ref to } | Action::PickFolder { ref to } => {
+                self.paired().next().context("Pair a device first")?;
+                let (tx, folder, to) = (self.tx.clone(), matches!(a, Action::PickFolder { .. }), to.clone());
+                let title = match &to {
+                    Some(id) => format!("Send to {}", self.name_of(id)),
+                    None => "Send with Wunoo".into(),
+                };
                 tokio::spawn(async move {
-                    let d = rfd::AsyncFileDialog::new().set_title("Send with Wunoo");
+                    let d = rfd::AsyncFileDialog::new().set_title(title);
                     let picked = if folder { d.pick_folders().await } else { d.pick_files().await };
                     if let Some(f) = picked {
                         let paths = f.iter().map(|f| f.path().to_path_buf()).collect();
-                        let _ = tx.send(Input::Ui(Action::SendPaths { paths }));
+                        let _ = tx.send(Input::Ui(Action::SendPaths { paths, to }));
                     }
                 });
             }
-            Action::ContinueThere { player } => {
-                let peer = self.online_peer()?;
-                self.give(peer, player);
+            Action::ContinueThere { player, to } => self.offer(Parcel::Media { from: None, player }, to)?,
+            Action::ContinueHere { from, player } => {
+                self.passing.remove(&from);
+                self.send(&from, Msg::HandoffRequest { player })?;
             }
-            Action::ContinueHere { player } => self.send(Msg::HandoffRequest { player })?,
-            Action::Media { there: false, player, action } => self.control(&player, action),
-            Action::Media { there: true, player, action } => {
-                self.send(Msg::MediaCommand { player, action })?
+            Action::Pass { from, player, to } => self.offer(Parcel::Media { from: Some(from), player }, to)?,
+            Action::Deliver { to } => {
+                let parcel = self.sending.take().context("There is nothing to send")?;
+                self.deliver(parcel, to)?;
             }
+            Action::KeepIt => self.sending = None,
+            Action::Media { on: None, player, action } => self.control(&player, action),
+            Action::Media { on: Some(id), player, action } => self.send(&id, Msg::MediaCommand { player, action })?,
             Action::Reply { chat, text } => self.reply(&chat, text)?,
             Action::OpenChatOnWeb { chat } => {
                 let url = self.chats.iter().find(|c| c.chat.id == chat).and_then(|c| c.chat.web.clone());
@@ -1076,29 +1213,28 @@ impl App {
                 }
             }
             Action::Act { key, action } => {
-                let (peer, _) = self.alerts.iter().find(|(_, n)| n.key == key).context("It is gone")?;
-                self.node.send(peer.clone(), Msg::NotificationAct { key, action, text: None });
+                let (peer, key) = key.split_once('|').context("It is gone")?;
+                self.send(peer, Msg::NotificationAct { key: key.into(), action, text: None })?;
             }
             Action::Dismiss { key } => {
-                if let Some(i) = self.alerts.iter().position(|(_, n)| n.key == key) {
-                    let (peer, _) = self.alerts.remove(i);
-                    self.close_popup(format!("n:{peer}|{key}"));
-                    self.node.send(peer, Msg::NotificationDismiss { key });
-                }
+                let (peer, key) = key.split_once('|').context("It is gone")?;
+                self.alerts.retain(|(p, n)| !(p == peer && n.key == key));
+                self.close_popup(format!("n:{peer}|{key}"));
+                self.node.send(peer.into(), Msg::NotificationDismiss { key: key.into() });
             }
             Action::Answer => self.call_msg(Msg::CallAnswer)?,
             Action::Hangup => self.call_msg(Msg::CallEnd)?,
             Action::Silence => self.call_msg(Msg::CallSilence)?,
             Action::Dial { number } => {
                 let number = clean_number(&number)?;
-                self.send(Msg::CallDial { number })?;
+                self.to_phone(Msg::CallDial { number })?;
             }
             Action::FindContacts { query } => {
                 self.contact_query += 1;
                 let id = self.contact_query;
                 self.contacts.clear();
                 if !query.trim().is_empty() {
-                    self.send(Msg::ContactsQuery { id, query: query.trim().into() })?;
+                    self.to_phone(Msg::ContactsQuery { id, query: query.trim().into() })?;
                 }
             }
             Action::Sms { number, text } => {
@@ -1106,7 +1242,7 @@ impl App {
                 if text.trim().is_empty() {
                     bail!("Write something first");
                 }
-                self.send(Msg::SendSms { number, text })?;
+                self.to_phone(Msg::SendSms { number, text })?;
             }
             Action::StartPairing => {
                 self.pairing =
@@ -1151,14 +1287,12 @@ impl App {
             Action::Unpair { id } => {
                 self.node.unpair(id.clone());
                 self.chats.retain(|c| c.peer != id);
+                self.calls.retain(|c| c.0 != id);
                 self.alerts.retain(|(p, _)| *p != id);
             }
             Action::Ring { peer } => {
-                let id = match peer {
-                    Some(p) => p,
-                    None => self.online_peer()?,
-                };
-                self.node.send(id, Msg::Ring { on: true });
+                let id = peer.map_or_else(|| self.peer_named(None), Ok)?;
+                self.send(&id, Msg::Ring { on: true })?;
             }
             Action::CancelTransfer { id } => self.node.cancel_transfer(id),
             Action::OpenTransfer { id } => {
@@ -1225,14 +1359,23 @@ impl App {
                     }
                     return Ok(Value::Null);
                 }
+                // Also what file managers run, so it asks like the window does.
+                Request::Send { paths, to: None } => Action::SendPaths { paths, to: None },
                 Request::Send { paths, to } => {
                     let peer = self.peer_named(to.as_deref())?;
                     return Ok(self.send_paths(peer, paths)?.into());
                 }
                 Request::Open { url, to } => {
-                    let peer = self.peer_named(to.as_deref())?;
                     if !handoff::is_safe_to_open(&url) {
                         bail!("Only web links can be opened on another device");
+                    }
+                    let Some(to) = to else {
+                        self.offer(Parcel::Page { url, title: String::new() }, None)?;
+                        return Ok(Value::Null);
+                    };
+                    let peer = self.peer_named(Some(&to))?;
+                    if !self.online().any(|p| p.id == peer) {
+                        bail!("{} is not reachable right now", self.name_of(&peer));
                     }
                     self.send_link(peer, url, String::new());
                     return Ok(Value::Null);
@@ -1242,7 +1385,7 @@ impl App {
                     // Answered when the phone does; see `on_message`.
                     return Err(anyhow!("later"));
                 }
-                Request::Media { action, there } => {
+                Request::Media { action, on } => {
                     let action = match action.as_str() {
                         "play-pause" => MediaAction::PlayPause,
                         "next" => MediaAction::Next,
@@ -1251,27 +1394,41 @@ impl App {
                             position_ms: s.parse::<u64>().context("Use play-pause, next, previous or a number of seconds")? * 1000,
                         },
                     };
-                    let player = if there {
-                        let id = self.online_peer()?;
-                        self.there.get(&id).and_then(|v| v.first()).map(|p| p.player.id.clone())
-                    } else {
-                        self.find_player(None).map(|p| p.player.id.clone())
+                    let on = on.map(|n| self.peer_named(Some(&n))).transpose()?;
+                    let player = match &on {
+                        Some(id) => self.there.get(id).and_then(|v| best(v)).map(|p| p.player.id.clone()),
+                        None => self.find_player(None).map(|p| p.player.id.clone()),
                     };
-                    Action::Media { there, player: player.context("Nothing is playing")?, action }
+                    Action::Media { on, player: player.context("Nothing is playing")?, action }
                 }
-                Request::Copy { text } => {
-                    self.send(Msg::Clipboard { text })?;
+                Request::Copy { text, to: Some(to) } => {
+                    self.send(&self.peer_named(Some(&to))?, Msg::Clipboard { text })?;
                     return Ok(Value::Null);
                 }
-                Request::Ring { off: true } => {
-                    self.send(Msg::Ring { on: false })?;
+                Request::Copy { text, to: None } => {
+                    self.online().next().context("No device is reachable right now")?;
+                    self.node.broadcast(Msg::Clipboard { text });
+                    return Ok(Value::Null);
+                }
+                Request::Ring { off: true, device } => {
+                    self.send(&self.peer_named(device.as_deref())?, Msg::Ring { on: false })?;
                     return Ok(Value::Null);
                 }
                 Request::Unpair { device } => Action::Unpair { id: self.peer_named(Some(&device))? },
-                Request::Ring { off: false } => Action::Ring { peer: None },
+                Request::Ring { off: false, device } => Action::Ring { peer: Some(self.peer_named(device.as_deref())?) },
                 Request::Show => Action::Show,
-                Request::Continue { player } => Action::ContinueThere { player },
-                Request::Take { player } => Action::ContinueHere { player },
+                Request::Continue { player, to } => {
+                    let to = to.map(|t| self.peer_named(Some(&t))).transpose()?;
+                    Action::ContinueThere { player, to }
+                }
+                Request::Take { player, from, to: None } => {
+                    Action::ContinueHere { from: self.peer_named(from.as_deref())?, player }
+                }
+                Request::Take { player, from, to: Some(to) } => Action::Pass {
+                    from: self.peer_named(from.as_deref())?,
+                    player,
+                    to: Some(self.peer_named(Some(&to))?),
+                },
                 Request::Confirm { yes } => Action::ConfirmCode { yes },
                 Request::Reply { chat, text } => Action::Reply { chat, text },
                 Request::Sms { number, text } => Action::Sms { number, text },
@@ -1298,20 +1455,6 @@ impl App {
     // View
 
     fn view(&self) -> View {
-        let device = |p: &Peer| Device {
-            id: p.id.clone(),
-            name: p.name.clone(),
-            kind: match p.kind {
-                DeviceKind::Phone => "phone",
-                DeviceKind::Tablet => "tablet",
-                DeviceKind::Laptop => "laptop",
-                DeviceKind::Desktop => "desktop",
-            }
-            .into(),
-            online: p.status == PeerStatus::Connected,
-            battery: p.battery,
-            charging: p.charging,
-        };
         let media = |p: &LocalPlayer, art: Option<Arc<Vec<u8>>>| {
             let q = p.now();
             Media {
@@ -1328,31 +1471,68 @@ impl App {
                 art,
             }
         };
-        let selected = self.peer();
+        let device = |p: &Peer| Device {
+            id: p.id.clone(),
+            name: p.name.clone(),
+            kind: kind_name(p.kind).into(),
+            online: p.status == PeerStatus::Connected,
+            battery: p.battery,
+            charging: p.charging,
+            media: self
+                .there
+                .get(&p.id)
+                .and_then(|v| best(v))
+                .map(|m| media(m, m.player.art.clone().map(Arc::new))),
+        };
         let mut here: Vec<Media> = self
             .players()
             .map(|p| media(p, p.art_url.as_ref().and_then(|u| self.art.get(u)).cloned().flatten()))
             .collect();
         here.sort_by_key(|m| !m.playing);
-        let mut there: Vec<Media> = selected
-            .and_then(|p| self.there.get(&p.id))
-            .into_iter()
-            .flatten()
-            .map(|p| media(p, p.player.art.clone().map(Arc::new)))
-            .collect();
-        there.sort_by_key(|m| !m.playing);
+        let mut devices: Vec<Device> = self.paired().map(device).collect();
+        devices.sort_by_key(|d| (!d.online, d.name.to_lowercase()));
+        // Saying where something comes from is noise while there is only one place.
+        let several = phones(&self.peers).count() > 1;
+        let source = |peer: &str| if several { self.name_of(peer) } else { String::new() };
         View {
-            device: selected.map(device),
-            devices: self.peers.iter().filter(|p| p.status != PeerStatus::Nearby).map(device).collect(),
+            devices,
             nearby: self.peers.iter().filter(|p| p.status == PeerStatus::Nearby).map(device).collect(),
+            phone: self.phone().map(|p| p.id.clone()),
             here,
-            there,
-            chats: self.chats.iter().map(|c| c.chat.clone()).collect(),
+            sending: self.sending.as_ref().map(|p| Sending {
+                title: match p {
+                    Parcel::Files { paths } => match paths.as_slice() {
+                        [one] => format!("Send {} to", one.file_name().unwrap_or_default().to_string_lossy()),
+                        many => format!("Send {} files to", many.len()),
+                    },
+                    Parcel::Page { title, .. } if !title.is_empty() => format!("Open {title} on"),
+                    Parcel::Page { .. } => "Open the page on".into(),
+                    Parcel::Media { from, player } => {
+                        let p = match from {
+                            None => self.find_player(player.as_deref()),
+                            Some(f) => self.there.get(f).and_then(|v| {
+                                v.iter().find(|p| Some(&p.player.id) == player.as_ref()).or(best(v))
+                            }),
+                        };
+                        match p {
+                            Some(p) if !p.player.title.is_empty() => format!("Continue {} on", p.player.title),
+                            _ => "Continue on".into(),
+                        }
+                    }
+                },
+                to: targets(&self.peers, p).iter().map(|t| t.id.clone()).collect(),
+            }),
+            chats: self
+                .chats
+                .iter()
+                .map(|c| Chat { device: source(&c.peer), ..c.chat.clone() })
+                .collect(),
             alerts: self
                 .alerts
                 .iter()
-                .map(|(_, n)| Alert {
-                    key: n.key.clone(),
+                .map(|(peer, n)| Alert {
+                    key: format!("{peer}|{}", n.key),
+                    device: source(peer),
                     app: n.app.clone(),
                     title: n.title.clone(),
                     text: n.text.clone(),
@@ -1362,12 +1542,13 @@ impl App {
                 })
                 .collect(),
             transfers: self.transfers.iter().map(|(t, _)| self.transfer_view(t)).collect(),
-            call: self.call.as_ref().map(|c| c.1.clone()),
+            call: self.call().map(|c| c.1.clone()),
             contacts: self.contacts.clone(),
             pairing: self.pairing.clone(),
             toast: self.toast.as_ref().map(|t| t.1.clone()),
             settings: SettingsView {
                 name: self.settings.name.clone(),
+                kind: kind_name(own_kind()).into(),
                 download_dir: self.settings.download_dir.display().to_string(),
                 sync_clipboard: self.settings.sync_clipboard,
                 show_notifications: self.settings.show_notifications,
@@ -1422,6 +1603,64 @@ impl App {
             self.last_view = v;
         }
     }
+}
+
+fn is_online(p: &Peer) -> bool {
+    p.status == PeerStatus::Connected
+}
+
+fn paired(peers: &[Peer]) -> impl Iterator<Item = &Peer> {
+    peers.iter().filter(|p| p.status != PeerStatus::Nearby)
+}
+
+/// Those that can make calls. An unfolded phone calls itself a tablet.
+fn phones(peers: &[Peer]) -> impl Iterator<Item = &Peer> {
+    let of = move |k| paired(peers).filter(move |p| p.kind == k);
+    of(DeviceKind::Phone).chain(of(DeviceKind::Tablet))
+}
+
+/// The one chosen for calls, unless it is away and another is not.
+fn phone<'a>(peers: &'a [Peer], chosen: Option<&str>) -> Option<&'a Peer> {
+    let chosen = phones(peers).find(|p| chosen == Some(p.id.as_str()));
+    let here = chosen.filter(|p| is_online(p)).or_else(|| phones(peers).find(|p| is_online(p)));
+    here.or(chosen).or_else(|| phones(peers).next())
+}
+
+/// For the command line, where nobody can be asked.
+fn named(peers: &[Peer], name: Option<&str>) -> Result<String> {
+    let Some(n) = name else {
+        let all: Vec<_> = paired(peers).collect();
+        let online: Vec<_> = all.iter().copied().filter(|p| is_online(p)).collect();
+        return match (all.as_slice(), online.as_slice()) {
+            ([], _) => bail!("Pair a device first"),
+            ([p], _) | (_, [p]) => Ok(p.id.clone()),
+            (some, _) => {
+                let names: Vec<_> = some.iter().map(|p| p.name.as_str()).collect();
+                bail!("Say which device: {}", names.join(", "))
+            }
+        };
+    };
+    paired(peers)
+        .find(|p| p.name.eq_ignore_ascii_case(n) || p.id == n)
+        .map(|p| p.id.clone())
+        .with_context(|| format!("No paired device is called {n}"))
+}
+
+/// Where a parcel could go, reachable devices first.
+fn targets<'a>(peers: &'a [Peer], p: &Parcel) -> Vec<&'a Peer> {
+    let from = if let Parcel::Media { from, .. } = p { from.as_deref() } else { None };
+    // Files wait for a device that is away; the rest is about now.
+    let waits = matches!(p, Parcel::Files { .. });
+    let mut v: Vec<_> = paired(peers)
+        .filter(|t| Some(t.id.as_str()) != from && (waits || is_online(t)))
+        .collect();
+    v.sort_by_key(|t| !is_online(t));
+    v
+}
+
+/// What a device is about: what plays, or else what was there first.
+fn best(v: &[LocalPlayer]) -> Option<&LocalPlayer> {
+    v.iter().find(|p| p.player.playing).or(v.first())
 }
 
 /// Covers are shown at a few hundred pixels at most; sending more wastes the link.
@@ -1495,6 +1734,51 @@ fn chat_on_web(app_id: &str, chat_id: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn peer(name: &str, kind: DeviceKind, status: PeerStatus) -> Peer {
+        Peer { id: format!("id-{name}"), name: name.into(), kind, os: String::new(), status, battery: None, charging: false }
+    }
+
+    fn home() -> Vec<Peer> {
+        vec![
+            peer("Stranger", DeviceKind::Phone, PeerStatus::Nearby),
+            peer("Old phone", DeviceKind::Phone, PeerStatus::Offline),
+            peer("Phone", DeviceKind::Phone, PeerStatus::Connected),
+            peer("Laptop", DeviceKind::Laptop, PeerStatus::Connected),
+        ]
+    }
+
+    #[test]
+    fn only_files_wait_for_a_device_that_is_away() {
+        let names = |p: Parcel| targets(&home(), &p).iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(Parcel::Files { paths: vec![] }), ["Phone", "Laptop", "Old phone"]);
+        assert_eq!(names(Parcel::Media { from: None, player: None }), ["Phone", "Laptop"]);
+        // Nothing goes back to where it already plays, nor to a device that is not paired.
+        assert_eq!(names(Parcel::Media { from: Some("id-Phone".into()), player: None }), ["Laptop"]);
+    }
+
+    #[test]
+    fn a_command_names_its_device_unless_there_is_only_one() {
+        let all = home();
+        assert_eq!(named(&all, Some("laptop")).unwrap(), "id-Laptop");
+        assert!(named(&all, Some("Stranger")).is_err());
+        assert_eq!(named(&all, None).unwrap_err().to_string(), "Say which device: Old phone, Phone, Laptop");
+        // The only one in reach, or the only one there is, needs no name.
+        assert_eq!(named(&all[..3], None).unwrap(), "id-Phone");
+        assert_eq!(named(&all[..2], None).unwrap(), "id-Old phone");
+        assert!(named(&all[..1], None).is_err());
+    }
+
+    #[test]
+    fn calls_use_the_chosen_phone_while_it_is_there() {
+        let mut all = home();
+        let used = |all: &[Peer], c: Option<&str>| phone(all, c).map(|p| p.name.clone());
+        assert_eq!(used(&all, Some("id-Old phone")).as_deref(), Some("Phone"));
+        assert_eq!(used(&all, Some("id-Laptop")).as_deref(), Some("Phone"));
+        all[1].status = PeerStatus::Connected;
+        assert_eq!(used(&all, Some("id-Old phone")).as_deref(), Some("Old phone"));
+        assert_eq!(used(&all[3..], None), None);
+    }
 
     #[test]
     fn numbers_are_cleaned_before_dialling() {

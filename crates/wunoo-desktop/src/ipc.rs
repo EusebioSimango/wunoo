@@ -24,8 +24,8 @@ pub enum Request {
     Status,
     Send { paths: Vec<PathBuf>, to: Option<String> },
     Open { url: String, to: Option<String> },
-    Continue { player: Option<String> },
-    Take { player: Option<String> },
+    Continue { player: Option<String>, to: Option<String> },
+    Take { player: Option<String>, from: Option<String>, to: Option<String> },
     Pair { target: Option<String> },
     Confirm { yes: bool },
     Unpair { device: String },
@@ -35,9 +35,9 @@ pub enum Request {
     Answer,
     Hangup,
     Contacts { query: String },
-    Media { action: String, there: bool },
-    Copy { text: String },
-    Ring { off: bool },
+    Media { action: String, on: Option<String> },
+    Copy { text: String, to: Option<String> },
+    Ring { device: Option<String>, off: bool },
     Quit,
 }
 

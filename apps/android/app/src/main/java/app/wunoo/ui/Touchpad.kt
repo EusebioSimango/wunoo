@@ -3,6 +3,7 @@ package app.wunoo.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -37,6 +39,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import app.wunoo.Wunoo
 import app.wunoo.WunooState
+import app.wunoo.isOnline
 import kotlin.math.hypot
 import uniffi.wunoo.MouseButton
 import uniffi.wunoo.Msg
@@ -48,28 +51,43 @@ fun TouchpadScreen(s: WunooState, modifier: Modifier = Modifier) {
     val p = palette
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current.density
-    val name = s.peer?.name ?: return
+    val pc = s.computer
+    if (pc == null) {
+        Column(modifier.fillMaxSize().padding(32.dp), Arrangement.Center) {
+            Txt("No computer yet", style = Type.title)
+            Txt("Pair one to use this phone as its touchpad and keyboard.", color = p.muted)
+        }
+        return
+    }
+    val name = pc.name
+    val online = pc.isOnline
 
     fun click(b: MouseButton) {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        Wunoo.send(Msg.PointerButton(b, true))
-        Wunoo.send(Msg.PointerButton(b, false))
+        Wunoo.toComputer(Msg.PointerButton(b, true))
+        Wunoo.toComputer(Msg.PointerButton(b, false))
     }
 
     Column(modifier.fillMaxSize().padding(horizontal = 12.dp), Arrangement.spacedBy(8.dp)) {
+        if (s.computers.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+            for (c in s.computers) {
+                val on = c.id == pc.id
+                Pill(c.name, fill = if (on) p.there else p.surface, ink = if (on) p.onThere else p.ink, enabled = c.isOnline) { Wunoo.select(c.id) }
+            }
+        }
         Box(
             Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(p.there)
-                .pointerInput(s.online) { if (s.online) gestures(density, haptic::performHapticFeedback, ::click) },
+                .pointerInput(online) { if (online) gestures(density, haptic::performHapticFeedback, ::click) },
         ) {
             Column(Modifier.align(Alignment.BottomStart).padding(20.dp)) {
-                Txt(if (s.online) "Move the pointer on $name" else "$name is out of reach", style = Type.title, color = p.onThere)
+                Txt(if (online) "Move the pointer on $name" else "$name is out of reach", style = Type.title, color = p.onThere)
                 Txt("Tap to click, two fingers to right-click or scroll. Hold, then move, to drag.", color = p.onThere)
             }
         }
         Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), Arrangement.spacedBy(8.dp)) {
-            Keyboard(Modifier.weight(1f), s.online)
-            Pill("Esc", enabled = s.online) { Wunoo.send(Msg.KeyPress(SpecialKey.ESCAPE)) }
-            Pill("Tab", enabled = s.online) { Wunoo.send(Msg.KeyPress(SpecialKey.TAB)) }
+            Keyboard(Modifier.weight(1f), online)
+            Pill("Esc", enabled = online) { Wunoo.toComputer(Msg.KeyPress(SpecialKey.ESCAPE)) }
+            Pill("Tab", enabled = online) { Wunoo.toComputer(Msg.KeyPress(SpecialKey.TAB)) }
         }
     }
 }
@@ -94,7 +112,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
         val time = e.changes.first().uptimeMillis - start
         if (down.isEmpty() || e.changes.all { it.changedToUp() }) {
             when {
-                dragging -> Wunoo.send(Msg.PointerButton(MouseButton.LEFT, false))
+                dragging -> Wunoo.toComputer(Msg.PointerButton(MouseButton.LEFT, false))
                 time < TAP_MS && travel < 12 * density ->
                     click(if (fingers >= 2) MouseButton.RIGHT else MouseButton.LEFT)
             }
@@ -105,16 +123,16 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
         if (!dragging && fingers == 1 && travel < 6 * density && time > HOLD_MS) {
             dragging = true
             buzz(HapticFeedbackType.LongPress)
-            Wunoo.send(Msg.PointerButton(MouseButton.LEFT, true))
+            Wunoo.toComputer(Msg.PointerButton(MouseButton.LEFT, true))
         }
         travel += hypot(sum.x, sum.y) * density
         if (fingers >= 2) {
-            Wunoo.send(Msg.Scroll(sum.x * 1.6f, sum.y * 1.6f))
+            Wunoo.toComputer(Msg.Scroll(sum.x * 1.6f, sum.y * 1.6f))
         } else {
             // Slow movements are precise, fast ones cross the screen.
             val speed = hypot(sum.x, sum.y)
             val gain = (1.1f + speed * .12f).coerceAtMost(3.2f)
-            Wunoo.send(Msg.PointerMove(sum.x * gain, sum.y * gain))
+            Wunoo.toComputer(Msg.PointerMove(sum.x * gain, sum.y * gain))
         }
         e.changes.forEach { it.consume() }
     }
@@ -135,9 +153,9 @@ private fun Keyboard(modifier: Modifier, enabled: Boolean) {
         onValueChange = { new ->
             val old = value.text
             val same = old.commonPrefixWith(new.text).length
-            repeat(old.length - same) { Wunoo.send(Msg.KeyPress(SpecialKey.BACKSPACE)) }
+            repeat(old.length - same) { Wunoo.toComputer(Msg.KeyPress(SpecialKey.BACKSPACE)) }
             val added = new.text.substring(same).replace(guard, "")
-            if (added.isNotEmpty()) Wunoo.send(Msg.TypeText(added))
+            if (added.isNotEmpty()) Wunoo.toComputer(Msg.TypeText(added))
             value = if (new.text.isEmpty() || new.text.length > 200) empty else new
         },
         enabled = enabled,
@@ -150,7 +168,7 @@ private fun Keyboard(modifier: Modifier, enabled: Boolean) {
             autoCorrectEnabled = false, keyboardType = KeyboardType.Text, imeAction = ImeAction.Send,
         ),
         keyboardActions = KeyboardActions(onSend = {
-            Wunoo.send(Msg.KeyPress(SpecialKey.ENTER))
+            Wunoo.toComputer(Msg.KeyPress(SpecialKey.ENTER))
             value = empty
         }),
         decorationBox = { field ->

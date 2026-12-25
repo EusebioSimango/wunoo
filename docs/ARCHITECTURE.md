@@ -33,6 +33,10 @@ worth sharing, is shared.
    (Spotify), it seeks once the right title shows up in the media session.
 3. The receiver confirms, and only then does the source pause.
 
+To move something between two *other* devices, the one in your hand asks the first for the
+handoff, hands it to the second, and passes the confirmation back. So the two never need to
+be paired with each other, and need nothing new in the protocol.
+
 The search sends the title of what is playing to YouTube, only when you press Continue and
 only if the app gave no link. Nothing else leaves the local network.
 

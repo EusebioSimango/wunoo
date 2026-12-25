@@ -15,24 +15,35 @@ api.runtime.sendMessage({ type: "popup" }).then((s) => {
     return;
   }
   if (!s.devices.length) {
-    app.append(el("p", "", "Pair your phone in the Wunoo window first."));
+    app.append(el("p", "", "Pair a device in the Wunoo window first."));
     return;
   }
-  const d = s.devices.find((d) => d.online) ?? s.devices[0];
+  const online = s.devices.filter((d) => d.online);
+  const page = /^https?:/.test(s.tab.url ?? "");
   const here = el("div", "here");
   here.append(el("div", "title", s.player?.title || s.tab.title || "This page"));
   here.append(el("div", "sub", s.player ? `${s.player.site}, at ${clock(s.player.position)}` : ""));
   const there = el("div", "there");
   const button = (label, cls, msg) => {
     const b = el("button", cls, label);
-    b.disabled = !d.online;
+    b.disabled = !online.length;
     b.onclick = () => api.runtime.sendMessage(msg).then(() => close());
     there.append(b);
   };
-  if (s.player) button(`Continue on ${d.name}`, "", { type: "continue", id: s.player.id });
-  if (/^https?:/.test(s.tab.url ?? "")) {
-    button(`Send page to ${d.name}`, s.player ? "quiet" : "", { type: "send_page", url: s.tab.url, title: s.tab.title, to: d.id });
+  const go = (d) => s.player
+    ? { type: "continue", id: s.player.id, to: d.id }
+    : { type: "send_page", url: s.tab.url, title: s.tab.title, to: d.id };
+  if (online.length > 1) {
+    // What was asked in one line, then one button per device.
+    if (s.player || page) {
+      there.append(el("div", "", s.player ? "Continue on" : "Send page to"));
+      for (const d of online) button(d.name, "", go(d));
+    }
+  } else {
+    const d = online[0] ?? s.devices[0];
+    if (s.player) button(`Continue on ${d.name}`, "", go(d));
+    if (page) button(`Send page to ${d.name}`, s.player ? "quiet" : "", { type: "send_page", url: s.tab.url, title: s.tab.title, to: d.id });
+    if (!online.length) there.append(el("div", "", s.devices.length > 1 ? "Your devices are out of reach" : `${d.name} is out of reach`));
   }
-  if (!d.online) there.append(el("div", "", `${d.name} is out of reach`));
   app.append(here, there);
 });

@@ -11,7 +11,7 @@ use std::{
 
 use anyhow::Result;
 use slint::{
-    ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode,
+    ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode,
     VecModel, Weak,
     winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent},
 };
@@ -36,6 +36,9 @@ struct Screen {
     at: Option<Instant>,
     images: HashMap<u64, Image>,
     open_chat: String,
+    /// Kept across updates, so that a ticking clock does not rebuild what is under
+    /// the pointer.
+    devices: Rc<VecModel<Device>>,
 }
 
 thread_local! {
@@ -144,6 +147,7 @@ fn snapshots(win: &MainWindow, dir: PathBuf) {
                 "dark" => w.global::<Theme>().set_dark(true),
                 "light" => w.global::<Theme>().set_dark(false),
                 "drag" => api.set_dragging(true),
+                "nodrag" => api.set_dragging(false),
                 "first-chat" => {
                     let id = SCREEN.with_borrow(|s| s.view.chats.first().map(|c| c.id.clone()));
                     if let Some(id) = id {
@@ -187,10 +191,16 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
         let letter = s.chars().find(|c| c.is_alphabetic());
         letter.map_or("#".into(), |c| c.to_uppercase().collect::<String>()).into()
     });
-    on!(on_continue_there, || Action::ContinueThere { player: shown(false) });
-    on!(on_continue_here, || Action::ContinueHere { player: shown(true) });
-    on!(on_media, |there, id, what| Action::Media {
-        there,
+    on!(on_continue_there, || Action::ContinueThere {
+        player: SCREEN.with_borrow(|s| s.view.here.first().map(|m| m.id.clone())),
+        to: None,
+    });
+    on!(on_continue_here, |from, id| Action::ContinueHere { from: from.into(), player: Some(id.into()) });
+    on!(on_pass, |from, id| Action::Pass { from: from.into(), player: Some(id.into()), to: None });
+    on!(on_deliver, |to| Action::Deliver { to: to.into() });
+    on!(on_keep_it, || Action::KeepIt);
+    on!(on_media, |on, id, what| Action::Media {
+        on: given(on),
         player: id.into(),
         action: match what.as_str() {
             "next" => MediaAction::Next,
@@ -198,13 +208,17 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
             _ => MediaAction::PlayPause,
         },
     });
-    on!(on_seek, |there, id, f| {
+    on!(on_seek, |on, id, f| {
+        let on = given(on);
         let d = SCREEN.with_borrow(|s| {
-            let list = if there { &s.view.there } else { &s.view.here };
-            list.first().and_then(|m| m.duration_ms).unwrap_or(0)
+            let m = match &on {
+                Some(d) => s.view.devices.iter().find(|x| x.id == *d).and_then(|d| d.media.as_ref()),
+                None => s.view.here.first(),
+            };
+            m.and_then(|m| m.duration_ms).unwrap_or(0)
         });
         let position_ms = (d as f32 * f.clamp(0.0, 1.0)) as u64;
-        Action::Media { there, player: id.into(), action: MediaAction::Seek { position_ms } }
+        Action::Media { on, player: id.into(), action: MediaAction::Seek { position_ms } }
     });
     on!(on_reply, |id, text| Action::Reply { chat: id.into(), text: text.into() });
     on!(on_open_chat_on_web, |id| Action::OpenChatOnWeb { chat: id.into() });
@@ -216,8 +230,8 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_dial, |n| Action::Dial { number: n.into() });
     on!(on_find_contacts, |q| Action::FindContacts { query: q.into() });
     on!(on_sms, |n, t| Action::Sms { number: n.into(), text: t.into() });
-    on!(on_pick_files, || Action::PickFiles);
-    on!(on_pick_folder, || Action::PickFolder);
+    on!(on_pick_files, |to| Action::PickFiles { to: given(to) });
+    on!(on_pick_folder, || Action::PickFolder { to: None });
     on!(on_cancel_transfer, |id| Action::CancelTransfer { id: id.into() });
     on!(on_open_transfer, |id| Action::OpenTransfer { id: id.into() });
     on!(on_clear_transfers, || Action::ClearTransfers);
@@ -227,7 +241,7 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_pair_text, |t| Action::PairText { text: t.into() });
     on!(on_copy_link, || Action::CopyLink);
     on!(on_confirm_code, |yes| Action::ConfirmCode { yes });
-    on!(on_select_device, |id| Action::SelectDevice { id: id.into() });
+    on!(on_use_phone, |id| Action::UsePhone { id: id.into() });
     on!(on_unpair, |id| Action::Unpair { id: id.into() });
     on!(on_ring, |id| Action::Ring { peer: Some(id.into()) });
     on!(on_set_name, |n| Action::SetName { name: n.into() });
@@ -248,8 +262,9 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     });
 }
 
-fn shown(there: bool) -> Option<String> {
-    SCREEN.with_borrow(|s| if there { &s.view.there } else { &s.view.here }.first().map(|m| m.id.clone()))
+/// The window has no "none", only the empty string.
+fn given(s: SharedString) -> Option<String> {
+    (!s.is_empty()).then(|| s.into())
 }
 
 /// Files dragged from a file manager. They come one event each, so they are
@@ -270,7 +285,7 @@ fn accept_drops(win: &MainWindow, tx: UnboundedSender<Input>) {
                 let (dropped, tx) = (dropped.clone(), tx.clone());
                 flush.start(TimerMode::SingleShot, Duration::from_millis(80), move || {
                     let paths = std::mem::take(&mut *dropped.borrow_mut());
-                    let _ = tx.send(Input::Ui(Action::SendPaths { paths }));
+                    let _ = tx.send(Input::Ui(Action::SendPaths { paths, to: None }));
                 });
             }
             _ => {}
@@ -361,8 +376,44 @@ impl Screen {
         if let Some(m) = self.view.here.first().filter(|m| m.playing).cloned() {
             api.set_here(self.media(&m));
         }
-        if let Some(m) = self.view.there.first().filter(|m| m.playing).cloned() {
-            api.set_there(self.media(&m));
+        if self.view.devices.iter().any(|d| d.media.as_ref().is_some_and(|m| m.playing)) {
+            self.apply_devices(&api);
+        }
+    }
+
+    fn device(&mut self, d: &view::Device) -> Device {
+        let status = match d.battery {
+            _ if !d.online => "Out of reach".into(),
+            Some(b) if d.charging => format!("{b}% charging"),
+            Some(b) => format!("{b}%"),
+            None => String::new(),
+        };
+        Device {
+            id: (&d.id).into(),
+            name: (&d.name).into(),
+            kind: (&d.kind).into(),
+            online: d.online,
+            status: status.into(),
+            has_media: d.media.is_some(),
+            media: d.media.as_ref().map(|m| self.media(m)).unwrap_or_default(),
+        }
+    }
+
+    fn apply_devices(&mut self, api: &Api) {
+        let list = self.view.devices.clone();
+        let rows: Vec<Device> = list.iter().map(|d| self.device(d)).collect();
+        api.set_device(rows.first().cloned().unwrap_or_default());
+        let same = self.devices.row_count() == rows.len()
+            && self.devices.iter().zip(&rows).all(|(a, b)| a.id == b.id);
+        if !same {
+            self.devices.set_vec(rows);
+            api.set_devices(self.devices.clone().into());
+            return;
+        }
+        for (i, r) in rows.into_iter().enumerate() {
+            if self.devices.row_data(i).as_ref() != Some(&r) {
+                self.devices.set_row_data(i, r);
+            }
         }
     }
 
@@ -372,6 +423,7 @@ impl Screen {
         ChatRow {
             id: (&c.id).into(),
             app: (&c.app).into(),
+            device: (&c.device).into(),
             title: (&c.title).into(),
             preview: last
                 .map(|l| if l.sender.is_none() { format!("You: {}", l.text) } else { l.text.clone() })
@@ -408,23 +460,38 @@ impl Screen {
     fn apply(&mut self, w: &MainWindow, old: &View) {
         let api = w.global::<Api>();
         let v = self.view.clone();
-        let first = !api.get_has_device() && v.device.is_some();
+        let first = !api.get_has_device() && !v.devices.is_empty();
 
-        let device = |d: &view::Device| Device {
-            id: (&d.id).into(),
-            name: (&d.name).into(),
-            kind: (&d.kind).into(),
-            online: d.online,
-            battery: d.battery.map_or(-1, i32::from),
-            charging: d.charging,
-        };
-        api.set_has_device(v.device.is_some());
-        api.set_device(v.device.as_ref().map(device).unwrap_or_default());
+        api.set_has_device(!v.devices.is_empty());
+        api.set_several(v.devices.len() > 1);
+        api.set_online(v.devices.iter().filter(|d| d.online).count() as i32);
         if v.devices != old.devices {
-            api.set_devices(model(v.devices.iter().map(device).collect()));
+            self.apply_devices(&api);
         }
         if v.nearby != old.nearby {
-            api.set_nearby(model(v.nearby.iter().map(device).collect()));
+            let rows = v.nearby.iter().map(|d| self.device(d)).collect();
+            api.set_nearby(model(rows));
+        }
+        if v.devices != old.devices || v.phone != old.phone {
+            let mut phones = vec![];
+            for d in v.devices.iter().filter(|d| matches!(d.kind.as_str(), "phone" | "tablet")) {
+                let row = self.device(d);
+                if v.phone.as_ref() == Some(&d.id) {
+                    api.set_phone(row.clone());
+                }
+                phones.push(row);
+            }
+            api.set_has_phone(v.phone.is_some());
+            api.set_phones(model(phones));
+        }
+        if v.sending != old.sending || (v.sending.is_some() && v.devices != old.devices) {
+            if let Some(s) = &v.sending {
+                let to = s.to.iter().filter_map(|id| v.devices.iter().find(|d| d.id == *id));
+                let rows = to.map(|d| self.device(d)).collect();
+                api.set_targets(model(rows));
+                api.set_sending_title((&s.title).into());
+            }
+            api.set_sending(v.sending.is_some());
         }
         if first {
             api.set_page(Page::Now);
@@ -433,10 +500,6 @@ impl Screen {
         api.set_has_here(!v.here.is_empty());
         if let Some(m) = v.here.first() {
             api.set_here(self.media(m));
-        }
-        api.set_has_there(!v.there.is_empty());
-        if let Some(m) = v.there.first() {
-            api.set_there(self.media(m));
         }
 
         if v.chats != old.chats {
@@ -450,6 +513,7 @@ impl Screen {
                 let icon = self.image(a.icon.as_ref());
                 AlertRow {
                     key: (&a.key).into(),
+                    device: (&a.device).into(),
                     app: (&a.app).into(),
                     title: (&a.title).into(),
                     text: a.text.replace('\n', " ").into(),
@@ -489,6 +553,7 @@ impl Screen {
         if let Some(c) = &v.call {
             api.set_ringing(c.ringing);
             api.set_caller((&c.who).into());
+            api.set_caller_device((&c.device).into());
         }
 
         if v.pairing.link != old.pairing.link
@@ -509,6 +574,7 @@ impl Screen {
         api.set_toast(v.toast.clone().unwrap_or_default().into());
         let s = &v.settings;
         api.set_name((&s.name).into());
+        api.set_kind((&s.kind).into());
         api.set_download_dir((&s.download_dir).into());
         api.set_sync_clipboard(s.sync_clipboard);
         api.set_show_notifications(s.show_notifications);

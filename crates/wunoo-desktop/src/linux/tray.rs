@@ -1,15 +1,14 @@
 //! The status icon.
 
-use ksni::{Tray, TrayMethods, menu::StandardItem};
+use ksni::{Tray, TrayMethods, menu::{StandardItem, SubMenu}};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::app::{Action, Input};
 
 pub struct Icon {
     tx: UnboundedSender<Input>,
-    /// Name of the connected device, if any.
-    pub device: Option<String>,
-    pub battery: Option<u8>,
+    /// Id, name and battery of every connected device.
+    pub devices: Vec<(String, String, Option<u8>)>,
 }
 
 impl Icon {
@@ -51,15 +50,17 @@ impl Tray for Icon {
         "Wunoo".into()
     }
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
-        [22, 44].map(|s| pixmap(s, self.device.is_some())).into()
+        [22, 44].map(|s| pixmap(s, !self.devices.is_empty())).into()
     }
     fn tool_tip(&self) -> ksni::ToolTip {
-        let title = match (&self.device, self.battery) {
-            (Some(d), Some(b)) => format!("{d}, {b}%"),
-            (Some(d), None) => d.clone(),
-            _ => "No device connected".into(),
-        };
-        ksni::ToolTip { title, ..Default::default() }
+        let mut lines: Vec<String> = self
+            .devices
+            .iter()
+            .map(|(_, name, b)| b.map_or(name.clone(), |b| format!("{name}, {b}%")))
+            .collect();
+        let title = if lines.is_empty() { "No device connected".into() } else { lines.remove(0) };
+        let description = lines.join("\n");
+        ksni::ToolTip { title, description, ..Default::default() }
     }
     fn activate(&mut self, _: i32, _: i32) {
         self.act(Action::Show);
@@ -74,14 +75,28 @@ impl Tray for Icon {
             }
             .into()
         };
-        let on = self.device.is_some();
-        let name = self.device.clone().unwrap_or_else(|| "phone".into());
+        let on = !self.devices.is_empty();
+        // With several, the window asks which one.
+        let (files, go) = match self.devices.as_slice() {
+            [(_, name, _)] => (format!("Send files to {name}…"), format!("Continue on {name}")),
+            _ => ("Send files…".into(), "Continue on…".into()),
+        };
+        let ring = SubMenu {
+            label: "Ring".into(),
+            enabled: on,
+            submenu: self
+                .devices
+                .iter()
+                .map(|(id, name, _)| item(name.clone(), true, Action::Ring { peer: Some(id.clone()) }))
+                .collect(),
+            ..Default::default()
+        };
         vec![
             item("Open Wunoo".into(), true, Action::Show),
             ksni::MenuItem::Separator,
-            item(format!("Send files to {name}…"), on, Action::PickFiles),
-            item(format!("Continue on {name}"), on, Action::ContinueThere { player: None }),
-            item(format!("Ring {name}"), on, Action::Ring { peer: None }),
+            item(files, on, Action::PickFiles { to: None }),
+            item(go, on, Action::ContinueThere { player: None, to: None }),
+            ring.into(),
             ksni::MenuItem::Separator,
             item("Quit".into(), true, Action::Quit),
         ]
@@ -89,5 +104,5 @@ impl Tray for Icon {
 }
 
 pub async fn start(tx: UnboundedSender<Input>) -> anyhow::Result<ksni::Handle<Icon>> {
-    Ok(Icon { tx, device: None, battery: None }.spawn().await?)
+    Ok(Icon { tx, devices: vec![] }.spawn().await?)
 }

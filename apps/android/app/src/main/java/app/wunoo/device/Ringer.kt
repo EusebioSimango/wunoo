@@ -12,9 +12,11 @@ import android.os.Looper
 object Ringer {
     private var player: MediaPlayer? = null
     private var volumeBefore = 0
+    private var askedBy: String? = null
     private val main = Handler(Looper.getMainLooper())
 
-    fun start(context: Context, who: String) = main.post {
+    fun start(context: Context, peer: String, who: String) = main.post {
+        askedBy = peer
         if (player != null) return@post
         val audio = context.getSystemService(AudioManager::class.java)
         volumeBefore = audio.getStreamVolume(AudioManager.STREAM_ALARM)
@@ -33,7 +35,9 @@ object Ringer {
         main.postDelayed({ stop(context) }, 60_000)
     }
 
-    fun stop(context: Context) = main.post {
+    /** [peer] can only stop what it started; without one, whoever holds the phone can. */
+    fun stop(context: Context, peer: String? = null) = main.post {
+        if (peer != null && peer != askedBy) return@post
         val p = player ?: return@post
         player = null
         p.release()

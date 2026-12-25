@@ -83,8 +83,8 @@ fun PairScreen(s: WunooState, modifier: Modifier = Modifier, onCancel: (() -> Un
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
         Arrangement.spacedBy(14.dp),
     ) {
-        Txt(if (s.pairing) "Pairing…" else "Pair your computer", Modifier.padding(top = 12.dp), Type.display)
-        Txt("Open Wunoo on the computer. It shows a code; point the phone at it.", color = p.muted)
+        Txt(if (s.pairing) "Pairing…" else "Pair a device", Modifier.padding(top = 12.dp), Type.display)
+        Txt("On a computer, Wunoo shows a code: point this phone at it. Another phone appears below once Wunoo is open on both.", color = p.muted)
         Box(Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(28.dp)).background(p.here), Alignment.Center) {
             if (scanning && !s.pairing) Scanner(Modifier.fillMaxSize()) {
                 scanning = false
@@ -103,7 +103,7 @@ fun PairScreen(s: WunooState, modifier: Modifier = Modifier, onCancel: (() -> Un
                 Pill("Pair", fill = p.surface, enabled = !s.pairing) { Wunoo.pairNearby(d.id) }
             }
         }
-        Txt("No camera, or nothing found? Enter the computer's address or link.", color = p.muted)
+        Txt("No camera, or nothing found? Enter the other device's address or link.", color = p.muted)
         var address by remember { mutableStateOf("") }
         val connect = {
             if (address.trim().startsWith("wunoo:")) Wunoo.pairWithLink(address) else Wunoo.pairAddress(address)
@@ -159,7 +159,7 @@ private fun Field(value: String, hint: String, modifier: Modifier = Modifier, on
     )
 }
 
-/** What the computer may do with this phone, each with what it is good for. */
+/** What other devices may do with this phone, each with what it is good for. */
 private class Ability(val title: String, val why: String, val on: (Context) -> Boolean, val ask: Ask)
 
 private sealed interface Ask {
@@ -176,7 +176,7 @@ private val abilities: List<Ability> = buildList {
         permission.READ_PHONE_STATE, permission.READ_CALL_LOG, permission.ANSWER_PHONE_CALLS, permission.CALL_PHONE,
     )
     add(
-        Ability("Messages, notifications and media", "Read and answer messages on the computer, and move what you play.",
+        Ability("Messages, notifications and media", "Read and answer messages on your other devices, and move what you play.",
             { PhoneListener.enabled(it) },
             Ask.Screen { c ->
                 Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
@@ -186,13 +186,13 @@ private val abilities: List<Ability> = buildList {
             }),
     )
     add(
-        Ability("Open things right away", "Videos and links from the computer open without a tap.",
+        Ability("Open things right away", "Videos and links from other devices open without a tap.",
             { Settings.canDrawOverlays(it) },
             Ask.Screen { Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${it.packageName}")) }),
     )
-    add(Ability("Calls", "See who is calling, answer, hang up and dial from the computer.", { granted(it, *calls) }, Ask.Permissions(*calls)))
+    add(Ability("Calls", "See who is calling, answer, hang up and dial from your other devices.", { granted(it, *calls) }, Ask.Permissions(*calls)))
     add(Ability("Contacts", "Names instead of numbers, and search when you dial.", { granted(it, permission.READ_CONTACTS) }, Ask.Permissions(permission.READ_CONTACTS)))
-    add(Ability("Text messages", "Start a new text message from the computer.", { granted(it, permission.SEND_SMS) }, Ask.Permissions(permission.SEND_SMS)))
+    add(Ability("Text messages", "Start a new text message from another device.", { granted(it, permission.SEND_SMS) }, Ask.Permissions(permission.SEND_SMS)))
     add(
         Ability("Stay connected", "Keeps the connection while the phone sleeps.",
             { it.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(it.packageName) },
@@ -218,7 +218,7 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
         Arrangement.spacedBy(6.dp),
     ) {
-        Txt("What the computer can do", Modifier.padding(top = 12.dp, bottom = 4.dp), Type.title)
+        Txt("What your devices can do", Modifier.padding(top = 12.dp, bottom = 4.dp), Type.title)
         for (a in abilities) {
             val on = remember(visit, s) { a.on(context) }
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
@@ -238,7 +238,7 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Txt("Paste what the computer copies", style = Type.strong)
+                Txt("Paste what you copy elsewhere", style = Type.strong)
                 Txt("To send this phone's clipboard, use the Send clipboard tile in quick settings.", style = Type.small, color = p.muted)
             }
             Switch(
@@ -255,8 +255,7 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
                     Txt(d.name, style = Type.strong, lines = 1)
                     Txt(if (d.status == PeerStatus.CONNECTED) "Connected" else "Out of reach", style = Type.small, color = p.muted)
                 }
-                if (s.paired.size > 1 && d.id != s.peer?.id) Pill("Use", fill = p.surface) { Wunoo.select(d.id) }
-                else Pill("Ring", fill = p.surface, icon = R.drawable.ic_bell, enabled = d.status == PeerStatus.CONNECTED) {
+                Pill("Ring", fill = p.surface, icon = R.drawable.ic_bell, enabled = d.status == PeerStatus.CONNECTED) {
                     Wunoo.send(uniffi.wunoo.Msg.Ring(true), d.id)
                 }
                 Pill(if (sure) "Really?" else "Forget", fill = p.surface, ink = p.danger) { if (sure) Wunoo.unpair(d.id) else sure = true }

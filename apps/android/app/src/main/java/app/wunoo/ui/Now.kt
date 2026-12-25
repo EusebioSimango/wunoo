@@ -1,6 +1,8 @@
 package app.wunoo.ui
 
 import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -8,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,17 +18,23 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,145 +44,224 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.wunoo.Files
+import app.wunoo.Parcel
 import app.wunoo.R
 import app.wunoo.Wunoo
 import app.wunoo.WunooState
 import app.wunoo.device.Media
+import app.wunoo.isOnline
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import uniffi.wunoo.DeviceKind
 import uniffi.wunoo.MediaAction
+import uniffi.wunoo.Peer
 import uniffi.wunoo.Player
 
-/** Both devices, one above the other. Things move across the seam between them. */
+/**
+ * Every device, this one at the bottom where the thumb is. Things move across the
+ * seams between them.
+ */
 @Composable
 fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
-    val peer = s.peer ?: return
-    val remote = s.there[peer.id]
-    Column(modifier.fillMaxSize().padding(horizontal = 12.dp), Arrangement.spacedBy(6.dp)) {
+    val context = LocalContext.current
+    var filesFor by rememberSaveable { mutableStateOf<String?>(null) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
+        Files.send(context, it, filesFor)
+    }
+    val others = s.paired
+    val several = others.size > 1
+
+    @Composable
+    fun Other(d: Peer, m: Modifier, fills: Boolean) {
+        val remote = s.there[d.id]
         Slab(
-            there = true,
-            device = peer.name,
-            status = when {
-                !s.online -> "Out of reach"
-                peer.battery != null -> "${peer.battery}%"
-                else -> "Connected"
-            },
-            player = remote?.players?.firstOrNull(),
+            on = d.id,
+            kind = d.kind,
+            device = d.name,
+            status = d.status().ifEmpty { if (several) "" else "Connected" },
+            online = d.isOnline,
+            player = remote?.players?.let { all -> all.find { it.playing } ?: all.firstOrNull() },
             readAt = remote?.at ?: 0,
-            emptyTitle = if (s.online) "Nothing playing there" else "Waiting for ${peer.name}",
-            emptyHint = if (s.online) "Start a video on the computer and pick it up here."
-            else "It connects by itself when both devices are on the same network.",
+            empty = when {
+                several -> null
+                d.isOnline -> "Nothing playing there" to "Start a video there and pick it up here."
+                else -> "Waiting for ${d.name}" to "It connects by itself when both devices are on the same network."
+            },
             moveLabel = "Continue here",
-            canMove = s.online,
-            modifier = Modifier.weight(1f),
-        ) { Wunoo.continueHere(it.id) }
-        Slab(
-            there = false,
-            device = "This phone",
-            status = "",
-            player = s.here.firstOrNull(),
-            readAt = Media.clock(),
-            emptyTitle = "Nothing playing here",
-            emptyHint = "Whatever you play on this phone can move to ${peer.name}. You can also share a link or a file to Wunoo from any app.",
-            moveLabel = "Continue on ${peer.name}",
-            canMove = s.online && s.moving == null,
-            moving = s.moving != null,
-            modifier = Modifier.weight(1f),
-        ) { Wunoo.continueThere(it.id) }
+            canMove = d.isOnline,
+            compact = several,
+            fills = fills,
+            modifier = m,
+            onFiles = {
+                filesFor = d.id
+                pick.launch(arrayOf("*/*"))
+            },
+            onPass = if (s.online.size > 1) ({ p -> Wunoo.offer(Parcel.Playing(p, d.id)) }) else null,
+        ) { Wunoo.continueHere(d.id, it.id) }
+    }
+
+    @Composable
+    fun Here(m: Modifier, fills: Boolean) = Slab(
+        on = null,
+        kind = null,
+        device = "This phone",
+        status = "",
+        online = true,
+        player = s.here.firstOrNull(),
+        readAt = Media.clock(),
+        empty = "Nothing playing here" to
+            "Whatever you play on this phone can move to ${if (several) "any of your devices" else others[0].name}. " +
+            "You can also share a link or a file to Wunoo from any app.",
+        moveLabel = if (s.online.size > 1) "Continue on…" else "Continue on ${(s.online.firstOrNull() ?: others[0]).name}",
+        canMove = s.online.isNotEmpty() && s.moving == null,
+        compact = several,
+        moving = s.moving != null,
+        fills = fills,
+        modifier = m,
+    ) { Wunoo.continueThere(it.id) }
+
+    BoxWithConstraints(modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+        val text = LocalDensity.current.fontScale
+        val room = maxHeight
+        val plays = others.filter { d -> d.isOnline && !s.there[d.id]?.players.isNullOrEmpty() }
+        val rest = (212.dp * plays.size + 88.dp * (others.size - plays.size)) * text
+        val idle = s.here.isEmpty()
+        Column(Modifier.fillMaxSize(), Arrangement.spacedBy(6.dp)) {
+            // With nothing on it, this phone gives its room to the others first.
+            val small = several && idle && rest + 212.dp * text > room
+            if (!several || rest + (if (small) 116.dp else 212.dp) * text <= room) {
+                for (d in others) key(d.id) {
+                    val fills = !several || d in plays
+                    Other(d, if (fills) Modifier.weight(1f) else Modifier, fills)
+                }
+                Here(if (small) Modifier else Modifier.weight(1f), !small)
+            } else {
+                // This phone stays put; the rest scrolls.
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(28.dp)).verticalScroll(rememberScrollState()),
+                    Arrangement.spacedBy(6.dp),
+                ) { for (d in others) key(d.id) { Other(d, Modifier, false) } }
+                Here(Modifier, false)
+            }
+        }
     }
 }
 
+/** One device: what it plays, and the button that moves it. [on] is null for this phone. */
 @Composable
 private fun Slab(
-    there: Boolean,
+    on: String?,
+    kind: DeviceKind?,
     device: String,
     status: String,
+    online: Boolean,
     player: Player?,
     readAt: Long,
-    emptyTitle: String,
-    emptyHint: String,
+    empty: Pair<String, String>?,
     moveLabel: String,
     canMove: Boolean,
+    compact: Boolean,
+    /** Given more height than it needs; otherwise it is only as tall as its content. */
+    fills: Boolean,
     modifier: Modifier,
     moving: Boolean = false,
+    onFiles: (() -> Unit)? = null,
+    onPass: ((Player) -> Unit)? = null,
     onMove: (Player) -> Unit,
 ) {
     val p = palette
-    val ink = if (there) p.onThere else p.onHere
+    val there = on != null
+    // Colour means it is there. Out of reach, it has none.
+    val ink = if (!there) p.onHere else if (online) p.onThere else p.ink
+    val fill = if (!there) p.here else if (online) p.there else p.surface
     val flight = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
+    val fly = Modifier.graphicsLayer {
+        // It leaves towards the other device, which is where it is going.
+        translationY = flight.value * size.height * (if (there) 2f else -2f)
+        alpha = 1f - flight.value * .7f
+    }
     Column(
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(if (there) p.there else p.here)
-            .padding(20.dp),
+        modifier.fillMaxWidth().clip(RoundedCornerShape(if (compact) 24.dp else 28.dp)).background(fill)
+            .padding(20.dp, if (compact) 10.dp else 14.dp, 20.dp, if (compact) 14.dp else 20.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.heightIn(min = 48.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Icon(painterResource(kind?.let(::kindIcon) ?: R.drawable.ic_phone), null, Modifier.size(24.dp), ink)
             Txt(device, Modifier.weight(1f), Type.title, ink, 1)
             Txt(status, color = ink, lines = 1)
+            if (onFiles != null) Round(R.drawable.ic_up, "Send files to $device", ink, onClick = onFiles)
         }
-        Spacer(Modifier.weight(1f))
-        if (player == null) {
-            Txt(emptyTitle, style = Type.title, color = ink)
+        if (player == null || !online) {
+            if (empty == null) return@Column
+            if (fills) Spacer(Modifier.weight(1f))
+            Txt(empty.first, style = if (fills) Type.title else Type.strong, color = ink)
+            if (!fills) return@Column
             Spacer(Modifier.height(4.dp))
-            Txt(emptyHint, color = ink)
+            Txt(empty.second, color = ink)
             return@Column
         }
-        Row(
-            Modifier.graphicsLayer {
-                // It leaves towards the other device, which is where it is going.
-                translationY = flight.value * size.height * (if (there) 2f else -2f)
-                alpha = 1f - flight.value * .7f
-            },
-            Arrangement.spacedBy(14.dp),
-            Alignment.CenterVertically,
-        ) {
-            Art(player, ink)
+        Spacer(if (fills) Modifier.weight(1f) else Modifier.height(6.dp))
+        fun act(a: MediaAction) = Wunoo.control(on, player.id, a)
+        val play = if (player.playing) R.drawable.ic_pause else R.drawable.ic_play
+        val playLabel = if (player.playing) "Pause" else "Play"
+        Row(fly, Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+            Art(player, ink, if (compact) 56.dp else 84.dp)
             Column(Modifier.weight(1f)) {
-                Txt(player.app, style = Type.small, color = ink, lines = 1)
-                Txt(player.title, style = Type.title, color = ink, lines = 2)
-                if (player.artist.isNotEmpty()) Txt(player.artist, style = Type.small, color = ink, lines = 1)
+                if (compact) {
+                    Txt(player.title, style = Type.strong, color = ink, lines = 1)
+                    Txt(listOf(player.app, player.artist).filter { it.isNotEmpty() }.joinToString(), style = Type.small, color = ink, lines = 1)
+                } else {
+                    Txt(player.app, style = Type.small, color = ink, lines = 1)
+                    Txt(player.title, style = Type.title, color = ink, lines = 2)
+                    if (player.artist.isNotEmpty()) Txt(player.artist, style = Type.small, color = ink, lines = 1)
+                }
+            }
+            if (compact) Round(play, playLabel, ink) { act(MediaAction.PlayPause) }
+        }
+        if (!compact) {
+            Spacer(Modifier.height(12.dp))
+            Timeline(player, on, if (there) readAt else null, ink)
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Round(R.drawable.ic_previous, "Previous", ink, enabled = player.canPrevious) { act(MediaAction.Previous) }
+                Round(play, playLabel, ink, large = true) { act(MediaAction.PlayPause) }
+                Round(R.drawable.ic_next, "Next", ink, enabled = player.canNext) { act(MediaAction.Next) }
             }
         }
-        Spacer(Modifier.height(12.dp))
-        Timeline(player, there, if (there) readAt else null, ink)
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            fun act(a: MediaAction) = Wunoo.control(there, player.id, a)
-            Round(R.drawable.ic_previous, "Previous", ink, enabled = player.canPrevious) { act(MediaAction.Previous) }
-            Round(
-                if (player.playing) R.drawable.ic_pause else R.drawable.ic_play,
-                if (player.playing) "Pause" else "Play", ink, large = true,
-            ) { act(MediaAction.PlayPause) }
-            Round(R.drawable.ic_next, "Next", ink, enabled = player.canNext) { act(MediaAction.Next) }
-        }
         Spacer(Modifier.height(10.dp))
-        Pill(
-            if (moving) "Moving it over" else moveLabel,
-            Modifier.fillMaxWidth(),
-            // Painted in the colour of where it goes.
-            fill = if (there) p.here else p.there,
-            ink = if (there) p.onHere else p.onThere,
-            enabled = canMove,
-        ) {
-            onMove(player)
-            scope.launch {
-                flight.animateTo(1f, tween(320))
-                flight.snapTo(0f)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (onPass != null) Pill("Send to…", fill = ink.copy(alpha = .12f), ink = ink) { onPass(player) }
+            Pill(
+                if (moving) "Moving it over" else moveLabel,
+                Modifier.weight(1f),
+                // Painted in the colour of where it goes.
+                fill = if (there) p.here else p.there,
+                ink = if (there) p.onHere else p.onThere,
+                enabled = canMove,
+            ) {
+                onMove(player)
+                // Not when it asks where to first: nothing has left yet.
+                if (Wunoo.state.value.sending == null) scope.launch {
+                    flight.animateTo(1f, tween(320))
+                    flight.snapTo(0f)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun Art(player: Player, ink: Color) {
+private fun Art(player: Player, ink: Color, size: Dp) {
     val bitmap = remember(player.art?.contentHashCode()) {
         player.art?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
     }
     Box(
-        Modifier.size(84.dp).clip(RoundedCornerShape(16.dp)).background(ink.copy(alpha = .14f)),
+        Modifier.size(size).clip(RoundedCornerShape(size / 5)).background(ink.copy(alpha = .14f)),
         contentAlignment = Alignment.Center,
     ) {
         if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -182,7 +270,7 @@ private fun Art(player: Player, ink: Color) {
 }
 
 @Composable
-private fun Timeline(player: Player, there: Boolean, readAt: Long?, ink: Color) {
+private fun Timeline(player: Player, on: String?, readAt: Long?, ink: Color) {
     val total = player.durationMs?.toLong() ?: return
     var position by remember { mutableLongStateOf(0) }
     LaunchedEffect(player.id, player.title, player.playing, player.positionMs, readAt) {
@@ -202,7 +290,7 @@ private fun Timeline(player: Player, there: Boolean, readAt: Long?, ink: Color) 
             Modifier.fillMaxWidth().height(24.dp).pointerInput(player.id, total, player.canSeek) {
                 if (player.canSeek) detectTapGestures {
                     val to = (it.x / size.width * total).toLong().coerceIn(0, total)
-                    Wunoo.control(there, player.id, MediaAction.Seek(to.toULong()))
+                    Wunoo.control(on, player.id, MediaAction.Seek(to.toULong()))
                 }
             },
             Alignment.CenterStart,

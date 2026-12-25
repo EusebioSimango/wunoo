@@ -48,6 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.wunoo.ui.FilesScreen
 import app.wunoo.ui.NowScreen
 import app.wunoo.ui.PairScreen
+import app.wunoo.ui.SendSheet
 import app.wunoo.ui.SettingsScreen
 import app.wunoo.ui.TouchpadScreen
 import app.wunoo.ui.WunooTheme
@@ -153,6 +154,7 @@ private fun App() {
                 }
             }
         }
+        SendSheet(s)
         AnimatedVisibility(
             s.toast != null, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(16.dp, 4.dp),
             enter = fadeIn(), exit = fadeOut(),

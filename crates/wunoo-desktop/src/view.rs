@@ -5,13 +5,15 @@ use serde::Serialize;
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct View {
-    pub device: Option<Device>,
+    /// Everything paired, reachable ones first.
     pub devices: Vec<Device>,
     pub nearby: Vec<Device>,
     /// Playing here, most relevant first.
     pub here: Vec<Media>,
-    /// Playing on the selected device.
-    pub there: Vec<Media>,
+    /// Id of the device used for calls, texts and contacts.
+    pub phone: Option<String>,
+    /// Something waits for the user to choose a device.
+    pub sending: Option<Sending>,
     pub chats: Vec<Chat>,
     pub alerts: Vec<Alert>,
     pub transfers: Vec<Transfer>,
@@ -30,6 +32,16 @@ pub struct Device {
     pub online: bool,
     pub battery: Option<u8>,
     pub charging: bool,
+    /// What it plays.
+    pub media: Option<Media>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct Sending {
+    /// "Send photo.jpg to"
+    pub title: String,
+    /// Ids of the devices to choose from.
+    pub to: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -61,6 +73,8 @@ pub struct Chat {
     /// The same conversation on the web, for history, photos and voice messages.
     pub web: Option<String>,
     pub app: String,
+    /// Which phone it is on, if there are several.
+    pub device: String,
     pub title: String,
     pub lines: Vec<Line>,
     pub unread: bool,
@@ -72,6 +86,8 @@ pub struct Chat {
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct Alert {
     pub key: String,
+    /// Which phone it is on, if there are several.
+    pub device: String,
     pub app: String,
     pub title: String,
     pub text: String,
@@ -97,6 +113,8 @@ pub struct Transfer {
 pub struct Call {
     pub ringing: bool,
     pub who: String,
+    /// Name of the phone.
+    pub device: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -119,6 +137,7 @@ pub struct Pairing {
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct SettingsView {
     pub name: String,
+    pub kind: String,
     pub download_dir: String,
     pub sync_clipboard: bool,
     pub show_notifications: bool,

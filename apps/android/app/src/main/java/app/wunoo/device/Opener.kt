@@ -18,11 +18,11 @@ object Opener {
     /**
      * Android only lets apps that are visible, or may draw over others, open something
      * by themselves. Otherwise a notification asks for the one tap that is needed. The
-     * computer keeps playing until then.
+     * other device keeps playing until then.
      */
     fun receive(context: Context, peer: String, item: Handoff) {
         if (!isSafeToOpen(item.url)) {
-            Wunoo.send(Msg.HandoffResult(item.id, false, "The phone refused to open that kind of link"), peer)
+            Wunoo.send(Msg.HandoffResult(item.id, false, "${Wunoo.state.value.name} refused to open that kind of link"), peer)
             return
         }
         if (MainActivity.visible || Settings.canDrawOverlays(context)) {
@@ -38,7 +38,7 @@ object Opener {
         val view = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val ok = start(context, Intent(view).setPackage(pkg)) || (pkg != null && start(context, view))
         if (ok && !linkCarriesPosition(url) && (item.positionMs != null || item.playing)) Media.expect(item, pkg)
-        Wunoo.send(Msg.HandoffResult(item.id, ok, if (ok) "" else "The phone has no app for this link"), peer)
+        Wunoo.send(Msg.HandoffResult(item.id, ok, if (ok) "" else "${Wunoo.state.value.name} has no app for this link"), peer)
     }
 
     private fun start(context: Context, i: Intent) = try {

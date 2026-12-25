@@ -10,6 +10,7 @@
 - An outside review of pairing and transport.
 
 ## Next
+- Phone to phone on two real phones, including calls: answer on phone B what rings on phone A.
 - Wayland: pointer and keyboard through the remote desktop portal.
 - Windows and macOS: the core and window are portable; media, notifications, clipboard and
   input each need a platform module next to `src/linux`.
