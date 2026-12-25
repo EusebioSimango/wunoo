@@ -15,9 +15,9 @@ The code in `crates/wunoo-core/src/proto.rs` is the reference.
 - **Screens:** `screen_ask` with an id, which the other side answers by opening a two-way
   stream: a header with that id, then H.264 pictures (Annex B), each after its length (`u32`),
   width and height (`u16`) and a byte of flags, 1 for one that stands alone. The viewer
-  returns a byte 1 for each picture it is done with, and 2 to ask for one that stands alone.
-  Whoever shows sends no more than a few ahead of those answers, so what is seen stays
-  recent. `screen_offer` invites to ask, which then needs no second yes. `screen_end` refuses
+  returns a byte 3 for each picture that has arrived, 1 for each it is done with, and 2 to
+  ask for one that stands alone. From how long those take, whoever shows judges how large and
+  how many pictures there can be without a queue, so what is seen stays recent. `screen_offer` invites to ask, which then needs no second yes. `screen_end` refuses
   or withdraws. Pictures nobody has asked for are refused.
 
 ## Group

@@ -275,7 +275,7 @@ private class Eyes(val id: String) : Viewer {
         if (s != null) Wunoo.refreshScreen(id)
     }
 
-    @Synchronized override fun onPicture(picture: Picture): Boolean {
+    @Synchronized override fun onPicture(picture: Picture, last: Boolean): Boolean {
         val now = picture.width.toInt() to picture.height.toInt()
         if (picture.key) size.value = now
         // Nobody looks. There will be a new beginning when somebody does.

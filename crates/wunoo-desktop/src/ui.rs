@@ -113,7 +113,7 @@ impl Handle {
 
     /// A window for the screen of another device, and what fills it.
     pub fn open_screen(&self, id: &str, device: &str, kind: &str, tx: UnboundedSender<Input>) -> Result<std::sync::Arc<dyn Viewer>> {
-        let look = Look { id: id.into(), eyes: Eyes::new()?.into(), latest: Default::default(), begun: false.into(), tx: tx.clone() };
+        let look = Look { id: id.into(), eyes: Eyes::new()?.into(), latest: Default::default(), used: Default::default(), begun: false.into(), tx: tx.clone() };
         let (id, device, kind) = (id.to_string(), SharedString::from(device), SharedString::from(kind));
         self.0.upgrade_in_event_loop(move |w| {
             let win = match ScreenWindow::new() {
@@ -158,25 +158,37 @@ struct Look {
     eyes: parking_lot::Mutex<Eyes>,
     /// The window takes the newest one when it gets to it.
     latest: std::sync::Arc<parking_lot::Mutex<Option<SharedPixelBuffer<Rgba8Pixel>>>>,
+    /// What was shown before, to be written over: a new one takes longer to make than to fill.
+    used: std::sync::Arc<parking_lot::Mutex<Vec<SharedPixelBuffer<Rgba8Pixel>>>>,
     begun: std::sync::atomic::AtomicBool,
     tx: UnboundedSender<Input>,
 }
 
 impl Viewer for Look {
-    fn on_picture(&self, p: wunoo_core::Picture) -> bool {
-        let seen = self.eyes.lock().see(p.key, &p.data, SharedPixelBuffer::<Rgba8Pixel>::new, |b| b.make_mut_bytes());
+    fn on_picture(&self, p: wunoo_core::Picture, last: bool) -> bool {
+        let room = |w, h| {
+            let mut used = self.used.lock();
+            used.retain(|b| (b.width(), b.height()) == (w, h));
+            used.pop().unwrap_or_else(|| SharedPixelBuffer::new(w, h))
+        };
+        let seen = self.eyes.lock().see(p.key, &p.data, last, room, |b| b.make_mut_bytes());
         let Some(picture) = seen else { return false };
         let Some(picture) = picture else { return true };
         if !self.begun.swap(true, std::sync::atomic::Ordering::Relaxed) {
             let _ = self.tx.send(Input::ScreenBegun(self.id.clone()));
         }
-        if self.latest.lock().replace(picture).is_none() {
-            let (latest, id) = (self.latest.clone(), self.id.clone());
+        let missed = self.latest.lock().replace(picture);
+        if let Some(b) = missed {
+            self.used.lock().push(b);
+        } else {
+            let (latest, used, id) = (self.latest.clone(), self.used.clone(), self.id.clone());
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(p) = latest.lock().take() else { return };
                 OPEN.with_borrow(|o| {
                     if let Some(w) = o.get(&id) {
+                        let was = w.get_picture();
                         look(w, p);
+                        used.lock().extend(was.to_rgba8());
                     }
                 })
             });

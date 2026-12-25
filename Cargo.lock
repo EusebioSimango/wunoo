@@ -6996,6 +6996,7 @@ dependencies = [
  "libc",
  "open",
  "openh264",
+ "openh264-sys2",
  "parking_lot",
  "qrcode",
  "rfd",

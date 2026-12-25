@@ -12,6 +12,7 @@ use openh264::{
     encoder::{Complexity, Encoder, EncoderConfig, FrameRate, FrameType, QpRange, RateControlMode, UsageType, VuiConfig},
     formats::{BgraSliceU8, YUVBuffer, YUVSource},
 };
+use openh264_sys2 as sys;
 use wunoo_core::{Node, Picture, Watched};
 use x11rb::{
     connection::Connection,
@@ -24,13 +25,11 @@ use x11rb::{
 
 /// More does not make text clearer on the screens this is seen on, and takes time.
 const LONGEST: usize = 1920;
-const EVERY: Duration = Duration::from_millis(33);
+const EVERY: Duration = Duration::from_millis(16);
 /// How soon a change is noticed after a while without any.
-const GLANCE: Duration = Duration::from_millis(10);
+const GLANCE: Duration = Duration::from_millis(5);
 /// Not everything that draws says so.
 const LOOK_ANYWAY: Duration = Duration::from_millis(500);
-/// Pictures that may be on their way. With fewer, the way there and back sets the pace.
-const AHEAD: u32 = 3;
 
 /// A piece of memory that the display server writes pictures to.
 struct Shared {
@@ -255,22 +254,79 @@ fn shrink(from: &[u8], (w, h): (usize, usize), (nw, nh): (usize, usize), to: &mu
     }
 }
 
-pub fn encoder() -> Result<Encoder> {
-    let cfg = EncoderConfig::new()
-        // The same quality for each picture: what stands still has to be readable. If the way
-        // there is too slow for that, there are fewer of them.
-        .rate_control_mode(RateControlMode::Off)
-        // The mode for screens makes smaller pictures, but takes more than twice as long.
-        .usage_type(UsageType::CameraVideoRealTime)
-        .complexity(Complexity::Low)
-        .qp(QpRange::new(16, 40))
-        .skip_frames(false)
-        .adaptive_quantization(false)
-        .background_detection(false)
-        .scene_change_detect(false)
-        .max_frame_rate(FrameRate::from_hz(30.0))
-        .vui(VuiConfig::bt601());
-    Ok(Encoder::with_api_config(OpenH264API::from_source(), cfg)?)
+/// Makes video of pictures.
+pub struct Film {
+    encoder: Encoder,
+    /// Of the pictures it is set up for.
+    size: Option<(usize, usize)>,
+}
+
+/// Each picture is cut into this many strips, that become video at the same time.
+const STRIPS: u32 = 4;
+/// From 0 to 51, less is better. Below 20 the difference cannot be seen.
+const COARSE: i32 = 20;
+
+impl Film {
+    pub fn new() -> Result<Self> {
+        let cfg = EncoderConfig::new()
+            // The same quality for each picture: what stands still has to be readable. If the
+            // way there is too slow for that, there are fewer of them.
+            .rate_control_mode(RateControlMode::Off)
+            // The mode for screens makes smaller pictures, but takes more than twice as long.
+            .usage_type(UsageType::CameraVideoRealTime)
+            .complexity(Complexity::Low)
+            .qp(QpRange::new(12, 40))
+            .skip_frames(false)
+            .adaptive_quantization(false)
+            .background_detection(false)
+            .scene_change_detect(false)
+            .max_frame_rate(FrameRate::from_hz(60.0))
+            .num_threads(STRIPS as u16)
+            .vui(VuiConfig::bt601());
+        Ok(Self { encoder: Encoder::with_api_config(OpenH264API::from_source(), cfg)?, size: None })
+    }
+
+    /// What `openh264` has no setting for. It takes a picture to get the encoder ready first.
+    fn set_up(&mut self, yuv: &YUVBuffer) -> Result<()> {
+        self.encoder.encode(yuv)?;
+        let mut p = sys::SEncParamExt::default();
+        // SAFETY: the encoder is ready, and this option takes and gives such a structure.
+        let r = unsafe {
+            let raw = self.encoder.raw_api();
+            let at = (&raw mut p).cast::<std::ffi::c_void>();
+            let r = raw.get_option(sys::ENCODER_OPTION_SVC_ENCODE_PARAM_EXT, at);
+            let all = &mut *at.cast::<sys::SEncParamExt>();
+            // One picture alone was not cut, so it had gone back to one thread.
+            all.iMultipleThreadIdc = STRIPS as u16;
+            // Smooths the edges of blocks, but not across strips, which could not go together.
+            all.iLoopFilterDisableIdc = 2;
+            let all = &mut all.sSpatialLayers[0];
+            all.iDLayerQp = COARSE;
+            all.sSliceArgument.uiSliceMode = sys::SM_FIXEDSLCNUM_SLICE;
+            all.sSliceArgument.uiSliceNum = STRIPS;
+            r | raw.set_option(sys::ENCODER_OPTION_SVC_ENCODE_PARAM_EXT, at)
+        };
+        if r != 0 {
+            bail!("the encoder did not take its settings: {r}");
+        }
+        self.size = Some(yuv.dimensions());
+        Ok(())
+    }
+
+    pub fn take(&mut self, yuv: &YUVBuffer, key: bool) -> Result<Option<Picture>> {
+        let new = self.size != Some(yuv.dimensions());
+        if new {
+            self.set_up(yuv)?;
+        }
+        if key || new {
+            self.encoder.force_intra_frame();
+        }
+        let (width, height) = yuv.dimensions();
+        let bits = self.encoder.encode(yuv)?;
+        let data = bits.to_vec();
+        let key = matches!(bits.frame_type(), FrameType::IDR | FrameType::I);
+        Ok((!data.is_empty()).then_some(Picture { width: width as u16, height: height as u16, key, data }))
+    }
 }
 
 struct Told {
@@ -280,7 +336,6 @@ struct Told {
 }
 
 impl Watched for Told {
-    fn on_seen(&self, _: u32) {}
     fn on_key_wanted(&self) {
         self.key.store(true, Relaxed);
     }
@@ -297,32 +352,62 @@ pub struct Showing(Arc<AtomicBool>);
 impl Showing {
     pub fn start(node: &Node, peer: &str, id: &str, done: impl Fn() + Send + Sync + 'static) -> Result<Self> {
         let mut grabber = Grabber::new()?;
-        let mut encoder = encoder()?;
+        let mut film = Film::new()?;
         let (key, over) = (Arc::new(AtomicBool::new(true)), Arc::new(AtomicBool::new(false)));
         let told = Told { key: key.clone(), over: over.clone(), done: Box::new(done) };
         let show = node.show_screen(peer.into(), id.into(), Arc::new(told)).context("It is not reachable right now")?;
-        let stop = over.clone();
+        // While one picture becomes video, the next one is taken.
+        let (taken, take) = std::sync::mpsc::sync_channel::<(YUVBuffer, bool)>(0);
+        let (used, reuse) = std::sync::mpsc::channel();
+        let show = Arc::new(show);
+        let (out, stop) = (show.clone(), over.clone());
+        std::thread::Builder::new().name("video".into()).spawn(move || {
+            let (mut spent, mut n) = (Duration::ZERO, 0);
+            while let Ok((yuv, key)) = take.recv() {
+                let began = Instant::now();
+                let sent = film.take(&yuv, key).map(|p| p.is_none_or(|p| out.send(p)));
+                spent += began.elapsed();
+                n += 1;
+                if n == 60 {
+                    tracing::debug!(each = ?spent / n, "screen: encoding");
+                    (spent, n) = (Duration::ZERO, 0);
+                }
+                match sent {
+                    Ok(true) => drop(used.send(yuv)),
+                    Ok(false) => break,
+                    Err(e) => {
+                        tracing::warn!("cannot show this screen: {e:#}");
+                        break;
+                    }
+                }
+            }
+            out.stop();
+        })?;
         std::thread::Builder::new().name("screen".into()).spawn(move || {
-            let mut yuv = None;
+            let mut begun = false;
             while !stop.load(Relaxed) {
                 let began = Instant::now();
                 let mut pause = GLANCE;
-                if show.waiting() < AHEAD {
-                    match picture(&mut grabber, &mut encoder, &mut yuv, &key) {
-                        Ok(Some(p)) => {
-                            if !show.send(p) {
-                                break;
-                            }
-                            pause = EVERY;
-                        }
-                        Ok(None) => {}
+                if show.ready() {
+                    let new = match grabber.grab() {
+                        Ok(n) => n,
                         Err(e) => {
                             tracing::warn!("cannot show this screen: {e:#}");
                             break;
                         }
+                    };
+                    let fresh = key.swap(false, Relaxed);
+                    if new || fresh || !begun {
+                        let mut yuv = reuse.try_iter().last();
+                        grabber.picture(&mut yuv);
+                        begun = true;
+                        if taken.send((yuv.unwrap(), fresh)).is_err() {
+                            break;
+                        }
+                        pause = EVERY;
                     }
                 }
-                std::thread::sleep(pause.saturating_sub(began.elapsed()).max(Duration::from_millis(2)));
+                std::thread::sleep(pause.saturating_sub(began.elapsed()).max(Duration::from_millis(1)));
             }
             show.stop();
         })?;
@@ -334,29 +419,6 @@ impl Drop for Showing {
     fn drop(&mut self) {
         self.0.store(true, Relaxed);
     }
-}
-
-fn picture(
-    grabber: &mut Grabber,
-    encoder: &mut Encoder,
-    yuv: &mut Option<YUVBuffer>,
-    key: &AtomicBool,
-) -> Result<Option<Picture>> {
-    let new = grabber.grab()?;
-    if new || yuv.is_none() {
-        grabber.picture(yuv);
-    } else if !key.load(Relaxed) {
-        return Ok(None);
-    }
-    if key.swap(false, Relaxed) {
-        encoder.force_intra_frame();
-    }
-    let yuv = yuv.as_ref().unwrap();
-    let (width, height) = yuv.dimensions();
-    let bits = encoder.encode(yuv)?;
-    let data = bits.to_vec();
-    let key = matches!(bits.frame_type(), FrameType::IDR | FrameType::I);
-    Ok((!data.is_empty()).then_some(Picture { width: width as u16, height: height as u16, key, data }))
 }
 
 /// Makes pictures of the video that comes from another device.
@@ -371,11 +433,13 @@ impl Eyes {
     }
 
     /// `None` if it takes a key picture to go on. Otherwise whatever there is to see: nothing
-    /// yet, or the picture in the space that `room` makes for that size.
+    /// yet, or the picture in what `room` makes for that size. `show` is false for one that only
+    /// has to be known for the next.
     pub fn see<T>(
         &mut self,
         key: bool,
         data: &[u8],
+        show: bool,
         room: impl FnOnce(u32, u32) -> T,
         bytes: impl FnOnce(&mut T) -> &mut [u8],
     ) -> Option<Option<T>> {
@@ -386,6 +450,9 @@ impl Eyes {
             Ok(None) => Some(None),
             Ok(Some(p)) => {
                 self.begun = true;
+                if !show {
+                    return Some(None);
+                }
                 let (w, h) = p.dimensions();
                 let mut to = room(w as u32, h as u32);
                 p.write_rgba8(bytes(&mut to));
@@ -411,11 +478,11 @@ mod tests {
     fn there_and_back(bgra: &[u8], (w, h): (usize, usize)) -> Vec<u8> {
         let mut yuv = YUVBuffer::new(w, h);
         yuv.read_bgra8(BgraSliceU8::new(bgra, (w, h)));
-        let data = encoder().unwrap().encode(&yuv).unwrap().to_vec();
+        let data = Film::new().unwrap().take(&yuv, true).unwrap().unwrap().data;
         let mut eyes = Eyes::new().unwrap();
-        assert!(eyes.see(false, &data, |_, _| vec![], |v| v).is_none(), "nothing to go on from yet");
+        assert!(eyes.see(false, &data, true, |_, _| vec![], |v| v).is_none(), "nothing to go on from yet");
         let (w, h) = (w as u32, h as u32);
-        let seen = eyes.see(true, &data, |a, b| { assert_eq!((a, b), (w, h)); vec![0; (a * b * 4) as usize] }, |v| v);
+        let seen = eyes.see(true, &data, true, |a, b| { assert_eq!((a, b), (w, h)); vec![0; (a * b * 4) as usize] }, |v| v);
         seen.unwrap().unwrap()
     }
 
@@ -431,6 +498,20 @@ mod tests {
                 assert!(seen[at + j].abs_diff(c[j]) <= 6, "{c:?} became {:?}", &seen[at..at + 3]);
             }
         }
+    }
+
+    #[test]
+    fn a_picture_is_made_in_strips() {
+        let mut yuv = YUVBuffer::new(640, 480);
+        yuv.read_bgra8(BgraSliceU8::new(&image(640, 480, |x, y| [x as u8, y as u8, (x * y) as u8]), (640, 480)));
+        let mut film = Film::new().unwrap();
+        let slices = |p: Picture| openh264::nal_units(&p.data).filter(|n| matches!(n[n.iter().position(|b| *b == 1).unwrap() + 1] & 31, 1 | 5)).count();
+        let first = film.take(&yuv, true).unwrap().unwrap();
+        assert!(first.key);
+        assert_eq!(slices(first), STRIPS as usize);
+        let next = film.take(&yuv, false).unwrap().unwrap();
+        assert!(!next.key);
+        assert_eq!(slices(next), STRIPS as usize);
     }
 
     #[test]
@@ -463,7 +544,7 @@ mod tests {
     #[ignore]
     fn how_fast() {
         let mut g = Grabber::new().unwrap();
-        let (mut e, mut eyes, mut yuv) = (encoder().unwrap(), Eyes::new().unwrap(), None);
+        let (mut e, mut eyes, mut yuv) = (Film::new().unwrap(), Eyes::new().unwrap(), None);
         let mut t = [Duration::ZERO; 4];
         let (mut n, mut bytes, mut first) = (0, 0, 0);
         let end = Instant::now() + Duration::from_secs(8);
@@ -474,10 +555,9 @@ mod tests {
             if new {
                 g.picture(&mut yuv);
                 let c = Instant::now();
-                let bits = e.encode(yuv.as_ref().unwrap()).unwrap();
-                let data = bits.to_vec();
+                let data = e.take(yuv.as_ref().unwrap(), n == 0).unwrap().unwrap().data;
                 let d = Instant::now();
-                eyes.see(true, &data, |w, h| vec![0; (w * h * 4) as usize], |v| v).unwrap();
+                eyes.see(true, &data, true, |w, h| vec![0; (w * h * 4) as usize], |v| v).unwrap();
                 for (t, v) in t.iter_mut().zip([b - a, c - b, d - c, d.elapsed()]) {
                     *t += v;
                 }

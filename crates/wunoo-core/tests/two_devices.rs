@@ -519,7 +519,7 @@ fn picture(key: bool, data: Vec<u8>) -> Picture {
 /// Notes what it sees, as slowly as it is told.
 struct Eyes(parking_lot::Mutex<mpsc::Sender<Option<(bool, Vec<u8>)>>>, Duration);
 impl Viewer for Eyes {
-    fn on_picture(&self, p: Picture) -> bool {
+    fn on_picture(&self, p: Picture, _: bool) -> bool {
         std::thread::sleep(self.1);
         assert_eq!((p.width, p.height), (1920, 300));
         let _ = self.0.lock().send(Some((p.key, p.data)));
@@ -538,15 +538,11 @@ fn eyes(slow: u64) -> (Arc<Eyes>, mpsc::Receiver<Option<(bool, Vec<u8>)>>) {
 
 #[derive(Debug, PartialEq)]
 enum Seen {
-    Waiting(u32),
     KeyWanted,
     End,
 }
 struct Stage(parking_lot::Mutex<mpsc::Sender<Seen>>);
 impl Watched for Stage {
-    fn on_seen(&self, waiting: u32) {
-        let _ = self.0.lock().send(Seen::Waiting(waiting));
-    }
     fn on_key_wanted(&self) {
         let _ = self.0.lock().send(Seen::KeyWanted);
     }
@@ -571,11 +567,9 @@ fn a_screen_is_seen_live_until_either_side_ends_it() {
     let big = vec![7; 3 << 20];
     assert!(show.send(picture(true, big.clone())));
     assert!(show.send(picture(false, vec![1, 2, 3])));
-    assert!(show.waiting() > 0);
+    assert!(!show.ready(), "so much takes a while");
     assert_eq!(seen.recv_timeout(WAIT).unwrap(), Some((true, big)));
     assert_eq!(seen.recv_timeout(WAIT).unwrap(), Some((false, vec![1, 2, 3])));
-    assert_eq!(told.recv_timeout(WAIT).unwrap(), Seen::Waiting(1));
-    assert_eq!(told.recv_timeout(WAIT).unwrap(), Seen::Waiting(0));
     assert_eq!(told.recv_timeout(WAIT).unwrap(), Seen::KeyWanted);
     b.node.refresh_screen("s1".into());
     assert_eq!(told.recv_timeout(WAIT).unwrap(), Seen::KeyWanted);

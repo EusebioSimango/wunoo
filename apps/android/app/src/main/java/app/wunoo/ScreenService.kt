@@ -7,6 +7,8 @@ import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.graphics.PixelFormat
+import android.media.ImageReader
 import android.media.MediaCodec
 import android.media.MediaCodecInfo.CodecCapabilities
 import android.media.MediaCodecInfo.EncoderCapabilities
@@ -129,7 +131,7 @@ class ScreenService : Service() {
     }
 }
 
-/** Takes the pictures, and sends as many as get there in time. */
+/** Takes the pictures: as good, and as many, as get there in time. */
 private class Video(val context: Context, val handler: Handler, val over: (Video) -> Unit) : Watched {
     private var display: VirtualDisplay? = null
     private var codec: MediaCodec? = null
@@ -137,14 +139,18 @@ private class Video(val context: Context, val handler: Handler, val over: (Video
     private var size = 0 to 0
     private var head = ByteArray(0)
     private var rate = MOST
-    private var changed = 0L
-    /** Too many are on their way. The next one to be sent has to stand alone. */
-    private var skipping = false
+    /** Nothing new is made into video until what is on its way has got there. */
+    private var resting = false
+    private var outputs = 0
+    /** Where the display draws when it is not for the video. */
+    private var spare: ImageReader? = null
     @Volatile private var show: Show? = null
     @Volatile private var ended = false
 
     fun start(p: MediaProjection, r: Screens.Request): Boolean {
-        show = Wunoo.showScreen(r.peer, r.id, this) ?: return false
+        val s = Wunoo.showScreen(r.peer, r.id, this) ?: return false
+        show = s
+        rate = fitting(s)
         handler.post {
             attempt {
                 encode()
@@ -166,6 +172,9 @@ private class Video(val context: Context, val handler: Handler, val over: (Video
                 encode()
                 d.resize(size.first, size.second, context.resources.configuration.densityDpi)
                 d.surface = surface
+                resting = false
+                spare?.close()
+                spare = null
                 oldCodec?.release()
                 oldSurface?.release()
             }
@@ -193,8 +202,10 @@ private class Video(val context: Context, val handler: Handler, val over: (Video
         val f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, size.first, size.second).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, rate)
-            setInteger(MediaFormat.KEY_FRAME_RATE, 30)
-            setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, 30f)
+            setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
+            setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, FPS.toFloat())
+            // As fast as it can, rather than just in time.
+            setInteger(MediaFormat.KEY_OPERATING_RATE, FPS * 2)
             // Asked for when needed.
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 3600)
             // What stands still gets sharper.
@@ -240,20 +251,39 @@ private class Video(val context: Context, val handler: Handler, val over: (Video
         }
         val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
         val s = show ?: return
-        val waiting = s.waiting().toInt()
-        if (skipping && !key) return
-        if (!key && waiting > BEHIND) {
-            skipping = true
-            pace(rate * 2 / 3)
-            handler.removeCallbacks(catchUp)
-            handler.post(catchUp)
-            return
-        }
-        skipping = false
-        if (rate < MOST && now() - changed > 5000) pace(rate * 5 / 4)
         // Whoever begins here needs to know what kind of video it is.
         val whole = if (key && !starts(data)) head + data else data
-        if (!s.send(Picture(size.first.toUShort(), size.second.toUShort(), key, whole))) over(this)
+        if (!s.send(Picture(size.first.toUShort(), size.second.toUShort(), key, whole))) return over(this)
+        // Each step makes the encoder think again, so not for every little change.
+        val fits = fitting(s)
+        if (fits < rate * .92 || fits > rate * 1.12) {
+            rate = fits
+            set(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, rate)
+        }
+        outputs++
+        if (!resting && s.wait() > PAUSE) {
+            resting = true
+            set(MediaCodec.PARAMETER_KEY_SUSPEND, 1)
+            handler.postDelayed(resume, s.wait().toLong())
+        }
+    }
+
+    private fun fitting(s: Show) = s.rate().toInt().coerceAtMost(MOST)
+
+    private val resume = object : Runnable {
+        override fun run() {
+            val s = show ?: return
+            if (!resting || ended) return
+            val left = s.wait().toLong()
+            if (left > 0) {
+                handler.postDelayed(this, left)
+                return
+            }
+            resting = false
+            set(MediaCodec.PARAMETER_KEY_SUSPEND, 0)
+            // What was missed may have been the last that moved.
+            unlessMoving()
+        }
     }
 
     /** Whether it says itself what kind of video it is. */
@@ -262,31 +292,28 @@ private class Video(val context: Context, val handler: Handler, val over: (Video
         return d.size > at && d[at].toInt() and 31 == 7
     }
 
-    private fun now() = android.os.SystemClock.elapsedRealtime()
-
-    private fun pace(to: Int) {
-        rate = to.coerceIn(LEAST, MOST)
-        changed = now()
-        set(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, rate)
-    }
-
-    /** Until there is a new beginning: what was skipped may have been the last that moved. */
-    private val catchUp = object : Runnable {
-        override fun run() {
-            if (!skipping || ended) return
-            val free = (show?.waiting() ?: return) <= 1u
-            if (free) more()
-            handler.postDelayed(this, if (free) 300 else 30)
-        }
-    }
-
     private fun more() {
         set(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
-        // With nothing moving there would be no next picture.
-        display?.let {
-            it.surface = null
-            it.surface = surface
-        }
+        unlessMoving()
+    }
+
+    /** Takes the screen as it is now, if nothing moves on it that would do so. */
+    private fun unlessMoving() {
+        val before = outputs
+        handler.postDelayed({ if (outputs == before && !resting) again() }, 40)
+    }
+
+    /**
+     * A display draws all of its picture when it gets another surface. Without any it would go
+     * off, and begin with black.
+     */
+    private fun again() {
+        val d = display ?: return
+        val aside = spare ?: ImageReader.newInstance(size.first, size.second, PixelFormat.RGBA_8888, 2).also { spare = it }
+        d.surface = aside.surface
+        handler.postDelayed({
+            if (display === d && !ended) d.surface = surface
+        }, 30)
     }
 
     private fun set(key: String, value: Int) = runCatching { codec?.setParameters(Bundle().apply { putInt(key, value) }) }
@@ -301,12 +328,11 @@ private class Video(val context: Context, val handler: Handler, val over: (Video
             codec?.release()
             codec = null
             surface?.release()
+            spare?.close()
             show?.close()
             show = null
         }
     }
-
-    override fun onSeen(waiting: UInt) = Unit
 
     override fun onKeyWanted() {
         handler.post { if (!ended) more() }
@@ -318,9 +344,9 @@ private class Video(val context: Context, val handler: Handler, val over: (Video
 
     private companion object {
         const val LONGEST = 1600
-        const val MOST = 8_000_000
-        const val LEAST = 700_000
-        /** Pictures that may wait. More would be old when they are seen. */
-        const val BEHIND = 5
+        const val MOST = 24_000_000
+        const val FPS = 60
+        /** Milliseconds that are worth a pause. Pictures are not all equally far apart. */
+        const val PAUSE = 14u
     }
 }
