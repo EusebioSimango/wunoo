@@ -159,44 +159,74 @@ struct View {
     since: Instant,
     ended: Instant,
     fastest: Option<Duration>,
-    through: usize,
+    /// How long each took that had to wait for the one before.
+    each: Vec<Duration>,
     floor: Duration,
+    /// Pictures a second that turned out to be all it can do.
+    full: f64,
 }
 
 impl View {
     const JUDGED_EVERY: Duration = Duration::from_millis(500);
     const QUEUE: Duration = Duration::from_millis(25);
+    /// Fewer pictures than this do not tell how fast it is.
+    const ENOUGH: usize = 4;
 
     fn new(now: Instant) -> Self {
-        Self { on: VecDeque::new(), since: now, ended: now, fastest: None, through: 0, floor: Duration::MAX }
+        Self { on: VecDeque::new(), since: now, ended: now, fastest: None, each: vec![], floor: Duration::MAX, full: OFTEN }
     }
 
     fn begin(&mut self, now: Instant) {
         if self.on.is_empty() && now.duration_since(self.ended) > Self::JUDGED_EVERY {
             // Nothing came for a while, which says nothing about the eyes.
-            (self.since, self.fastest, self.through) = (now, None, 0);
+            (self.since, self.fastest) = (now, None);
+            self.each.clear();
         }
         self.on.push_back(now);
+    }
+
+    /// For how long nothing has been seen that should have been by now.
+    fn late(&self, now: Instant) -> Duration {
+        let usual = if self.floor == Duration::MAX { Duration::ZERO } else { self.floor };
+        self.on.front().map_or(Duration::ZERO, |t| now.saturating_duration_since(*t + usual + Self::QUEUE))
     }
 
     /// Pictures a second that may come from now on.
     fn end(&mut self, now: Instant, often: f64) -> f64 {
         let Some(t) = self.on.pop_front() else { return often };
+        if t < self.ended {
+            self.each.push(now.duration_since(self.ended));
+        }
         self.ended = now;
         let took = now.duration_since(t);
         let fastest = self.fastest.map_or(took, |f| f.min(took));
         self.fastest = Some(fastest);
         self.floor = self.floor.min(took);
-        self.through += 1;
         let over = now.duration_since(self.since);
         if over < Self::JUDGED_EVERY {
             return often;
         }
         let queue = fastest - self.floor;
-        let seen = self.through as f64 / over.as_secs_f64();
-        (self.since, self.fastest, self.through) = (now, None, 0);
-        tracing::debug!(?queue, floor = ?self.floor, seen, often, "screen: viewer");
-        (if queue > Self::QUEUE { seen * 0.9 } else { often * 1.05 }).clamp(5.0, OFTEN)
+        let often = if queue > Self::QUEUE {
+            if self.each.len() < Self::ENOUGH {
+                // It may have stopped only once, which does not make it slow.
+                return often;
+            }
+            self.each.sort();
+            let but_one = &self.each[..self.each.len() - 1];
+            let each = but_one.iter().sum::<Duration>() / but_one.len() as u32;
+            self.full = (1.0 / each.max(SHORTEST).as_secs_f64()).min(OFTEN);
+            often.min(self.full * 0.9)
+        } else {
+            // Carefully where it was too much before, which may have changed since.
+            let more = if often < self.full * 0.8 { 1.5 } else { 1.05 };
+            self.full = (self.full * 1.02).min(OFTEN);
+            often * more
+        };
+        tracing::debug!(?queue, floor = ?self.floor, full = self.full, often, "screen: viewer");
+        (self.since, self.fastest) = (now, None);
+        self.each.clear();
+        often.clamp(5.0, OFTEN)
     }
 }
 
@@ -274,6 +304,8 @@ impl Pace {
             // The first one tells how large the others may be.
             None => (gap, !self.carries.is_known() && !self.link.is_empty()),
         };
+        // Whoever does not look right now has to go through all of them later.
+        let gap = gap.max(self.view.late(now) / 4);
         let gap = self.last.map_or(Duration::ZERO, |t| (t + gap).saturating_duration_since(now));
         let wait = gap.max(self.gone.saturating_duration_since(now).saturating_sub(AHEAD));
         let full = full || self.link.len() + self.view.on.len() >= MOST_WAITING;
@@ -669,6 +701,33 @@ mod tests {
         let half = late.len() / 2;
         late[half..].sort();
         assert!(late[half + half / 2] < 80 * MS, "{:?}", late[half + half / 2]);
+    }
+
+    #[test]
+    fn eyes_that_stop_once_are_not_slow() {
+        // 3 ms for each, but nothing for more than a second, at first and once more.
+        let start = Instant::now();
+        let mut p = Pace::new(start);
+        let (mut done, mut coming, mut sent) = (Duration::ZERO, VecDeque::new(), vec![]);
+        for i in 0..8000 {
+            let now = MS * i;
+            while coming.front().is_some_and(|t| *t <= now) {
+                p.seen(start + coming.pop_front().unwrap());
+            }
+            if i % 16 == 0 && p.wait(start + now).is_zero() {
+                p.sent(start + now, 2700);
+                p.got(start + now + 3 * MS, Some(Arrival { took: MS, after: 10 * MS }));
+                let stop = if sent.is_empty() || (4000..4016).contains(&i) { 1100 * MS } else { 3 * MS };
+                done = done.max(now + 3 * MS) + stop;
+                coming.push_back(done);
+                sent.push(i);
+            }
+        }
+        let within = |r: std::ops::Range<u32>| sent.iter().filter(|i| r.contains(i)).count();
+        assert!(within(0..1100) < 25, "{} while it stops", within(0..1100));
+        for second in [1500..2500, 5500..6500] {
+            assert!(within(second.clone()) > 55, "{second:?}: {}", within(second.clone()));
+        }
     }
 
     #[test]

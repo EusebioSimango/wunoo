@@ -398,7 +398,8 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         Some(w) => {
             w.run(hidden)?;
             let _ = tx.send(Input::Ui(Action::Quit));
-            let _ = rt.block_on(tokio::time::timeout(Duration::from_secs(2), main));
+            // Made inside, because a timeout needs the runtime from the start.
+            let _ = rt.block_on(async { tokio::time::timeout(Duration::from_secs(2), main).await });
         }
         None => rt.block_on(main)?,
     }
