@@ -6,6 +6,7 @@ mod browser;
 mod install;
 mod ipc;
 mod linux;
+mod recent;
 mod settings;
 mod ui;
 mod view;

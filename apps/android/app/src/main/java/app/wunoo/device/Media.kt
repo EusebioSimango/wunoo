@@ -25,8 +25,12 @@ object Media {
     /** When each player's position was read. */
     private var readAt = 0L
     private var arriving: Arrival? = null
-    private val heard = mutableMapOf<String, Long>()
-    private var sounding = emptySet<String>()
+
+    private class Seen(val playing: Boolean, val began: Long, val heard: Long)
+    private var seen = emptyMap<String, Seen>()
+
+    /** Some players pause for a moment between two songs. That is not a new beginning. */
+    private const val GAP = 3000
 
     private data class Arrival(val item: Handoff, val pkg: String?, val until: Long, val placed: Long? = null)
 
@@ -74,16 +78,19 @@ object Media {
     private val publish = Runnable {
         readAt = clock()
         val found = controllers.values.mapNotNull { (c, _) -> read(c)?.let { it to c } }
-        for ((player, c) in found) {
+        seen = found.associate { (player, c) ->
+            val s = seen[player.id]
             // One that has just paused was heard until now. Of those paused before we looked,
             // the app knows when that was.
-            if (player.playing || player.id in sounding) heard[player.id] = readAt
-            else heard.getOrPut(player.id) { c.playbackState?.lastPositionUpdateTime ?: 0 }
+            val heard = if (player.playing || s?.playing == true) readAt else s?.heard ?: c.playbackState?.lastPositionUpdateTime ?: 0
+            val goesOn = s != null && (s.playing || !player.playing || readAt - s.heard < GAP)
+            player.id to Seen(player.playing, if (goesOn) s.began else readAt, heard)
         }
-        sounding = found.filter { it.first.playing }.mapTo(mutableSetOf()) { it.first.id }
-        heard.keys.retainAll(found.mapTo(mutableSetOf()) { it.first.id })
-        // What plays, then what was heard last: that is the one people mean.
-        val players = found.map { it.first }.sortedWith(compareByDescending<Player> { it.playing }.thenByDescending { heard[it.id] })
+        // The one people mean comes first: of those that play the one that began last, of the
+        // others the one heard last.
+        val players = found.map { it.first }.sortedWith(
+            compareByDescending<Player> { it.playing }.thenByDescending { p -> seen.getValue(p.id).let { if (p.playing) it.began else it.heard } },
+        )
         Wunoo.setHere(players)
         finishArrival()
     }

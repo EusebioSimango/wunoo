@@ -23,6 +23,7 @@ use crate::{
     linux::{
         clipboard::Clipboard, elsewhere::Elsewhere, handsfree, input::Remote, media, notify::{Notifier, Popup}, tray, volume,
     },
+    recent::Recent,
     settings::{Settings, data_dir},
     ui,
     view::*,
@@ -30,6 +31,9 @@ use crate::{
 
 /// In place of a name, when the number is withheld.
 const UNKNOWN: &str = "Unknown number";
+
+/// This computer, among the devices with players.
+const HERE: &str = "";
 
 #[derive(Debug, Clone)]
 pub struct LocalPlayer {
@@ -219,10 +223,8 @@ struct App {
     passed: HashMap<String, (String, String, String)>,
     /// Players of other devices, shown to this desktop.
     elsewhere: Elsewhere,
-    /// When each player here was last heard, to put the latest first.
-    played: HashMap<String, Instant>,
-    /// When something last played on each of the other devices.
-    heard: HashMap<String, Instant>,
+    /// To put the player first that people mean; here and, by device, elsewhere.
+    recent: Recent,
     /// Phones that went out of reach while their call was talked through here. Its sound
     /// comes by Bluetooth, so it goes on.
     lost_calls: Vec<String>,
@@ -316,8 +318,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         passing: HashMap::new(),
         passed: HashMap::new(),
         elsewhere: Elsewhere::new(tx.clone(), data_dir().join("covers")),
-        played: HashMap::new(),
-        heard: HashMap::new(),
+        recent: Recent::default(),
         lost_calls: vec![],
         volume: None,
         volumes: HashMap::new(),
@@ -608,10 +609,10 @@ impl App {
         self.tabs.iter().chain(self.mpris.iter().filter(move |p| !(hide && media::is_browser(&p.player.id))))
     }
 
-    /// What plays first, then what was heard last: that is the one people mean.
+    /// The one people mean comes first.
     fn ordered(&self) -> Vec<&LocalPlayer> {
         let mut v: Vec<_> = self.players().collect();
-        v.sort_by_key(|p| (!p.player.playing, self.played.get(&p.player.id).map_or(Duration::MAX, |t| t.elapsed())));
+        v.sort_by_key(|p| self.recent.rank(HERE, &p.player.id, p.player.playing));
         v
     }
 
@@ -625,15 +626,14 @@ impl App {
     /// The one that plays, on whichever device, else the one heard last. As (device, player);
     /// this computer is `None`.
     fn meant(&self) -> Option<(Option<String>, String)> {
-        let age = |t: Option<&Instant>| t.map_or(Duration::MAX, |t| t.elapsed());
-        let here = self.find_player(None).map(|p| {
-            ((!p.player.playing, age(self.played.get(&p.player.id))), (None, p.player.id.clone()))
-        });
+        let here = self
+            .find_player(None)
+            .map(|p| (self.recent.rank(HERE, &p.player.id, p.player.playing), (None, p.player.id.clone())));
         let there = self.there.iter().filter_map(|(on, v)| {
             let p = best(v)?;
-            Some(((!p.player.playing, age(self.heard.get(on))), (Some(on.clone()), p.player.id.clone())))
+            Some((self.recent.rank(on, &p.player.id, p.player.playing), (Some(on.clone()), p.player.id.clone())))
         });
-        here.into_iter().chain(there).min_by_key(|(k, _)| *k).map(|(_, v)| v)
+        here.into_iter().chain(there).min_by(|a, b| a.0.cmp(&b.0)).map(|(_, v)| v)
     }
 
     fn control(&self, id: &str, action: MediaAction) {
@@ -851,14 +851,9 @@ impl App {
             }
             Msg::Media { players } => {
                 let at = Instant::now();
+                self.recent.update(&peer, players.iter().map(|p| (p.id.as_str(), p.playing)), at);
                 let v = players.into_iter().map(|player| LocalPlayer { player, art_url: None, at });
-                let now: Vec<_> = v.collect();
-                let before = self.there.get(&peer).into_iter().flatten();
-                // One that has just paused was heard until now.
-                if now.iter().chain(before).any(|p| p.player.playing) {
-                    self.heard.insert(peer.clone(), at);
-                }
-                self.there.insert(peer, now);
+                self.there.insert(peer, v.collect());
             }
             Msg::MediaCommand { player, action } => self.control(&player, action),
             Msg::Volume { percent } => {
@@ -1060,8 +1055,7 @@ impl App {
 
     fn media_changed(&mut self) {
         let ids: Vec<_> = self.players().map(|p| (p.player.id.clone(), p.player.playing)).collect();
-        self.played.retain(|id, _| ids.iter().any(|i| i.0 == *id));
-        self.played.extend(ids.into_iter().filter(|i| i.1).map(|i| (i.0, Instant::now())));
+        self.recent.update(HERE, ids.iter().map(|(id, playing)| (id.as_str(), *playing)), Instant::now());
         // An evening of videos leaves many covers behind.
         if self.art.len() > 100 {
             let used: Vec<_> = self.players().filter_map(|p| p.art_url.clone()).collect();
