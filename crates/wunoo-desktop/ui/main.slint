@@ -162,6 +162,8 @@ export global Api {
     // What was typed and not sent, for each conversation.
     callback draft(string) -> string;
     callback keep-draft(string, string);
+    // Counts the texts that could not be sent, and are drafts again.
+    in-out property <int> given-back;
     callback set-name(string);
     callback pick-download-dir();
     callback toggle-clipboard();
@@ -917,6 +919,8 @@ component MessagesPage inherits Rectangle {
                     property <string> to;
                     property <string> open: Api.chat.id;
                     changed open => { turn(); }
+                    property <int> given-back: Api.given-back;
+                    changed given-back => { turn(); }
                     init => { turn(); }
                     function turn() { field.clear(); to = Api.chat.id; field.text = Api.draft(to); }
                     function send() {
@@ -1605,7 +1609,8 @@ export component MainWindow inherits Window {
     if Api.sending: SendSheet { }
 
     if Api.toast != "": Rectangle {
-        y: root.height - self.height - 24px;
+        // Not over what is being written.
+        y: root.height - self.height - (Api.page == Page.messages ? 120px : 24px);
         width: min(root.width - 80px, t.preferred-width + 48px);
         height: 48px;
         border-radius: 24px;

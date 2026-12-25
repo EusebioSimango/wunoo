@@ -47,6 +47,8 @@ struct Screen {
 
 thread_local! {
     static SCREEN: RefCell<Screen> = RefCell::default();
+    /// What was typed and not sent, for each conversation.
+    static DRAFTS: RefCell<HashMap<String, SharedString>> = RefCell::default();
 }
 
 impl Handle {
@@ -78,6 +80,18 @@ impl Handle {
             } else {
                 api.set_page(Page::Now);
             }
+        });
+    }
+
+    /// In front of anything typed since.
+    pub fn give_back(&self, chat: String, text: String) {
+        let _ = self.0.upgrade_in_event_loop(move |w| {
+            DRAFTS.with_borrow_mut(|d| {
+                let draft = d.entry(chat).or_default();
+                *draft = if draft.is_empty() { text.into() } else { format!("{text}\n{draft}").into() };
+            });
+            let api = w.global::<Api>();
+            api.set_given_back(api.get_given_back() + 1);
         });
     }
 
@@ -193,14 +207,10 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
             api.$hook(move |$($p),*| send($a));
         }};
     }
-    let drafts: Rc<RefCell<HashMap<String, SharedString>>> = Rc::default();
-    api.on_keep_draft({
-        let drafts = drafts.clone();
-        move |chat, text| {
-            drafts.borrow_mut().insert(chat.into(), text);
-        }
+    api.on_keep_draft(|chat, text| {
+        DRAFTS.with_borrow_mut(|d| d.insert(chat.into(), text));
     });
-    api.on_draft(move |chat| drafts.borrow().get(chat.as_str()).cloned().unwrap_or_default());
+    api.on_draft(|chat| DRAFTS.with_borrow(|d| d.get(chat.as_str()).cloned().unwrap_or_default()));
     api.on_initial(|s| {
         // A bare phone number has none.
         let letter = s.chars().find(|c| c.is_alphabetic());

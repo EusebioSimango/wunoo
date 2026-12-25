@@ -4,7 +4,8 @@
 - Use it daily on real phones. Tested on an emulator and on one Xiaomi (Android 17, HyperOS,
   phone as hotspot): battery use, long sleep and other manufacturers are still open.
 - Guide people through the extra switches of manufacturers other than Xiaomi.
-- Move real calls between real phones and computers, and see how each manufacturer behaves.
+- Move real calls between real phones and computers, and see how each manufacturer behaves. A
+  WhatsApp call on a Xiaomi works, with sound both ways; a call of the phone itself is still to do.
 - Try the messaging apps people use, WhatsApp first, with real accounts.
 - Get past Play Protect: it blocks the APK when it is opened from a browser, chat or file manager,
   most likely because Wunoo reads notifications. Installing over USB is the way for testing; for

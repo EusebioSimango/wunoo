@@ -159,6 +159,8 @@ pub enum Input {
     BrowserSilent,
     CallsNeed { need: Option<String>, sound: bool },
     Say(String),
+    /// By now the phone should have said that this reply was sent.
+    ReplyDue(u64),
     /// This phone is back, and had time to say that its call goes on.
     CallOver(String),
 }
@@ -185,6 +187,18 @@ struct ChatState {
     key: String,
     reply_action: String,
 }
+
+/// A reply on its way to the app it is for.
+struct SentReply {
+    n: u64,
+    chat: String,
+    peer: String,
+    key: String,
+    text: String,
+}
+
+/// The phone has nothing to wait for but the app.
+const REPLY_TIME: Duration = Duration::from_secs(8);
 
 struct Seek {
     title: String,
@@ -233,6 +247,10 @@ struct App {
     /// Phones that went out of reach while their call was talked through here. Its sound
     /// comes by Bluetooth, so it goes on.
     lost_calls: Vec<String>,
+    replies: Vec<SentReply>,
+    reply_count: u64,
+    /// Phones that say whether a reply was sent. Older versions of the app do not.
+    confirms: HashSet<String>,
     volume: Option<u8>,
     volumes: HashMap<String, u8>,
     /// By device; `None` if it does not allow it.
@@ -326,6 +344,9 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         recent: Recent::default(),
         near: tokio::sync::watch::Sender::new(vec![]),
         lost_calls: vec![],
+        replies: vec![],
+        reply_count: 0,
+        confirms: HashSet::new(),
         volume: None,
         volumes: HashMap::new(),
         photos: HashMap::new(),
@@ -718,6 +739,11 @@ impl App {
                     None => {}
                 }
             }
+            Input::ReplyDue(n) => {
+                if let Some(i) = self.replies.iter().position(|r| r.n == n) {
+                    self.reply_lost(i);
+                }
+            }
             Input::Say(text) => self.toast(text),
             Input::BluetoothNews => self.keep_sound_on_phones(),
             Input::CallOver(peer) => {
@@ -828,6 +854,9 @@ impl App {
                 self.volumes.remove(&peer);
                 self.photos.remove(&peer);
                 self.passing.remove(&peer);
+                while let Some(i) = self.replies.iter().position(|r| r.peer == peer) {
+                    self.reply_lost(i);
+                }
                 let talking = self.calls.iter().any(|c| c.0 == peer && c.1.here);
                 if talking && self.paired().any(|p| p.id == peer) {
                     self.lost_calls.push(peer);
@@ -1039,6 +1068,17 @@ impl App {
                 }
             }
             Msg::Ring { on } => self.ring_here(peer, on),
+            Msg::ReplyDone { key, text, ok } => {
+                self.confirms.insert(peer.clone());
+                match self.replies.iter().position(|r| r.peer == peer && r.key == key && r.text == text) {
+                    Some(i) if ok => {
+                        self.replies.remove(i);
+                    }
+                    Some(i) => self.not_sent(i),
+                    // Taken for lost already.
+                    None => {}
+                }
+            }
             Msg::Problem { text } => {
                 self.passing.remove(&peer);
                 self.toast(text);
@@ -1390,6 +1430,35 @@ impl App {
         }
     }
 
+    /// A phone that is gone may take a while to be missed. What was sent to it meanwhile is lost.
+    fn reply_lost(&mut self, i: usize) {
+        if !self.confirms.contains(&self.replies[i].peer) {
+            self.replies.remove(i);
+            return;
+        }
+        let name = self.name_of(&self.replies[i].peer);
+        self.not_sent(i);
+        self.toast(format!("{name} did not answer, so the reply may not have been sent"));
+    }
+
+    /// It is not to look as if it had been.
+    fn not_sent(&mut self, i: usize) {
+        let r = self.replies.remove(i);
+        if let Some(c) = self.chats.iter_mut().find(|c| c.chat.id == r.chat) {
+            if let Some(l) = c.chat.lines.iter().rposition(|l| l.sender.is_none() && l.text == r.text) {
+                c.chat.lines.remove(l);
+            }
+        }
+        self.give_back(r.chat, r.text);
+    }
+
+    /// What could not be sent goes back to where it was typed.
+    fn give_back(&self, chat: String, text: String) {
+        if let Some(ui) = &self.ui {
+            ui.give_back(chat, text);
+        }
+    }
+
     fn reply(&mut self, chat: &str, text: String) -> Result<()> {
         let text = text.trim().to_string();
         if text.is_empty() {
@@ -1404,6 +1473,14 @@ impl App {
             let peer = c.peer.clone();
             bail!("{} is not reachable, so the reply was not sent", self.name_of(&peer));
         }
+        self.reply_count += 1;
+        let n = self.reply_count;
+        self.replies.push(SentReply { n, chat: chat.into(), peer: c.peer.clone(), key: c.key.clone(), text: text.clone() });
+        let tx = self.tx.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(REPLY_TIME).await;
+            let _ = tx.send(Input::ReplyDue(n));
+        });
         c.chat.lines.push(Line { sender: None, text, time_ms: now_ms() });
         c.chat.unread = false;
         Ok(())
@@ -1637,7 +1714,12 @@ impl App {
             Action::KeepIt => self.sending = None,
             Action::Media { on: None, player, action } => self.control(&player, action),
             Action::Media { on: Some(id), player, action } => self.send(&id, Msg::MediaCommand { player, action })?,
-            Action::Reply { chat, text } => self.reply(&chat, text)?,
+            Action::Reply { chat, text } => {
+                if let Err(e) = self.reply(&chat, text.clone()) {
+                    self.give_back(chat, text);
+                    return Err(e);
+                }
+            }
             Action::OpenChatOnWeb { chat } => {
                 let url = self.chats.iter().find(|c| c.chat.id == chat).and_then(|c| c.chat.web.clone());
                 open_link(&url.context("That conversation is gone")?)?;
@@ -2131,11 +2213,12 @@ impl App {
                 },
                 to: targets(&self.peers, p).iter().map(|t| t.id.clone()).collect(),
             }),
-            chats: self
-                .chats
-                .iter()
-                .map(|c| Chat { device: source(&c.peer), ..c.chat.clone() })
-                .collect(),
+            chats: {
+                // The last one written in, by anyone, comes first.
+                let mut v: Vec<_> = self.chats.iter().collect();
+                v.sort_by_key(|c| std::cmp::Reverse(c.chat.lines.last().map_or(0, |l| l.time_ms)));
+                v.into_iter().map(|c| Chat { device: source(&c.peer), ..c.chat.clone() }).collect()
+            },
             alerts: self
                 .alerts
                 .iter()

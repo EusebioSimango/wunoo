@@ -449,6 +449,13 @@ pub enum Msg {
         on: bool,
     },
 
+    /// Whether the app took this reply to a notification. If not, `Problem` says why.
+    ReplyDone {
+        key: String,
+        text: String,
+        ok: bool,
+    },
+
     // Something the user asked for did not work, in words they can act on.
     Problem {
         text: String,

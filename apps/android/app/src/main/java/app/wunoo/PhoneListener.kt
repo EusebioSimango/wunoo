@@ -142,9 +142,12 @@ class PhoneListener : NotificationListenerService() {
         private fun replyInput(a: Notification.Action) = a.remoteInputs?.find { it.allowFreeFormInput }
 
         fun act(context: Context, peer: String, key: String, action: String, text: String?) {
+            fun done(ok: Boolean) = text?.let { Wunoo.send(Msg.ReplyDone(key, it, ok), peer) }
             val a = actions.get(key)?.getOrNull(action.toIntOrNull() ?: -1)
             if (a == null) {
-                Wunoo.send(Msg.Problem("That notification is gone from the phone"), peer)
+                val why = if (text != null) "Not sent. Answer this one on the phone, or wait for a new message" else "That notification is gone from the phone"
+                Wunoo.send(Msg.Problem(why), peer)
+                done(false)
                 return
             }
             try {
@@ -157,9 +160,11 @@ class PhoneListener : NotificationListenerService() {
                 } else {
                     a.actionIntent.send()
                 }
+                done(true)
             } catch (_: PendingIntent.CanceledException) {
                 val app = Media.appName(key.split('|').getOrElse(1) { "The app" })
                 Wunoo.send(Msg.Problem("$app no longer accepts a reply to that message"), peer)
+                done(false)
             }
         }
     }
