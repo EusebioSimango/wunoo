@@ -138,6 +138,8 @@ fun Round(
     ink: Color,
     modifier: Modifier = Modifier,
     large: Boolean = false,
+    /** Filled with this: the one thing to press. */
+    solid: Color? = null,
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
@@ -146,7 +148,7 @@ fun Round(
             .alpha(if (enabled) 1f else .35f)
             .size(if (large) 56.dp else 48.dp)
             .clip(CircleShape)
-            .background(if (large) ink.copy(alpha = .18f) else Color.Transparent)
+            .background(solid ?: if (large) ink.copy(alpha = .18f) else Color.Transparent)
             .clickable(enabled, onClickLabel = label, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

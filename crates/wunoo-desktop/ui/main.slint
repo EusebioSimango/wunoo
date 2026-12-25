@@ -186,54 +186,52 @@ component NavItem inherits Rectangle {
     if keys.has-focus: Rectangle { border-radius: 12px; border-width: 2px; border-color: Theme.here-text; }
 }
 
-// How loud another device is.
-component Loudness inherits HorizontalLayout {
+// How loud another device is: a bar one fills, so that nobody takes it for the time.
+component Loudness inherits Rectangle {
     in property <Device> d;
     in property <color> ink;
     // What the pointer says, until the device agrees.
     property <float> held: -1;
-    property <float> now: held >= 0 ? held : d.volume / 100;
-    spacing: 4px;
-    visible: d.volume >= 0;
-    VerticalLayout { alignment: center; Icon { source: @image-url("icons/volume.svg"); tint: root.ink; width: 18px; height: 18px; } }
-    VerticalLayout {
-        alignment: center;
-        Rectangle {
-            width: 72px;
-            height: 28px;
-            accessible-role: slider;
-            accessible-label: "Volume of " + d.name;
-            accessible-value: round(root.now * 100);
-            accessible-value-minimum: 0;
-            accessible-value-maximum: 100;
-            accessible-value-step: 5;
-            accessible-action-increment => { Api.set-volume(d.id, min(100, d.volume + 5)); }
-            accessible-action-decrement => { Api.set-volume(d.id, max(0, d.volume - 5)); }
-            Rectangle { height: 6px; border-radius: 3px; background: root.ink.with-alpha(0.22); }
-            Rectangle { x: 0; height: 6px; border-radius: 3px; background: root.ink; width: parent.width * max(0, min(1, root.now)); }
-            Rectangle { x: (parent.width - self.width) * max(0, min(1, root.now)); width: 14px; height: 14px; border-radius: 7px; background: root.ink; }
-            keys := FocusScope {
-                key-pressed(e) => {
-                    if (e.text == Key.LeftArrow) { Api.set-volume(d.id, max(0, d.volume - 5)); return accept; }
-                    if (e.text == Key.RightArrow) { Api.set-volume(d.id, min(100, d.volume + 5)); return accept; }
-                    reject
-                }
-            }
-            function drag() {
-                root.held = max(0, min(1, touch.mouse-x / touch.width));
-                Api.set-volume(d.id, round(root.held * 100));
-            }
-            touch := TouchArea {
-                mouse-cursor: pointer;
-                pointer-event(e) => {
-                    if (e.kind == PointerEventKind.down) { drag(); }
-                    if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) { root.held = -1; }
-                }
-                moved => { drag(); }
-            }
-            if keys.has-focus: Rectangle { border-radius: 8px; border-width: 2px; border-color: root.ink; }
+    property <float> now: max(0, min(1, held >= 0 ? held : d.volume / 100));
+    min-width: 84px;
+    preferred-width: 132px;
+    max-width: 260px;
+    horizontal-stretch: 1;
+    height: 40px;
+    border-radius: 20px;
+    clip: true;
+    background: ink.with-alpha(0.12);
+    accessible-role: slider;
+    accessible-label: "Volume of " + d.name;
+    accessible-value: round(root.now * 100);
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    accessible-value-step: 5;
+    accessible-action-increment => { Api.set-volume(d.id, min(100, d.volume + 5)); }
+    accessible-action-decrement => { Api.set-volume(d.id, max(0, d.volume - 5)); }
+    Rectangle { x: 0; width: parent.width * root.now; background: root.ink.with-alpha(0.24); }
+    Icon { x: 12px; source: @image-url("icons/volume.svg"); tint: root.ink; width: 20px; height: 20px; }
+    if root.held >= 0 && root.width > 100px: Txt { x: parent.width - self.width - 14px; width: self.preferred-width; text: round(root.now * 100) + "%"; color: root.ink; font-size: Theme.small; font-weight: 600; }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.LeftArrow) { Api.set-volume(d.id, max(0, d.volume - 5)); return accept; }
+            if (e.text == Key.RightArrow) { Api.set-volume(d.id, min(100, d.volume + 5)); return accept; }
+            reject
         }
     }
+    function drag() {
+        root.held = max(0, min(1, touch.mouse-x / touch.width));
+        Api.set-volume(d.id, round(root.held * 100));
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) { drag(); }
+            if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) { root.held = -1; }
+        }
+        moved => { drag(); }
+    }
+    if keys.has-focus: Rectangle { border-radius: 20px; border-width: 2px; border-color: root.ink; }
 }
 
 component RoundBtn inherits Rectangle {
@@ -242,16 +240,19 @@ component RoundBtn inherits Rectangle {
     in property <color> ink;
     in property <bool> enabled: true;
     in property <bool> large;
+    // Filled with the ink, and the icon in this: the one thing to press.
+    in property <bool> solid;
+    in property <color> on-ink;
     callback clicked();
     width: large ? 52px : 40px;
     height: self.width;
     border-radius: self.width / 2;
-    background: large ? ink.with-alpha(touch.has-hover ? 0.28 : 0.18) : ink.with-alpha(touch.has-hover && enabled ? 0.14 : 0);
+    background: solid ? ink.with-alpha(touch.has-hover ? 0.86 : 1) : large ? ink.with-alpha(touch.has-hover ? 0.28 : 0.18) : ink.with-alpha(touch.has-hover && enabled ? 0.14 : 0);
     opacity: enabled ? 1 : 0.35;
     accessible-role: button;
     accessible-label: label;
     accessible-action-default => { clicked(); }
-    Icon { source: root.icon; tint: root.ink; width: root.large ? 24px : 20px; height: self.width; }
+    Icon { source: root.icon; tint: root.solid ? root.on-ink : root.ink; width: root.large ? 24px : 20px; height: self.width; }
     keys := FocusScope {
         enabled: root.enabled;
         key-pressed(e) => {
@@ -260,7 +261,7 @@ component RoundBtn inherits Rectangle {
         }
     }
     touch := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
-    if keys.has-focus: Rectangle { border-radius: self.width / 2; border-width: 2px; border-color: root.ink; }
+    if keys.has-focus: Rectangle { x: -4px; y: -4px; width: parent.width + 8px; height: self.width; border-radius: self.width / 2; border-width: 2px; border-color: root.ink; }
 }
 
 component KindIcon inherits Icon {
@@ -316,9 +317,9 @@ component Tile inherits Rectangle {
         if d.online && d.has-media: HorizontalLayout {
             spacing: 6px;
             height: 40px;
-            RoundBtn { icon: d.media.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg"); label: (d.media.playing ? "Pause on " : "Play on ") + d.name; ink: root.ink; clicked => { Api.media(d.id, d.media.id, "play_pause"); } }
-            Loudness { d: d; ink: root.ink; }
-            Rectangle { horizontal-stretch: 1; }
+            RoundBtn { icon: d.media.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg"); label: (d.media.playing ? "Pause on " : "Play on ") + d.name; ink: root.ink; solid: true; on-ink: root.background; clicked => { Api.media(d.id, d.media.id, "play_pause"); } }
+            if d.volume >= 0: Loudness { d: d; ink: root.ink; }
+            Rectangle { horizontal-stretch: 1; min-width: 0px; }
             if Api.online > 1: Btn { border-radius: 20px; text: "Send to…"; fill: root.ink.with-alpha(0.12); ink: root.ink; clicked => { Api.pass(d.id, d.media.id); } }
             Btn { border-radius: 20px; text: "Continue here"; fill: Theme.here; ink: Theme.on-here; clicked => { Api.continue-here(d.id, d.media.id); } }
         }
@@ -392,6 +393,17 @@ component SendSheet inherits Rectangle {
     }
 }
 
+// What plays, and who made it.
+component Credits inherits VerticalLayout {
+    in property <Media> media;
+    in property <color> ink;
+    alignment: center;
+    spacing: 4px;
+    Txt { text: media.title; color: ink; font-size: Theme.title; font-weight: 700; wrap: word-wrap; vertical-alignment: top; height: min(78px, self.preferred-height); }
+    if media.artist != "": Txt { text: media.artist; color: ink; opacity: 0.85; }
+    Txt { text: media.app; color: ink; opacity: 0.85; font-size: Theme.small; }
+}
+
 // One device on the stage. What it is playing, and the button that moves it across.
 component Slab inherits Rectangle {
     in property <bool> remote;
@@ -410,7 +422,13 @@ component Slab inherits Rectangle {
     callback move();
     out property <color> ink: !remote ? Theme.on-here : online ? Theme.on-there : Theme.ink;
     property <float> flight: 0;
+    // Videos have wide pictures, and the sides of those matter.
+    property <bool> wide: media.has-art && media.art.width > media.art.height * 1.3;
     property <length> art-size: Api.art-size;
+    // Room for the whole picture, with the title under it.
+    property <bool> big: wide && self.height > 426px + (self.width - 52px) * 9 / 16;
+    // A single video has no next one, but there is always something to hear again.
+    property <bool> skips: !media.can-previous && !media.can-next && media.can-seek;
 
     border-radius: 28px;
     background: !remote ? Theme.here : online ? Theme.there : Theme.surface;
@@ -436,11 +454,10 @@ component Slab inherits Rectangle {
         if root.playing-something: VerticalLayout {
             vertical-stretch: 0;
             spacing: 18px;
-            HorizontalLayout {
-                spacing: 20px;
+            if root.big: VerticalLayout {
+                spacing: 14px;
                 Rectangle {
-                    width: root.art-size;
-                    height: root.art-size;
+                    height: (root.width - 52px) * 9 / 16;
                     Cover {
                         x: root.flight * (root.remote ? -1 : 1) * root.width;
                         opacity: 1 - root.flight * 0.6;
@@ -450,22 +467,34 @@ component Slab inherits Rectangle {
                         animate x, opacity { duration: root.flight > 0 ? 400ms : 0ms; easing: ease-in; }
                     }
                 }
+                Credits { media: root.media; ink: root.ink; }
+            }
+            if !root.big: HorizontalLayout {
+                spacing: 20px;
                 VerticalLayout {
-                    alignment: end;
-                    spacing: 4px;
-                    horizontal-stretch: 1;
-                    Txt { text: root.media.app; color: root.ink; opacity: 0.85; font-weight: 500; }
-                    Txt { text: root.media.title; color: root.ink; font-size: 22px; font-weight: 700; wrap: word-wrap; max-height: 84px; vertical-alignment: bottom; }
-                    Txt { text: root.media.artist; color: root.ink; opacity: 0.85; }
+                    alignment: center;
+                    Rectangle {
+                        width: root.wide ? min(root.art-size * 16 / 9, root.width * 0.42) : min(root.art-size, root.width * 0.42);
+                        height: root.wide ? self.width * 9 / 16 : self.width;
+                        Cover {
+                            x: root.flight * (root.remote ? -1 : 1) * root.width;
+                            opacity: 1 - root.flight * 0.6;
+                            border-radius: 18px;
+                            media: root.media;
+                            ink: root.ink;
+                            animate x, opacity { duration: root.flight > 0 ? 400ms : 0ms; easing: ease-in; }
+                        }
+                    }
                 }
+                Credits { media: root.media; ink: root.ink; horizontal-stretch: 1; }
             }
             VerticalLayout {
                 spacing: 4px;
                 vertical-stretch: 0;
                 Rectangle {
                     height: 14px;
-                    Rectangle { height: 6px; border-radius: 3px; background: root.ink.with-alpha(0.22); }
-                    Rectangle { x: 0; height: 6px; border-radius: 3px; background: root.ink; width: parent.width * max(0, min(1, root.media.progress)); }
+                    Rectangle { height: 4px; border-radius: 2px; background: root.ink.with-alpha(0.22); }
+                    Rectangle { x: 0; height: 4px; border-radius: 2px; background: root.ink; width: parent.width * max(0, min(1, root.media.progress)); }
                     TouchArea {
                         enabled: root.media.can-seek && root.media.total != "";
                         mouse-cursor: self.enabled ? MouseCursor.pointer : MouseCursor.default;
@@ -482,27 +511,24 @@ component Slab inherits Rectangle {
             HorizontalLayout {
                 spacing: 6px;
                 height: 52px;
-                VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/previous.svg"); label: "Previous"; ink: root.ink; enabled: root.media.can-previous; clicked => { Api.media(root.id, root.media.id, "previous"); } } }
-                RoundBtn { large: true; icon: root.media.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg"); label: root.media.playing ? "Pause" : "Play"; ink: root.ink; clicked => { Api.media(root.id, root.media.id, "play_pause"); } }
-                VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/next.svg"); label: "Next"; ink: root.ink; enabled: root.media.can-next; clicked => { Api.media(root.id, root.media.id, "next"); } } }
-                if root.remote: Loudness { d: Api.device; ink: root.ink; }
-                Rectangle { horizontal-stretch: 1; }
-                VerticalLayout {
-                    alignment: center;
-                    Btn {
-                        height: 48px;
-                        border-radius: 24px;
-                        text: root.move-label;
-                        // Painted in the colour of where it goes.
-                        fill: root.remote ? Theme.here : Theme.there;
-                        ink: root.remote ? Theme.on-here : Theme.on-there;
-                        enabled: root.can-move;
-                        clicked => {
-                            // With several devices, where it goes is asked first.
-                            if (root.remote || Api.online == 1) { root.flight = 1; timer.running = true; }
-                            root.move();
-                        }
-                    }
+                VerticalLayout { alignment: center; RoundBtn { icon: root.skips ? @image-url("icons/back10.svg") : @image-url("icons/previous.svg"); label: root.skips ? "Back 10 seconds" : "Previous"; ink: root.ink; enabled: root.skips || root.media.can-previous; clicked => { Api.media(root.id, root.media.id, root.skips ? "back" : "previous"); } } }
+                RoundBtn { large: true; icon: root.media.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg"); label: root.media.playing ? "Pause" : "Play"; ink: root.ink; solid: true; on-ink: root.background; clicked => { Api.media(root.id, root.media.id, "play_pause"); } }
+                VerticalLayout { alignment: center; RoundBtn { icon: root.skips ? @image-url("icons/ahead10.svg") : @image-url("icons/next.svg"); label: root.skips ? "Ahead 10 seconds" : "Next"; ink: root.ink; enabled: root.skips || root.media.can-next; clicked => { Api.media(root.id, root.media.id, root.skips ? "ahead" : "next"); } } }
+                if root.remote && Api.device.volume >= 0: VerticalLayout { alignment: center; horizontal-stretch: 1; Loudness { d: Api.device; ink: root.ink; } }
+                if !root.remote || Api.device.volume < 0: Rectangle { horizontal-stretch: 1; }
+            }
+            Btn {
+                height: 48px;
+                border-radius: 24px;
+                text: root.move-label;
+                // Painted in the colour of where it goes.
+                fill: root.remote ? Theme.here : Theme.there;
+                ink: root.remote ? Theme.on-here : Theme.on-there;
+                enabled: root.can-move;
+                clicked => {
+                    // With several devices, where it goes is asked first.
+                    if (root.remote || Api.online == 1) { root.flight = 1; timer.running = true; }
+                    root.move();
                 }
             }
         }
@@ -614,7 +640,7 @@ component NowPage inherits Rectangle {
         // The seam between the slabs is the subject of the page.
         Rectangle {
             vertical-stretch: 3;
-            min-height: 330px;
+            min-height: 392px;
                 Slab {
                     x: 0;
                     width: (parent.width - 6px) / 2;

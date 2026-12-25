@@ -17,6 +17,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -36,6 +37,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
@@ -48,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -84,15 +87,19 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
     }
     val others = s.paired
     val several = others.size > 1
+    val plays = others.filter { d -> d.isOnline && !s.there[d.id]?.players.isNullOrEmpty() }
+    val busy = plays.size + if (s.here.isEmpty()) 0 else 1
+    // Nothing else plays: it gets all the controls.
+    val alone = busy <= 1
 
     @Composable
-    fun Other(d: Peer, m: Modifier, fills: Boolean) {
+    fun Other(d: Peer, fills: Boolean, big: Boolean) {
         val remote = s.there[d.id]
         Slab(
             on = d.id,
             kind = d.kind,
             device = d.name,
-            status = d.status().ifEmpty { if (several) "" else "Connected" },
+            status = d.status(),
             online = d.isOnline,
             player = remote?.players?.let { all -> all.find { it.playing } ?: all.firstOrNull() },
             readAt = remote?.at ?: 0,
@@ -104,9 +111,9 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
             moveLabel = "Continue here",
             canMove = d.isOnline,
             volume = s.volumes[d.id],
-            compact = several,
+            compact = several && !(fills && alone),
             fills = fills,
-            modifier = m,
+            big = big,
             onFiles = {
                 filesFor = d.id
                 pick.launch(arrayOf("*/*"))
@@ -116,7 +123,7 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
     }
 
     @Composable
-    fun Here(m: Modifier, fills: Boolean) = Slab(
+    fun Here(fills: Boolean, big: Boolean) = Slab(
         on = null,
         kind = null,
         device = "This phone",
@@ -129,35 +136,28 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
             "You can also share a link or a file to Wunoo from any app.",
         moveLabel = if (s.online.size > 1) "Continue on…" else "Continue on ${(s.online.firstOrNull() ?: others[0]).name}",
         canMove = s.online.isNotEmpty() && s.moving == null,
-        compact = several,
+        compact = several && !(fills && alone),
         moving = s.moving != null,
         fills = fills,
-        modifier = m,
+        big = big,
     ) { Wunoo.continueThere(it.id) }
 
+    // Room goes to what plays. With nothing on it, this phone needs but a line.
+    val hereFills = busy == 0 || s.here.isNotEmpty()
     BoxWithConstraints(modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-        val text = LocalDensity.current.fontScale
-        val room = maxHeight
-        val plays = others.filter { d -> d.isOnline && !s.there[d.id]?.players.isNullOrEmpty() }
-        val rest = ((212 + 38).dp * plays.size + 88.dp * (others.size - plays.size)) * text
-        val idle = s.here.isEmpty()
+        val big = busy == 1 && maxHeight >= (560 + 82 * others.size).dp * LocalDensity.current.fontScale
+        // At the bottom, where the thumb is, unless the screen is too low to give up a line.
+        val stays = maxHeight >= 420.dp
         Column(Modifier.fillMaxSize(), Arrangement.spacedBy(6.dp)) {
-            // With nothing on it, this phone gives its room to the others first.
-            val small = several && idle && rest + 212.dp * text > room
-            if (!several || rest + (if (small) 116.dp else 212.dp) * text <= room) {
-                for (d in others) key(d.id) {
-                    val fills = !several || d in plays
-                    Other(d, if (fills) Modifier.weight(1f) else Modifier, fills)
-                }
-                Here(if (small) Modifier else Modifier.weight(1f), !small)
-            } else {
-                // This phone stays put; the rest scrolls.
-                Column(
-                    Modifier.weight(1f).clip(RoundedCornerShape(28.dp)).verticalScroll(rememberScrollState()),
-                    Arrangement.spacedBy(6.dp),
-                ) { for (d in others) key(d.id) { Other(d, Modifier, false) } }
-                Here(Modifier, false)
+            // Everything is as tall as what is in it, never more. What does not fit scrolls.
+            Column(
+                Modifier.weight(1f, fill = false).clip(RoundedCornerShape(28.dp)).verticalScroll(rememberScrollState()),
+                Arrangement.spacedBy(6.dp),
+            ) {
+                for (d in others) key(d.id) { Other(d, d in plays || (busy == 0 && !several), big) }
+                if (hereFills) Here(true, big) else if (!stays) Here(false, false)
             }
+            if (!hereFills && stays) Here(false, false)
         }
     }
 }
@@ -176,9 +176,10 @@ private fun Slab(
     moveLabel: String,
     canMove: Boolean,
     compact: Boolean,
-    /** Given more height than it needs; otherwise it is only as tall as its content. */
+    /** With all it has to say; otherwise, when nothing plays, it is a line. */
     fills: Boolean,
-    modifier: Modifier,
+    /** The only one that plays, with room for a picture. */
+    big: Boolean,
     moving: Boolean = false,
     /** How loud it is there, if it says. */
     volume: Int? = null,
@@ -199,53 +200,57 @@ private fun Slab(
         alpha = 1f - flight.value * .7f
     }
     Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(if (compact) 24.dp else 28.dp)).background(fill)
-            .padding(20.dp, if (compact) 10.dp else 14.dp, 20.dp, if (compact) 14.dp else 20.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(if (compact) 24.dp else 28.dp)).background(fill)
+            .padding(20.dp, if (compact) 10.dp else 14.dp, 20.dp, if (!fills && player == null) (if (compact) 10.dp else 14.dp) else if (compact) 14.dp else 20.dp),
     ) {
         Row(Modifier.heightIn(min = 48.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Icon(painterResource(kind?.let(::kindIcon) ?: R.drawable.ic_phone), null, Modifier.size(24.dp), ink)
             Txt(device, Modifier.weight(1f), Type.title, ink, 1)
-            Txt(status, color = ink, lines = 1)
+            Txt(if (fills || !online) status else status.ifEmpty { "Nothing playing" }, color = ink, lines = 1)
             if (onFiles != null) Round(R.drawable.ic_up, "Send files to $device", ink, onClick = onFiles)
         }
         if (player == null || !online) {
-            if (empty == null) return@Column
-            if (fills) Spacer(Modifier.weight(1f))
-            Txt(empty.first, style = if (fills) Type.title else Type.strong, color = ink)
-            if (!fills) return@Column
+            if (empty == null || !fills) return@Column
+            Spacer(Modifier.height(8.dp))
+            Txt(empty.first, style = Type.title, color = ink)
             Spacer(Modifier.height(4.dp))
             Txt(empty.second, color = ink)
             return@Column
         }
-        Spacer(if (fills) Modifier.weight(1f) else Modifier.height(6.dp))
-        fun act(a: MediaAction) = Wunoo.control(on, player.id, a)
-        val play = if (player.playing) R.drawable.ic_pause else R.drawable.ic_play
-        val playLabel = if (player.playing) "Pause" else "Play"
-        Row(fly, Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-            Art(player, ink, if (compact) 56.dp else 84.dp)
+        // Not a local function: Compose takes references to one for equal, whatever player they
+        // hold, and would go on telling the last player what is meant for this one.
+        val act: (MediaAction) -> Unit = { Wunoo.control(on, player.id, it) }
+        val art = rememberArt(player)
+        // Videos have wide pictures, and the sides of those matter.
+        val wide = art != null && art.width > art.height * 1.3f
+        val credit = listOf(player.artist, player.app).filter { it.isNotEmpty() }.joinToString()
+        Spacer(Modifier.height(6.dp))
+        if (big) {
+            Art(art, ink, fly.fillMaxWidth(if (wide) 1f else .6f).aspectRatio(if (wide) 16 / 9f else 1f), 20.dp)
+            Spacer(Modifier.height(14.dp))
+            Txt(player.title, fly, Type.title, ink, 2)
+            Txt(credit, fly, Type.small, ink, 1)
+        } else Row(fly, Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+            val side = if (compact) 56.dp else 76.dp
+            Art(art, ink, Modifier.size(if (wide && !compact) side * 16 / 9 else side, side), side / 5)
             Column(Modifier.weight(1f)) {
-                if (compact) {
-                    Txt(player.title, style = Type.strong, color = ink, lines = 1)
-                    Txt(listOf(player.app, player.artist).filter { it.isNotEmpty() }.joinToString(), style = Type.small, color = ink, lines = 1)
-                } else {
-                    Txt(player.app, style = Type.small, color = ink, lines = 1)
-                    Txt(player.title, style = Type.title, color = ink, lines = 2)
-                    if (player.artist.isNotEmpty()) Txt(player.artist, style = Type.small, color = ink, lines = 1)
-                }
+                Txt(player.title, style = if (compact) Type.strong else Type.title, color = ink, lines = if (compact) 1 else 2)
+                Txt(credit, style = Type.small, color = ink, lines = 1)
             }
-            if (compact) Round(play, playLabel, ink) { act(MediaAction.PlayPause) }
+            if (compact) PlayPause(player, ink, fill, large = false) { act(MediaAction.PlayPause) }
         }
-        if (!compact) {
-            Spacer(Modifier.height(12.dp))
-            Timeline(player, on, if (there) readAt else null, ink)
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Round(R.drawable.ic_previous, "Previous", ink, enabled = player.canPrevious) { act(MediaAction.Previous) }
-                Round(play, playLabel, ink, large = true) { act(MediaAction.PlayPause) }
-                Round(R.drawable.ic_next, "Next", ink, enabled = player.canNext) { act(MediaAction.Next) }
-            }
+        Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
+        if (compact) {
+            if (on != null && volume != null) Volume(on, device, volume, ink, Modifier.fillMaxWidth().height(40.dp))
+        } else {
+            // Where a finger put it, until the player has followed.
+            val held = remember(player.id, player.title) { mutableStateOf<Long?>(null) }
+            val running = position(player, if (there) readAt else null)
+            val position = held.value ?: running
+            Timeline(player, position, held, ink, act)
+            Transport(player, position, held, ink, fill, on, device, volume, act)
         }
-        if (on != null && volume != null) Volume(on, device, volume, ink)
-        Spacer(Modifier.height(if (on != null && volume != null) 4.dp else 10.dp))
+        Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (onPass != null) Pill("Send to…", fill = ink.copy(alpha = .12f), ink = ink) { onPass(player) }
             Pill(
@@ -268,22 +273,22 @@ private fun Slab(
 }
 
 @Composable
-private fun Art(player: Player, ink: Color, size: Dp) {
-    val bitmap = remember(player.art?.contentHashCode()) {
-        player.art?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
-    }
-    Box(
-        Modifier.size(size).clip(RoundedCornerShape(size / 5)).background(ink.copy(alpha = .14f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+private fun rememberArt(player: Player) = remember(player.art?.contentHashCode()) {
+    player.art?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+}
+
+@Composable
+private fun Art(image: ImageBitmap?, ink: Color, modifier: Modifier, corner: Dp) {
+    Box(modifier.clip(RoundedCornerShape(corner)).background(ink.copy(alpha = .14f)), Alignment.Center) {
+        if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Icon(painterResource(R.drawable.ic_play), null, Modifier.size(28.dp), ink)
     }
 }
 
+/** Where the player is by now. [readAt] is when it said so, if it is on another device. */
 @Composable
-private fun Timeline(player: Player, on: String?, readAt: Long?, ink: Color) {
-    val total = player.durationMs?.toLong() ?: return
+private fun position(player: Player, readAt: Long?): Long {
+    val total = player.durationMs?.toLong() ?: Long.MAX_VALUE
     var position by remember { mutableLongStateOf(0) }
     LaunchedEffect(player.id, player.title, player.playing, player.positionMs, readAt) {
         while (true) {
@@ -297,18 +302,44 @@ private fun Timeline(player: Player, on: String?, readAt: Long?, ink: Color) {
             delay(500)
         }
     }
+    return position
+}
+
+@Composable
+private fun Timeline(player: Player, position: Long, hold: MutableState<Long?>, ink: Color, act: (MediaAction) -> Unit) {
+    var held by hold
+    var dragging by remember { mutableStateOf(false) }
+    LaunchedEffect(held, dragging) {
+        if (held != null && !dragging) {
+            delay(900)
+            held = null
+        }
+    }
+    val total = player.durationMs?.toLong() ?: return
+    fun seek(to: Long) {
+        held = to
+        act(MediaAction.Seek(to.toULong()))
+    }
+    val go by rememberUpdatedState<(Long) -> Unit> { seek(it) }
     Column {
         Box(
-            Modifier.fillMaxWidth().height(24.dp).pointerInput(player.id, total, player.canSeek) {
-                if (player.canSeek) detectTapGestures {
-                    val to = (it.x / size.width * total).toLong().coerceIn(0, total)
-                    Wunoo.control(on, player.id, MediaAction.Seek(to.toULong()))
+            Modifier.fillMaxWidth().height(28.dp)
+                .pointerInput(player.id, total, player.canSeek) {
+                    if (player.canSeek) detectTapGestures { go((it.x / size.width * total).toLong().coerceIn(0, total)) }
                 }
-            },
+                .pointerInput(player.id, total, player.canSeek) {
+                    fun at(x: Float) = (x / size.width * total).toLong().coerceIn(0, total)
+                    if (player.canSeek) detectHorizontalDragGestures(
+                        onDragStart = { dragging = true; held = at(it.x) },
+                        onDragEnd = { held?.let { go(it) }; dragging = false },
+                        onDragCancel = { held = null; dragging = false },
+                    ) { c, _ -> held = at(c.position.x) }
+                },
             Alignment.CenterStart,
         ) {
-            Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(ink.copy(alpha = .22f))) {
-                Box(Modifier.fillMaxWidth(position.toFloat() / total).fillMaxHeight().background(ink))
+            val part = position.toFloat() / total.coerceAtLeast(1)
+            Box(Modifier.fillMaxWidth().height(if (dragging) 8.dp else 4.dp).clip(CircleShape).background(ink.copy(alpha = .22f))) {
+                Box(Modifier.fillMaxWidth(part).fillMaxHeight().background(ink))
             }
         }
         Row {
@@ -318,9 +349,44 @@ private fun Timeline(player: Player, on: String?, readAt: Long?, ink: Color) {
     }
 }
 
-/** Android gives the volume keys to other devices only sometimes, so this is always here. */
 @Composable
-private fun Volume(on: String, device: String, percent: Int, ink: Color) {
+private fun PlayPause(player: Player, ink: Color, fill: Color, large: Boolean, onClick: () -> Unit) = Round(
+    if (player.playing) R.drawable.ic_pause else R.drawable.ic_play, if (player.playing) "Pause" else "Play",
+    fill, large = large, solid = ink, onClick = onClick,
+)
+
+@Composable
+private fun Transport(
+    player: Player, position: Long, held: MutableState<Long?>, ink: Color, fill: Color,
+    on: String?, device: String, volume: Int?, act: (MediaAction) -> Unit,
+) {
+    val loud = on != null && volume != null
+    // A single video has no next one, but there is always something to hear again.
+    val skips = !player.canPrevious && !player.canNext && player.canSeek
+    fun skip(by: Long) {
+        val to = (position + by).coerceIn(0, player.durationMs?.toLong() ?: Long.MAX_VALUE)
+        held.value = to
+        act(MediaAction.Seek(to.toULong()))
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(top = 6.dp),
+        Arrangement.spacedBy(if (loud) 4.dp else 16.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
+    ) {
+        if (skips) Round(R.drawable.ic_back10, "Back 10 seconds", ink) { skip(-10_000) }
+        else Round(R.drawable.ic_previous, "Previous", ink, enabled = player.canPrevious) { act(MediaAction.Previous) }
+        PlayPause(player, ink, fill, large = true) { act(MediaAction.PlayPause) }
+        if (skips) Round(R.drawable.ic_ahead10, "Ahead 10 seconds", ink) { skip(10_000) }
+        else Round(R.drawable.ic_next, "Next", ink, enabled = player.canNext) { act(MediaAction.Next) }
+        if (loud) Volume(on!!, device, volume!!, ink, Modifier.weight(1f).padding(start = 8.dp).height(48.dp))
+    }
+}
+
+/**
+ * How loud another device is: a bar one fills, so that nobody takes it for the time.
+ * Android gives the volume keys to other devices only sometimes, so this is always here.
+ */
+@Composable
+private fun Volume(on: String, device: String, percent: Int, ink: Color, modifier: Modifier) {
     // What the finger says, until the device agrees.
     var held by remember { mutableStateOf<Float?>(null) }
     val now by rememberUpdatedState(percent)
@@ -336,26 +402,20 @@ private fun Volume(on: String, device: String, percent: Int, ink: Color) {
         held = f.coerceIn(0f, 1f)
     }
     val shown = held ?: (percent / 100f)
-    Row(Modifier.padding(top = 2.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-        Icon(painterResource(R.drawable.ic_volume), null, Modifier.size(20.dp), ink)
-        Box(
-            Modifier.weight(1f).height(36.dp)
-                .semantics {
-                    contentDescription = "Volume of $device"
-                    progressBarRangeInfo = ProgressBarRangeInfo(shown, 0f..1f)
-                    setProgress { set(it); true }
-                }
-                .pointerInput(on) { detectTapGestures { set(it.x / size.width) } }
-                .pointerInput(on) { detectHorizontalDragGestures { c, _ -> set(c.position.x / size.width) } },
-            Alignment.CenterStart,
-        ) {
-            Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(ink.copy(alpha = .22f))) {
-                Box(Modifier.fillMaxWidth(shown).fillMaxHeight().background(ink))
+    Box(
+        modifier.clip(CircleShape).background(ink.copy(alpha = .12f))
+            .semantics {
+                contentDescription = "Volume of $device"
+                progressBarRangeInfo = ProgressBarRangeInfo(shown, 0f..1f)
+                setProgress { set(it); true }
             }
-            Box(Modifier.fillMaxWidth(shown.coerceAtLeast(.05f)), Alignment.CenterEnd) {
-                Box(Modifier.size(16.dp).clip(CircleShape).background(ink))
-            }
-        }
+            .pointerInput(on) { detectTapGestures { set(it.x / size.width) } }
+            .pointerInput(on) { detectHorizontalDragGestures { c, _ -> set(c.position.x / size.width) } },
+        Alignment.CenterStart,
+    ) {
+        Box(Modifier.fillMaxWidth(shown).fillMaxHeight().background(ink.copy(alpha = .24f)))
+        Icon(painterResource(R.drawable.ic_volume), null, Modifier.padding(start = 14.dp).size(22.dp), ink)
+        if (held != null) Txt("${(shown * 100).roundToInt()}%", Modifier.align(Alignment.CenterEnd).padding(end = 16.dp), Type.small, ink, 1)
     }
 }
 

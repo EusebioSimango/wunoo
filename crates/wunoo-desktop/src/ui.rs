@@ -34,6 +34,8 @@ pub struct Window {
 struct Screen {
     view: View,
     at: Option<Instant>,
+    /// Where the last skip went. The next one starts there, before the player has answered.
+    skipped: Option<(Instant, u64)>,
     images: HashMap<u64, Image>,
     open_chat: String,
     /// Kept across updates, so that a ticking clock does not rebuild what is under
@@ -200,23 +202,21 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_pass, |from, id| Action::Pass { from: from.into(), player: Some(id.into()), to: None });
     on!(on_deliver, |to| Action::Deliver { to: to.into() });
     on!(on_keep_it, || Action::KeepIt);
-    on!(on_media, |on, id, what| Action::Media {
-        on: given(on),
-        player: id.into(),
-        action: match what.as_str() {
+    on!(on_media, |on, id, what| {
+        let on = given(on);
+        let action = match what.as_str() {
             "next" => MediaAction::Next,
             "previous" => MediaAction::Previous,
+            "back" => skip(&on, -10_000),
+            "ahead" => skip(&on, 10_000),
             _ => MediaAction::PlayPause,
-        },
+        };
+        Action::Media { on, player: id.into(), action }
     });
     on!(on_seek, |on, id, f| {
         let on = given(on);
         let d = SCREEN.with_borrow(|s| {
-            let m = match &on {
-                Some(d) => s.view.devices.iter().find(|x| x.id == *d).and_then(|d| d.media.as_ref()),
-                None => s.view.here.first(),
-            };
-            m.and_then(|m| m.duration_ms).unwrap_or(0)
+            s.playing(&on).and_then(|m| m.duration_ms).unwrap_or(0)
         });
         let position_ms = (d as f32 * f.clamp(0.0, 1.0)) as u64;
         Action::Media { on, player: id.into(), action: MediaAction::Seek { position_ms } }
@@ -344,7 +344,36 @@ fn when(ms: u64) -> SharedString {
     format!("{} {}", a.tm_mday, M[a.tm_mon.clamp(0, 11) as usize]).into()
 }
 
+/// To another moment of what plays there, or here.
+fn skip(on: &Option<String>, by: i64) -> MediaAction {
+    SCREEN.with_borrow_mut(|s| {
+        let m = s.playing(on).cloned();
+        let (playing, end) = m.as_ref().map_or((false, None), |m| (m.playing, m.duration_ms));
+        let now = match s.skipped {
+            Some((at, to)) if at.elapsed() < Duration::from_millis(1500) => {
+                to + if playing { at.elapsed().as_millis() as u64 } else { 0 }
+            }
+            _ => m.as_ref().and_then(|m| s.position(m)).unwrap_or(0),
+        };
+        let to = now.saturating_add_signed(by).min(end.unwrap_or(u64::MAX));
+        s.skipped = Some((Instant::now(), to));
+        MediaAction::Seek { position_ms: to }
+    })
+}
+
 impl Screen {
+    fn playing(&self, on: &Option<String>) -> Option<&view::Media> {
+        match on {
+            Some(d) => self.view.devices.iter().find(|x| x.id == *d).and_then(|d| d.media.as_ref()),
+            None => self.view.here.first(),
+        }
+    }
+
+    fn position(&self, m: &view::Media) -> Option<u64> {
+        let run = if m.playing { self.at.map_or(0, |a| a.elapsed().as_millis() as u64) } else { 0 };
+        m.position_ms.map(|p| m.duration_ms.map_or(p + run, |d| (p + run).min(d)))
+    }
+
     fn image(&mut self, bytes: Option<&std::sync::Arc<Vec<u8>>>) -> Option<Image> {
         let bytes = bytes?;
         let mut h = DefaultHasher::new();
@@ -364,8 +393,7 @@ impl Screen {
     }
 
     fn media(&mut self, m: &view::Media) -> Media {
-        let run = if m.playing { self.at.map_or(0, |a| a.elapsed().as_millis() as u64) } else { 0 };
-        let pos = m.position_ms.map(|p| m.duration_ms.map_or(p + run, |d| (p + run).min(d)));
+        let pos = self.position(m);
         let art = self.image(m.art.as_ref());
         Media {
             id: (&m.id).into(),

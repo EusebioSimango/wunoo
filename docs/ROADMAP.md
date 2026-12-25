@@ -22,6 +22,11 @@
 - Windows and macOS: the core and window are portable; media, notifications, clipboard and
   input each need a platform module next to `src/linux`.
 - iOS app: Swift interface over the same core. Share sheet, files, clipboard, handoff.
+- The cover of the video or song across the whole media card in the notification shade and the
+  control centre, with the title and the buttons on top of it, instead of a small square. On
+  HyperOS the system draws that card from what Wunoo gives it (white, with a small picture), so
+  find out first what it lets an app change, or whether a notification of our own is needed.
+  Edge gives covers of only 150x83, so a sharper one is needed as well.
 - Previews of videos and documents that are on a computer; pictures have them, and so do
   photos, videos and songs on a phone.
 - Phone volume keys for the volume of other devices work on HyperOS (Android 17), but not on
