@@ -65,6 +65,12 @@ enum Cmd {
     Talk { #[arg(long)] back: bool },
     /// Get the newest picture from a phone, or the one with this name, and open it
     Photo { name: Option<String> },
+    /// Open a folder on another device; `wunoo status` lists what is in it
+    Ls { path: Option<String>, #[arg(long)] on: Option<String> },
+    /// Get a file or folder from another device
+    Get { path: String, #[arg(long)] on: Option<String> },
+    /// Let your devices look through a folder on this computer, or, without one, stop that
+    Share { dir: Option<PathBuf> },
     /// How loud another device is, 0 to 100
     Volume { #[arg(value_parser = clap::value_parser!(u8).range(0..=100))] percent: u8, #[arg(long)] on: Option<String> },
     /// Hang up or decline
@@ -80,6 +86,9 @@ enum Cmd {
     Ring { device: Option<String>, #[arg(long)] off: bool },
     /// Add Wunoo to the application menu, the file manager and browsers
     Install,
+    /// Lay out the files of a system package below this folder
+    #[command(hide = true)]
+    Package { root: PathBuf },
     /// Stop the running instance
     Quit,
     /// Used by the browser extension
@@ -107,9 +116,15 @@ fn main() -> Result<()> {
         .init();
     let cli = Cli::parse();
     let Some(cmd) = cli.cmd else { return app::run(cli.headless, cli.hidden) };
+    // `wunoo status | head` ends quietly, like other commands.
+    #[cfg(unix)]
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
     let q = match cmd {
         Cmd::NativeHost => unreachable!("handled above"),
         Cmd::Install => return install::install(),
+        Cmd::Package { root } => return install::package(&root),
         Cmd::Status => Request::Status,
         Cmd::Send { paths, to } => {
             // The instance runs in another directory.
@@ -127,6 +142,9 @@ fn main() -> Result<()> {
         Cmd::Call { number } => Request::Call { number },
         Cmd::Answer => Request::Answer,
         Cmd::Hangup => Request::Hangup,
+        Cmd::Ls { path, on } => Request::Ls { path, on },
+        Cmd::Get { path, on } => Request::Get { path, on },
+        Cmd::Share { dir } => Request::Share { dir: dir.map(std::path::absolute).transpose()? },
         Cmd::Photo { name } => Request::Photo { name },
         Cmd::Volume { percent, on } => Request::Volume { percent, on },
         Cmd::Talk { back } => Request::Talk { back },

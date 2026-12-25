@@ -12,9 +12,9 @@ use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use wunoo_core::{
-    CallPhase, DeviceKind, Direction, Event, EventSink, Handoff, MediaAction, Msg, Node,
+    CallPhase, DeviceKind, Direction, Entry, Event, EventSink, Handoff, MediaAction, Msg, Node,
     NodeConfig, Notification, Peer, PeerStatus, Player, TransferState, TransferUpdate,
-    handoff, transfer::sources_from_paths,
+    folders, handoff, transfer::sources_from_paths,
 };
 
 use crate::{
@@ -72,6 +72,19 @@ pub enum Action {
     /// The latest pictures on the phones, from now on.
     LookAtPhotos,
     FetchPhoto { on: String, id: String },
+    /// Opens a folder on another device; an empty path is the top.
+    Browse { on: String, path: String },
+    /// Something in the folder that is open: a folder opens, a file comes here.
+    BrowseInto { name: String },
+    BrowseUp,
+    /// The whole folder that is open.
+    FetchFolder,
+    StopBrowsing,
+    PickSharedFolder,
+    ShareFolder { dir: Option<PathBuf> },
+    /// Finds out whether calls could be talked through here.
+    CheckCalls,
+    BluetoothSettings,
     /// The newest one, or the one with this name, wherever it is.
     GetPhoto { name: Option<String> },
     Reply { chat: String, text: String },
@@ -127,6 +140,7 @@ pub enum Input {
     /// The sound of a call arrived here, left, or could not.
     Talking { peer: String, here: bool, error: Option<String> },
     BrowserSilent,
+    CallsNeed(Option<String>),
 }
 
 struct Sink(UnboundedSender<Input>);
@@ -199,6 +213,8 @@ struct App {
     /// By device; `None` if it does not allow it.
     photos: HashMap<String, Option<Vec<Photo>>>,
     look_at_photos: bool,
+    folder: Option<Folder>,
+    calls_need: Option<String>,
     /// To be fetched once the phones have told what they have.
     photo_wanted: Option<Option<String>>,
     /// Asked for here: opened when they arrive. Device and file name.
@@ -284,6 +300,8 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         volumes: HashMap::new(),
         photos: HashMap::new(),
         look_at_photos: false,
+        folder: None,
+        calls_need: None,
         photo_wanted: None,
         fetching: vec![],
         volume_wanted: tokio::sync::watch::Sender::new(false),
@@ -627,6 +645,7 @@ impl App {
                     None => {}
                 }
             }
+            Input::CallsNeed(n) => self.calls_need = n,
             Input::Volume(v) => {
                 if self.volume.replace(v) != Some(v) {
                     self.node.broadcast(Msg::Volume { percent: v });
@@ -704,6 +723,10 @@ impl App {
                 if self.look_at_photos {
                     self.node.send(peer.clone(), Msg::PhotosAsk);
                 }
+                // It may have changed, or its answer got lost.
+                if let Some(f) = self.folder.as_ref().filter(|f| f.on == peer) {
+                    self.node.send(peer.clone(), Msg::FolderAsk { path: f.path.clone() });
+                }
                 self.node.send(peer, Msg::Media { players: self.shared_players() });
             }
             Event::Disconnected { peer } => {
@@ -763,6 +786,45 @@ impl App {
             Msg::MediaCommand { player, action } => self.control(&player, action),
             Msg::Volume { percent } => {
                 self.volumes.insert(peer, percent.min(100));
+            }
+            Msg::FolderAsk { path } => {
+                let shared = self.settings.shared_folder.clone();
+                let (node, allowed) = (self.node.clone(), shared.is_some());
+                tokio::task::spawn_blocking(move || {
+                    let list = shared.map(|root| folders::list(&root, &path)).transpose();
+                    let (entries, error) = match list {
+                        Ok(l) => (l.unwrap_or_default(), None),
+                        Err(e) => (vec![], Some(capital(&format!("{e:#}")))),
+                    };
+                    node.send(peer, Msg::Folder { path, allowed, entries, error });
+                });
+            }
+            Msg::FileWant { path } => {
+                let Some(root) = self.settings.shared_folder.clone() else { return };
+                let node = self.node.clone();
+                tokio::task::spawn_blocking(move || {
+                    let sent = folders::pick(&root, &path).and_then(|f| Ok(node.send_files(peer.clone(), f)?));
+                    if let Err(e) = sent {
+                        node.send(peer, Msg::Problem { text: capital(&format!("{e:#}")) });
+                    }
+                });
+            }
+            Msg::Folder { path, allowed, entries, error } => {
+                // Only the answer to the last question counts.
+                let Some(f) = self.folder.as_mut().filter(|f| f.on == peer && f.path == path) else { return };
+                let phone = self.peers.iter().any(|p| p.id == peer && matches!(p.kind, DeviceKind::Phone | DeviceKind::Tablet));
+                f.problem = match (allowed, phone) {
+                    (true, _) => error,
+                    (false, true) => Some(format!("Allow \"All files\" in Wunoo's settings on {} first", f.device)),
+                    (false, false) => Some(format!("Choose a folder to share in Wunoo's settings on {} first", f.device)),
+                };
+                let row = |e: Entry| FolderEntry {
+                    detail: if e.folder { String::new() } else { size(e.size) },
+                    folder: e.folder,
+                    name: e.name,
+                };
+                f.cut = entries.len() >= folders::MAX_ENTRIES;
+                f.entries = Some(entries.into_iter().map(row).collect());
             }
             Msg::Photos { allowed, photos } => {
                 let device = self.name_of(&peer);
@@ -1517,6 +1579,62 @@ impl App {
                 self.look_at_photos = true;
                 self.node.broadcast(Msg::PhotosAsk);
             }
+            Action::Browse { on, path } => {
+                self.send(&on, Msg::FolderAsk { path: path.clone() })?;
+                let device = self.name_of(&on);
+                self.folder = Some(Folder { on, device, path, ..Default::default() });
+            }
+            Action::BrowseInto { name } => {
+                let f = self.folder.as_ref().context("No folder is open")?;
+                let entry = f.entries.iter().flatten().find(|e| e.name == name).context("It is gone")?;
+                let path = if f.path.is_empty() { name.clone() } else { format!("{}/{name}", f.path) };
+                let (on, folder) = (f.on.clone(), entry.folder);
+                if folder {
+                    return Box::pin(self.act(Action::Browse { on, path })).await;
+                }
+                self.send(&on, Msg::FileWant { path })?;
+                self.toast(format!("Getting {name} from {}", self.name_of(&on)));
+                self.fetching.push((on, name, Instant::now()));
+            }
+            Action::BrowseUp => {
+                let f = self.folder.as_ref().context("No folder is open")?;
+                if f.path.is_empty() {
+                    self.folder = None;
+                    return Ok(());
+                }
+                let path = f.path.rsplit_once('/').map(|(up, _)| up.to_string()).unwrap_or_default();
+                let on = f.on.clone();
+                return Box::pin(self.act(Action::Browse { on, path })).await;
+            }
+            Action::FetchFolder => {
+                let f = self.folder.as_ref().context("No folder is open")?;
+                let (on, path) = (f.on.clone(), f.path.clone());
+                self.send(&on, Msg::FileWant { path: path.clone() })?;
+                let name = path.rsplit('/').next().unwrap_or_default().to_string();
+                self.toast(format!("Getting {name} from {}", self.name_of(&on)));
+            }
+            Action::StopBrowsing => self.folder = None,
+            Action::PickSharedFolder => {
+                let tx = self.tx.clone();
+                tokio::spawn(async move {
+                    let d = rfd::AsyncFileDialog::new().set_title("Let your devices look through");
+                    if let Some(f) = d.pick_folder().await {
+                        let _ = tx.send(Input::Ui(Action::ShareFolder { dir: Some(f.path().into()) }));
+                    }
+                });
+            }
+            Action::ShareFolder { dir } => {
+                self.settings.shared_folder = dir;
+                self.settings.save(&data_dir());
+            }
+            Action::CheckCalls => {
+                let Some(name) = self.phone().map(|p| p.name.clone()) else { return Ok(()) };
+                let tx = self.tx.clone();
+                tokio::spawn(async move {
+                    let _ = tx.send(Input::CallsNeed(handsfree::missing(&name).await));
+                });
+            }
+            Action::BluetoothSettings => handsfree::open_settings()?,
             Action::GetPhoto { name } if self.photos.is_empty() => {
                 self.phone().filter(|p| is_online(p)).context("No phone is reachable right now")?;
                 self.photo_wanted = Some(name);
@@ -1664,6 +1782,16 @@ impl App {
                 Request::Answer => Action::Answer,
                 Request::Hangup => Action::Hangup,
                 Request::Talk { back } => Action::Talk { here: !back },
+                Request::Ls { path, on } => {
+                    let on = self.peer_named(on.as_deref())?;
+                    Action::Browse { on, path: path.unwrap_or_default() }
+                }
+                Request::Get { path, on } => {
+                    let on = self.peer_named(on.as_deref())?;
+                    self.send(&on, Msg::FileWant { path })?;
+                    return Ok(Value::Null);
+                }
+                Request::Share { dir } => Action::ShareFolder { dir },
                 Request::Photo { name } => Action::GetPhoto { name },
                 Request::Volume { percent, on } => Action::SetVolume { on: self.peer_named(on.as_deref())?, percent },
                 Request::Quit => {
@@ -1732,6 +1860,14 @@ impl App {
         let source = |peer: &str| if several { self.name_of(peer) } else { String::new() };
         View {
             devices,
+            folder: self.folder.clone().filter(|f| self.paired().any(|p| p.id == f.on)).map(|mut f| {
+                // No answer will come from a device that is away.
+                if f.entries.is_none() && !self.online().any(|p| p.id == f.on) {
+                    f.problem = Some(format!("{} is out of reach", f.device));
+                }
+                f
+            }),
+            calls_need: self.calls_need.clone(),
             photos,
             no_photos: self
                 .photos
@@ -1796,6 +1932,7 @@ impl App {
                 sync_clipboard: self.settings.sync_clipboard,
                 show_notifications: self.settings.show_notifications,
                 pause_on_call: self.settings.pause_on_call,
+                shared_folder: self.settings.shared_folder.as_ref().map(|d| d.display().to_string()),
                 browser_connected: self.browser.is_some(),
             },
         }
@@ -1904,6 +2041,11 @@ fn targets<'a>(peers: &'a [Peer], p: &Parcel) -> Vec<&'a Peer> {
 /// What a device is about: what plays, or else what was there first.
 fn best(v: &[LocalPlayer]) -> Option<&LocalPlayer> {
     v.iter().find(|p| p.player.playing).or(v.first())
+}
+
+fn capital(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }
 
 fn open_file(path: &str) {

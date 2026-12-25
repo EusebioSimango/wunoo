@@ -15,6 +15,7 @@ import app.wunoo.device.Calls
 import app.wunoo.device.Elsewhere
 import app.wunoo.device.Media
 import app.wunoo.device.Notices
+import app.wunoo.device.Folders
 import app.wunoo.device.Opener
 import app.wunoo.device.Photos
 import app.wunoo.device.Ringer
@@ -35,6 +36,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.wunoo.DeviceKind
 import uniffi.wunoo.Direction
+import uniffi.wunoo.Entry
 import uniffi.wunoo.Event
 import uniffi.wunoo.EventSink
 import uniffi.wunoo.FileSource
@@ -77,6 +79,8 @@ data class WunooState(
     val transfers: List<TransferUpdate> = emptyList(),
     /** The latest pictures on other phones; null for one that does not allow it. */
     val photos: Map<String, List<Photo>?> = emptyMap(),
+    /** The folder on another device that is open here. */
+    val folder: Folder? = null,
     val code: PairCode? = null,
     val pairing: Boolean = false,
     val pairError: String? = null,
@@ -88,6 +92,8 @@ data class WunooState(
     val sending: Parcel? = null,
 ) {
     data class Remote(val players: List<Player>, val at: Long)
+    /** [entries] is null until the device has answered. */
+    data class Folder(val on: String, val path: String, val entries: List<Entry>? = null, val problem: String? = null)
     data class PairCode(val peer: String, val name: String, val code: String, val waiting: Boolean = false)
 
     /** Everything paired, reachable ones first. */
@@ -345,6 +351,27 @@ object Wunoo {
         broadcast(Msg.PhotosAsk)
     }
 
+    fun browse(on: String, path: String = "") {
+        if (!send(Msg.FolderAsk(path), on)) return toast(unreachable(on))
+        _state.update { it.copy(folder = WunooState.Folder(on, path)) }
+    }
+
+    /** Opens a folder in the one that is open, or gets a file from it. */
+    fun browseInto(e: Entry) {
+        val f = _state.value.folder ?: return
+        val path = if (f.path.isEmpty()) e.name else "${f.path}/${e.name}"
+        if (e.folder) return browse(f.on, path)
+        trySend(Msg.FileWant(path), f.on)
+        toast("Getting ${e.name} from ${nameOf(f.on)}")
+    }
+
+    fun browseUp() {
+        val f = _state.value.folder ?: return
+        if (f.path.isEmpty()) stopBrowsing() else browse(f.on, f.path.substringBeforeLast('/', ""))
+    }
+
+    fun stopBrowsing() = _state.update { it.copy(folder = null) }
+
     fun fetchPhoto(on: String, photo: Photo) {
         trySend(Msg.PhotoWant(photo.id), on)
     }
@@ -552,6 +579,8 @@ object Wunoo {
             is Event.Connected -> {
                 PhoneState.send(e.peer)
                 if (looking) send(Msg.PhotosAsk, e.peer)
+                // It may have changed, or its answer got lost.
+                _state.value.folder?.takeIf { it.on == e.peer }?.let { send(Msg.FolderAsk(it.path), e.peer) }
                 send(Msg.Volume(Loudness.now(context).toUByte()), e.peer)
                 send(Msg.Media(_state.value.here.map(Media::now)), e.peer)
                 PhoneListener.sendCurrent(e.peer)
@@ -603,6 +632,19 @@ object Wunoo {
             }
             is Msg.MediaCommand -> Media.control(msg.player, msg.action)
             is Msg.Volume -> _state.update { it.copy(volumes = it.volumes + (peer to msg.percent.toInt())) }
+            is Msg.FolderAsk -> scope.launch(Dispatchers.IO) { Folders.answer(peer, msg.path) }
+            is Msg.FileWant -> scope.launch(Dispatchers.IO) { Folders.send(peer, msg.path) }
+            is Msg.Folder -> _state.update { s ->
+                // Only the answer to the last question counts.
+                val f = s.folder?.takeIf { it.on == peer && it.path == msg.path } ?: return@update s
+                val phone = s.peers.find { it.id == peer }?.kind in listOf(DeviceKind.PHONE, DeviceKind.TABLET)
+                val problem = when {
+                    msg.allowed -> msg.error
+                    phone -> "Allow \"All files\" in Wunoo's settings on ${nameOf(peer)} first"
+                    else -> "Choose a folder to share in Wunoo's settings on ${nameOf(peer)} first"
+                }
+                s.copy(folder = f.copy(entries = msg.entries, problem = problem))
+            }
             Msg.PhotosAsk -> Photos.ask(context, peer)
             is Msg.PhotoWant -> scope.launch(Dispatchers.IO) { Photos.send(context, peer, msg.id) }
             is Msg.Photos -> _state.update { it.copy(photos = it.photos + (peer to msg.photos.takeIf { msg.allowed })) }

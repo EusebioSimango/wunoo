@@ -59,6 +59,9 @@ import app.wunoo.WunooState
 import com.google.zxing.BarcodeFormat
 import com.journeyapps.barcodescanner.BarcodeView
 import com.journeyapps.barcodescanner.DefaultDecoderFactory
+import app.wunoo.HomeWidget
+import app.wunoo.device.Autostart
+import app.wunoo.device.Folders
 import app.wunoo.device.Photos
 import uniffi.wunoo.PeerStatus
 
@@ -163,7 +166,15 @@ private fun Field(value: String, hint: String, modifier: Modifier = Modifier, on
 }
 
 /** What other devices may do with this phone, each with what it is good for. */
-private class Ability(val title: String, val why: String, val on: (Context) -> Boolean, val ask: Ask)
+private class Ability(
+    val title: String,
+    val why: String,
+    val on: (Context) -> Boolean,
+    val ask: Ask,
+    /** Nice to have: offered in the settings, but nobody is reminded of it. */
+    val extra: Boolean = false,
+    val exists: (Context) -> Boolean = { true },
+)
 
 private sealed interface Ask {
     class Permissions(vararg val names: String) : Ask
@@ -196,18 +207,23 @@ private val abilities: List<Ability> = buildList {
     add(Ability("Calls", "See who is calling, answer, hang up and dial from your other devices.", { granted(it, *calls) }, Ask.Permissions(*calls)))
     add(Ability("Contacts", "Names instead of numbers, and search when you dial.", { granted(it, permission.READ_CONTACTS) }, Ask.Permissions(permission.READ_CONTACTS)))
     add(Ability("Text messages", "Start a new text message from another device.", { granted(it, permission.SEND_SMS) }, Ask.Permissions(permission.SEND_SMS)))
-    add(Ability("Photos", "See your latest photos and screenshots on your other devices, and open them there.", { Photos.allowed(it) }, Ask.Permissions(*Photos.permissions)))
+    add(Ability("Photos", "See your latest photos and screenshots on your other devices, and open them there.", { Photos.allowed(it) }, Ask.Permissions(*Photos.permissions), extra = true))
+    add(Ability("All files", "Look through this phone's files on your other devices, and get them there.", { Folders.allowed() }, Ask.Screen(Folders::askIntent), extra = true))
     add(
         Ability("Stay connected", "Keeps the connection while the phone sleeps.",
             { it.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(it.packageName) },
             Ask.Screen { Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${it.packageName}")) }),
+    )
+    add(
+        Ability("Autostart", "Without it, this phone stops Wunoo in the background.", { Autostart.on(it) },
+            Ask.Screen { Autostart.intent }, exists = { Autostart.exists(it) }),
     )
     if (Build.VERSION.SDK_INT >= 33) {
         add(Ability("Show alerts", "Tells you about arriving files and videos.", { granted(it, permission.POST_NOTIFICATIONS) }, Ask.Permissions(permission.POST_NOTIFICATIONS)))
     }
 }
 
-fun missingAbilities(c: Context) = abilities.count { !it.on(c) }
+fun missingAbilities(c: Context) = abilities.count { !it.extra && it.exists(c) && !it.on(c) }
 
 @Composable
 fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> Unit) {
@@ -226,7 +242,7 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
         Arrangement.spacedBy(6.dp),
     ) {
         Txt("What your devices can do", Modifier.padding(top = 12.dp, bottom = 4.dp), Type.title)
-        for (a in abilities) {
+        for (a in abilities.filter { it.exists(context) }) {
             val on = remember(visit, s) { a.on(context) }
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -261,6 +277,16 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
             FlowRow(Modifier.padding(vertical = 6.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
                 for (t in Tiles.all) Pill(context.getString(t.label), fill = p.surface, icon = t.icon) { Tiles.add(context, t) }
             }
+        }
+
+        if (HomeWidget.canPin(context)) Row(
+            Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Txt("On the home screen", style = Type.strong)
+                Txt("What plays on your devices, and the button that moves it.", style = Type.small, color = p.muted)
+            }
+            Pill("Add", fill = p.surface) { HomeWidget.pin(context) }
         }
 
         Txt("Devices", Modifier.padding(top = 16.dp, bottom = 4.dp), Type.title)

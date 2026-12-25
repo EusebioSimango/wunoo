@@ -35,6 +35,9 @@ pub enum Request {
     Answer,
     Hangup,
     Photo { name: Option<String> },
+    Ls { path: Option<String>, on: Option<String> },
+    Get { path: String, on: Option<String> },
+    Share { dir: Option<PathBuf> },
     Volume { percent: u8, on: Option<String> },
     Talk { back: bool },
     Contacts { query: String },
@@ -120,6 +123,10 @@ pub async fn request(q: &Request) -> Result<Value> {
     s.write_all(format!("{}\n", serde_json::to_string(q)?).as_bytes()).await?;
     let mut line = String::new();
     BufReader::new(s).read_line(&mut line).await?;
+    // It may be gone before it can say so.
+    if line.is_empty() && matches!(q, Request::Quit) {
+        return Ok(Value::Null);
+    }
     let mut v: Value = serde_json::from_str(&line).context("Wunoo stopped")?;
     match v["error"].as_str() {
         Some(e) => bail!("{e}"),

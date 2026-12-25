@@ -42,6 +42,18 @@ import app.wunoo.WunooState
 import app.wunoo.isOnline
 import kotlin.math.hypot
 import uniffi.wunoo.MouseButton
+import android.os.SystemClock
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import app.wunoo.MainActivity
+import kotlinx.coroutines.delay
 import uniffi.wunoo.Msg
 import uniffi.wunoo.SpecialKey
 
@@ -61,6 +73,7 @@ fun TouchpadScreen(s: WunooState, modifier: Modifier = Modifier) {
     }
     val name = pc.name
     val online = pc.isOnline
+    var slides by rememberSaveable { mutableStateOf(false) }
 
     fun click(b: MouseButton) {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -69,12 +82,18 @@ fun TouchpadScreen(s: WunooState, modifier: Modifier = Modifier) {
     }
 
     Column(modifier.fillMaxSize().padding(horizontal = 12.dp), Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+            for ((label, on) in listOf("Pointer" to !slides, "Slides" to slides)) Pill(
+                label, Modifier.weight(1f), if (on) p.ink else p.surface, if (on) p.ground else p.ink,
+            ) { slides = label == "Slides" }
+        }
         if (s.computers.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
             for (c in s.computers) {
                 val on = c.id == pc.id
                 Pill(c.name, fill = if (on) p.there else p.surface, ink = if (on) p.onThere else p.ink, enabled = c.isOnline) { Wunoo.select(c.id) }
             }
         }
+        if (slides) return@Column Slides(name, online)
         Box(
             Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(p.there)
                 .pointerInput(online) { if (online) gestures(density, haptic::performHapticFeedback, ::click) },
@@ -88,6 +107,62 @@ fun TouchpadScreen(s: WunooState, modifier: Modifier = Modifier) {
             Keyboard(Modifier.weight(1f), online)
             Pill("Esc", enabled = online) { Wunoo.toComputer(Msg.KeyPress(SpecialKey.ESCAPE)) }
             Pill("Tab", enabled = online) { Wunoo.toComputer(Msg.KeyPress(SpecialKey.TAB)) }
+        }
+    }
+}
+
+/** A remote for a slide show. The volume keys turn the page too, without looking. */
+@Composable
+private fun ColumnScope.Slides(name: String, online: Boolean) {
+    val p = palette
+    val view = LocalView.current
+    val haptic = LocalHapticFeedback.current
+    var since by rememberSaveable { mutableStateOf<Long?>(null) }
+    var seconds by remember { mutableLongStateOf(0) }
+    fun turn(k: SpecialKey) {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (since == null) since = SystemClock.elapsedRealtime()
+        Wunoo.toComputer(Msg.KeyPress(k))
+    }
+    DisposableEffect(online) {
+        view.keepScreenOn = true
+        if (online) MainActivity.volumeKeys = { up -> turn(if (up) SpecialKey.LEFT else SpecialKey.RIGHT) }
+        onDispose {
+            view.keepScreenOn = false
+            MainActivity.volumeKeys = null
+        }
+    }
+    LaunchedEffect(since) {
+        while (true) {
+            seconds = since?.let { (SystemClock.elapsedRealtime() - it) / 1000 } ?: 0
+            delay(500)
+        }
+    }
+    Column(
+        Modifier.weight(3f).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(p.there)
+            .clickable(online, "Next slide", Role.Button) { turn(SpecialKey.RIGHT) }.padding(20.dp),
+    ) {
+        Txt(time(seconds * 1000), style = Type.display, color = p.onThere)
+        Spacer(Modifier.weight(1f))
+        Txt(if (online) "Next slide" else "$name is out of reach", style = Type.title, color = p.onThere)
+        Txt("Tap anywhere here, or press volume down.", color = p.onThere)
+    }
+    Column(
+        Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(p.surface)
+            .clickable(online, "Slide before", Role.Button) { turn(SpecialKey.LEFT) }.padding(20.dp),
+        Arrangement.Bottom,
+    ) {
+        Txt("Slide before", style = Type.title)
+        Txt("Or volume up.", color = p.muted)
+    }
+    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), Arrangement.spacedBy(8.dp)) {
+        Pill("Start the show", Modifier.weight(1f), p.here, p.onHere, enabled = online) {
+            since = SystemClock.elapsedRealtime()
+            Wunoo.toComputer(Msg.KeyPress(SpecialKey.F5))
+        }
+        Pill("End", Modifier.weight(1f), enabled = online) {
+            since = null
+            Wunoo.toComputer(Msg.KeyPress(SpecialKey.ESCAPE))
         }
     }
 }

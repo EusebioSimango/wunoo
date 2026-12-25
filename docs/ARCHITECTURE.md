@@ -42,6 +42,15 @@ stands for each other device, which is what puts it in the control centre; on Li
 player does the same for the sound menu. Wunoo skips its own players, and those of KDE
 Connect, when it looks for what plays here, or devices would echo each other.
 
+## Looking through folders
+`FolderAsk {path}` asks what is in a folder; `Folder {path, allowed, entries, error}` answers,
+folders first. Paths are relative to what the asked device shares, separated by `/`; empty is
+the top. `FileWant {path}` asks for a file or folder, which then comes as an ordinary transfer.
+
+Only `folders.rs` turns such a path into a real one. It refuses `..`, absolute paths, anything
+hidden and links that lead outside. A phone shares its storage if the user allows "All files";
+a computer shares the one folder its user chose, by default none.
+
 ## The latest photos
 
 A device asks once and is told about new pictures until it disconnects. What travels is a

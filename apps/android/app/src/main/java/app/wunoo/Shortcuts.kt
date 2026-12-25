@@ -277,8 +277,15 @@ class ActionReceiver : BroadcastReceiver() {
             return
         }
         if (intent.action == TALK) return Wunoo.talkOn(intent.getStringExtra("computer"))
-        val device = intent.getStringExtra("device") ?: return
-        val player = Wunoo.state.value.best(device) ?: return
+        val device = intent.getStringExtra("device")
+        val s = Wunoo.state.value
+        if (device == null) {
+            // On this phone; only the widget asks for that.
+            val mine = s.here.firstOrNull() ?: return
+            if (intent.action == PLAY_PAUSE) Wunoo.control(null, mine.id, MediaAction.PlayPause)
+            return
+        }
+        val player = s.best(device) ?: return
         when (intent.action) {
             HERE -> Wunoo.continueHere(device, player.id)
             PLAY_PAUSE -> Wunoo.control(device, player.id, if (player.playing) MediaAction.Pause else MediaAction.Play)

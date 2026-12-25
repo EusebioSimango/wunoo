@@ -11,6 +11,8 @@ pub struct Settings {
     pub sync_clipboard: bool,
     pub show_notifications: bool,
     pub pause_on_call: bool,
+    /// Your other devices may look through it and take files. Nothing unless chosen.
+    pub shared_folder: Option<PathBuf>,
 }
 
 impl Default for Settings {
@@ -25,6 +27,7 @@ impl Default for Settings {
             sync_clipboard: true,
             show_notifications: true,
             pause_on_call: true,
+            shared_folder: None,
         }
     }
 }

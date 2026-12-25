@@ -17,6 +17,10 @@ pub struct View {
     pub chats: Vec<Chat>,
     pub alerts: Vec<Alert>,
     pub transfers: Vec<Transfer>,
+    /// The folder on another device that is open here.
+    pub folder: Option<Folder>,
+    /// What is missing before a call can be talked through here.
+    pub calls_need: Option<String>,
     /// The latest pictures on the phones, newest first.
     pub photos: Vec<Photo>,
     /// Phones that do not let Wunoo see their pictures.
@@ -40,6 +44,27 @@ pub struct Device {
     pub media: Option<Media>,
     /// How loud it is, of 100.
     pub volume: Option<u8>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct Folder {
+    /// The device it is on.
+    pub on: String,
+    pub device: String,
+    /// Relative to what that device shares; empty is the top.
+    pub path: String,
+    /// `None` until it has answered.
+    pub entries: Option<Vec<FolderEntry>>,
+    pub problem: Option<String>,
+    /// There is more in it than can be shown.
+    pub cut: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct FolderEntry {
+    pub name: String,
+    pub folder: bool,
+    pub detail: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -164,5 +189,6 @@ pub struct SettingsView {
     pub sync_clipboard: bool,
     pub show_notifications: bool,
     pub pause_on_call: bool,
+    pub shared_folder: Option<String>,
     pub browser_connected: bool,
 }

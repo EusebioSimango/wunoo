@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import android.view.KeyEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -87,7 +88,17 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    override fun onKeyDown(code: Int, e: KeyEvent): Boolean {
+        val turn = volumeKeys ?: return super.onKeyDown(code, e)
+        if (code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN) return super.onKeyDown(code, e)
+        if (e.repeatCount == 0) turn(code == KeyEvent.KEYCODE_VOLUME_UP)
+        return true
+    }
+
     companion object {
+        /** Takes the volume keys while a page has another use for them. Told whether it was "up". */
+        var volumeKeys: ((Boolean) -> Unit)? = null
+
         @Volatile var visible = false
             private set
     }

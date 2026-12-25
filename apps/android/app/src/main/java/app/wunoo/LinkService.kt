@@ -118,6 +118,7 @@ class LinkService : Service() {
             val intent = Intent(context, LinkService::class.java)
             if (s.paired.isEmpty()) {
                 shown = null
+                HomeWidget.update(context)
                 context.stopService(intent)
                 return
             }
@@ -127,6 +128,7 @@ class LinkService : Service() {
             if (now == shown) return
             shown = now
             Notices.updateOthers(context)
+            HomeWidget.update(context)
             try {
                 ContextCompat.startForegroundService(context, intent)
             } catch (e: IllegalStateException) {

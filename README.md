@@ -13,13 +13,15 @@ systems are where it is going; see [the roadmap](docs/ROADMAP.md).
 | | |
 |---|---|
 | **All devices in one place** | Pair once: a new device joins all the ones you have. Every device shows what every other one plays, as it happens. |
-| **Where you already look** | What plays elsewhere sits in Android's control centre and notifications, and in the sound menu and tray on Linux, with its cover, play and pause, and "Continue here". Each device's card has its volume. |
+| **Where you already look** | What plays elsewhere sits in Android's control centre and notifications, and in the sound menu and tray on Linux, with its cover, play and pause, and "Continue here". A home screen widget does the same and changes colour with the device that plays. Each device's card has its volume. |
 | **Photos** | The latest photos and screenshots of your phones, on every other device. New ones turn up within seconds; one click gets and opens them. |
+| **Look through your devices** | Open the folders of a phone from another device and get a file or a whole folder. Phones share their files once you allow it; computers share nothing until you choose a folder. |
 | **Continue anywhere** | Moves what is playing, with its position, to or from this device, or between two others. The first device pauses only once the second has opened it. |
 | **Files** | From the app, drag and drop, the file manager, or Share on the phone, where each device has its own button. Resumes after a lost connection and waits for a device that is away. |
 | **Messages** | WhatsApp, SMS, Telegram, Signal and any other app whose notifications have a Reply button. Tested with SMS and a stand-in chat app so far; real WhatsApp accounts are next. |
 | **Calls** | See who is calling, answer, silence, hang up, dial, search contacts. Music on the computer pauses. With several phones, choose which one calls. |
 | **Move a call** | Talk on the computer, move to another computer, and go back to the phone, without hanging up. Over Bluetooth; so far tested only against a stand-in for Bluetooth, not with a real call. |
+| **Slides** | The phone turns the pages of a presentation, by touch or with its volume keys, and shows the time. |
 | **Clipboard, touchpad, keyboard, find my phone** | |
 
 ## Status
@@ -41,6 +43,9 @@ Computer:
     cargo run --release -p wunoo-desktop      # opens the window with the pairing code
     target/release/wunoo install              # menu entry, autostart, file manager, browser link
 
+Or as a package for Debian, Ubuntu and Mint: `scripts/deb.sh`, then `sudo apt install
+./target/wunoo_*.deb`. It starts with every session.
+
 Phone (needs the Android SDK and NDK):
 
     rustup target add aarch64-linux-android x86_64-linux-android
@@ -60,10 +65,10 @@ reconnect, the computer calls the phone. If pairing still fails, or reconnecting
 allow it: `sudo ufw allow 47474/udp`.
 
 To talk on the computer, pair the phone with it in the system's Bluetooth settings, once.
-Wunoo connects the two only for the call. The computer needs PipeWire for its sound.
+Wunoo connects the two only for the call. The Calls page says what is still missing. The computer needs PipeWire for its sound.
 
-On Xiaomi phones also turn on Autostart for Wunoo (Settings, Apps, Permissions), or the
-system stops it in the background.
+Xiaomi phones stop apps in the background unless Autostart is on for them; Wunoo's settings
+show the switch there.
 
 ## Command line
 
@@ -75,6 +80,8 @@ The window is not needed; `wunoo --headless` runs without one.
     wunoo call 600111222             wunoo ring
     wunoo talk                       wunoo talk --back
     wunoo photo                      wunoo volume 40 --on "Pixel 9"
+    wunoo ls Documents               wunoo get Documents/notes.txt
+    wunoo share ~/Public             wunoo share          # stop sharing
 
 With several devices, say which: `wunoo send photo.jpg --to "Pixel 9"`,
 `wunoo take --from "Pixel 9"`, `wunoo ring "Pixel 9"`. From one device to another:

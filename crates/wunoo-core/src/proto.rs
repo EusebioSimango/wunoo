@@ -171,6 +171,8 @@ pub enum SpecialKey {
     Down,
     VolumeUp,
     VolumeDown,
+    /// Starts a slide show in most programs.
+    F5,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -188,6 +190,17 @@ pub struct FileMeta {
 pub struct FileProgress {
     pub offset: u64,
     pub done: bool,
+}
+
+/// Something in a folder.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+#[serde(default)]
+pub struct Entry {
+    pub name: String,
+    pub folder: bool,
+    pub size: u64,
+    pub modified_ms: u64,
 }
 
 /// A picture on a phone, small enough to look through many.
@@ -376,6 +389,26 @@ pub enum Msg {
     /// "Send me this one." It comes as a transfer.
     PhotoWant {
         id: String,
+    },
+
+    // Looking through folders, see `folders.rs`
+    /// Relative to what the other device shares; empty is the top.
+    FolderAsk {
+        path: String,
+    },
+    Folder {
+        path: String,
+        /// The user lets the other devices look.
+        allowed: bool,
+        #[serde(default)]
+        entries: Vec<Entry>,
+        /// Why there is nothing to show.
+        #[serde(default)]
+        error: Option<String>,
+    },
+    /// "Send me this file or folder." It comes as a transfer.
+    FileWant {
+        path: String,
     },
 
     // Find my device

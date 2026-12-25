@@ -227,6 +227,15 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_answer, || Action::Answer);
     on!(on_hangup, || Action::Hangup);
     on!(on_set_volume, |on, v| Action::SetVolume { on: on.into(), percent: v.clamp(0, 100) as u8 });
+    on!(on_browse, |on| Action::Browse { on: on.into(), path: String::new() });
+    on!(on_browse_into, |name| Action::BrowseInto { name: name.into() });
+    on!(on_browse_up, || Action::BrowseUp);
+    on!(on_stop_browsing, || Action::StopBrowsing);
+    on!(on_fetch_folder, || Action::FetchFolder);
+    on!(on_pick_shared_folder, || Action::PickSharedFolder);
+    on!(on_stop_sharing, || Action::ShareFolder { dir: None });
+    on!(on_check_calls, || Action::CheckCalls);
+    on!(on_bluetooth_settings, || Action::BluetoothSettings);
     on!(on_look_at_photos, || Action::LookAtPhotos);
     on!(on_fetch_photo, |on, id| Action::FetchPhoto { on: on.into(), id: id.into() });
     on!(on_silence, || Action::Silence);
@@ -544,6 +553,23 @@ impl Screen {
             let rows = rows.collect();
             api.set_photos(model(rows));
         }
+        if v.folder != old.folder {
+            if let Some(f) = &v.folder {
+                let rows = f.entries.iter().flatten().map(|e| FolderRow {
+                    name: (&e.name).into(),
+                    folder: e.folder,
+                    detail: (&e.detail).into(),
+                });
+                api.set_folder(model(rows.collect()));
+                api.set_folder_on((&f.device).into());
+                api.set_folder_name(f.path.rsplit('/').next().unwrap_or_default().into());
+                api.set_folder_problem(f.problem.clone().unwrap_or_default().into());
+                api.set_folder_loading(f.entries.is_none() && f.problem.is_none());
+                api.set_folder_cut(f.cut);
+            }
+            api.set_browsing(v.folder.is_some());
+        }
+        api.set_calls_need(v.calls_need.clone().unwrap_or_default().into());
         api.set_no_photos(v.no_photos.join(" and ").into());
         if v.transfers != old.transfers {
             let rows = v.transfers.iter().map(|t| TransferRow {
@@ -598,6 +624,7 @@ impl Screen {
         api.set_sync_clipboard(s.sync_clipboard);
         api.set_show_notifications(s.show_notifications);
         api.set_pause_on_call(s.pause_on_call);
+        api.set_shared_folder(s.shared_folder.clone().unwrap_or_default().into());
         api.set_browser_connected(s.browser_connected);
     }
 }

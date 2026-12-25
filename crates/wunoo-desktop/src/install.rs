@@ -24,6 +24,50 @@ fn write(path: &Path, text: &str, exec: bool) -> Result<()> {
     Ok(())
 }
 
+fn menu_entry(exe: &str, args: &str) -> String {
+    format!(
+        "[Desktop Entry]\nType=Application\nName=Wunoo\nComment=Your devices, working as one\n\
+         Exec={exe}{args}\nIcon=wunoo\nTerminal=false\nCategories=Network;Utility;\n\
+         StartupWMClass=wunoo\n"
+    )
+}
+
+/// "Send with Wunoo" in Dolphin.
+fn kde_service(exe: &str) -> String {
+    format!(
+        "[Desktop Entry]\nType=Service\nMimeType=all/all;inode/directory;\nActions=wunoo\n\n\
+         [Desktop Action wunoo]\nName=Send with Wunoo\nIcon=wunoo\nExec={exe} send %F\n"
+    )
+}
+
+fn chrome_host(exe: &str) -> Result<String> {
+    Ok(serde_json::to_string_pretty(&json!({
+        "name": HOST, "description": "Wunoo", "path": exe, "type": "stdio",
+        "allowed_origins": [format!("chrome-extension://{}/", CHROME_ID.trim())],
+    }))?)
+}
+
+fn firefox_host(exe: &str) -> Result<String> {
+    Ok(serde_json::to_string_pretty(&json!({
+        "name": HOST, "description": "Wunoo", "path": exe, "type": "stdio",
+        "allowed_extensions": [FIREFOX_ID],
+    }))?)
+}
+
+/// The same for every user of a computer, below `root`; `scripts/deb.sh` packs it.
+pub fn package(root: &Path) -> Result<()> {
+    const EXE: &str = "/usr/bin/wunoo";
+    let at = |p: &str| root.join(p);
+    write(&at("usr/share/applications/wunoo.desktop"), &menu_entry(EXE, ""), false)?;
+    write(&at("etc/xdg/autostart/wunoo.desktop"), &menu_entry(EXE, " --hidden"), false)?;
+    write(&at("usr/share/icons/hicolor/scalable/apps/wunoo.svg"), ICON, false)?;
+    write(&at("usr/share/kio/servicemenus/wunoo.desktop"), &kde_service(EXE), true)?;
+    for dir in ["etc/opt/chrome", "etc/chromium", "etc/opt/edge"] {
+        write(&at(&format!("{dir}/native-messaging-hosts/{HOST}.json")), &chrome_host(EXE)?, false)?;
+    }
+    write(&at(&format!("usr/lib/mozilla/native-messaging-hosts/{HOST}.json")), &firefox_host(EXE)?, false)
+}
+
 pub fn install() -> Result<()> {
     let home = dirs::home_dir().context("no home directory")?;
     let data = dirs::data_dir().context("no data directory")?;
@@ -32,15 +76,8 @@ pub fn install() -> Result<()> {
     let quoted = format!("\"{exe}\"");
     println!("Installing for {exe}:");
 
-    let entry = |args: &str| {
-        format!(
-            "[Desktop Entry]\nType=Application\nName=Wunoo\nComment=Your devices, working as one\n\
-             Exec={quoted}{args}\nIcon=wunoo\nTerminal=false\nCategories=Network;Utility;\n\
-             StartupWMClass=wunoo\n"
-        )
-    };
-    write(&data.join("applications/wunoo.desktop"), &entry(""), false)?;
-    write(&config.join("autostart/wunoo.desktop"), &entry(" --hidden"), false)?;
+    write(&data.join("applications/wunoo.desktop"), &menu_entry(&quoted, ""), false)?;
+    write(&config.join("autostart/wunoo.desktop"), &menu_entry(&quoted, " --hidden"), false)?;
     write(&data.join("icons/hicolor/scalable/apps/wunoo.svg"), ICON, false)?;
 
     let script = format!(
@@ -48,29 +85,17 @@ pub fn install() -> Result<()> {
          printf '%s' \"$NAUTILUS_SCRIPT_SELECTED_FILE_PATHS\" | tr '\\n' '\\0' | xargs -0 {quoted} send\n"
     );
     write(&data.join("nautilus/scripts/Send with Wunoo"), &script, true)?;
-    let service = format!(
-        "[Desktop Entry]\nType=Service\nMimeType=all/all;inode/directory;\nActions=wunoo\n\n\
-         [Desktop Action wunoo]\nName=Send with Wunoo\nIcon=wunoo\nExec={quoted} send %F\n"
-    );
-    write(&data.join("kio/servicemenus/wunoo.desktop"), &service, true)?;
+    write(&data.join("kio/servicemenus/wunoo.desktop"), &kde_service(&quoted), true)?;
 
-    let chrome = json!({
-        "name": HOST, "description": "Wunoo", "path": exe, "type": "stdio",
-        "allowed_origins": [format!("chrome-extension://{}/", CHROME_ID.trim())],
-    });
     for dir in ["google-chrome", "chromium", "microsoft-edge", "BraveSoftware/Brave-Browser", "vivaldi"] {
         let base = config.join(dir);
         if base.exists() {
             let p = base.join(format!("NativeMessagingHosts/{HOST}.json"));
-            write(&p, &serde_json::to_string_pretty(&chrome)?, false)?;
+            write(&p, &chrome_host(&exe)?, false)?;
         }
     }
-    let firefox = json!({
-        "name": HOST, "description": "Wunoo", "path": exe, "type": "stdio",
-        "allowed_extensions": [FIREFOX_ID],
-    });
     let p = home.join(format!(".mozilla/native-messaging-hosts/{HOST}.json"));
-    write(&p, &serde_json::to_string_pretty(&firefox)?, false)?;
+    write(&p, &firefox_host(&exe)?, false)?;
     println!("Done. Wunoo starts with your session from now on.");
     Ok(())
 }

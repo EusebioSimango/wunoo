@@ -140,6 +140,7 @@ impl Remote {
                 SpecialKey::Down => 0xff54,
                 SpecialKey::VolumeDown => 0x1008_ff11,
                 SpecialKey::VolumeUp => 0x1008_ff13,
+                SpecialKey::F5 => 0xffc2,
             })?,
             _ => {}
         }

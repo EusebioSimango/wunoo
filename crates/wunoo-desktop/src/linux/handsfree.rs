@@ -76,6 +76,36 @@ async fn find(bus: &Connection, name: &str) -> Result<Found> {
     pick(phones, name)
 }
 
+/// What is missing before calls on `phone` can be talked through here; `None` if nothing is.
+pub async fn missing(phone: &str) -> Option<String> {
+    let bus = match Connection::system().await {
+        Ok(b) => b,
+        Err(_) => return Some("This computer has no Bluetooth".into()),
+    };
+    find(&bus, phone).await.err().map(|e| format!("{e:#}"))
+}
+
+/// Opens the desktop's own Bluetooth settings.
+pub fn open_settings() -> Result<()> {
+    let known: [(&str, &[&str]); 5] = [
+        ("gnome-control-center", &["bluetooth"]),
+        ("unity-control-center", &["bluetooth"]),
+        ("systemsettings", &["kcm_bluetooth"]),
+        ("blueman-manager", &[]),
+        ("cinnamon-settings", &["blueberry"]),
+    ];
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_lowercase();
+    // On Unity both are often installed, and only its own shows Bluetooth.
+    let order = known.iter().filter(|k| desktop.contains("unity") && k.0.starts_with("unity")).chain(&known);
+    for (program, args) in order {
+        if let Ok(mut child) = std::process::Command::new(program).args(*args).spawn() {
+            std::thread::spawn(move || child.wait());
+            return Ok(());
+        }
+    }
+    bail!("Open the Bluetooth settings of this computer yourself")
+}
+
 /// Brings the sound of the call on `phone` here, or gives it back.
 pub async fn talk(phone: &str, here: bool) -> Result<()> {
     let bus = Connection::system().await.context("This computer has no Bluetooth")?;

@@ -1,0 +1,37 @@
+#!/bin/sh
+# Packs target/release/wunoo as target/wunoo_<version>_<arch>.deb for Debian, Ubuntu and Mint.
+# It needs at least the C library of the machine it is built on, so build on the oldest one.
+set -eu
+cd "$(dirname "$0")/.."
+[ "${1-}" = --no-build ] || cargo build --release -p wunoo-desktop
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+arch=$(dpkg --print-architecture)
+root=$(mktemp -d)
+trap 'rm -rf "$root"' EXIT
+install -Dm755 target/release/wunoo "$root/deb/usr/bin/wunoo"
+target/release/wunoo package "$root/deb" > /dev/null
+
+# dpkg-shlibdeps wants a source package around it.
+mkdir "$root/debian" && touch "$root/debian/control"
+needs=$(cd "$root" && dpkg-shlibdeps -O deb/usr/bin/wunoo 2>/dev/null | sed 's/^shlibs:Depends=//')
+
+mkdir "$root/deb/DEBIAN"
+cat > "$root/deb/DEBIAN/control" <<EOF
+Package: wunoo
+Version: $version
+Architecture: $arch
+Maintainer: Tnsor Labs
+Section: net
+Priority: optional
+Installed-Size: $(du -sk "$root/deb" | cut -f1)
+Depends: $needs
+Recommends: pipewire, libspa-0.2-bluetooth, bluez
+Homepage: https://github.com/Tnsor-Labs/wunoo
+Description: Your phones and computers, working as one
+ Continue videos and music on another device, send files, answer messages and
+ calls, and share the clipboard, directly over your own network.
+EOF
+(cd "$root/deb" && find etc -type f | sed 's|^|/|') > "$root/deb/DEBIAN/conffiles"
+chmod -R u=rwX,go=rX "$root/deb"
+out="target/wunoo_${version}_$arch.deb"
+dpkg-deb --root-owner-group --build "$root/deb" "$out"

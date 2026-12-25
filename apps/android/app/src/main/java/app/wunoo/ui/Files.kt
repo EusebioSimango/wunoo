@@ -1,7 +1,10 @@
 package app.wunoo.ui
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import android.graphics.BitmapFactory
@@ -47,9 +50,11 @@ import app.wunoo.isOnline
 import app.wunoo.outgoing
 import uniffi.wunoo.TransferState
 import uniffi.wunoo.TransferUpdate
+import uniffi.wunoo.longestFolder
 
 @Composable
 fun FilesScreen(s: WunooState, modifier: Modifier = Modifier) {
+    s.folder?.takeIf { f -> s.paired.any { it.id == f.on } }?.let { return Browser(it, s.online.none { d -> d.id == it.on }, modifier) }
     val p = palette
     val context = LocalContext.current
     val send = { uris: List<Uri> -> Files.send(context, uris, null) }
@@ -81,6 +86,12 @@ fun FilesScreen(s: WunooState, modifier: Modifier = Modifier) {
                 }
             }
         }
+        if (s.online.isNotEmpty()) item {
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                Txt("Look through", Modifier.padding(start = 8.dp), color = p.muted)
+                for (d in s.online) Pill(d.name, fill = p.surface) { Wunoo.browse(d.id) }
+            }
+        }
         if (latest.isNotEmpty()) item {
             Txt("Latest photos on ${latest.map { it.first }.distinct().singleOrNull()?.let(Wunoo::nameOf) ?: "your phones"}", Modifier.padding(start = 8.dp, top = 16.dp, bottom = 10.dp), Type.title, lines = 1)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -104,6 +115,49 @@ fun FilesScreen(s: WunooState, modifier: Modifier = Modifier) {
                 }
             }
             items(s.transfers, key = { it.id }) { Transfer(it) }
+        }
+    }
+}
+
+/** A folder on another device. */
+@Composable
+private fun Browser(f: WunooState.Folder, away: Boolean, modifier: Modifier) {
+    val p = palette
+    val context = LocalContext.current
+    val name = f.path.substringAfterLast('/')
+    val cut = (f.entries?.size ?: 0) >= longestFolder().toInt()
+    BackHandler { Wunoo.browseUp() }
+    Column(modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Round(R.drawable.ic_back, if (name.isEmpty()) "Back to files" else "Up one folder", p.ink) { Wunoo.browseUp() }
+            Column(Modifier.weight(1f).padding(start = 4.dp)) {
+                Txt(name.ifEmpty { Wunoo.nameOf(f.on) }, style = Type.title, lines = 1)
+                if (name.isNotEmpty()) Txt(if (cut) "Too much to show it all" else "On ${Wunoo.nameOf(f.on)}", style = Type.small, color = p.muted, lines = 1)
+            }
+            Pill("Done") { Wunoo.stopBrowsing() }
+        }
+        val hint = when {
+            f.entries == null && away -> "${Wunoo.nameOf(f.on)} is out of reach."
+            f.problem != null -> "${f.problem}."
+            f.entries == null -> "Opening"
+            f.entries.isEmpty() -> "This folder is empty."
+            else -> null
+        }
+        if (hint != null) Txt(hint, Modifier.padding(12.dp, 20.dp), color = p.muted)
+        LazyColumn(Modifier.weight(1f).padding(top = 8.dp)) {
+            items(f.entries.orEmpty(), key = { it.name }) { e ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                        .clickable(onClickLabel = if (e.folder) "Open" else "Get it", role = Role.Button) { Wunoo.browseInto(e) }.padding(8.dp),
+                    Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(if (e.folder) p.there else p.surface), Alignment.Center) {
+                        Icon(painterResource(if (e.folder) R.drawable.ic_files else R.drawable.ic_file), null, Modifier.size(20.dp), if (e.folder) p.onThere else p.muted)
+                    }
+                    Txt(e.name, Modifier.weight(1f), lines = 2)
+                    if (!e.folder) Txt(Formatter.formatShortFileSize(context, e.size.toLong()), style = Type.small, color = p.muted)
+                }
+            }
         }
     }
 }

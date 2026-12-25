@@ -9,6 +9,7 @@
 pub mod discovery;
 #[cfg(feature = "ffi")]
 mod ffi;
+pub mod folders;
 pub mod handoff;
 pub mod identity;
 pub mod net;

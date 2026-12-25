@@ -8,6 +8,7 @@ export struct Media {
     can-seek: bool, can-next: bool, can-previous: bool, has-art: bool, art: image,
 }
 export struct Device { id: string, name: string, kind: string, online: bool, status: string, has-media: bool, media: Media, volume: int }
+export struct FolderRow { name: string, folder: bool, detail: string }
 export struct PhotoRow { on: string, device: string, id: string, name: string, thumb: image }
 export struct ChatRow { id: string, app: string, device: string, title: string, preview: string, time: string, unread: bool, can-reply: bool, on-web: bool, has-icon: bool, icon: image }
 export struct Line { mine: bool, sender: string, text: string, time: string }
@@ -46,6 +47,15 @@ export global Api {
     in property <[TransferRow]> transfers;
     in property <int> active-transfers;
     in property <[PhotoRow]> photos;
+    in property <bool> browsing;
+    in property <string> folder-on;
+    in property <string> folder-name;
+    in property <string> folder-problem;
+    in property <bool> folder-loading;
+    in property <bool> folder-cut;
+    in property <[FolderRow]> folder;
+    in property <string> shared-folder;
+    in property <string> calls-need;
     // Names of phones that keep them to themselves.
     in property <string> no-photos;
     in property <bool> in-call;
@@ -92,6 +102,15 @@ export global Api {
     callback silence();
     callback set-volume(/* device */ string, int);
     callback look-at-photos();
+    callback browse(/* device */ string);
+    callback browse-into(string);
+    callback browse-up();
+    callback stop-browsing();
+    callback fetch-folder();
+    callback pick-shared-folder();
+    callback stop-sharing();
+    callback check-calls();
+    callback bluetooth-settings();
     callback fetch-photo(/* device */ string, string);
     callback talk(/* here */ bool);
     callback dial(string);
@@ -774,8 +793,27 @@ component CallsPage inherits Rectangle {
     property <string> texting;
     property <string> texting-name;
     if !Api.has-phone: Empty { title: "No phone yet"; hint: "Pair a phone to call and text from this keyboard."; }
+    // Pairing happens in the system's own settings, so look again now and then.
+    init => { Api.check-calls(); }
+    Timer { interval: 3s; running: Api.has-phone; triggered => { Api.check-calls(); } }
     if Api.has-phone: VerticalLayout {
         spacing: 18px;
+        if Api.calls-need != "": Rectangle {
+            border-radius: 20px;
+            background: Theme.surface;
+            HorizontalLayout {
+                padding: 18px;
+                spacing: 14px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    Txt { text: "Talk through this computer"; font-weight: 700; }
+                    Txt { text: Api.calls-need + "."; color: Theme.muted; wrap: word-wrap; overflow: clip; }
+                }
+                VerticalLayout { alignment: center; Btn { text: "Bluetooth settings"; clicked => { Api.bluetooth-settings(); } } }
+            }
+        }
+        if Api.calls-need == "": Txt { text: "Calls on " + Api.phone.name + " can be talked through this computer."; color: Theme.muted; }
         if Api.phones.length > 1: HorizontalLayout {
             alignment: start;
             spacing: 8px;
@@ -837,8 +875,65 @@ component CallsPage inherits Rectangle {
     }
 }
 
-component FilesPage inherits Rectangle {
+component Browser inherits Rectangle {
     VerticalLayout {
+        spacing: 12px;
+        HorizontalLayout {
+            height: 48px;
+            spacing: 10px;
+            VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/back.svg"); label: Api.folder-name == "" ? "Back to files" : "Up one folder"; ink: Theme.ink; clicked => { Api.browse-up(); } } }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Txt { text: Api.folder-name == "" ? Api.folder-on : Api.folder-name; font-size: Theme.title; font-weight: 700; }
+                if Api.folder-name != "": Txt { text: "On " + Api.folder-on + (Api.folder-cut ? ". Too much to show it all; get the folder for the rest." : ""); color: Theme.muted; font-size: Theme.small; }
+            }
+            if Api.folder-name != "" && Api.folder.length > 0: VerticalLayout { alignment: center; Btn { text: "Get this folder"; fill: Theme.here; ink: Theme.on-here; clicked => { Api.fetch-folder(); } } }
+            VerticalLayout { alignment: center; Btn { text: "Done"; clicked => { Api.stop-browsing(); } } }
+        }
+        if Api.folder-problem != "": Empty { vertical-stretch: 1; title: "Nothing to show yet"; hint: Api.folder-problem + "."; }
+        if Api.folder-problem == "" && !Api.folder-loading && Api.folder.length == 0: Empty { vertical-stretch: 1; title: "This folder is empty"; hint: "Drop files on the Files page to send some."; }
+        if Api.folder-loading: Empty { vertical-stretch: 1; title: "Opening"; hint: "Asking " + Api.folder-on + " what is in it."; }
+        if Api.folder.length > 0: ListView {
+            vertical-stretch: 1;
+            for e in Api.folder: Rectangle {
+                height: 52px;
+                accessible-role: button;
+                accessible-label: e.folder ? "Open folder " + e.name : "Get " + e.name;
+                accessible-action-default => { Api.browse-into(e.name); }
+                Rectangle { width: parent.width - 12px; x: 0; border-radius: 14px; background: touch.has-hover || keys.has-focus ? Theme.surface : transparent; }
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 24px;
+                    spacing: 14px;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 36px; height: 36px;
+                            border-radius: 11px;
+                            background: e.folder ? Theme.there : Theme.raised;
+                            Icon { source: e.folder ? @image-url("icons/files.svg") : @image-url("icons/file.svg"); tint: e.folder ? Theme.on-there : Theme.muted; }
+                        }
+                    }
+                    Txt { text: e.name; font-weight: 500; horizontal-stretch: 1; }
+                    Txt { text: touch.has-hover && !e.folder ? "Open here" : e.detail; color: touch.has-hover && !e.folder ? Theme.here-text : Theme.muted; font-size: Theme.small; horizontal-stretch: 0; }
+                }
+                keys := FocusScope {
+                    key-pressed(ev) => {
+                        if (ev.text == Key.Return || ev.text == Key.Space) { Api.browse-into(e.name); return accept; }
+                        if (ev.text == Key.Backspace) { Api.browse-up(); return accept; }
+                        reject
+                    }
+                }
+                touch := TouchArea { mouse-cursor: pointer; clicked => { Api.browse-into(e.name); } }
+            }
+        }
+    }
+}
+
+component FilesPage inherits Rectangle {
+    if Api.browsing: Browser { }
+    if !Api.browsing: VerticalLayout {
         spacing: 18px;
         Rectangle {
             height: 170px;
@@ -858,6 +953,17 @@ component FilesPage inherits Rectangle {
                 }
                 VerticalLayout { alignment: center; Btn { height: 48px; border-radius: 24px; text: "Choose files"; fill: Theme.on-there; ink: Theme.there; clicked => { Api.pick-files(""); } } }
                 VerticalLayout { alignment: center; Btn { height: 48px; border-radius: 24px; text: "Choose folder"; fill: Theme.on-there.with-alpha(0.12); ink: Theme.on-there; clicked => { Api.pick-folder(); } } }
+            }
+        }
+        if Api.online > 0: HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            VerticalLayout { alignment: center; Txt { text: "Look through"; color: Theme.muted; } }
+            for d in Api.devices: Rectangle {
+                width: d.online ? b.preferred-width : 0px;
+                height: d.online ? b.preferred-height : 0px;
+                visible: d.online;
+                b := Btn { text: d.name; clicked => { Api.browse(d.id); } }
             }
         }
         if Api.photos.length > 0: VerticalLayout {
@@ -1023,6 +1129,14 @@ component SettingsPage inherits Rectangle {
                 spacing: 8px;
                 Txt { text: Api.download-dir; color: Theme.muted; horizontal-stretch: 1; }
                 Btn { text: "Change"; clicked => { Api.pick-download-dir(); } }
+            }
+            Rectangle { height: 14px; }
+            Txt { text: "Folder your devices can look through"; font-weight: 600; }
+            HorizontalLayout {
+                spacing: 8px;
+                Txt { text: Api.shared-folder == "" ? "None. They see nothing on this computer." : Api.shared-folder; color: Theme.muted; horizontal-stretch: 1; }
+                if Api.shared-folder != "": Btn { text: "Stop sharing"; clicked => { Api.stop-sharing(); } }
+                Btn { text: Api.shared-folder == "" ? "Choose" : "Change"; clicked => { Api.pick-shared-folder(); } }
             }
             Rectangle { height: 14px; }
             Toggle { label: "Share the clipboard"; hint: "Copy on one device, paste on the others. Passwords from password managers are never sent."; on: Api.sync-clipboard; toggled => { Api.toggle-clipboard(); } }
