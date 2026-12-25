@@ -70,6 +70,8 @@ export global Api {
     in property <string> caller;
     // If the caller has a name.
     in property <string> caller-number;
+    in property <string> call-app;
+    out property <string> calling: "Calling " + caller-device + (call-app == "" ? "" : " on " + call-app);
     in property <bool> has-caller-photo;
     in property <image> caller-photo;
     // The colour of the photo.
@@ -1451,7 +1453,7 @@ component CallStage inherits CallCard {
         }
         Txt { text: Api.caller; color: root.ink; font-size: Api.caller.character-count > 26 ? 25px : 34px; height: 44px; font-weight: 700; horizontal-alignment: center; }
         Txt {
-            text: (Api.ringing ? "Calling " + Api.caller-device : Api.call-time != "" ? Api.call-time : "On a call") + (Api.caller-number == "" ? "" : "   " + Api.caller-number);
+            text: (Api.ringing ? Api.calling : Api.call-time != "" ? Api.call-time : "On a call") + (Api.caller-number != "" ? "   " + Api.caller-number : Api.call-app != "" && !Api.ringing ? "   " + Api.call-app : "");
             color: root.ink; font-size: 17px; horizontal-alignment: center; height: 30px;
         }
         Rectangle { vertical-stretch: 1; min-height: 12px; }
@@ -1502,7 +1504,7 @@ component CallStage inherits CallCard {
             if Api.ringing: CallBtn { icon: @image-url("icons/hangup.svg"); label: "Decline"; label-ink: root.ink; fill: root.end; ink: root.on-end; clicked => { Api.hangup(); } }
             if Api.ringing: CallBtn { icon: @image-url("icons/silence.svg"); label: "Silence"; label-ink: root.ink; fill: root.ink.with-alpha(0.16); ink: root.ink; clicked => { Api.silence(); } }
             if Api.ringing: CallBtn { icon: @image-url("icons/call.svg"); label: "Answer on phone"; label-ink: root.ink; fill: #0b6b3f; clicked => { Api.answer(); } }
-            if Api.ringing && root.can-talk-here: CallBtn { icon: @image-url("icons/laptop.svg"); label: "Answer here"; label-ink: root.ink; fill: Theme.here-now; clicked => { Api.talk(true); } }
+            if Api.ringing && root.can-talk-here: CallBtn { icon: @image-url("icons/laptop.svg"); label: Api.call-moving || Api.call-here ? "Answering" : "Answer here"; label-ink: root.ink; fill: Theme.here-now; clicked => { Api.talk(true); } }
             if !Api.ringing && Api.call-here: CallBtn {
                 icon: Api.call-muted ? @image-url("icons/muted.svg") : @image-url("icons/mic.svg");
                 label: Api.call-muted ? "Unmute" : "Mute";
@@ -1532,7 +1534,7 @@ component CallBanner inherits CallCard {
             alignment: center;
             horizontal-stretch: 1;
             Txt { text: Api.caller; color: root.ink; font-size: Theme.title; font-weight: 700; }
-            Txt { text: Api.ringing ? "Calling " + Api.caller-device : (Api.call-time == "" ? "" : Api.call-time + "   ") + (Api.call-muted ? "They cannot hear you" : Api.call-here ? "You are talking on this computer" : "On " + Api.caller-device); color: root.ink; }
+            Txt { text: Api.ringing ? Api.calling : (Api.call-time == "" ? "" : Api.call-time + "   ") + (Api.call-muted ? "They cannot hear you" : Api.call-here ? "You are talking on this computer" : "On " + Api.caller-device); color: root.ink; }
         }
         VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/expand.svg"); label: "Make it large"; ink: root.ink; clicked => { Api.call-big = true; } } }
         if Api.ringing: VerticalLayout { alignment: center; RoundBtn { large: true; icon: @image-url("icons/silence.svg"); label: "Silence"; ink: root.ink; clicked => { Api.silence(); } } }
@@ -1543,8 +1545,8 @@ component CallBanner inherits CallCard {
             Btn {
                 height: 52px;
                 border-radius: 26px;
-                enabled: !Api.call-moving;
-                text: Api.call-moving ? "Moving it over" : Api.call-here ? "Talk on " + Api.caller-device : Api.ringing ? "Answer here" : "Talk here";
+                enabled: !Api.call-moving && !(Api.ringing && Api.call-here);
+                text: Api.ringing && (Api.call-moving || Api.call-here) ? "Answering" : Api.call-moving ? "Moving it over" : Api.call-here ? "Talk on " + Api.caller-device : Api.ringing ? "Answer here" : "Talk here";
                 fill: Api.call-here ? Theme.there-now : Theme.here-now;
                 ink: Api.call-here ? Theme.on-there-now : Theme.on-here;
                 clicked => { Api.talk(!Api.call-here); }

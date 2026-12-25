@@ -99,6 +99,16 @@
             android:taskAffinity=""
             android:theme="@style/Theme.Wunoo.Invisible" />
 
+        <!-- For a moment, to answer a call in an app that will not be opened from behind. -->
+        <activity
+            android:name=".AnswerActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Wunoo.Invisible" />
+
         <receiver
             android:name=".HomeWidget"
             android:exported="false"

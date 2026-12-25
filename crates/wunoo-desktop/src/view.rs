@@ -184,6 +184,8 @@ pub struct Call {
     /// It was on before that, and will be again.
     #[serde(skip)]
     pub unmute: bool,
+    /// The app it is in; empty if the phone itself is called.
+    pub app: String,
     /// The number, if `who` is a name.
     pub number: String,
     #[serde(skip)]

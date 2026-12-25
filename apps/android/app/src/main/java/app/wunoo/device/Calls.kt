@@ -84,9 +84,11 @@ object Calls {
     /** What was last told; null while there is no call. */
     private var current: Msg.Call? = null
 
+    val busy get() = current != null
+
     /** For a device that connects during a call. */
     fun send(peer: String) {
-        current?.let { Wunoo.send(timed(it), peer) }
+        current?.let { Wunoo.send(timed(it), peer) } ?: AppCalls.send(peer)
     }
 
     /** When a call that rang here was answered. */
@@ -102,23 +104,27 @@ object Calls {
     private fun report(c: Context, phase: CallPhase) {
         if (caller?.first != number) caller = who(c, number)
         val (_, name, photo) = caller!!
-        val now = Msg.Call(phase, number, name, photo, null).takeIf { phase != CallPhase.IDLE }
+        val now = Msg.Call(phase, number, name, photo, null, "").takeIf { phase != CallPhase.IDLE }
         val before = current
         // Two arrays with the same bytes are not equal, but it is the same array.
         if (now == before) return
         if (phase != CallPhase.ACTIVE) answeredAt = null
         else if (before?.phase == CallPhase.RINGING) answeredAt = SystemClock.elapsedRealtime()
         current = now
-        Wunoo.broadcast(now?.let(::timed) ?: Msg.Call(phase, number, name, null, null))
+        Wunoo.broadcast(now?.let(::timed) ?: Msg.Call(phase, number, name, null, null, ""))
         Wunoo.onCall(if (phase == CallPhase.ACTIVE) name.ifEmpty { number } else null)
-        if (phase != CallPhase.RINGING) ringerBefore?.let {
-            runCatching { c.getSystemService(AudioManager::class.java).ringerMode = it }
-            ringerBefore = null
-        }
+        if (phase != CallPhase.RINGING) unsilence(c)
         if (phase == CallPhase.IDLE) {
             number = ""
             caller = null
+            // One in an app may have been waiting behind it.
+            AppCalls.tell()
         }
+    }
+
+    fun unsilence(c: Context) {
+        ringerBefore?.let { runCatching { c.getSystemService(AudioManager::class.java).ringerMode = it } }
+        ringerBefore = null
     }
 
     private fun who(c: Context, number: String): Triple<String, String, ByteArray?> {
@@ -137,12 +143,14 @@ object Calls {
 
     @Suppress("DEPRECATION") // The replacements are for default phone apps only.
     fun answer(c: Context, peer: String) {
+        if (AppCalls.answer(c, peer)) return
         if (!allowed(c, peer, "calls", permission.ANSWER_PHONE_CALLS)) return
         c.getSystemService(TelecomManager::class.java).acceptRingingCall()
     }
 
     @Suppress("DEPRECATION")
     fun end(c: Context, peer: String) {
+        if (AppCalls.end(c, peer)) return
         if (!allowed(c, peer, "calls", permission.ANSWER_PHONE_CALLS)) return
         c.getSystemService(TelecomManager::class.java).endCall()
     }

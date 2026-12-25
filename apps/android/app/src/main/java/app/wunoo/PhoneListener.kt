@@ -10,11 +10,10 @@ import android.os.Bundle
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import android.telecom.TelecomManager
 import android.util.LruCache
 import androidx.core.app.NotificationCompat
 import androidx.core.graphics.drawable.toBitmap
-import app.wunoo.device.Calls
+import app.wunoo.device.AppCalls
 import app.wunoo.device.Media
 import java.io.ByteArrayOutputStream
 import uniffi.wunoo.ChatLine
@@ -27,6 +26,7 @@ class PhoneListener : NotificationListenerService() {
     override fun onListenerConnected() {
         instance = this
         Media.start(this)
+        AppCalls.listen(this)
         sendCurrent(null)
     }
 
@@ -36,11 +36,13 @@ class PhoneListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        if (AppCalls.take(this, sbn)) return
         val m = mirror(sbn, silent = isQuiet(sbn)) ?: return
         Wunoo.broadcast(Msg.NotificationPosted(m))
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        AppCalls.gone(sbn.key)
         Wunoo.broadcast(Msg.NotificationRemoved(sbn.key))
     }
 
@@ -58,8 +60,6 @@ class PhoneListener : NotificationListenerService() {
         val media = x.containsKey(Notification.EXTRA_MEDIA_SESSION)
         // Progress bars, "running in background" and players are state, not news.
         if (sbn.packageName == packageName || sbn.packageName == "android" || summary || media || (sbn.isOngoing && !call)) return null
-        // The phone app's calls are sent as calls; this is for the ones inside other apps.
-        if (call && Calls.reported(this) && sbn.packageName == getSystemService(TelecomManager::class.java).defaultDialerPackage) return null
 
         // Phone apps write a missed call like a message from oneself. It is not one.
         val missed = n.category == "missed_call"
@@ -122,9 +122,17 @@ class PhoneListener : NotificationListenerService() {
             val l = instance ?: return
             val all = runCatching { l.activeNotifications }.getOrNull().orEmpty()
             for (sbn in all.sortedBy { it.postTime }) {
+                // With the listener started again during a call. A new device hears of it from `Calls`.
+                if (AppCalls.take(l, sbn)) continue
                 val m = Msg.NotificationPosted(l.mirror(sbn, silent = true) ?: continue)
                 if (peer == null) Wunoo.broadcast(m) else Wunoo.send(m, peer)
             }
+        }
+
+        /** For a call that has changed, without waiting to be told. */
+        fun look(key: String) {
+            val l = instance ?: return
+            runCatching { l.getActiveNotifications(arrayOf(key)) }.getOrNull()?.firstOrNull()?.let { AppCalls.take(l, it) }
         }
 
         fun dismiss(key: String) {

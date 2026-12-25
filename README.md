@@ -18,8 +18,8 @@ systems are where it is going; see [the roadmap](docs/ROADMAP.md).
 | **Look through your devices** | Open the folders of a phone from another device see what is in photos and videos, find a file by name, and get it or a whole folder. Phones share their files once you allow it; computers share nothing until you choose a folder. |
 | **Continue anywhere** | Moves what is playing, with its position, to or from this device, or between two others. The first device pauses only once the second has opened it. |
 | **Files** | From the app, drag and drop, the file manager, or Share on the phone, where each device has its own button. Resumes after a lost connection, waits for a device that is away, and goes on after a restart of the computer. Files sent from a phone need Wunoo to keep running on it until they arrive. |
-| **Messages** | WhatsApp, SMS, Telegram, Signal and any other app whose notifications have a Reply button. Tested with SMS and a stand-in chat app so far; real WhatsApp accounts are next. |
-| **Calls** | See who is calling, with their photo; answer, silence, mute, hang up, dial, search contacts. Music on the computer pauses. With several phones, choose which one calls. |
+| **Messages** | WhatsApp, SMS, Telegram, Signal and any other app whose notifications have a Reply button. Tested with SMS and a stand-in chat app; with a real WhatsApp account, conversations come in and replies go out, but it is early days. |
+| **Calls** | See who is calling, with their photo; answer, silence, mute, hang up, dial, search contacts. Music on the computer pauses. With several phones, choose which one calls. Calls inside WhatsApp, Telegram and other apps are shown and answered the same way. |
 | **Move a call** | Talk on the computer, move to another computer, and go back to the phone, without hanging up. Over Bluetooth; so far tested only against a stand-in for Bluetooth, not with a real call. |
 | **Slides** | The phone turns the pages of a presentation, by touch or with its volume keys, and shows the time. |
 | **Clipboard, touchpad, keyboard, find my phone** | |

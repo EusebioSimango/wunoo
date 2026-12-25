@@ -364,6 +364,9 @@ pub enum Msg {
         /// tell when the other side picked up.
         #[serde(default)]
         talking_ms: Option<u64>,
+        /// The app it is in, such as WhatsApp. Empty for calls of the phone itself.
+        #[serde(default)]
+        app: String,
     },
     CallAnswer,
     CallEnd,

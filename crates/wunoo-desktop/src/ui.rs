@@ -795,6 +795,7 @@ impl Screen {
             api.set_call_moving(c.moving);
             api.set_call_muted(c.muted);
             api.set_caller_number((&c.number).into());
+            api.set_call_app((&c.app).into());
             api.set_call_time(c.since.map(|t| clock(t.elapsed().as_millis() as u64)).unwrap_or_default());
             let photo = self.image(c.photo.as_ref());
             api.set_has_caller_photo(photo.is_some());

@@ -705,6 +705,9 @@ impl App {
                         c.muted |= silent;
                         c.here = if failed { c.here } else { here };
                         let here = c.here;
+                        if here && !failed && c.ringing && !c.app.is_empty() {
+                            self.node.send(peer.clone(), Msg::CallAnswer);
+                        }
                         self.node.broadcast(Msg::CallSound { phone: peer, here });
                     }
                     // It ended on the way here.
@@ -1004,13 +1007,14 @@ impl App {
                 self.close_popup(format!("n:{peer}|{key}"));
                 self.alerts.retain(|(p, n)| !(*p == peer && n.key == key));
             }
-            Msg::Call { phase, number, name, photo, talking_ms } => {
+            Msg::Call { phase, number, name, photo, talking_ms, app } => {
                 let named = !name.is_empty();
                 let who = [name, number.clone()].into_iter().find(|s| !s.is_empty());
                 let call = Call {
                     ringing: phase == CallPhase::Ringing,
                     who: who.unwrap_or(UNKNOWN.into()),
                     device: self.name_of(&peer),
+                    app,
                     number: if named { number } else { String::new() },
                     photo: photo.map(Arc::new),
                     since: talking_ms.and_then(|ms| Instant::now().checked_sub(Duration::from_millis(ms))),
@@ -1503,7 +1507,7 @@ impl App {
         self.popup(Popup {
             tag: "call".into(),
             title: format!("{} is calling", c.who),
-            body: c.device.clone(),
+            body: if c.app.is_empty() { c.device.clone() } else { format!("{}, on {}", c.app, c.device) },
             icon: c.photo.as_ref().map(|p| p.to_vec()),
             actions: vec![
                 ("default".into(), "Open".into()),
@@ -1660,7 +1664,9 @@ impl App {
             Action::Silence => self.call_msg(Msg::CallSilence)?,
             Action::Talk { here } => {
                 let (peer, call) = self.call().context("There is no call")?.clone();
-                if here && call.ringing {
+                // An app sends the sound to where it can when the call begins, so for one the
+                // computer has to be there first. It is answered in `Talking`.
+                if here && call.ringing && call.app.is_empty() {
                     self.send(&peer, Msg::CallAnswer)?;
                 }
                 self.talk(&peer, here);
