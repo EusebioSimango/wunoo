@@ -4,21 +4,17 @@
 use std::path::Path;
 
 use crate::{
-    folders, handoff,
+    folders::{self, Look},
+    handoff,
     node::{FileSource, WunooError},
-    proto::{Entry, Handoff, Player},
+    proto::{Handoff, Player},
 };
 
-/// Longer folders are cut off there.
+/// What is at `path` in the folder `root` that other devices may see, or what is called
+/// `find` below it.
 #[uniffi::export]
-fn longest_folder() -> u32 {
-    folders::MAX_ENTRIES as u32
-}
-
-/// What is at `path` in the folder `root` that other devices may see.
-#[uniffi::export]
-fn list_folder(root: String, path: String) -> Result<Vec<Entry>, WunooError> {
-    Ok(folders::list(Path::new(&root), &path)?)
+fn look_in_folder(root: String, path: String, find: String) -> Result<Look, WunooError> {
+    Ok(folders::look(Path::new(&root), &path, &find)?)
 }
 
 #[uniffi::export]

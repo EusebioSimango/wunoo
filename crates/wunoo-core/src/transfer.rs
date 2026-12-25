@@ -7,7 +7,7 @@
 //! sides keep notes on disk, so this also works after a restart of either.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, VecDeque},
     fs::{self, File, OpenOptions},
     io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
@@ -24,12 +24,14 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     handoff::new_id,
-    identity::write_private,
+    identity::write_private_soon,
     node::{Event, FileSource, Inner},
     proto::*,
 };
 
 const CHUNK: usize = 256 * 1024;
+/// The next file starts when no more than this is left to arrive of those before it.
+const UNCONFIRMED: u64 = 1 << 20;
 const MAX_FILES: usize = 10_000;
 const PARTIALS: &str = ".wunoo-partial";
 /// In the data folder: transfers still to be sent, and what arrived of the others.
@@ -80,6 +82,9 @@ struct StreamHeader {
     id: String,
     index: u32,
     offset: u64,
+    /// The one that was offered.
+    #[serde(default)]
+    version: u64,
 }
 
 struct Progress {
@@ -117,15 +122,15 @@ impl Progress {
 }
 
 enum Source {
-    /// With the time it was last changed when its first byte was sent; 0 if unknown.
-    Path(PathBuf, AtomicU64),
+    Path(PathBuf),
     /// Cannot be opened again, so it does not outlive a restart.
     Open(File),
 }
 
-fn changed_ms(p: &Path) -> u64 {
+/// The time a file was last changed says which version it is.
+fn version(p: &Path) -> u64 {
     let t = fs::metadata(p).and_then(|m| m.modified()).ok();
-    t.and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64)
+    t.and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_micros() as u64)
 }
 
 /// An outgoing transfer on disk.
@@ -133,7 +138,7 @@ fn changed_ms(p: &Path) -> u64 {
 struct Queued {
     peer: String,
     files: Vec<FileMeta>,
-    sources: Vec<(PathBuf, u64)>,
+    sources: Vec<PathBuf>,
 }
 
 /// What happened to an incoming transfer, one per line.
@@ -165,8 +170,10 @@ struct Outgoing {
 
 struct IncomingFile {
     meta: FileMeta,
+    /// Of the latest offer.
+    version: AtomicU64,
     /// Held while a stream writes to the partial file.
-    lock: tokio::sync::Mutex<()>,
+    lock: Arc<tokio::sync::Mutex<()>>,
     done: AtomicBool,
 }
 
@@ -386,9 +393,9 @@ impl Inner {
         self.download_dir.lock().clone()
     }
 
-    fn part_path(&self, peer: &str, id: &str, index: usize) -> PathBuf {
+    fn part_path(&self, peer: &str, id: &str, index: usize, version: u64) -> PathBuf {
         // Including the peer keeps devices out of each other's partial files.
-        self.downloads().join(PARTIALS).join(format!("{}-{id}-{index}.part", &peer[..16]))
+        self.downloads().join(PARTIALS).join(format!("{}-{id}-{index}-{version:x}.part", &peer[..16]))
     }
 
     pub(crate) fn clean_stale_partials(&self) {
@@ -452,7 +459,7 @@ impl Inner {
             let t = self.transfers.lock();
             let keep = |o: &Outgoing| {
                 let path = |s: &Source| match s {
-                    Source::Path(p, t) => Some((p.clone(), t.load(Relaxed))),
+                    Source::Path(p) => Some(p.clone()),
                     Source::Open(_) => None,
                 };
                 let sources = o.sources.iter().map(path).collect::<Option<_>>()?;
@@ -465,7 +472,7 @@ impl Inner {
             let _ = fs::remove_file(path);
             Ok(())
         } else {
-            serde_json::to_vec(&queue).map_err(Into::into).and_then(|b| write_private(&path, &b))
+            serde_json::to_vec(&queue).map_err(Into::into).and_then(|b| write_private_soon(&path, &b))
         };
         if let Err(e) = r {
             tracing::warn!("cannot remember what is being sent: {e:#}");
@@ -484,7 +491,7 @@ impl Inner {
             if !known || !valid_transfer_id(&id) || q.files.len() != q.sources.len() {
                 continue;
             }
-            let sources = q.sources.into_iter().map(|(p, t)| Source::Path(p, t.into())).collect();
+            let sources = q.sources.into_iter().map(Source::Path).collect();
             let out = Outgoing::new(q.peer, sources, q.files);
             let e = out.update(&id, None);
             self.transfers.lock().out.insert(id, out);
@@ -499,7 +506,8 @@ impl Inner {
         let mut sources = vec![];
         let mut meta = vec![];
         for f in files {
-            meta.push(FileMeta { name: f.name, size: f.size });
+            let version = f.path.as_ref().map_or(0, |p| version(Path::new(p)));
+            meta.push(FileMeta { name: f.name, size: f.size, version });
             sources.push(match (f.fd, f.path) {
                 #[cfg(unix)]
                 (Some(fd), _) => {
@@ -510,7 +518,7 @@ impl Inner {
                     // SAFETY: the caller transfers ownership of an open descriptor.
                     Source::Open(File::from(unsafe { OwnedFd::from_raw_fd(fd) }))
                 }
-                (_, Some(p)) => Source::Path(p.into(), 0.into()),
+                (_, Some(p)) => Source::Path(p.into()),
                 _ => bail!("file without content"),
             });
         }
@@ -535,7 +543,7 @@ impl Inner {
         Ok(id)
     }
 
-    pub(crate) fn on_accept(self: &Arc<Self>, peer: &str, id: &str, mut have: Vec<FileProgress>) {
+    pub(crate) fn on_accept(self: &Arc<Self>, peer: &str, id: &str, have: Vec<FileProgress>) {
         let Some(conn) = self.connection(peer) else { return };
         let (event, sources, meta, cancel, progress, run) = {
             let mut t = self.transfers.lock();
@@ -548,15 +556,6 @@ impl Inner {
             o.cancel = CancellationToken::new();
             o.run += 1;
             o.state = TransferState::Active;
-            for (s, h) in o.sources.iter().zip(&mut have).filter(|(_, h)| !h.done) {
-                let Source::Path(p, sent) = s else { continue };
-                let now = changed_ms(p);
-                // Never the rest of a new version after the start of an old one.
-                if h.offset > 0 && now != sent.load(Relaxed) {
-                    h.offset = 0;
-                }
-                sent.store(now, Relaxed);
-            }
             let done = o.meta.iter().zip(&have).map(|(m, h)| if h.done { m.size } else { h.offset.min(m.size) });
             o.progress.restart(done.sum());
             (
@@ -569,17 +568,25 @@ impl Inner {
             )
         };
         self.emit(event);
-        self.save_queue();
         let (me, id) = (self.clone(), id.to_string());
         tokio::spawn(async move {
             let work = async {
+                let mut on_its_way = VecDeque::new();
                 for (i, (m, h)) in meta.iter().zip(&have).enumerate() {
                     if h.done {
                         continue;
                     }
-                    me.stream_file(&conn, &id, i, &sources, m, h.offset.min(m.size), &progress, run)
+                    while on_its_way.iter().map(|(n, _)| n).sum::<u64>() > UNCONFIRMED {
+                        let (_, s): (u64, quinn::SendStream) = on_its_way.pop_front().unwrap();
+                        if let Some(code) = s.stopped().await? {
+                            return Err(quinn::WriteError::Stopped(code).into());
+                        }
+                    }
+                    let s = me
+                        .stream_file(&conn, &id, i, &sources, m, h.offset.min(m.size), &progress, run)
                         .await
                         .with_context(|| m.name.clone())?;
+                    on_its_way.push_back((m.size, s));
                 }
                 anyhow::Ok(())
             };
@@ -589,6 +596,10 @@ impl Inner {
             };
             // Success is declared by the receiver, once everything is verified.
             let Err(e) = r else { return };
+            if e.chain().any(|e| matches!(e.downcast_ref(), Some(quinn::WriteError::Stopped(_)))) {
+                // The receiver gave up or cancelled, and its message says which.
+                tokio::time::sleep(Duration::from_secs(3)).await;
+            }
             if conn.close_reason().is_some() {
                 return; // `pause_transfers` takes it from here.
             }
@@ -605,14 +616,24 @@ impl Inner {
         index: usize,
         sources: &Arc<Vec<Source>>,
         meta: &FileMeta,
-        offset: u64,
+        mut offset: u64,
         progress: &Progress,
         run: u64,
-    ) -> Result<()> {
+    ) -> Result<quinn::SendStream> {
         let mut s = conn.open_uni().await?;
-        // Messages and calls must not queue behind a large file.
-        let _ = s.set_priority(-1);
-        write_frame(&mut s, &StreamHeader { id: id.into(), index: index as u32, offset }).await?;
+        // Messages and calls must not queue behind a large file, and files go in order:
+        // sharing the link would leave all of them unfinished until the end.
+        let _ = s.set_priority(-1 - index as i32);
+        // Changed since the offer? Then from the start; should this one break off, the next
+        // offer announces the new version.
+        if let Source::Path(p) = &sources[index]
+            && version(p) != meta.version
+        {
+            progress.done.fetch_sub(offset, Relaxed);
+            offset = 0;
+        }
+        let h = StreamHeader { id: id.into(), index: index as u32, offset, version: meta.version };
+        write_frame(&mut s, &h).await?;
 
         // Disk and hashing on a blocking thread, network here.
         let (tx, mut rx) = mpsc::channel::<Bytes>(8);
@@ -620,7 +641,7 @@ impl Inner {
         let reader = tokio::task::spawn_blocking(move || -> Result<blake3::Hash> {
             let opened;
             let mut f: &File = match &sources[index] {
-                Source::Path(p, _) => {
+                Source::Path(p) => {
                     opened = File::open(p).context("it is no longer there")?;
                     if opened.metadata()?.len() != size {
                         bail!("it changed since; send it again");
@@ -663,7 +684,7 @@ impl Inner {
             rtt = ?st.path.rtt, cwnd = st.path.cwnd, mtu = st.path.current_mtu,
             lost = st.path.lost_packets, sent = st.path.sent_packets, "file sent"
         );
-        Ok(())
+        Ok(s)
     }
 
     fn emit_outgoing(&self, id: &str, run: u64) {
@@ -721,7 +742,15 @@ impl Inner {
         };
         let inc = match known {
             Some(i) if i.peer != peer || i.files.len() != files.len() => return,
-            Some(i) => i,
+            Some(i) => {
+                for (n, (f, new)) in i.files.iter().zip(&files).enumerate() {
+                    let old = f.version.swap(new.version, Relaxed);
+                    if old != new.version {
+                        let _ = fs::remove_file(self.part_path(peer, &id, n, old));
+                    }
+                }
+                i
+            }
             None => {
                 let before = self.recall(peer, &id);
                 if before.all {
@@ -740,6 +769,7 @@ impl Inner {
                         .into_iter()
                         .enumerate()
                         .map(|(i, meta)| IncomingFile {
+                            version: meta.version.into(),
                             meta,
                             lock: Default::default(),
                             done: AtomicBool::new(before.files.contains_key(&i)),
@@ -763,7 +793,7 @@ impl Inner {
                 // Waits for a stream of the previous connection to wind down.
                 let _g = f.lock.lock().await;
                 let done = f.done.load(Relaxed);
-                let part = fs::metadata(me.part_path(&inc.peer, &id, i)).map(|m| m.len());
+                let part = fs::metadata(me.part_path(&inc.peer, &id, i, f.version.load(Relaxed))).map(|m| m.len());
                 let offset = if done { f.meta.size } else { part.unwrap_or(0).min(f.meta.size) };
                 total += offset;
                 have.push(FileProgress { offset, done });
@@ -832,7 +862,7 @@ impl Inner {
     ) -> Result<()> {
         let index = h.index as usize;
         let file = &inc.files[index];
-        let _g = file.lock.lock().await;
+        let guard = Arc::new(file.lock.clone().lock_owned().await);
         if file.done.load(Relaxed) {
             return Ok(());
         }
@@ -840,19 +870,25 @@ impl Inner {
         if offset > size {
             bail!("the sender is confused about the file size");
         }
-        let part = self.part_path(&inc.peer, &h.id, index);
+        if h.version != file.version.load(Relaxed) {
+            return Err(Interrupted("a newer version is on its way".into()).into());
+        }
+        let part = self.part_path(&inc.peer, &h.id, index, h.version);
 
         let (tx, mut rx) = mpsc::channel::<Bytes>(16);
-        let p = part.clone();
+        // It goes on for a moment when the transfer is cancelled, so it holds the lock too.
+        let (p, g) = (part.clone(), guard.clone());
         let writer = tokio::task::spawn_blocking(move || -> Result<blake3::Hash> {
+            let _g = g;
             let mut f = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&p)?;
             if f.metadata()?.len() < offset {
                 bail!("the partial file disappeared");
             }
-            f.set_len(offset)?;
+            // What is there beyond the offset stays: an answer to an earlier offer may say
+            // less than one to a later offer, and the content is the same.
             let mut hasher = blake3::Hasher::new();
             if offset > 0 {
-                hasher.update_reader(&mut f)?;
+                hasher.update_reader((&mut f).take(offset))?;
             }
             while let Some(b) = rx.blocking_recv() {
                 hasher.update(&b);
@@ -939,9 +975,16 @@ impl Inner {
         let Some(inc) = self.transfers.lock().inc.remove(id) else { return };
         inc.cancel.cancel();
         *inc.state.lock() = state;
-        for i in 0..inc.files.len() {
-            let _ = fs::remove_file(self.part_path(&inc.peer, id, i));
-        }
+        let parts = inc.files.iter().enumerate();
+        let parts = parts.map(|(i, f)| (f.lock.clone(), self.part_path(&inc.peer, id, i, f.version.load(Relaxed))));
+        let parts: Vec<_> = parts.collect();
+        self.runtime.spawn(async move {
+            for (lock, part) in parts {
+                // Whoever still writes to it would bring it back.
+                let _g = lock.lock().await;
+                let _ = fs::remove_file(part);
+            }
+        });
         let _ = fs::remove_file(self.notes_path(&inc.peer, id));
         self.emit(inc.update(id, error));
     }
@@ -1002,7 +1045,14 @@ impl Inner {
 
     pub(crate) fn resume_transfers(&self, peer: &str) {
         let offers: Vec<Msg> = {
-            let t = self.transfers.lock();
+            let mut t = self.transfers.lock();
+            for o in t.out.values_mut().filter(|o| o.peer == peer) {
+                for (s, m) in o.sources.iter().zip(&mut o.meta) {
+                    if let Source::Path(p) = s {
+                        m.version = version(p);
+                    }
+                }
+            }
             t.out
                 .iter()
                 .filter(|(_, o)| o.peer == peer)
@@ -1059,7 +1109,7 @@ mod tests {
 
     #[test]
     fn titles_describe_the_batch() {
-        let f = |n: &str| FileMeta { name: n.into(), size: 0 };
+        let f = |n: &str| FileMeta { name: n.into(), ..Default::default() };
         assert_eq!(title(&[f("trip/a.jpg"), f("trip/b.jpg")]), "trip");
         assert_eq!(title(&[f("a.jpg"), f("b.jpg"), f("c.jpg")]), "a.jpg and 2 more");
     }

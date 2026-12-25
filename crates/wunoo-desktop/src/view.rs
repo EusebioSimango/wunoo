@@ -55,6 +55,8 @@ pub struct Folder {
     pub device: String,
     /// Relative to what that device shares; empty is the top.
     pub path: String,
+    /// What is looked for below it, if anything.
+    pub find: String,
     /// `None` until it has answered.
     pub entries: Option<Vec<FolderEntry>>,
     pub problem: Option<String>,
@@ -64,6 +66,7 @@ pub struct Folder {
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct FolderEntry {
+    /// With the folders above it, for what was found.
     pub name: String,
     pub folder: bool,
     pub detail: String,

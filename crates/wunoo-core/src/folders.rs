@@ -2,9 +2,11 @@
 //! nothing outside that folder can be reached.
 
 use std::{
+    cmp::Reverse,
+    collections::VecDeque,
     fs,
     path::{Component, Path, PathBuf},
-    time::UNIX_EPOCH,
+    time::{Duration, Instant, UNIX_EPOCH},
 };
 
 use anyhow::{Result, anyhow, bail};
@@ -13,6 +15,86 @@ use crate::{node::FileSource, proto::Entry, transfer::sources_from_paths};
 
 /// More than anybody scrolls through, and well within one message.
 pub const MAX_ENTRIES: usize = 2000;
+const MAX_FOUND: usize = 200;
+/// A phone full of files on slow storage must still answer while somebody waits.
+const PATIENCE: Duration = Duration::from_secs(8);
+
+/// What another device gets to see.
+#[derive(Debug, Default)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct Look {
+    pub entries: Vec<Entry>,
+    /// There is more than this.
+    pub more: bool,
+}
+
+/// What is in the folder at `path` or, if `find` says something, anywhere below it. The
+/// names of what was found are relative to `path`.
+pub fn look(root: &Path, path: &str, find: &str) -> Result<Look> {
+    if find.trim().is_empty() {
+        let entries = list(root, path)?;
+        return Ok(Look { more: entries.len() >= MAX_ENTRIES, entries });
+    }
+    search(&inside(root, path)?, find)
+}
+
+/// The way people type a name: capitals and accents do not matter.
+fn plain(s: &str) -> String {
+    let split = icu_normalizer::DecomposingNormalizerBorrowed::new_nfkd().normalize(s);
+    split.chars().filter(|c| !('\u{300}'..='\u{36f}').contains(c)).flat_map(char::to_lowercase).collect()
+}
+
+/// Every word has to be in the name or in the folders above it, and one in the name.
+fn search(top: &Path, find: &str) -> Result<Look> {
+    let find = plain(find);
+    let words: Vec<&str> = find.split_whitespace().collect();
+    let mut found = vec![];
+    let mut more = false;
+    let end = Instant::now() + PATIENCE;
+    let mut next = VecDeque::from([(top.to_path_buf(), String::new())]);
+    while let Some((dir, within)) = next.pop_front() {
+        if Instant::now() > end {
+            more = true;
+            break;
+        }
+        // One that cannot be read has nothing to offer.
+        for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let Some(name) = e.file_name().into_string().ok().filter(|n| !n.starts_with('.')) else { continue };
+            // Links are neither: they may lead out or around in circles.
+            let Ok(kind) = e.file_type() else { continue };
+            if !kind.is_dir() && !kind.is_file() {
+                continue;
+            }
+            let (own, path) = (plain(&name), format!("{within}{name}"));
+            if words.iter().any(|w| own.contains(w)) {
+                let all = plain(&path);
+                if words.iter().all(|w| all.contains(w))
+                    && let Some(entry) = entry(&e, path.clone())
+                {
+                    found.push((!own.starts_with(words[0]), entry));
+                }
+            }
+            if kind.is_dir() {
+                next.push_back((e.path(), format!("{path}/")));
+            }
+        }
+    }
+    // The name that starts that way, then the newest.
+    found.sort_by_cached_key(|(later, e)| (*later, Reverse(e.modified_ms), e.name.clone()));
+    more |= found.len() > MAX_FOUND;
+    Ok(Look { entries: found.into_iter().take(MAX_FOUND).map(|f| f.1).collect(), more })
+}
+
+fn entry(e: &fs::DirEntry, name: String) -> Option<Entry> {
+    let m = e.metadata().ok()?;
+    let modified = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok());
+    Some(Entry {
+        name,
+        folder: m.is_dir(),
+        size: if m.is_dir() { 0 } else { m.len() },
+        modified_ms: modified.map_or(0, |d| d.as_millis() as u64),
+    })
+}
 
 /// `path` is relative and `/`-separated; empty is the folder itself.
 fn inside(root: &Path, path: &str) -> Result<PathBuf> {
@@ -33,7 +115,7 @@ fn inside(root: &Path, path: &str) -> Result<PathBuf> {
 }
 
 /// Folders first, then files, both by name. Hidden ones stay hidden.
-pub fn list(root: &Path, path: &str) -> Result<Vec<Entry>> {
+fn list(root: &Path, path: &str) -> Result<Vec<Entry>> {
     let dir = inside(root, path)?;
     let mut all: Vec<Entry> = fs::read_dir(dir)
         .map_err(|_| anyhow!("this folder cannot be read"))?
@@ -41,17 +123,10 @@ pub fn list(root: &Path, path: &str) -> Result<Vec<Entry>> {
         .filter_map(|e| {
             let name = e.file_name().into_string().ok().filter(|n| !n.starts_with('.'))?;
             let kind = e.file_type().ok()?;
-            let m = e.metadata().ok()?;
             if !kind.is_dir() && !kind.is_file() {
                 return None;
             }
-            let modified = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok());
-            Some(Entry {
-                name,
-                folder: kind.is_dir(),
-                size: if kind.is_dir() { 0 } else { m.len() },
-                modified_ms: modified.map_or(0, |d| d.as_millis() as u64),
-            })
+            entry(&e, name)
         })
         .collect();
     all.sort_by_cached_key(|e| (!e.folder, e.name.to_lowercase()));
@@ -94,6 +169,35 @@ mod tests {
         };
         assert_eq!(names(""), ["Trip", "A.txt", "b.txt"]);
         assert_eq!(names("Trip/day 1"), ["map.pdf"]);
+    }
+
+    #[test]
+    fn finds_by_words_whatever_the_accents() {
+        let t = tree();
+        let root = t.path().join("shared");
+        fs::create_dir_all(root.join("Música")).unwrap();
+        fs::write(root.join("Música/Canção do mar.mp3"), "x").unwrap();
+        fs::write(root.join("Trip/roadmap.txt"), "r").unwrap();
+        let names = |path: &str, find: &str| -> Vec<String> {
+            look(&root, path, find).unwrap().entries.into_iter().map(|e| e.name).collect()
+        };
+        assert_eq!(names("", "CANCAO"), ["Música/Canção do mar.mp3"]);
+        // What starts with it comes first.
+        assert_eq!(names("", "map"), ["Trip/day 1/map.pdf", "Trip/roadmap.txt"]);
+        assert_eq!(names("Trip", "map"), ["day 1/map.pdf", "roadmap.txt"]);
+        // One word may name the folder.
+        assert_eq!(names("", "day map"), ["Trip/day 1/map.pdf"]);
+        assert_eq!(names("", "trip"), ["Trip"]);
+        // Neither what is hidden nor what is outside.
+        assert!(names("", "key").is_empty() && names("", "secret").is_empty());
+        assert!(look(&root, "..", "secret").is_err());
+        // What was found can be taken.
+        assert!(pick(&root, "Música/Canção do mar.mp3").is_ok());
+        for i in 0..MAX_FOUND + 5 {
+            fs::write(root.join(format!("Trip/note {i}")), "").unwrap();
+        }
+        let many = look(&root, "", "note").unwrap();
+        assert!(many.more && many.entries.len() == MAX_FOUND);
     }
 
     #[test]

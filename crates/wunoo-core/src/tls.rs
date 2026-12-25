@@ -128,10 +128,13 @@ impl ClientCertVerifier for KeyVerifier {
 
 fn transport(keep_alive: bool) -> Arc<quinn::TransportConfig> {
     let mut t = quinn::TransportConfig::default();
-    // Sized so one file fills a fast Wi-Fi link at realistic latencies.
-    t.stream_receive_window((8u32 * 1024 * 1024).into());
+    // One file fills a fast Wi-Fi link at realistic latencies. What is on its way counts as
+    // sent, so more would only let the progress run ahead.
+    t.stream_receive_window((4u32 * 1024 * 1024).into());
     t.receive_window((16u32 * 1024 * 1024).into());
-    t.send_window(16 * 1024 * 1024);
+    // Far more than the files on their way, see `UNCONFIRMED`: a message that finds this
+    // full has to wait, whatever its priority.
+    t.send_window(32 * 1024 * 1024);
     t.max_idle_timeout(Some(Duration::from_secs(25).try_into().unwrap()));
     // Only one side needs to keep the link warm, and it is not the one on battery.
     t.keep_alive_interval(keep_alive.then(|| Duration::from_secs(8)));

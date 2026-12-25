@@ -182,6 +182,9 @@ pub struct FileMeta {
     /// Relative, `/`-separated. Receivers sanitise it.
     pub name: String,
     pub size: u64,
+    /// Changes with the content, so that what arrived of one version is never continued
+    /// with another. 0 if unknown.
+    pub version: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
@@ -395,13 +398,21 @@ pub enum Msg {
     /// Relative to what the other device shares; empty is the top.
     FolderAsk {
         path: String,
+        /// Look for this below it, rather than listing it.
+        #[serde(default)]
+        find: String,
     },
     Folder {
         path: String,
+        #[serde(default)]
+        find: String,
         /// The user lets the other devices look.
         allowed: bool,
         #[serde(default)]
         entries: Vec<Entry>,
+        /// There is more than that.
+        #[serde(default)]
+        more: bool,
         /// Why there is nothing to show.
         #[serde(default)]
         error: Option<String>,

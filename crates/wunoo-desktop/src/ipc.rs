@@ -36,6 +36,7 @@ pub enum Request {
     Hangup,
     Photo { name: Option<String> },
     Ls { path: Option<String>, on: Option<String> },
+    Find { name: String, path: Option<String>, on: Option<String> },
     Get { path: String, on: Option<String> },
     Share { dir: Option<PathBuf> },
     Volume { percent: u8, on: Option<String> },

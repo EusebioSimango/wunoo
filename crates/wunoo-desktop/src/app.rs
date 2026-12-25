@@ -77,6 +77,8 @@ pub enum Action {
     /// Something in the folder that is open: a folder opens, a file comes here.
     BrowseInto { name: String },
     BrowseUp,
+    /// Looks for a name in the folder that is open and below; an empty one ends that.
+    FindInFolder { text: String },
     /// The whole folder that is open.
     FetchFolder,
     StopBrowsing,
@@ -757,7 +759,7 @@ impl App {
                 }
                 // It may have changed, or its answer got lost.
                 if let Some(f) = self.folder.as_ref().filter(|f| f.on == peer) {
-                    self.node.send(peer.clone(), Msg::FolderAsk { path: f.path.clone() });
+                    self.node.send(peer.clone(), Msg::FolderAsk { path: f.path.clone(), find: f.find.clone() });
                 }
                 for (phone, _) in self.calls.iter().filter(|c| c.1.here) {
                     self.node.send(peer.clone(), Msg::CallSound { phone: phone.clone(), here: true });
@@ -841,16 +843,17 @@ impl App {
             Msg::Volume { percent } => {
                 self.volumes.insert(peer, percent.min(100));
             }
-            Msg::FolderAsk { path } => {
+            Msg::FolderAsk { path, find } => {
                 let shared = self.settings.shared_folder.clone();
                 let (node, allowed) = (self.node.clone(), shared.is_some());
                 tokio::task::spawn_blocking(move || {
-                    let list = shared.map(|root| folders::list(&root, &path)).transpose();
-                    let (entries, error) = match list {
+                    let list = shared.map(|root| folders::look(&root, &path, &find)).transpose();
+                    let (look, error) = match list {
                         Ok(l) => (l.unwrap_or_default(), None),
-                        Err(e) => (vec![], Some(capital(&format!("{e:#}")))),
+                        Err(e) => (Default::default(), Some(capital(&format!("{e:#}")))),
                     };
-                    node.send(peer, Msg::Folder { path, allowed, entries, error });
+                    let folders::Look { entries, more } = look;
+                    node.send(peer, Msg::Folder { path, find, allowed, entries, more, error });
                 });
             }
             Msg::FileWant { path } => {
@@ -863,9 +866,9 @@ impl App {
                     }
                 });
             }
-            Msg::Folder { path, allowed, entries, error } => {
+            Msg::Folder { path, find, allowed, entries, more, error } => {
                 // Only the answer to the last question counts.
-                let Some(f) = self.folder.as_mut().filter(|f| f.on == peer && f.path == path) else { return };
+                let Some(f) = self.folder.as_mut().filter(|f| f.on == peer && f.path == path && f.find == find) else { return };
                 let phone = self.peers.iter().any(|p| p.id == peer && matches!(p.kind, DeviceKind::Phone | DeviceKind::Tablet));
                 f.problem = match (allowed, phone) {
                     (true, _) => error,
@@ -877,7 +880,7 @@ impl App {
                     folder: e.folder,
                     name: e.name,
                 };
-                f.cut = entries.len() >= folders::MAX_ENTRIES;
+                f.cut = more;
                 f.entries = Some(entries.into_iter().map(row).collect());
             }
             Msg::Photos { allowed, photos } => {
@@ -1641,7 +1644,7 @@ impl App {
                 self.node.broadcast(Msg::PhotosAsk);
             }
             Action::Browse { on, path } => {
-                self.send(&on, Msg::FolderAsk { path: path.clone() })?;
+                self.send(&on, Msg::FolderAsk { path: path.clone(), find: String::new() })?;
                 let device = self.name_of(&on);
                 self.folder = Some(Folder { on, device, path, ..Default::default() });
             }
@@ -1654,11 +1657,16 @@ impl App {
                     return Box::pin(self.act(Action::Browse { on, path })).await;
                 }
                 self.send(&on, Msg::FileWant { path })?;
+                let name = name.rsplit('/').next().unwrap_or_default().to_string();
                 self.toast(format!("Getting {name} from {}", self.name_of(&on)));
                 self.fetching.push((on, name, Instant::now()));
             }
             Action::BrowseUp => {
                 let f = self.folder.as_ref().context("No folder is open")?;
+                if !f.find.is_empty() {
+                    let (on, path) = (f.on.clone(), f.path.clone());
+                    return Box::pin(self.act(Action::Browse { on, path })).await;
+                }
                 if f.path.is_empty() {
                     self.folder = None;
                     return Ok(());
@@ -1666,6 +1674,17 @@ impl App {
                 let path = f.path.rsplit_once('/').map(|(up, _)| up.to_string()).unwrap_or_default();
                 let on = f.on.clone();
                 return Box::pin(self.act(Action::Browse { on, path })).await;
+            }
+            Action::FindInFolder { text } => {
+                let f = self.folder.as_ref().context("No folder is open")?;
+                let find = text.trim().to_string();
+                if find != f.find {
+                    let (on, path) = (f.on.clone(), f.path.clone());
+                    // Asked again when it is back, if it is away now.
+                    self.node.send(on.clone(), Msg::FolderAsk { path: path.clone(), find: find.clone() });
+                    let device = self.name_of(&on);
+                    self.folder = Some(Folder { on, device, path, find, ..Default::default() });
+                }
             }
             Action::FetchFolder => {
                 let f = self.folder.as_ref().context("No folder is open")?;
@@ -1850,6 +1869,11 @@ impl App {
                 Request::Ls { path, on } => {
                     let on = self.peer_named(on.as_deref())?;
                     Action::Browse { on, path: path.unwrap_or_default() }
+                }
+                Request::Find { name, path, on } => {
+                    let on = self.peer_named(on.as_deref())?;
+                    Box::pin(self.act(Action::Browse { on, path: path.unwrap_or_default() })).await?;
+                    Action::FindInFolder { text: name }
                 }
                 Request::Get { path, on } => {
                     let on = self.peer_named(on.as_deref())?;

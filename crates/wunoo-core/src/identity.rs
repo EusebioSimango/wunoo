@@ -58,6 +58,15 @@ pub fn validate_id(id: &str) -> Result<()> {
 
 /// Atomic, and readable by the owner only.
 pub fn write_private(path: &Path, data: &[u8]) -> Result<()> {
+    write(path, data, true)
+}
+
+/// For what may be lost in a power cut. A busy disk makes nobody wait.
+pub fn write_private_soon(path: &Path, data: &[u8]) -> Result<()> {
+    write(path, data, false)
+}
+
+fn write(path: &Path, data: &[u8], now: bool) -> Result<()> {
     let tmp = path.with_extension("tmp");
     let mut o = fs::OpenOptions::new();
     o.write(true).create(true).truncate(true);
@@ -65,7 +74,9 @@ pub fn write_private(path: &Path, data: &[u8]) -> Result<()> {
     std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
     let mut f = o.open(&tmp).with_context(|| format!("writing {}", tmp.display()))?;
     f.write_all(data)?;
-    f.sync_all()?;
+    if now {
+        f.sync_all()?;
+    }
     fs::rename(&tmp, path)?;
     Ok(())
 }

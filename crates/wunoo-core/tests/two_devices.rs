@@ -362,6 +362,27 @@ fn nothing_is_lost_when_both_call_at_once() {
     }
 }
 
+/// Removing a device while it is connecting must not end with it being paired again.
+#[test]
+fn a_device_removed_while_it_connects_stays_removed() {
+    for round in 0..12u64 {
+        let (a, b) = paired();
+        let (id, port, dir) = (b.node.id(), b.node.port(), b.dir.clone());
+        b.node.shutdown();
+        drop(b);
+        a.wait("disconnect", |e| matches!(e, Event::Disconnected { .. }).then_some(()));
+        let b = Dev::at("phone", dir, port);
+        std::thread::sleep(Duration::from_millis(round * 3));
+        a.node.unpair(id);
+        let end = Instant::now() + Duration::from_millis(1200);
+        while Instant::now() < end {
+            assert!(a.node.peers().is_empty(), "it came back in round {round}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        drop(b);
+    }
+}
+
 /// Stops a device as if its computer was switched off, and starts it again.
 fn restarted(d: Dev) -> Dev {
     let (name, port, dir) = (d.name.clone(), d.node.port(), d.dir.clone());
@@ -425,6 +446,9 @@ fn a_folder_arrives_once_even_if_the_receiver_restarts() {
     a.node.send_files(b.node.id(), sources_from_paths(&[d]).unwrap()).unwrap();
     halfway(&b, 60_000_000);
     let b = restarted(b);
+    // In order, so that most of what was sent is already usable.
+    let there = fs::read_dir(b.dir.path().join("downloads/Trip")).unwrap().count();
+    assert!(there >= 4, "only {there} files were finished");
     let resumed = b.wait_transfer(TransferState::Active);
     assert!(resumed.done_bytes > 40_000_000, "restarted from {}", resumed.done_bytes);
     let u = b.wait_transfer(TransferState::Done);

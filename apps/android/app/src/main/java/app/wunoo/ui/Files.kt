@@ -30,7 +30,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalFocusManager
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,7 +55,6 @@ import app.wunoo.isOnline
 import app.wunoo.outgoing
 import uniffi.wunoo.TransferState
 import uniffi.wunoo.TransferUpdate
-import uniffi.wunoo.longestFolder
 
 @Composable
 fun FilesScreen(s: WunooState, modifier: Modifier = Modifier) {
@@ -125,21 +129,31 @@ private fun Browser(f: WunooState.Folder, away: Boolean, modifier: Modifier) {
     val p = palette
     val context = LocalContext.current
     val name = f.path.substringAfterLast('/')
-    val cut = (f.entries?.size ?: 0) >= longestFolder().toInt()
+    val cut = f.more && f.find.isEmpty()
+    // Starts empty in every folder, and when a search ends.
+    var typed by remember(f.on, f.path, f.find.isEmpty()) { mutableStateOf(f.find) }
+    val focus = LocalFocusManager.current
+    LaunchedEffect(typed) {
+        delay(350)
+        Wunoo.findInFolder(typed)
+    }
     BackHandler { Wunoo.browseUp() }
     Column(modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Round(R.drawable.ic_back, if (name.isEmpty()) "Back to files" else "Up one folder", p.ink) { Wunoo.browseUp() }
+            Round(R.drawable.ic_back, if (f.find.isNotEmpty()) "End the search" else if (name.isEmpty()) "Back to files" else "Up one folder", p.ink) { Wunoo.browseUp() }
             Column(Modifier.weight(1f).padding(start = 4.dp)) {
                 Txt(name.ifEmpty { Wunoo.nameOf(f.on) }, style = Type.title, lines = 1)
                 if (name.isNotEmpty()) Txt(if (cut) "Too much to show it all" else "On ${Wunoo.nameOf(f.on)}", style = Type.small, color = p.muted, lines = 1)
             }
             Pill("Done") { Wunoo.stopBrowsing() }
         }
+        Field(typed, "Find a file or folder", Modifier.fillMaxWidth().padding(top = 8.dp), onDone = { focus.clearFocus(); Wunoo.findInFolder(typed) }) { typed = it }
         val hint = when {
             f.entries == null && away -> "${Wunoo.nameOf(f.on)} is out of reach."
             f.problem != null -> "${f.problem}."
-            f.entries == null -> "Opening"
+            f.entries == null -> if (f.find.isEmpty()) "Opening" else "Looking"
+            f.entries.isEmpty() && f.find.isNotEmpty() -> "No file or folder has “${f.find}” in its name."
+            f.more && f.find.isNotEmpty() -> "There is more like this. Add a word to narrow it down."
             f.entries.isEmpty() -> "This folder is empty."
             else -> null
         }
@@ -154,7 +168,11 @@ private fun Browser(f: WunooState.Folder, away: Boolean, modifier: Modifier) {
                     Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(if (e.folder) p.there else p.surface), Alignment.Center) {
                         Icon(painterResource(if (e.folder) R.drawable.ic_files else R.drawable.ic_file), null, Modifier.size(20.dp), if (e.folder) p.onThere else p.muted)
                     }
-                    Txt(e.name, Modifier.weight(1f), lines = 2)
+                    Column(Modifier.weight(1f)) {
+                        val within = e.name.substringBeforeLast('/', "")
+                        Txt(e.name.substringAfterLast('/'), lines = 2)
+                        if (within.isNotEmpty()) Txt("In $within", style = Type.small, color = p.muted, lines = 1)
+                    }
                     if (!e.folder) Txt(Formatter.formatShortFileSize(context, e.size.toLong()), style = Type.small, color = p.muted)
                 }
             }

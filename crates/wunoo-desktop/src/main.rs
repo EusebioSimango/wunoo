@@ -67,6 +67,8 @@ enum Cmd {
     Photo { name: Option<String> },
     /// Open a folder on another device; `wunoo status` lists what is in it
     Ls { path: Option<String>, #[arg(long)] on: Option<String> },
+    /// Look for a file or folder by name on another device; `wunoo status` lists what was found
+    Find { name: String, path: Option<String>, #[arg(long)] on: Option<String> },
     /// Get a file or folder from another device
     Get { path: String, #[arg(long)] on: Option<String> },
     /// Let your devices look through a folder on this computer, or, without one, stop that
@@ -143,6 +145,7 @@ fn main() -> Result<()> {
         Cmd::Answer => Request::Answer,
         Cmd::Hangup => Request::Hangup,
         Cmd::Ls { path, on } => Request::Ls { path, on },
+        Cmd::Find { name, path, on } => Request::Find { name, path, on },
         Cmd::Get { path, on } => Request::Get { path, on },
         Cmd::Share { dir } => Request::Share { dir: dir.map(std::path::absolute).transpose()? },
         Cmd::Photo { name } => Request::Photo { name },

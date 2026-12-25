@@ -8,7 +8,7 @@ import android.provider.Settings
 import app.wunoo.Wunoo
 import uniffi.wunoo.Msg
 import uniffi.wunoo.WunooException
-import uniffi.wunoo.listFolder
+import uniffi.wunoo.lookInFolder
 import uniffi.wunoo.pickFromFolder
 
 /** Lets the user's other devices look through the files on this phone, if that is allowed. */
@@ -20,15 +20,16 @@ object Folders {
 
     private val root: String get() = Environment.getExternalStorageDirectory().path
 
-    fun answer(peer: String, path: String) {
+    fun answer(peer: String, path: String, find: String) {
         if (!allowed()) {
-            Wunoo.send(Msg.Folder(path, false, emptyList(), null), peer)
+            Wunoo.send(Msg.Folder(path, find, false, emptyList(), false, null), peer)
             return
         }
         val msg = try {
-            Msg.Folder(path, true, listFolder(root, path), null)
+            val look = lookInFolder(root, path, find)
+            Msg.Folder(path, find, true, look.entries, look.more, null)
         } catch (e: WunooException) {
-            Msg.Folder(path, true, emptyList(), e.message?.replaceFirstChar(Char::uppercase))
+            Msg.Folder(path, find, true, emptyList(), false, e.message?.replaceFirstChar(Char::uppercase))
         }
         Wunoo.send(msg, peer)
     }

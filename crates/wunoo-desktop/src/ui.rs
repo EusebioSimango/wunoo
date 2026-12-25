@@ -229,6 +229,7 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_set_volume, |on, v| Action::SetVolume { on: on.into(), percent: v.clamp(0, 100) as u8 });
     on!(on_browse, |on| Action::Browse { on: on.into(), path: String::new() });
     on!(on_browse_into, |name| Action::BrowseInto { name: name.into() });
+    on!(on_find_in_folder, |text| Action::FindInFolder { text: text.into() });
     on!(on_browse_up, || Action::BrowseUp);
     on!(on_stop_browsing, || Action::StopBrowsing);
     on!(on_fetch_folder, || Action::FetchFolder);
@@ -557,6 +558,8 @@ impl Screen {
             if let Some(f) = &v.folder {
                 let rows = f.entries.iter().flatten().map(|e| FolderRow {
                     name: (&e.name).into(),
+                    title: e.name.rsplit('/').next().unwrap_or_default().into(),
+                    within: e.name.rsplit_once('/').map_or("", |(w, _)| w).into(),
                     folder: e.folder,
                     detail: (&e.detail).into(),
                 });
@@ -566,6 +569,7 @@ impl Screen {
                 api.set_folder_problem(f.problem.clone().unwrap_or_default().into());
                 api.set_folder_loading(f.entries.is_none() && f.problem.is_none());
                 api.set_folder_cut(f.cut);
+                api.set_folder_find((&f.find).into());
             }
             api.set_browsing(v.folder.is_some());
         }

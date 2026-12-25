@@ -147,7 +147,7 @@ private fun Scanner(modifier: Modifier, onLink: (String) -> Unit) {
 }
 
 @Composable
-private fun Field(value: String, hint: String, modifier: Modifier = Modifier, onDone: () -> Unit, onChange: (String) -> Unit) {
+fun Field(value: String, hint: String, modifier: Modifier = Modifier, onDone: () -> Unit, onChange: (String) -> Unit) {
     val p = palette
     BasicTextField(
         value, onChange, modifier,

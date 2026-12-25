@@ -133,6 +133,8 @@ struct Live {
     since: Instant,
     /// Both sides trust each other; feature messages flow.
     active: bool,
+    /// The app knows that it is connected.
+    announced: bool,
     name: String,
     kind: DeviceKind,
     os: String,
@@ -166,6 +168,7 @@ pub(crate) struct Inner {
     port: u16,
     sink: Arc<dyn EventSink>,
     state: Mutex<State>,
+    pub(crate) runtime: tokio::runtime::Handle,
     pub(crate) transfers: Mutex<Transfers>,
     pub(crate) download_dir: Mutex<PathBuf>,
     wake: Notify,
@@ -424,6 +427,7 @@ impl Node {
                 link: None,
                 name: cfg.name.clone(),
             }),
+            runtime: handle.clone(),
             transfers: Mutex::default(),
             download_dir: Mutex::new(PathBuf::from(&cfg.download_dir)),
             wake: Notify::new(),
@@ -730,6 +734,10 @@ impl Inner {
         let seq = self.seq.fetch_add(1, Relaxed);
         {
             let mut s = self.state.lock();
+            if trusted && !s.store.peers.contains_key(&id) {
+                conn.close(0u32.into(), b"unpaired");
+                bail!("removed while it was connecting");
+            }
             if let Some(old) = s.live.get(&id)
                 && old.conn.close_reason().is_none()
             {
@@ -767,6 +775,7 @@ impl Inner {
                     since: Instant::now(),
                     // From the start, for messages still arriving on the one it replaces.
                     active,
+                    announced: false,
                     name,
                     kind,
                     os,
@@ -789,7 +798,7 @@ impl Inner {
             let _ = send.stopped().await;
         });
         if active {
-            self.activate(&id);
+            self.activate(&id, false);
         }
         tokio::spawn(self.clone().read_loop(id.clone(), seq, conn.clone(), recv, writer));
         tokio::spawn(self.clone().stream_loop(id.clone(), conn.clone()));
@@ -806,6 +815,10 @@ impl Inner {
         mut recv: quinn::RecvStream,
     ) {
         let _ = timeout(LAST_WORDS, async {
+            // The app hears of the device first, then from it.
+            while self.state.lock().live.get(&id).is_some_and(|l| l.active && !l.announced) {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
             while let Ok(f) = read_raw_frame(&mut recv).await {
                 if let Ok(m) = decode::<Msg>(&f)
                     && !m.is_pairing()
@@ -926,13 +939,18 @@ impl Inner {
         self.state.lock().live.get(id).is_some_and(|l| l.active)
     }
 
-    /// Marks the session as belonging to a paired device and remembers it.
-    fn activate(self: &Arc<Self>, id: &str) {
+    /// Marks the session as belonging to a paired device and remembers it. Only `pairing`
+    /// may add one: it could have been removed while it was connecting.
+    fn activate(self: &Arc<Self>, id: &str, pairing: bool) {
         let mut new;
         {
             let mut s = self.state.lock();
             let State { store, live, redial, .. } = &mut *s;
             let Some(l) = live.get_mut(id) else { return };
+            if !pairing && !store.peers.contains_key(id) {
+                l.active = false;
+                return;
+            }
             new = store.peers.get(id).is_none_or(|p| p.introduced.is_some());
             l.active = true;
             l.code = None;
@@ -962,6 +980,9 @@ impl Inner {
                 .attempts = 0;
         }
         self.emit(Event::Connected { peer: id.to_string() });
+        if let Some(l) = self.state.lock().live.get_mut(id) {
+            l.announced = true;
+        }
         self.emit_peers();
         self.resume_transfers(id);
         if new { self.share_group() } else { self.introduce_to(id) }
@@ -1203,7 +1224,7 @@ impl Inner {
             let s = self.state.lock();
             s.live.get(id).map(|l| l.name.clone()).unwrap_or_default()
         };
-        self.activate(id);
+        self.activate(id, true);
         self.emit(Event::PairFinished {
             peer: id.into(),
             name,
