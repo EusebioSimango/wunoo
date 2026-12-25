@@ -220,6 +220,7 @@ pub struct SettingsView {
     pub sync_clipboard: bool,
     pub show_notifications: bool,
     pub pause_on_call: bool,
+    pub phone_speaker: bool,
     pub cover_colors: bool,
     pub shared_folder: Option<String>,
     pub browser_connected: bool,

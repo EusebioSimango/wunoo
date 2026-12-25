@@ -28,8 +28,6 @@
   notification of our own would not do either, as since Android 12 they no longer get the full
   area. Look again when Android or HyperOS offers more.
 - Sharper covers from Edge, which gives them at only 150x83.
-- Previews of videos and documents that are on a computer; pictures have them, and so do
-  photos, videos and songs on a phone.
 - Phone volume keys for the volume of other devices work on HyperOS (Android 17), but not on
   Google's Android 14, which wants a media route for that.
 

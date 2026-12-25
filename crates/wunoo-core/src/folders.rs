@@ -136,9 +136,9 @@ fn list(root: &Path, path: &str) -> Result<Vec<Entry>> {
 
 /// Whether it is worth asking for a preview, by name.
 pub fn has_preview(name: &str) -> bool {
-    const KINDS: [&str; 22] = [
+    const KINDS: [&str; 23] = [
         "jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif", "dng", "mp4", "m4v", "mkv", "webm",
-        "mov", "3gp", "avi", "mp3", "m4a", "flac", "ogg", "opus",
+        "mov", "3gp", "avi", "mp3", "m4a", "flac", "ogg", "opus", "pdf",
     ];
     name.rsplit_once('.').is_some_and(|(_, e)| KINDS.contains(&e.to_ascii_lowercase().as_str()))
 }

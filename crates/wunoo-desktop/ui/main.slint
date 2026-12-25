@@ -1,5 +1,5 @@
 import { ScrollView, ListView } from "std-widgets.slint";
-import { Theme, Txt, Icon, Btn, Field, Toggle } from "theme.slint";
+import { Theme, Txt, Icon, Btn, Field, Writer, Toggle } from "theme.slint";
 export { Theme }
 
 export struct Media {
@@ -93,6 +93,7 @@ export global Api {
     in property <bool> sync-clipboard;
     in property <bool> show-notifications;
     in property <bool> pause-on-call;
+    in property <bool> phone-speaker;
     in property <bool> cover-colors;
     in property <bool> browser-connected;
     in-out property <Page> page: Page.now;
@@ -155,6 +156,7 @@ export global Api {
     callback toggle-clipboard();
     callback toggle-notifications();
     callback toggle-pause-on-call();
+    callback toggle-phone-speaker();
     callback toggle-cover-colors();
     callback dismiss-toast();
 }
@@ -846,11 +848,12 @@ component MessagesPage inherits Rectangle {
                 }
                 HorizontalLayout {
                     spacing: 10px;
-                    field := Field {
+                    field := Writer {
+                        enabled: Api.chat.can-reply;
                         placeholder: Api.chat.can-reply ? "Reply to " + Api.chat.title : Api.chat.app + " does not allow replies from here";
                         accepted(t) => { if (t != "") { Api.reply(Api.chat.id, t); self.clear(); } }
                     }
-                    VerticalLayout { alignment: center; Btn { icon: @image-url("icons/send.svg"); fill: Theme.here; ink: Theme.on-here; enabled: Api.chat.can-reply && field.text != ""; clicked => { Api.reply(Api.chat.id, field.text); field.clear(); } } }
+                    VerticalLayout { alignment: end; padding-bottom: 2px; Btn { icon: @image-url("icons/send.svg"); fill: Theme.here; ink: Theme.on-here; enabled: Api.chat.can-reply && field.text != ""; clicked => { Api.reply(Api.chat.id, field.text); field.clear(); } } }
                 }
             }
         }
@@ -911,7 +914,7 @@ component CallsPage inherits Rectangle {
                 Txt { text: "Text " + root.texting-name; font-weight: 700; }
                 HorizontalLayout {
                     spacing: 10px;
-                    body := Field { placeholder: "Message"; accepted(t) => { if (t != "") { Api.sms(root.texting, t); root.texting = ""; } } }
+                    body := Writer { placeholder: "Message"; accepted(t) => { if (t != "") { Api.sms(root.texting, t); root.texting = ""; } } }
                     VerticalLayout { alignment: center; Btn { height: 44px; text: "Send"; fill: Theme.here; ink: Theme.on-here; enabled: body.text != ""; clicked => { Api.sms(root.texting, body.text); root.texting = ""; } } }
                     VerticalLayout { alignment: center; Btn { height: 44px; text: "Cancel"; clicked => { root.texting = ""; } } }
                 }
@@ -1239,6 +1242,7 @@ component SettingsPage inherits Rectangle {
             Toggle { label: "Share the clipboard"; hint: "Copy on one device, paste on the others. Passwords from password managers are never sent."; on: Api.sync-clipboard; toggled => { Api.toggle-clipboard(); } }
             Toggle { label: "Show phone notifications"; hint: "Pop up on this computer as they arrive."; on: Api.show-notifications; toggled => { Api.toggle-notifications(); } }
             Toggle { label: "Pause media during calls"; hint: "Playback here stops when the phone rings and picks up afterwards."; on: Api.pause-on-call; toggled => { Api.toggle-pause-on-call(); } }
+            Toggle { label: "Use this computer as the phone's speaker"; hint: "Over Bluetooth, for everything that sounds on it. Calls move here only when you say so, either way."; on: Api.phone-speaker; toggled => { Api.toggle-phone-speaker(); } }
             Toggle { label: "Colors from the cover"; hint: "What plays gives its color to the card, instead of blue for this computer and yellow for other devices."; on: Api.cover-colors; toggled => { Api.toggle-cover-colors(); } }
             Rectangle { height: 14px; }
             Txt { text: "Browser extension"; font-weight: 600; }

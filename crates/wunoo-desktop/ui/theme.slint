@@ -124,10 +124,18 @@ export component Field inherits Rectangle {
     background: Theme.surface;
     border-width: input.has-focus ? 2px : 1px;
     border-color: input.has-focus ? Theme.here-text : Theme.line;
-    HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 14px;
+    // The edge of the box is part of it.
+    TouchArea { mouse-cursor: MouseCursor.text; clicked => { input.focus(); } }
+    // Not in a layout: the box would grow with what is typed.
+    Rectangle {
+        x: 14px;
+        width: parent.width - 28px;
+        clip: true;
         input := TextInput {
+            property <length> shift;
+            x: min(0px, max(parent.width - self.width - self.text-cursor-width, shift));
+            width: max(parent.width - self.text-cursor-width, self.preferred-width);
+            height: 100%;
             font-family: Theme.font;
             font-size: Theme.body;
             color: Theme.ink;
@@ -138,6 +146,67 @@ export component Field inherits Rectangle {
             accessible-label: root.placeholder;
             accepted => { root.accepted(self.text); }
             edited => { root.edited(self.text); }
+            cursor-position-changed(at) => {
+                if (at.x + shift < 0) { shift = -at.x; }
+                else if (at.x + shift > parent.width - self.text-cursor-width) { shift = parent.width - self.text-cursor-width - at.x; }
+            }
+        }
+    }
+    if input.text == "" && input.preedit-text == "": Txt {
+        x: 14px;
+        width: parent.width - 28px;
+        text: root.placeholder;
+        color: Theme.muted;
+    }
+}
+
+// For messages: grows with them, up to five lines. Enter sends, Shift+Enter begins a line.
+export component Writer inherits Rectangle {
+    in property <string> placeholder;
+    in property <bool> enabled: true;
+    in-out property <string> text <=> input.text;
+    callback accepted(string);
+    public function clear() { input.text = ""; input.shift = 0px; }
+    min-height: 44px;
+    preferred-height: min(24px + input.preferred-height, 124px);
+    max-height: self.preferred-height;
+    vertical-stretch: 0;
+    horizontal-stretch: 1;
+    border-radius: 14px;
+    background: Theme.surface;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.here-text : Theme.line;
+    // The edge of the box is part of it.
+    TouchArea { mouse-cursor: MouseCursor.text; clicked => { input.focus(); } }
+    Rectangle {
+        x: 14px;
+        y: 12px;
+        width: parent.width - 28px;
+        height: parent.height - 24px;
+        clip: true;
+        input := TextInput {
+            property <length> shift;
+            x: 0;
+            y: min(0px, max(parent.height - self.height, shift));
+            width: parent.width - self.text-cursor-width;
+            height: max(parent.height, self.preferred-height);
+            enabled: root.enabled;
+            font-family: Theme.font;
+            font-size: Theme.body;
+            color: Theme.ink;
+            selection-background-color: Theme.here;
+            selection-foreground-color: Theme.on-here;
+            single-line: false;
+            wrap: word-wrap;
+            accessible-label: root.placeholder;
+            key-pressed(e) => {
+                if (e.text == Key.Return && !e.modifiers.shift) { root.accepted(self.text); return accept; }
+                reject
+            }
+            cursor-position-changed(at) => {
+                if (at.y + shift < 0) { shift = -at.y; }
+                else if (at.y + 20px + shift > parent.height) { shift = parent.height - 20px - at.y; }
+            }
         }
     }
     if input.text == "" && input.preedit-text == "": Txt {

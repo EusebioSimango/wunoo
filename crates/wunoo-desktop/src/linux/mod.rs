@@ -6,5 +6,6 @@ pub mod handsfree;
 pub mod input;
 pub mod media;
 pub mod notify;
+pub mod thumbs;
 pub mod tray;
 pub mod volume;

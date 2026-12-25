@@ -21,7 +21,7 @@ use crate::{
     browser::{FromBrowser, ID_PREFIX},
     ipc::{self, Reply, Request},
     linux::{
-        clipboard::Clipboard, elsewhere::Elsewhere, handsfree, input::Remote, media, notify::{Notifier, Popup}, tray, volume,
+        clipboard::Clipboard, elsewhere::Elsewhere, handsfree, input::Remote, media, notify::{Notifier, Popup}, thumbs, tray, volume,
     },
     recent::Recent,
     settings::{Settings, data_dir},
@@ -127,6 +127,7 @@ pub enum Action {
     ToggleClipboard,
     ToggleNotifications,
     TogglePauseOnCall,
+    TogglePhoneSpeaker,
     ToggleCoverColors,
     /// Turns the microphone off or on during a call that is talked through here.
     Mute,
@@ -153,6 +154,8 @@ pub enum Input {
     ToastExpired(u64),
     /// The sound of a call arrived here, left, or could not.
     Talking { peer: String, here: bool, error: Option<String> },
+    /// Something connected by Bluetooth.
+    BluetoothNews,
     BrowserSilent,
     CallsNeed { need: Option<String>, sound: bool },
     Say(String),
@@ -225,6 +228,8 @@ struct App {
     elsewhere: Elsewhere,
     /// To put the player first that people mean; here and, by device, elsewhere.
     recent: Recent,
+    /// Names of the phones to keep a Bluetooth link to.
+    near: tokio::sync::watch::Sender<Vec<String>>,
     /// Phones that went out of reach while their call was talked through here. Its sound
     /// comes by Bluetooth, so it goes on.
     lost_calls: Vec<String>,
@@ -319,6 +324,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         passed: HashMap::new(),
         elsewhere: Elsewhere::new(tx.clone(), data_dir().join("covers")),
         recent: Recent::default(),
+        near: tokio::sync::watch::Sender::new(vec![]),
         lost_calls: vec![],
         volume: None,
         volumes: HashMap::new(),
@@ -413,6 +419,17 @@ impl App {
                 tokio::time::sleep(Duration::from_secs(5)).await;
             }
         });
+        tokio::spawn(handsfree::stay_near(self.near.subscribe()));
+        let tx = self.tx.clone();
+        tokio::spawn(async move {
+            // Without Bluetooth there is nothing to watch, but it may be plugged in later.
+            loop {
+                if let Err(e) = handsfree::watch(|| tx.send(Input::BluetoothNews).is_ok()).await {
+                    tracing::debug!("not watching bluetooth: {e:#}");
+                }
+                tokio::time::sleep(Duration::from_secs(30)).await;
+            }
+        });
         let (tx, mut wanted) = (self.tx.clone(), self.volume_wanted.subscribe());
         tokio::spawn(async move {
             // No sound system says when this changes without a library of its own.
@@ -441,9 +458,16 @@ impl App {
                 self.handle(more).await;
             }
             self.show_elsewhere().await;
+            self.stay_near();
             self.render(false);
         }
         self.quit().await;
+    }
+
+    /// For calls, the phones that are around are kept within reach.
+    fn stay_near(&self) {
+        let names: Vec<_> = phones(&self.peers).filter(|p| is_online(p)).map(|p| p.name.clone()).collect();
+        self.near.send_if_modified(|now| *now != names && { *now = names; true });
     }
 
     async fn show_elsewhere(&mut self) {
@@ -692,6 +716,7 @@ impl App {
                 }
             }
             Input::Say(text) => self.toast(text),
+            Input::BluetoothNews => self.keep_sound_on_phones(),
             Input::CallOver(peer) => {
                 if self.lost_calls.contains(&peer) && self.online().any(|p| p.id == peer) {
                     self.end_call(&peer);
@@ -1405,6 +1430,12 @@ impl App {
         if !now.ringing && now.who == UNKNOWN && !before.who.is_empty() {
             now = Call { who: before.who, number: before.number, photo: before.photo, since: before.since, ..now };
         }
+        // A phone that finds this computer by itself connects to it, and would send the sound of
+        // every call here. That is for the user to say.
+        if !now.here && !now.moving {
+            let name = now.device.clone();
+            tokio::spawn(async move { handsfree::leave(&name, false, true).await });
+        }
         self.calls.push((peer, now));
         self.show_ringing();
     }
@@ -1450,6 +1481,19 @@ impl App {
                 let _ = tx.send(Input::Say(text));
             }
         });
+    }
+
+    /// To a phone, a computer it is paired with is a speaker, and it falls silent itself. The
+    /// pairing is there for calls, so that is not what happens unless the user wants it.
+    fn keep_sound_on_phones(&self) {
+        if self.settings.phone_speaker {
+            return;
+        }
+        for p in phones(&self.peers) {
+            let call = self.lost_calls.contains(&p.id) || self.calls.iter().any(|c| c.0 == p.id && (c.1.here || c.1.moving));
+            let name = p.name.clone();
+            tokio::spawn(async move { handsfree::leave(&name, true, !call).await });
+        }
     }
 
     fn show_ringing(&self) {
@@ -1846,6 +1890,10 @@ impl App {
             Action::ToggleClipboard => self.toggle(|s| &mut s.sync_clipboard),
             Action::ToggleNotifications => self.toggle(|s| &mut s.show_notifications),
             Action::TogglePauseOnCall => self.toggle(|s| &mut s.pause_on_call),
+            Action::TogglePhoneSpeaker => {
+                self.toggle(|s| &mut s.phone_speaker);
+                self.keep_sound_on_phones();
+            }
             Action::ToggleCoverColors => self.toggle(|s| &mut s.cover_colors),
             Action::DismissToast => self.toast = None,
         }
@@ -2108,6 +2156,7 @@ impl App {
                 sync_clipboard: self.settings.sync_clipboard,
                 show_notifications: self.settings.show_notifications,
                 pause_on_call: self.settings.pause_on_call,
+                phone_speaker: self.settings.phone_speaker,
                 cover_colors: self.settings.cover_colors,
                 shared_folder: self.settings.shared_folder.as_ref().map(|d| d.display().to_string()),
                 browser_connected: self.browser.is_some(),
@@ -2242,19 +2291,33 @@ fn shrink(bytes: &[u8]) -> Option<Vec<u8>> {
     Some(out.into_inner())
 }
 
-/// A picture as a small square, the right way up.
+/// What is in the file, as a small square.
 fn preview(file: &Path) -> Option<Vec<u8>> {
-    use image::ImageDecoder;
-    let mut d = image::ImageReader::open(file).ok()?.with_guessed_format().ok()?.into_decoder().ok()?;
-    let up = d.orientation().ok()?;
-    let all = image::DynamicImage::from_decoder(d).ok()?;
-    let side = all.width().min(all.height());
-    let (x, y) = ((all.width() - side) / 2, (all.height() - side) / 2);
-    let mut small = all.crop_imm(x, y, side, side).thumbnail_exact(144, 144);
-    small.apply_orientation(up);
+    let small = picture(file).or_else(|| {
+        let all = image::load_from_memory(&thumbs::picture(file)?).ok()?;
+        // Pages begin at the top.
+        let top = all.height() > all.width() && file.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
+        Some(square(&all, top))
+    })?;
     let mut out = std::io::Cursor::new(vec![]);
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 80).encode_image(&small.to_rgb8()).ok()?;
     Some(out.into_inner())
+}
+
+/// One of the pictures we read ourselves, the right way up.
+fn picture(file: &Path) -> Option<image::DynamicImage> {
+    use image::ImageDecoder;
+    let mut d = image::ImageReader::open(file).ok()?.with_guessed_format().ok()?.into_decoder().ok()?;
+    let up = d.orientation().ok()?;
+    let mut small = square(&image::DynamicImage::from_decoder(d).ok()?, false);
+    small.apply_orientation(up);
+    Some(small)
+}
+
+fn square(all: &image::DynamicImage, top: bool) -> image::DynamicImage {
+    let side = all.width().min(all.height());
+    let (x, y) = ((all.width() - side) / 2, if top { 0 } else { (all.height() - side) / 2 });
+    all.crop_imm(x, y, side, side).thumbnail_exact(144, 144)
 }
 
 fn clean_number(s: &str) -> Result<String> {

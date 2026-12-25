@@ -267,6 +267,7 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_toggle_clipboard, || Action::ToggleClipboard);
     on!(on_toggle_notifications, || Action::ToggleNotifications);
     on!(on_toggle_pause_on_call, || Action::TogglePauseOnCall);
+    on!(on_toggle_phone_speaker, || Action::TogglePhoneSpeaker);
     on!(on_toggle_cover_colors, || Action::ToggleCoverColors);
     on!(on_dismiss_toast, || Action::DismissToast);
 
@@ -723,6 +724,7 @@ impl Screen {
         api.set_sync_clipboard(s.sync_clipboard);
         api.set_show_notifications(s.show_notifications);
         api.set_pause_on_call(s.pause_on_call);
+        api.set_phone_speaker(s.phone_speaker);
         api.set_cover_colors(s.cover_colors);
         api.set_shared_folder(s.shared_folder.clone().unwrap_or_default().into());
         api.set_browser_connected(s.browser_connected);

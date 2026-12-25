@@ -65,7 +65,7 @@ reconnect, the computer calls the phone. If pairing still fails, or reconnecting
 allow it: `sudo ufw allow 47474/udp`.
 
 To talk on the computer, pair the phone with it in the system's Bluetooth settings, once.
-Wunoo connects the two only for the call. The Calls page says what is still missing. The computer needs PipeWire for its sound.
+Wunoo connects the sound of the two only for the call: the phone keeps the rest, unless you choose the computer as its speaker in Settings. The Calls page says what is still missing. The computer needs PipeWire for its sound.
 
 Xiaomi phones stop apps in the background unless Autostart is on for them; Wunoo's settings
 show the switch there.

@@ -4,6 +4,10 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.graphics.Bitmap
+import android.os.ParcelFileDescriptor
+import android.graphics.pdf.PdfRenderer
+import android.graphics.Matrix
+import android.graphics.Color
 import android.media.ThumbnailUtils
 import android.os.Environment
 import android.provider.Settings
@@ -47,7 +51,19 @@ object Folders {
     @OptIn(ExperimentalCoroutinesApi::class)
     val few = Dispatchers.IO.limitedParallelism(2)
 
-    /** A small picture of what is in a photo, a video or the cover of a song. */
+    /** The upper part of it, as a square. */
+    private fun firstPage(file: File): Bitmap =
+        PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use { pdf ->
+            pdf.openPage(0).use { page ->
+                val b = Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888)
+                b.eraseColor(Color.WHITE)
+                val scale = SIDE / minOf(page.width, page.height).toFloat()
+                page.render(b, null, Matrix().apply { setScale(scale, scale) }, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                b
+            }
+        }
+
+    /** A small picture of what is in a photo, a video or a document, or the cover of a song. */
     fun preview(peer: String, path: String) {
         if (!allowed()) return
         val image = runCatching {
@@ -55,11 +71,13 @@ object Folders {
             val size = Size(SIDE * 2, SIDE * 2)
             val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()).orEmpty()
             val all = when {
+                type == "application/pdf" -> firstPage(file)
                 type.startsWith("video/") -> ThumbnailUtils.createVideoThumbnail(file, size, null)
                 type.startsWith("audio/") -> ThumbnailUtils.createAudioThumbnail(file, size, null)
                 else -> ThumbnailUtils.createImageThumbnail(file, size, null)
             }
-            val square = ThumbnailUtils.extractThumbnail(all, SIDE, SIDE)
+            // Pages begin at the top.
+            val square = if (type == "application/pdf") all else ThumbnailUtils.extractThumbnail(all, SIDE, SIDE)
             ByteArrayOutputStream().also { square.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
         }
         Wunoo.send(Msg.Preview(path, image.getOrDefault(ByteArray(0))), peer)
