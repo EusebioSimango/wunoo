@@ -19,6 +19,7 @@ import app.wunoo.device.Folders
 import app.wunoo.device.Opener
 import app.wunoo.device.Photos
 import app.wunoo.device.Ringer
+import app.wunoo.device.Screens
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -52,6 +53,9 @@ import uniffi.wunoo.Photo
 import uniffi.wunoo.Player
 import uniffi.wunoo.TransferState
 import uniffi.wunoo.TransferUpdate
+import uniffi.wunoo.Show
+import uniffi.wunoo.Viewer
+import uniffi.wunoo.Watched
 import uniffi.wunoo.WunooException
 import uniffi.wunoo.enableLogging
 import uniffi.wunoo.handoffFromLink
@@ -93,6 +97,8 @@ data class WunooState(
     val coverColors: Boolean = false,
     /** Something waits for the user to choose a device. */
     val sending: Parcel? = null,
+    /** The device that sees the screen of this one. */
+    val shownTo: String? = null,
 ) {
     data class Remote(val players: List<Player>, val at: Long)
     /** [entries] is null until the device has answered. */
@@ -150,6 +156,7 @@ sealed interface Parcel {
     data class Playing(val player: Player, val from: String?) : Parcel
     data class Link(val item: Handoff, val player: String?) : Parcel
     data class Text(val text: String) : Parcel
+    data object Screen : Parcel
     data class Files(val files: List<FileSource>) : Parcel {
         /** Not sent after all: they are open, and nobody else will close them. */
         fun close() = files.forEach { f ->
@@ -314,6 +321,7 @@ object Wunoo {
         when (p) {
             is Parcel.Files -> sendFiles(p, to)
             is Parcel.Link -> hand(p.item, p.player, to)
+            Parcel.Screen -> Screens.offer(context, to)
             is Parcel.Text ->
                 if (send(Msg.Clipboard(p.text.take(MAX_CLIPBOARD)), to)) toast("Sent to ${nameOf(to)}'s clipboard")
                 else toast(unreachable(to))
@@ -528,6 +536,14 @@ object Wunoo {
         send(Msg.HandoffResult(item.id, false, unreachable(to)), from)
     }
 
+    // Screens, see [Screens]
+
+    fun watchScreen(peer: String, id: String, viewer: Viewer) = node?.watchScreen(peer, id, viewer)
+    fun refreshScreen(id: String) = node?.refreshScreen(id)
+    fun stopWatching(id: String) = node?.stopWatching(id)
+    fun showScreen(peer: String, id: String, watched: Watched): Show? = node?.showScreen(peer, id, watched)
+    fun shownTo(peer: String?) = _state.update { it.copy(shownTo = peer) }
+
     // Clipboard
 
     fun sendClipboard(context: Context) {
@@ -600,9 +616,11 @@ object Wunoo {
 
     fun toast(text: String) {
         _state.update { it.copy(toast = text) }
-        // The app may not be on screen; a system toast is visible either way.
-        if (!MainActivity.visible) Notices.systemToast(context, text)
         scope.launch {
+            // The app may not be on screen; a system toast is visible either way.
+            // It may also be just coming back, and then once is enough.
+            if (!MainActivity.visible) delay(400)
+            if (!MainActivity.visible) Notices.systemToast(context, text)
             delay(5000)
             _state.update { if (it.toast == text) it.copy(toast = null) else it }
         }
@@ -635,6 +653,7 @@ object Wunoo {
                 _state.update { it.copy(there = it.there - e.peer, volumes = it.volumes - e.peer, photos = it.photos - e.peer) }
                 Photos.gone(context, e.peer)
                 passing.remove(e.peer)
+                Screens.lost(context, e.peer)
                 Ringer.stop(context, e.peer)
             }
             is Event.PairCode -> {
@@ -739,6 +758,9 @@ object Wunoo {
             Msg.CallSilence -> Calls.silence(context)
             is Msg.ContactsQuery -> scope.launch(Dispatchers.IO) { Calls.contacts(context, peer, msg.id, msg.query) }
             is Msg.Ring -> if (msg.on) Ringer.start(context, peer, nameOf(peer)) else Ringer.stop(context, peer)
+            is Msg.ScreenAsk -> Screens.onAsk(context, peer, msg.id)
+            is Msg.ScreenOffer -> Screens.onOffer(context, peer, msg.id)
+            is Msg.ScreenEnd -> Screens.onEnd(context, peer, msg.id, msg.reason)
             is Msg.Problem -> {
                 passing.remove(peer)
                 toast(msg.text)

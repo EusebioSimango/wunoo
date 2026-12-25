@@ -21,6 +21,8 @@ pub struct Icon {
     /// Id, name and battery of every connected device.
     pub devices: Vec<(String, String, Option<u8>)>,
     pub playing: Vec<Playing>,
+    /// Devices that see this screen.
+    pub shown: Vec<String>,
 }
 
 impl Icon {
@@ -105,6 +107,11 @@ impl Tray for Icon {
             ..Default::default()
         };
         let mut menu = vec![item("Open Wunoo".into(), true, Action::Show), ksni::MenuItem::Separator];
+        if !self.shown.is_empty() {
+            let who = self.shown.join(", ").replace('_', "__");
+            menu.push(item(format!("Stop showing this screen on {who}"), true, Action::StopShowing));
+            menu.push(ksni::MenuItem::Separator);
+        }
         for p in &self.playing {
             // An underscore would mark a shortcut key.
             let title: String = p.title.replace('_', "__").chars().take(48).collect();
@@ -147,5 +154,5 @@ impl Tray for Icon {
 }
 
 pub async fn start(tx: UnboundedSender<Input>) -> anyhow::Result<ksni::Handle<Icon>> {
-    Ok(Icon { tx, devices: vec![], playing: vec![] }.spawn().await?)
+    Ok(Icon { tx, devices: vec![], playing: vec![], shown: vec![] }.spawn().await?)
 }

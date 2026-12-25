@@ -29,6 +29,9 @@ use crate::{
     view::*,
 };
 
+mod screens;
+use screens::Screens;
+
 /// In place of a name, when the number is withheld.
 const UNKNOWN: &str = "Unknown number";
 
@@ -131,6 +134,14 @@ pub enum Action {
     ToggleCoverColors,
     /// Turns the microphone off or on during a call that is talked through here.
     Mute,
+    /// Asks to see the screen of another device.
+    SeeScreen { on: String },
+    /// Shows this one there.
+    ShowScreen { to: Option<String> },
+    AnswerScreen { yes: bool },
+    StopShowing,
+    /// Stops looking.
+    CloseScreen { id: String },
     DismissToast,
     Quit,
 }
@@ -163,6 +174,14 @@ pub enum Input {
     ReplyDue(u64),
     /// This phone is back, and had time to say that its call goes on.
     CallOver(String),
+    /// The first picture of another screen is there.
+    ScreenBegun(String),
+    /// No more pictures of it come.
+    ScreenGone(String),
+    /// This screen is no longer seen.
+    ScreenOver(String),
+    /// Whoever was asked should have answered by now.
+    ScreenDue(String),
 }
 
 struct Sink(UnboundedSender<Input>);
@@ -179,6 +198,7 @@ enum Parcel {
     Media { from: Option<String>, player: Option<String> },
     Files { paths: Vec<PathBuf> },
     Page { url: String, title: String },
+    Screen,
 }
 
 struct ChatState {
@@ -227,6 +247,7 @@ struct App {
     contact_query: u32,
     contact_reply: Option<Reply>,
     pairing: Pairing,
+    screens: Screens,
     code_peer: Option<String>,
     toast: Option<(u64, String)>,
     toast_seq: u64,
@@ -275,6 +296,7 @@ struct App {
     notifier: Option<Arc<Notifier>>,
     tray: Option<ksni::Handle<tray::Icon>>,
     in_tray: Vec<tray::Playing>,
+    shown_in_tray: Vec<String>,
     ui: Option<ui::Handle>,
     last_view: View,
     ringing: bool,
@@ -333,6 +355,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         contact_query: 0,
         contact_reply: None,
         pairing: Pairing::default(),
+        screens: Screens::default(),
         code_peer: None,
         toast: None,
         toast_seq: 0,
@@ -365,6 +388,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         notifier: None,
         tray: None,
         in_tray: vec![],
+        shown_in_tray: vec![],
         ui: window.as_ref().map(|w| w.handle()),
         last_view: View::default(),
         ringing: false,
@@ -519,11 +543,17 @@ impl App {
             })
             .collect();
         self.elsewhere.sync(&now).await;
+        let shown = self.screen_shown();
         if let Some(t) = &self.tray
-            && self.in_tray != playing
+            && (self.in_tray != playing || self.shown_in_tray != shown)
         {
             self.in_tray = playing.clone();
-            t.update(move |i| i.playing = playing).await;
+            self.shown_in_tray = shown.clone();
+            t.update(move |i| {
+                i.playing = playing;
+                i.shown = shown;
+            })
+            .await;
         }
         let wanted = !now.is_empty() && self.players().any(|p| p.player.playing);
         self.volume_wanted.send_if_modified(|w| std::mem::replace(w, wanted) != wanted);
@@ -604,6 +634,7 @@ impl App {
                 self.send_paths(to, paths)?;
             }
             Parcel::Page { url, title } => self.send_link(to, url, title),
+            Parcel::Screen => self.show_screen(to)?,
             Parcel::Media { from: None, player } => self.give(to, player),
             Parcel::Media { from: Some(from), player } => {
                 if !self.online().any(|p| p.id == to) {
@@ -751,6 +782,10 @@ impl App {
                     self.reply_lost(i);
                 }
             }
+            Input::ScreenBegun(id) => self.screen_begun(&id),
+            Input::ScreenGone(id) => self.screen_gone(&id),
+            Input::ScreenOver(id) => self.screen_over(&id),
+            Input::ScreenDue(id) => self.screen_due(&id),
             Input::Say(text) => self.toast(text),
             Input::BluetoothNews => self.keep_sound_on_phones(),
             Input::CallOver(peer) => {
@@ -861,6 +896,7 @@ impl App {
                 self.volumes.remove(&peer);
                 self.photos.remove(&peer);
                 self.passing.remove(&peer);
+                self.screens_lost(&peer);
                 while let Some(i) = self.replies.iter().position(|r| r.peer == peer) {
                     self.reply_lost(i);
                 }
@@ -1090,6 +1126,9 @@ impl App {
                 self.passing.remove(&peer);
                 self.toast(text);
             }
+            Msg::ScreenAsk { id } => self.on_screen_ask(peer, id),
+            Msg::ScreenOffer { id } => self.on_screen_offer(peer, id),
+            Msg::ScreenEnd { id, reason } => self.on_screen_end(&peer, &id, reason),
             m @ (Msg::PointerMove { .. }
             | Msg::PointerButton { .. }
             | Msg::Scroll { .. }
@@ -1401,6 +1440,14 @@ impl App {
             "call" => match action.as_str() {
                 "answer" => self.act(Action::Answer).await,
                 "decline" => self.act(Action::Hangup).await,
+                _ => {
+                    self.show();
+                    Ok(())
+                }
+            },
+            "screen" => match action.as_str() {
+                "show" => self.act(Action::AnswerScreen { yes: true }).await,
+                "refuse" => self.act(Action::AnswerScreen { yes: false }).await,
                 _ => {
                     self.show();
                     Ok(())
@@ -1993,6 +2040,11 @@ impl App {
                 self.keep_sound_on_phones();
             }
             Action::ToggleCoverColors => self.toggle(|s| &mut s.cover_colors),
+            Action::SeeScreen { on } => self.see_screen(on)?,
+            Action::ShowScreen { to } => self.offer(Parcel::Screen, to)?,
+            Action::AnswerScreen { yes } => self.answer_screen(yes)?,
+            Action::StopShowing => self.stop_showing(),
+            Action::CloseScreen { id } => self.close_screen(&id),
             Action::DismissToast => self.toast = None,
         }
         Ok(())
@@ -2112,6 +2164,11 @@ impl App {
                     self.send(&on, Msg::FileWant { path })?;
                     return Ok(Value::Null);
                 }
+                Request::See { device } => Action::SeeScreen { on: self.peer_named(device.as_deref())? },
+                Request::Screen { stop: true, .. } => Action::StopShowing,
+                Request::Screen { to, .. } => {
+                    Action::ShowScreen { to: to.map(|t| self.peer_named(Some(&t))).transpose()? }
+                }
                 Request::Share { dir } => Action::ShareFolder { dir },
                 Request::Photo { name } => Action::GetPhoto { name },
                 Request::Volume { percent, on } => Action::SetVolume { on: self.peer_named(on.as_deref())?, percent },
@@ -2208,6 +2265,7 @@ impl App {
                     },
                     Parcel::Page { title, .. } if !title.is_empty() => format!("Open {title} on"),
                     Parcel::Page { .. } => "Open the page on".into(),
+                    Parcel::Screen => "Show this screen on".into(),
                     Parcel::Media { from, player } => {
                         let p = match from {
                             None => self.find_player(player.as_deref()),
@@ -2248,6 +2306,8 @@ impl App {
             contacts: self.contacts.clone(),
             pairing: self.pairing.clone(),
             toast: self.toast.as_ref().map(|t| t.1.clone()),
+            screen_asked: self.screen_asked(),
+            screen_shown: self.screen_shown(),
             settings: SettingsView {
                 name: self.settings.name.clone(),
                 kind: kind_name(own_kind()).into(),

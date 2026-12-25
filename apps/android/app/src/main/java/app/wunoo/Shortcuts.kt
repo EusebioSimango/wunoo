@@ -276,6 +276,7 @@ class ActionReceiver : BroadcastReceiver() {
             Ringer.stop(context)
             return
         }
+        if (intent.action == STOP_SHOWING) return ScreenService.stop(context)
         if (intent.action == TALK) return Wunoo.talkOn(intent.getStringExtra("computer"))
         val device = intent.getStringExtra("device")
         val s = Wunoo.state.value
@@ -301,6 +302,7 @@ class ActionReceiver : BroadcastReceiver() {
         const val NEXT = "next"
         const val PREVIOUS = "previous"
         const val STOP_RINGING = "stop_ringing"
+        const val STOP_SHOWING = "stop_showing"
     }
 }
 

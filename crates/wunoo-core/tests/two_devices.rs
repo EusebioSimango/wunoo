@@ -8,8 +8,8 @@ use std::{
 
 use tempfile::TempDir;
 use wunoo_core::{
-    DeviceKind, Event, EventSink, Msg, Node, NodeConfig, PeerStatus, TransferState,
-    TransferUpdate, transfer::sources_from_paths,
+    DeviceKind, Event, EventSink, Msg, Node, NodeConfig, PeerStatus, Picture, TransferState,
+    TransferUpdate, Viewer, Watched, transfer::sources_from_paths,
 };
 
 struct Sink(parking_lot::Mutex<mpsc::Sender<Event>>);
@@ -510,4 +510,122 @@ fn throughput() {
     a.node.send_files(b.node.id(), sources_from_paths(&[f]).unwrap()).unwrap();
     b.wait_transfer(TransferState::Done);
     println!("1 GiB in {:?}", t.elapsed());
+}
+
+fn picture(key: bool, data: Vec<u8>) -> Picture {
+    Picture { width: 1920, height: 300, key, data }
+}
+
+/// Notes what it sees, as slowly as it is told.
+struct Eyes(parking_lot::Mutex<mpsc::Sender<Option<(bool, Vec<u8>)>>>, Duration);
+impl Viewer for Eyes {
+    fn on_picture(&self, p: Picture) -> bool {
+        std::thread::sleep(self.1);
+        assert_eq!((p.width, p.height), (1920, 300));
+        let _ = self.0.lock().send(Some((p.key, p.data)));
+        // The second stands for one that cannot be made sense of.
+        p.key
+    }
+    fn on_end(&self) {
+        let _ = self.0.lock().send(None);
+    }
+}
+
+fn eyes(slow: u64) -> (Arc<Eyes>, mpsc::Receiver<Option<(bool, Vec<u8>)>>) {
+    let (tx, rx) = mpsc::channel();
+    (Arc::new(Eyes(parking_lot::Mutex::new(tx), Duration::from_millis(slow))), rx)
+}
+
+#[derive(Debug, PartialEq)]
+enum Seen {
+    Waiting(u32),
+    KeyWanted,
+    End,
+}
+struct Stage(parking_lot::Mutex<mpsc::Sender<Seen>>);
+impl Watched for Stage {
+    fn on_seen(&self, waiting: u32) {
+        let _ = self.0.lock().send(Seen::Waiting(waiting));
+    }
+    fn on_key_wanted(&self) {
+        let _ = self.0.lock().send(Seen::KeyWanted);
+    }
+    fn on_end(&self) {
+        let _ = self.0.lock().send(Seen::End);
+    }
+}
+
+fn stage() -> (Arc<Stage>, mpsc::Receiver<Seen>) {
+    let (tx, rx) = mpsc::channel();
+    (Arc::new(Stage(parking_lot::Mutex::new(tx))), rx)
+}
+
+#[test]
+fn a_screen_is_seen_live_until_either_side_ends_it() {
+    let (a, b) = paired();
+    let (eyes, seen) = eyes(20);
+    b.node.watch_screen(a.node.id(), "s1".into(), eyes);
+    let (stage, told) = stage();
+    let show = a.node.show_screen(b.node.id(), "s1".into(), stage).unwrap();
+    // Larger than any message may be.
+    let big = vec![7; 3 << 20];
+    assert!(show.send(picture(true, big.clone())));
+    assert!(show.send(picture(false, vec![1, 2, 3])));
+    assert!(show.waiting() > 0);
+    assert_eq!(seen.recv_timeout(WAIT).unwrap(), Some((true, big)));
+    assert_eq!(seen.recv_timeout(WAIT).unwrap(), Some((false, vec![1, 2, 3])));
+    assert_eq!(told.recv_timeout(WAIT).unwrap(), Seen::Waiting(1));
+    assert_eq!(told.recv_timeout(WAIT).unwrap(), Seen::Waiting(0));
+    assert_eq!(told.recv_timeout(WAIT).unwrap(), Seen::KeyWanted);
+    b.node.refresh_screen("s1".into());
+    assert_eq!(told.recv_timeout(WAIT).unwrap(), Seen::KeyWanted);
+
+    b.node.stop_watching("s1".into());
+    assert_eq!(told.recv_timeout(WAIT).unwrap(), Seen::End);
+    assert_eq!(seen.recv_timeout(WAIT).unwrap(), None);
+    assert!(!show.send(picture(true, vec![1])));
+}
+
+#[test]
+fn whoever_shows_can_stop_and_going_away_ends_it() {
+    let (a, b) = paired();
+    let (eyes1, seen) = eyes(0);
+    b.node.watch_screen(a.node.id(), "s1".into(), eyes1);
+    let show = a.node.show_screen(b.node.id(), "s1".into(), stage().0).unwrap();
+    show.send(picture(true, vec![1]));
+    assert!(seen.recv_timeout(WAIT).unwrap().is_some());
+    show.stop();
+    assert_eq!(seen.recv_timeout(WAIT).unwrap(), None);
+
+    // One that has begun, and one that was only asked for.
+    let (eyes2, seen2) = eyes(0);
+    let (eyes3, seen3) = eyes(0);
+    b.node.watch_screen(a.node.id(), "s2".into(), eyes2);
+    b.node.watch_screen(a.node.id(), "s3".into(), eyes3);
+    let show = a.node.show_screen(b.node.id(), "s2".into(), stage().0).unwrap();
+    show.send(picture(true, vec![1]));
+    assert!(seen2.recv_timeout(WAIT).unwrap().is_some());
+    a.node.shutdown();
+    assert_eq!(seen2.recv_timeout(WAIT).unwrap(), None);
+    assert_eq!(seen3.recv_timeout(WAIT).unwrap(), None);
+    assert!(seen2.try_recv().is_err() && seen3.try_recv().is_err());
+}
+
+#[test]
+fn pictures_nobody_asked_for_are_refused() {
+    let (a, b) = paired();
+    let c = Dev::new("other");
+    c.node.pair_with_link(b.link()).unwrap();
+    c.wait_connected();
+    let (eyes, seen) = eyes(0);
+    // It waits for those of c, not for those of a.
+    b.node.watch_screen(c.node.id(), "s1".into(), eyes);
+    for id in ["s1", "unknown"] {
+        let (stage, told) = stage();
+        let show = a.node.show_screen(b.node.id(), id.into(), stage).unwrap();
+        show.send(picture(true, vec![1]));
+        assert_eq!(told.recv_timeout(WAIT).unwrap(), Seen::End);
+    }
+    assert!(seen.try_recv().is_err());
+    assert!(a.node.show_screen("nobody".into(), "s1".into(), stage().0).is_none());
 }

@@ -1,6 +1,7 @@
 import { ScrollView, ListView } from "std-widgets.slint";
-import { Theme, Txt, Icon, Btn, Field, Writer, Toggle } from "theme.slint";
-export { Theme }
+import { Theme, Txt, Icon, Btn, Field, Writer, Toggle, RoundBtn, KindIcon } from "theme.slint";
+import { ScreenWindow, ShownWindow } from "screen.slint";
+export { Theme, ScreenWindow, ShownWindow }
 
 export struct Media {
     id: string, app: string, title: string, artist: string, playing: bool,
@@ -36,6 +37,9 @@ export global Api {
     in property <Device> phone;
     in property <[Device]> phones;
     in property <string> caller-device;
+    // A device that asks to see this screen, and those that do.
+    in property <string> screen-asked;
+    in property <bool> screen-shown;
     // "Send to": what goes, and where it could go.
     in property <bool> sending;
     in property <string> sending-title;
@@ -128,6 +132,10 @@ export global Api {
     callback continue-here(/* device */ string, string);
     callback pass(/* device */ string, string);
     callback deliver(string);
+    callback see-screen(/* device */ string);
+    callback show-screen();
+    callback stop-showing();
+    callback answer-screen(bool);
     callback keep-it();
     // An empty device is this one.
     callback media(/* device */ string, string, string);
@@ -291,47 +299,6 @@ component Loudness inherits Rectangle {
     if keys.has-focus: Rectangle { border-radius: 20px; border-width: 2px; border-color: root.ink; }
 }
 
-component RoundBtn inherits Rectangle {
-    in property <image> icon;
-    in property <string> label;
-    in property <color> ink;
-    in property <bool> enabled: true;
-    in property <bool> large;
-    // Filled with the ink, and the icon in this: the one thing to press.
-    in property <bool> solid;
-    in property <color> on-ink;
-    // Seen before it is pointed at.
-    in property <bool> filled;
-    callback clicked();
-    width: large ? 52px : 40px;
-    height: self.width;
-    border-radius: self.width / 2;
-    background: solid ? ink.with-alpha(touch.has-hover ? 0.86 : 1) : large ? ink.with-alpha(touch.has-hover ? 0.28 : 0.18) : ink.with-alpha(touch.has-hover && enabled ? 0.14 : filled ? 0.08 : 0);
-    animate background { duration: Theme.quick; }
-    transform-scale: touch.pressed && enabled ? 0.92 : 1;
-    animate transform-scale { duration: Theme.quick; easing: ease-out; }
-    opacity: enabled ? 1 : 0.35;
-    accessible-role: button;
-    accessible-label: label;
-    accessible-action-default => { clicked(); }
-    Icon { source: root.icon; tint: root.solid ? root.on-ink : root.ink; width: root.large ? 24px : 20px; height: self.width; }
-    keys := FocusScope {
-        enabled: root.enabled;
-        key-pressed(e) => {
-            if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; }
-            reject
-        }
-    }
-    touch := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
-    if keys.has-focus: Rectangle { x: -4px; y: -4px; width: parent.width + 8px; height: self.width; border-radius: self.width / 2; border-width: 2px; border-color: root.ink; }
-}
-
-component KindIcon inherits Icon {
-    in property <string> kind;
-    source: kind == "phone" ? @image-url("icons/phone.svg") : kind == "tablet" ? @image-url("icons/tablet.svg")
-        : kind == "laptop" ? @image-url("icons/laptop.svg") : @image-url("icons/desktop.svg");
-}
-
 component Cover inherits Rectangle {
     in property <Media> media;
     in property <color> ink;
@@ -382,6 +349,7 @@ component Tile inherits Rectangle {
             VerticalLayout { alignment: center; KindIcon { kind: d.kind; tint: root.ink; width: 22px; height: 22px; } }
             Txt { text: d.name; color: root.ink; font-size: 17px; font-weight: 700; horizontal-stretch: 1; }
             Txt { text: d.status; color: root.ink; font-size: Theme.small; font-weight: 500; horizontal-stretch: 0; }
+            if d.online: RoundBtn { icon: @image-url("icons/see.svg"); label: "See the screen of " + d.name; ink: root.ink; clicked => { Api.see-screen(d.id); } }
             RoundBtn { icon: @image-url("icons/up.svg"); label: "Send files to " + d.name; ink: root.ink; clicked => { Api.pick-files(d.id); } }
         }
         if d.online && d.has-media: Rectangle { vertical-stretch: 1; }
@@ -480,6 +448,38 @@ component SendSheet inherits Rectangle {
 }
 
 // What plays, and who made it.
+// Nobody sees this screen without a yes here.
+component AskSheet inherits Rectangle {
+    property <float> t: 0;
+    animate t { duration: Theme.calm; easing: ease-out; }
+    background: #12152a.with-alpha(0.55 * t);
+    init => { keys.focus(); t = 1; }
+    TouchArea { }
+    keys := FocusScope { key-pressed(e) => { if (e.text == Key.Escape) { Api.answer-screen(false); return accept; } reject } }
+    Rectangle {
+        width: 440px;
+        height: sheet.preferred-height;
+        y: (parent.height - self.height) / 2 + 28px * (1 - root.t);
+        opacity: root.t;
+        border-radius: 28px;
+        background: Theme.ground;
+        sheet := VerticalLayout {
+            padding: 24px;
+            spacing: 8px;
+            HorizontalLayout { alignment: start; Rectangle { width: 56px; height: 56px; border-radius: 18px; background: Theme.there; Icon { source: @image-url("icons/see.svg"); tint: Theme.on-there; width: 28px; height: 28px; } } }
+            Rectangle { height: 4px; }
+            Txt { text: "Show this screen on " + Api.screen-asked + "?"; font-size: 22px; font-weight: 700; wrap: word-wrap; }
+            Txt { text: "Everything on it can be seen there, messages and passwords too, until you stop."; color: Theme.muted; wrap: word-wrap; overflow: clip; }
+            Rectangle { height: 8px; }
+            HorizontalLayout {
+                spacing: 10px;
+                Btn { height: 48px; border-radius: 24px; horizontal-stretch: 1; text: "Not now"; clicked => { Api.answer-screen(false); } }
+                Btn { height: 48px; border-radius: 24px; horizontal-stretch: 1; text: "Show it"; fill: Theme.there; ink: Theme.on-there; clicked => { Api.answer-screen(true); } }
+            }
+        }
+    }
+}
+
 component Credits inherits VerticalLayout {
     in property <Media> media;
     in property <color> ink;
@@ -538,7 +538,15 @@ component Slab inherits Rectangle {
             VerticalLayout { alignment: center; KindIcon { kind: root.kind; tint: root.ink; width: 24px; height: 24px; } }
             Txt { text: root.device; color: root.ink; font-size: Theme.title; font-weight: 700; horizontal-stretch: 1; }
             Txt { text: root.status; color: root.ink; font-weight: 500; horizontal-stretch: 0; }
+            if root.remote && root.online: RoundBtn { icon: @image-url("icons/see.svg"); label: "See the screen of " + root.device; ink: root.ink; clicked => { Api.see-screen(root.id); } }
             if root.remote: RoundBtn { icon: @image-url("icons/up.svg"); label: "Send files to " + root.device; ink: root.ink; clicked => { Api.pick-files(root.id); } }
+            if !root.remote && (Api.online > 0 || Api.screen-shown): RoundBtn {
+                icon: Api.screen-shown ? @image-url("icons/close.svg") : @image-url("icons/show.svg");
+                label: Api.screen-shown ? "Stop showing this screen" : Api.online > 1 ? "Show this screen on another device" : "Show this screen on " + Api.device.name;
+                ink: root.ink;
+                filled: Api.screen-shown;
+                clicked => { if (Api.screen-shown) { Api.stop-showing(); } else { Api.show-screen(); } }
+            }
         }
         Rectangle { vertical-stretch: 1; min-height: 12px; }
 
@@ -1735,6 +1743,7 @@ export component MainWindow inherits Window {
     }
 
     if Api.sending: SendSheet { }
+    if Api.screen-asked != "": AskSheet { }
 
     // Not over what is being written.
     Toast {

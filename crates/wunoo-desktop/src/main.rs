@@ -89,6 +89,11 @@ enum Cmd {
     Copy { text: String, #[arg(long)] to: Option<String> },
     /// Make a device ring
     Ring { device: Option<String>, #[arg(long)] off: bool },
+    /// See the screen of another device here, once someone agrees there
+    See { device: Option<String> },
+    /// Show the screen of this computer on another device
+    Screen { #[arg(long)] to: Option<String>, /// No longer show it
+        #[arg(long)] stop: bool },
     /// Add Wunoo to the application menu, the file manager and browsers
     Install,
     /// Lay out the files of a system package below this folder
@@ -159,6 +164,8 @@ fn main() -> Result<()> {
         Cmd::Media { action, on } => Request::Media { action, on },
         Cmd::Copy { text, to } => Request::Copy { text, to },
         Cmd::Ring { device, off } => Request::Ring { device, off },
+        Cmd::See { device } => Request::See { device },
+        Cmd::Screen { to, stop } => Request::Screen { to, stop },
         Cmd::Quit => Request::Quit,
     };
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;

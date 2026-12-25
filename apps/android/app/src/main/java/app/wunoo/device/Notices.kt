@@ -33,10 +33,13 @@ object Notices {
     private const val ID_PAIR = 2
     private const val ID_RING = 3
     private const val ID_ARRIVAL = 4
+    const val ID_SCREEN = 5
+    private const val ID_ASKED = 6
     private const val LINK = "status"
     private const val ELSEWHERE = "elsewhere"
     private const val ARRIVAL = "arrival"
     private const val FILES = "files"
+    private const val SCREEN = "screen"
 
     private fun manager(c: Context) = c.getSystemService(NotificationManager::class.java)
 
@@ -48,6 +51,9 @@ object Notices {
                 NotificationChannel(LINK, "Your devices", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
                 NotificationChannel(ARRIVAL, "Continue here", NotificationManager.IMPORTANCE_HIGH),
                 NotificationChannel(FILES, "Files", NotificationManager.IMPORTANCE_LOW),
+                // Among the first, but without a sound: it could be heard in a call.
+                NotificationChannel(SCREEN, "Your screen is being seen", NotificationManager.IMPORTANCE_DEFAULT)
+                    .apply { setSound(null, null); setShowBadge(false) },
             ),
         )
     }
@@ -182,6 +188,30 @@ object Notices {
                 .build(),
         )
     }
+
+    /** For as long as another device sees this screen. */
+    fun shown(c: Context, name: String): Notification = builder(c, SCREEN)
+        .setColor(0xFFFFB524.toInt()).setColorized(true)
+        .setSmallIcon(R.drawable.ic_see)
+        .setContentTitle("$name sees this screen")
+        .setContentText("Everything on it, until you stop")
+        .setContentIntent(app(c))
+        .setOngoing(true).setShowWhen(false).setOnlyAlertOnce(true)
+        .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+        .addAction(
+            0, "Stop",
+            PendingIntent.getBroadcast(c, ID_SCREEN, Intent(c, ActionReceiver::class.java).setAction(ActionReceiver.STOP_SHOWING), FLAGS),
+        )
+        .build()
+
+    /** A question or an offer about screens that could not open by itself. */
+    fun screen(c: Context, title: String, text: String, open: Intent) = manager(c).notify(
+        ID_ASKED,
+        builder(c, ARRIVAL).setContentTitle(title).setContentText(text).setSmallIcon(R.drawable.ic_see)
+            .setContentIntent(PendingIntent.getActivity(c, ID_ASKED, open, FLAGS)).setAutoCancel(true).setTimeoutAfter(60_000).build(),
+    )
+
+    fun cancelScreen(c: Context) = manager(c).cancel(ID_ASKED)
 
     fun ringing(c: Context, who: String) {
         val stop = PendingIntent.getBroadcast(

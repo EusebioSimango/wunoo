@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -73,9 +74,11 @@ import androidx.compose.ui.unit.dp
 import app.wunoo.Files
 import app.wunoo.Parcel
 import app.wunoo.R
+import app.wunoo.ScreenService
 import app.wunoo.Wunoo
 import app.wunoo.WunooState
 import app.wunoo.device.Media
+import app.wunoo.device.Screens
 import app.wunoo.isOnline
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -132,6 +135,7 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
                 filesFor = d.id
                 pick.launch(arrayOf("*/*"))
             },
+            onScreen = if (d.isOnline) ({ Screens.see(context, d.id) }) else null,
             onPass = if (s.online.size > 1) ({ p -> Wunoo.offer(Parcel.Playing(p, d.id)) }) else null,
         ) { Wunoo.continueHere(d.id, it.id) }
     }
@@ -141,7 +145,7 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
         on = null,
         kind = null,
         device = "This phone",
-        status = "",
+        status = s.shownTo?.let { "${Wunoo.nameOf(it)} sees this screen" }.orEmpty(),
         online = true,
         player = s.here.firstOrNull(),
         readAt = Media.clock(),
@@ -156,6 +160,10 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
         big = big,
         tinted = s.coverColors,
         to = tints.there.takeIf { s.online.size == 1 },
+        shown = s.shownTo != null,
+        onScreen = if (s.online.isEmpty() && s.shownTo == null) null else ({
+            if (s.shownTo != null) ScreenService.stop(context) else Wunoo.offer(Parcel.Screen)
+        }),
     ) { Wunoo.continueThere(it.id) }
 
     // Room goes to what plays. With nothing on it, this phone needs but a line.
@@ -203,6 +211,10 @@ private fun Slab(
     /** How loud it is there, if it says. */
     volume: Int? = null,
     onFiles: (() -> Unit)? = null,
+    /** Whether another device sees this screen. */
+    shown: Boolean = false,
+    /** To see the screen there, or show the one here. */
+    onScreen: (() -> Unit)? = null,
     onPass: ((Player) -> Unit)? = null,
     onMove: (Player) -> Unit,
 ) {
@@ -238,9 +250,20 @@ private fun Slab(
     ) {
         Row(Modifier.heightIn(min = 48.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Icon(painterResource(kind?.let(::kindIcon) ?: R.drawable.ic_phone), null, Modifier.size(24.dp), ink)
-            Txt(device, Modifier.weight(1f), Type.title, ink, 1)
-            Txt(if (fills || !online) status else status.ifEmpty { "Nothing playing" }, color = ink, lines = 1)
-            if (onFiles != null) Round(R.drawable.ic_up, "Send files to $device", ink, onClick = onFiles)
+            Column(Modifier.weight(1f)) {
+                Txt(device, style = Type.title, color = ink, lines = 1)
+                val word = if (fills || !online) status else status.ifEmpty { "Nothing playing" }
+                if (word.isNotEmpty()) Txt(word, style = Type.small, color = ink, lines = 1)
+            }
+            // The edge of the buttons reaches to the edge of the card.
+            Row(Modifier.offset(x = 8.dp)) {
+                if (onScreen != null) Round(
+                    if (there) R.drawable.ic_see else if (shown) R.drawable.ic_close else R.drawable.ic_show,
+                    if (there) "See the screen of $device" else if (shown) "Stop showing this screen" else "Show this screen on another device",
+                    ink, onClick = onScreen,
+                )
+                if (onFiles != null) Round(R.drawable.ic_up, "Send files to $device", ink, onClick = onFiles)
+            }
         }
         if (player == null || !online) {
             if (empty == null || !fills) return@Column

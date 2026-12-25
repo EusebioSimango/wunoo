@@ -46,6 +46,8 @@ pub enum Request {
     Media { action: String, on: Option<String> },
     Copy { text: String, to: Option<String> },
     Ring { device: Option<String>, off: bool },
+    See { device: Option<String> },
+    Screen { to: Option<String>, stop: bool },
     Quit,
 }
 

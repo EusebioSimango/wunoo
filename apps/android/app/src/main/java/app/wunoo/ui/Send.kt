@@ -61,6 +61,7 @@ private fun question(p: Parcel) = when (p) {
     is Parcel.Link -> if (p.item.title.isEmpty()) "Open the link on" else "Continue ${p.item.title} on"
     is Parcel.Playing -> if (p.player.title.isEmpty()) "Continue on" else "Continue ${p.player.title} on"
     is Parcel.Text -> "Send the text to"
+    Parcel.Screen -> "Show this screen on"
 }
 
 /** "Send to". The devices look the way they do everywhere else. */

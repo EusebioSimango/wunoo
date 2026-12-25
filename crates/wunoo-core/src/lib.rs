@@ -16,6 +16,7 @@ pub mod net;
 pub mod node;
 pub mod pairing;
 pub mod proto;
+pub mod screen;
 pub mod store;
 pub mod tint;
 pub mod tls;
@@ -23,6 +24,7 @@ pub mod transfer;
 
 pub use node::{Event, EventSink, FileSource, Node, NodeConfig, Peer, PeerStatus};
 pub use proto::*;
+pub use screen::{Picture, Show, Viewer, Watched};
 pub use transfer::{Direction, TransferState, TransferUpdate};
 
 #[cfg(feature = "ffi")]

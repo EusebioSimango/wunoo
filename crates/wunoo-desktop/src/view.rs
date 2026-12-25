@@ -33,6 +33,10 @@ pub struct View {
     pub contacts: Vec<ContactRow>,
     pub pairing: Pairing,
     pub toast: Option<String>,
+    /// A device that asks to see this screen.
+    pub screen_asked: Option<String>,
+    /// Those that see it.
+    pub screen_shown: Vec<String>,
     pub settings: SettingsView,
 }
 

@@ -1,0 +1,116 @@
+import { Theme, Txt, Icon, Btn, RoundBtn, KindIcon } from "theme.slint";
+
+// The screen of another device. Nothing but that screen, so that it can be shared in a call.
+export component ScreenWindow inherits Window {
+    in property <string> device;
+    in property <string> kind;
+    in property <image> picture;
+    in property <bool> seen;
+    in-out property <bool> full;
+    callback stop();
+    title: seen ? device + "'s screen" : "Waiting for " + device;
+    icon: @image-url("../../../assets/wunoo.svg");
+    preferred-width: 420px;
+    preferred-height: 420px;
+    min-width: 200px;
+    min-height: 200px;
+    background: #0d1022;
+    default-font-family: Theme.font;
+    full-screen: full;
+
+    property <bool> bar;
+    away := Timer { interval: 2200ms; running: root.bar; triggered => { root.bar = false; } }
+
+    forward-focus: keys;
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                if (root.full) { root.full = false; } else if (!root.seen) { root.stop(); }
+                return accept;
+            }
+            if (e.text == Key.F11) { root.full = !root.full; return accept; }
+            reject
+        }
+    }
+    if seen: Image {
+        width: 100%;
+        height: 100%;
+        source: root.picture;
+        image-fit: contain;
+        accessible-role: image;
+        accessible-label: root.device + "'s screen";
+    }
+    TouchArea {
+        enabled: root.seen;
+        mouse-cursor: root.bar || !root.seen ? MouseCursor.default : MouseCursor.none;
+        moved => { show(); }
+        changed has-hover => { if (self.has-hover) { show(); } }
+        double-clicked => { root.full = !root.full; }
+        pointer-event(e) => { if (e.kind == PointerEventKind.move) { show(); } }
+        function show() { root.bar = true; away.restart(); }
+    }
+    if !seen: VerticalLayout {
+        alignment: center;
+        padding: 32px;
+        spacing: 8px;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 72px;
+                height: 72px;
+                border-radius: 22px;
+                background: Theme.there;
+                KindIcon { kind: root.kind; tint: Theme.on-there; width: 36px; height: 36px; }
+            }
+        }
+        Rectangle { height: 8px; }
+        Txt { text: "Waiting for " + root.device; color: white; font-size: 22px; font-weight: 700; horizontal-alignment: center; wrap: word-wrap; }
+        Txt { text: "Agree there to see its screen here."; color: #c3c8e2; horizontal-alignment: center; wrap: word-wrap; }
+        Rectangle { height: 8px; }
+        HorizontalLayout { alignment: center; Btn { text: "Cancel"; fill: #272c54; ink: white; clicked => { root.stop(); } } }
+    }
+    if seen: Rectangle {
+        y: parent.height - self.height - 16px + (root.bar ? 0px : 12px);
+        animate y { duration: Theme.calm; easing: ease-out; }
+        opacity: root.bar ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: Theme.calm; }
+        width: min(parent.width - 24px, tools.preferred-width);
+        height: 56px;
+        border-radius: 28px;
+        background: Theme.there;
+        TouchArea { }
+        tools := HorizontalLayout {
+            padding: 8px;
+            padding-left: 18px;
+            spacing: 8px;
+            Txt { text: root.device; color: Theme.on-there; font-weight: 700; min-width: 0px; }
+            RoundBtn { icon: root.full ? @image-url("icons/collapse.svg") : @image-url("icons/full.svg"); label: root.full ? "Leave full screen" : "Full screen"; ink: Theme.on-there; clicked => { root.full = !root.full; } }
+            RoundBtn { icon: @image-url("icons/close.svg"); label: "Stop looking"; ink: Theme.on-there; filled: true; clicked => { root.stop(); } }
+        }
+    }
+}
+
+// Above everything for as long as another device sees this screen.
+export component ShownWindow inherits Window {
+    in property <string> who;
+    callback stop();
+    callback drag();
+    title: "Your screen is being shown";
+    icon: @image-url("../../../assets/wunoo.svg");
+    no-frame: true;
+    always-on-top: true;
+    background: Theme.there;
+    default-font-family: Theme.font;
+    width: line.preferred-width;
+    height: 52px;
+    TouchArea { mouse-cursor: grab; pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.drag(); } } }
+    line := HorizontalLayout {
+        padding: 6px;
+        padding-left: 16px;
+        spacing: 12px;
+        VerticalLayout { alignment: center; Icon { source: @image-url("icons/see.svg"); tint: Theme.on-there; width: 22px; height: 22px; } }
+        Txt { text: root.who; color: Theme.on-there; font-weight: 600; overflow: clip; }
+        Btn { text: "Stop"; fill: Theme.on-there; ink: Theme.there; clicked => { root.stop(); } }
+    }
+}

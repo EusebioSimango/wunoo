@@ -13,12 +13,12 @@ use anyhow::Result;
 use slint::{
     ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode,
     VecModel, Weak,
-    winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent},
+    LogicalSize, winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent},
 };
 use tokio::sync::mpsc::UnboundedSender;
-use wunoo_core::MediaAction;
+use wunoo_core::{MediaAction, Viewer};
 
-use crate::{app::{Action, Input}, view::{self, View}};
+use crate::{app::{Action, Input}, linux::screen::Eyes, view::{self, View}};
 
 slint::include_modules!();
 
@@ -32,6 +32,7 @@ pub struct Window {
 
 #[derive(Default)]
 struct Screen {
+    tx: Option<UnboundedSender<Input>>,
     view: View,
     at: Option<Instant>,
     /// Where the last skip went. The next one starts there, before the player has answered.
@@ -55,6 +56,9 @@ const COVER_WAIT: Duration = Duration::from_millis(1200);
 thread_local! {
     static SCREEN: RefCell<Screen> = RefCell::default();
     /// What was typed and not sent, for each conversation.
+    /// Screens of other devices, by their id.
+    static OPEN: RefCell<HashMap<String, ScreenWindow>> = RefCell::default();
+    static SHOWN: RefCell<Option<ShownWindow>> = const { RefCell::new(None) };
     static DRAFTS: RefCell<HashMap<String, SharedString>> = RefCell::default();
 }
 
@@ -107,11 +111,137 @@ impl Handle {
         });
     }
 
+    /// A window for the screen of another device, and what fills it.
+    pub fn open_screen(&self, id: &str, device: &str, kind: &str, tx: UnboundedSender<Input>) -> Result<std::sync::Arc<dyn Viewer>> {
+        let look = Look { id: id.into(), eyes: Eyes::new()?.into(), latest: Default::default(), begun: false.into(), tx: tx.clone() };
+        let (id, device, kind) = (id.to_string(), SharedString::from(device), SharedString::from(kind));
+        self.0.upgrade_in_event_loop(move |w| {
+            let win = match ScreenWindow::new() {
+                Ok(w) => w,
+                Err(e) => return tracing::warn!("no window for a screen: {e}"),
+            };
+            win.global::<Theme>().set_moves(w.global::<Theme>().get_moves());
+            win.set_device(device);
+            win.set_kind(kind);
+            let (tx2, id2) = (tx.clone(), id.clone());
+            win.on_stop(move || drop(tx.send(Input::Ui(Action::CloseScreen { id: id.clone() }))));
+            let closed = id2.clone();
+            win.window().on_close_requested(move || {
+                let _ = tx2.send(Input::Ui(Action::CloseScreen { id: closed.clone() }));
+                slint::CloseRequestResponse::HideWindow
+            });
+            let _ = win.show();
+            OPEN.with_borrow_mut(|o| o.insert(id2, win));
+        })?;
+        Ok(std::sync::Arc::new(look))
+    }
+
+    pub fn close_screen(&self, id: &str) {
+        let id = id.to_string();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(w) = OPEN.with_borrow_mut(|o| o.remove(&id)) {
+                let _ = w.hide();
+            }
+        });
+    }
+
     pub fn quit(&self) {
         let _ = slint::invoke_from_event_loop(|| {
             let _ = slint::quit_event_loop();
         });
     }
+}
+
+/// Turns the video from another device into pictures in its window.
+struct Look {
+    id: String,
+    eyes: parking_lot::Mutex<Eyes>,
+    /// The window takes the newest one when it gets to it.
+    latest: std::sync::Arc<parking_lot::Mutex<Option<SharedPixelBuffer<Rgba8Pixel>>>>,
+    begun: std::sync::atomic::AtomicBool,
+    tx: UnboundedSender<Input>,
+}
+
+impl Viewer for Look {
+    fn on_picture(&self, p: wunoo_core::Picture) -> bool {
+        let seen = self.eyes.lock().see(p.key, &p.data, SharedPixelBuffer::<Rgba8Pixel>::new, |b| b.make_mut_bytes());
+        let Some(picture) = seen else { return false };
+        let Some(picture) = picture else { return true };
+        if !self.begun.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            let _ = self.tx.send(Input::ScreenBegun(self.id.clone()));
+        }
+        if self.latest.lock().replace(picture).is_none() {
+            let (latest, id) = (self.latest.clone(), self.id.clone());
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(p) = latest.lock().take() else { return };
+                OPEN.with_borrow(|o| {
+                    if let Some(w) = o.get(&id) {
+                        look(w, p);
+                    }
+                })
+            });
+        }
+        true
+    }
+
+    fn on_end(&self) {
+        let _ = self.tx.send(Input::ScreenGone(self.id.clone()));
+    }
+}
+
+fn look(w: &ScreenWindow, p: SharedPixelBuffer<Rgba8Pixel>) {
+    let (pw, ph) = (p.width() as f32, p.height() as f32);
+    let was = w.get_picture().size();
+    // The window has the shape of that screen, also when it is turned.
+    let turned = (was.width > was.height) != (pw > ph);
+    if !w.get_seen() || turned {
+        let room = w.window().with_winit_window(|w| w.current_monitor().map(|m| m.size().to_logical::<f32>(m.scale_factor())));
+        let room = room.flatten().map_or((1280.0, 720.0), |r| (r.width, r.height));
+        let scale = (room.0 * 0.8 / pw).min(room.1 * 0.84 / ph).min(1.0);
+        w.window().set_size(LogicalSize::new(pw * scale, ph * scale));
+    }
+    w.set_picture(Image::from_rgba8(p));
+    w.set_seen(true);
+}
+
+/// Says that this screen is seen elsewhere, over everything else.
+fn show_shown(names: &[String], tx: &UnboundedSender<Input>) {
+    SHOWN.with_borrow_mut(|s| {
+        if names.is_empty() {
+            if let Some(w) = s.take() {
+                let _ = w.hide();
+            }
+            return;
+        }
+        let who = format!("{} {} this screen", names.join(" and "), if names.len() > 1 { "see" } else { "sees" });
+        if let Some(w) = s {
+            w.set_who(who.into());
+            return;
+        }
+        let Ok(w) = ShownWindow::new() else { return };
+        w.set_who(who.into());
+        let (tx, weak) = (tx.clone(), w.as_weak());
+        w.on_stop(move || drop(tx.send(Input::Ui(Action::StopShowing))));
+        w.on_drag(move || {
+            if let Some(w) = weak.upgrade() {
+                w.window().with_winit_window(|w| w.drag_window());
+            }
+        });
+        let _ = w.show();
+        let weak = w.as_weak();
+        // Its size is known once it is there.
+        Timer::single_shot(Duration::from_millis(60), move || {
+            let Some(w) = weak.upgrade() else { return };
+            let size = w.window().size();
+            let room = w.window().with_winit_window(|w| w.current_monitor().map(|m| (m.position(), m.size())));
+            if let Some((at, room)) = room.flatten() {
+                let x = at.x + (room.width as i32 - size.width as i32) / 2;
+                let y = at.y + room.height as i32 - size.height as i32 - 28;
+                w.window().set_position(slint::PhysicalPosition::new(x, y));
+            }
+        });
+        *s = Some(w);
+    });
 }
 
 impl Window {
@@ -120,6 +250,7 @@ impl Window {
         let win = MainWindow::new()?;
         color_emoji();
         wire(&win, tx.clone());
+        SCREEN.with_borrow_mut(|s| s.tx = Some(tx.clone()));
         accept_drops(&win, tx);
         // Closing the window keeps Wunoo connected; the status icon brings it back.
         win.window().on_close_requested(|| slint::CloseRequestResponse::HideWindow);
@@ -302,6 +433,10 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_toggle_pause_on_call, || Action::TogglePauseOnCall);
     on!(on_toggle_phone_speaker, || Action::TogglePhoneSpeaker);
     on!(on_toggle_cover_colors, || Action::ToggleCoverColors);
+    on!(on_see_screen, |id| Action::SeeScreen { on: id.into() });
+    on!(on_show_screen, || Action::ShowScreen { to: None });
+    on!(on_stop_showing, || Action::StopShowing);
+    on!(on_answer_screen, |yes| Action::AnswerScreen { yes });
     on!(on_dismiss_toast, || Action::DismissToast);
 
     let weak = win.as_weak();
@@ -866,6 +1001,14 @@ impl Screen {
                 label: (&c.label).into(),
             });
             api.set_contacts(model(rows.collect()));
+        }
+
+        api.set_screen_asked(v.screen_asked.clone().unwrap_or_default().into());
+        api.set_screen_shown(!v.screen_shown.is_empty());
+        if v.screen_shown != old.screen_shown
+            && let Some(tx) = &self.tx
+        {
+            show_shown(&v.screen_shown, tx);
         }
 
         api.set_in_call(v.call.is_some());

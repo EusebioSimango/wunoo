@@ -20,7 +20,8 @@ systems are where it is going; see [the roadmap](docs/ROADMAP.md).
 | **Files** | From the app, drag and drop, the file manager, or Share on the phone, where each device has its own button. Resumes after a lost connection, waits for a device that is away, and goes on after a restart of the computer. Files sent from a phone need Wunoo to keep running on it until they arrive. |
 | **Messages** | WhatsApp, SMS, Telegram, Signal and any other app whose notifications have a Reply button. Tested with SMS and a stand-in chat app; with a real WhatsApp account, conversations come in and replies go out, but it is early days. |
 | **Calls** | See who is calling, with their photo; answer, silence, mute, hang up, dial, search contacts. Music on the computer pauses. With several phones, choose which one calls. Calls inside WhatsApp, Telegram and other apps are shown and answered the same way. |
-| **Move a call** | Talk on the computer, move to another computer, and go back to the phone, without hanging up. Over Bluetooth; so far tested only against a stand-in for Bluetooth, not with a real call. |
+| **Move a call** | Talk on the computer, move to another computer, and go back to the phone, without hanging up. Over Bluetooth; tried with a real WhatsApp call, not yet with a normal one. |
+| **Screens** | See the screen of any device on any other, live, or show yours there. The device that is shown asks first, every time, and says for as long as it lasts who sees it. The window with the other screen has nothing else in it, so that a call can share it. Without sound. |
 | **Slides** | The phone turns the pages of a presentation, by touch or with its volume keys, and shows the time. |
 | **Clipboard, touchpad, keyboard, find my phone** | |
 
@@ -30,7 +31,7 @@ systems are where it is going; see [the roadmap](docs/ROADMAP.md).
 |---|---|
 | Android 11+ | Works |
 | Linux, X11 | Works |
-| Linux, Wayland | Works, except controlling the pointer; background clipboard depends on the desktop |
+| Linux, Wayland | Works, except controlling the pointer and showing its own screen; background clipboard depends on the desktop |
 | Computer to computer | Works between Linux machines |
 | Phone to phone | Works between two emulated phones; not tried on two real ones |
 | Browsers | Extension for Chrome, Edge, Brave and Firefox. Optional: gives exact links and positions |
@@ -42,6 +43,8 @@ Computer:
 
     cargo run --release -p wunoo-desktop      # opens the window with the pairing code
     target/release/wunoo install              # menu entry, autostart, file manager, browser link
+
+The video of screens is much faster if `nasm` is installed when it is built. It is optional.
 
 Or as a package for Debian, Ubuntu and Mint: `scripts/deb.sh`, then `sudo apt install
 ./target/wunoo_*.deb`. It starts with every session.
@@ -83,6 +86,7 @@ The window is not needed; `wunoo --headless` runs without one.
     wunoo ls Documents               wunoo get Documents/notes.txt
     wunoo find invoice               wunoo status    # what was found
     wunoo share ~/Public             wunoo share          # stop sharing
+    wunoo see "Pixel 9"              wunoo screen --to "Pixel 9"    wunoo screen --stop
 
 With several devices, say which: `wunoo send photo.jpg --to "Pixel 9"`,
 `wunoo take --from "Pixel 9"`, `wunoo ring "Pixel 9"`. From one device to another:
@@ -103,3 +107,7 @@ Tests: `cargo test`. `cargo test -- --ignored` adds one that searches YouTube.
 The interface font, Familjen Grotesk, is under the SIL Open Font Licence. Slint, used for
 the desktop window, is free under the GPL or its royalty-free licence (which asks for
 attribution), or commercial. Decide which before distributing.
+
+The computer makes and reads the video of screens with Cisco's OpenH264, built from source
+(BSD). H.264 is covered by patents: Cisco pays for those only for the binaries it hands out
+itself. Look into that before distributing. Phones use the video chip they come with.

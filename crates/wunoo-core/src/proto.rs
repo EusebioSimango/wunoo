@@ -458,6 +458,23 @@ pub enum Msg {
         ok: bool,
     },
 
+    // Screens, see `screen.rs`
+    /// "Let me see your screen." Whoever is there has to agree. With the id of an offer it is
+    /// the answer to that.
+    ScreenAsk {
+        id: String,
+    },
+    /// "Look at my screen." Answered with `ScreenAsk`.
+    ScreenOffer {
+        id: String,
+    },
+    /// Refused, or over. From either side.
+    ScreenEnd {
+        id: String,
+        #[serde(default)]
+        reason: String,
+    },
+
     // Something the user asked for did not work, in words they can act on.
     Problem {
         text: String,

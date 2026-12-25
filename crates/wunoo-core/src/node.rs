@@ -145,6 +145,12 @@ struct Live {
     awaiting_link: bool,
 }
 
+impl Node {
+    pub(crate) fn inner(&self) -> &Arc<Inner> {
+        &self.inner
+    }
+}
+
 struct Redial {
     attempts: u32,
     next: Instant,
@@ -170,6 +176,7 @@ pub(crate) struct Inner {
     state: Mutex<State>,
     pub(crate) runtime: tokio::runtime::Handle,
     pub(crate) transfers: Mutex<Transfers>,
+    pub(crate) screens: crate::screen::Screens,
     pub(crate) download_dir: Mutex<PathBuf>,
     wake: Notify,
     seq: AtomicU64,
@@ -429,6 +436,7 @@ impl Node {
             }),
             runtime: handle.clone(),
             transfers: Mutex::default(),
+            screens: Default::default(),
             download_dir: Mutex::new(PathBuf::from(&cfg.download_dir)),
             wake: Notify::new(),
             seq: AtomicU64::new(0),
@@ -802,6 +810,7 @@ impl Inner {
         }
         tokio::spawn(self.clone().read_loop(id.clone(), seq, conn.clone(), recv, writer));
         tokio::spawn(self.clone().stream_loop(id.clone(), conn.clone()));
+        tokio::spawn(self.clone().screen_loop(id.clone(), conn.clone()));
         tokio::spawn(self.datagram_loop(id.clone(), conn));
         Ok(id)
     }
@@ -909,6 +918,7 @@ impl Inner {
         }
         if ended && was_active {
             self.pause_transfers(&id);
+            self.end_screens_of(&id);
             self.emit(Event::Disconnected { peer: id });
             self.emit_peers();
             self.wake.notify_one();
@@ -920,6 +930,15 @@ impl Inner {
             if self.is_active(&id) {
                 let (me, id) = (self.clone(), id.clone());
                 tokio::spawn(async move { me.receive_file(id, stream).await });
+            }
+        }
+    }
+
+    async fn screen_loop(self: Arc<Self>, id: DeviceId, conn: quinn::Connection) {
+        while let Ok((send, recv)) = conn.accept_bi().await {
+            if self.is_active(&id) {
+                let (me, id) = (self.clone(), id.clone());
+                tokio::spawn(async move { me.receive_screen(id, send, recv).await });
             }
         }
     }
@@ -1158,6 +1177,7 @@ impl Inner {
             }
         }
         self.drop_transfers(id);
+        self.end_screens_of(id);
         self.emit(Event::Disconnected { peer: id.to_string() });
         self.emit_peers();
     }

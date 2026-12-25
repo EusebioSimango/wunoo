@@ -1,0 +1,243 @@
+//! Seeing the screen of another device, and showing this one. Whoever is shown has to say
+//! yes, and can see all the time that it is so.
+
+use super::*;
+use crate::linux::screen::Showing;
+
+/// How long a question waits. Whoever asked waits a little longer.
+const PATIENCE: Duration = Duration::from_secs(60);
+
+struct Asked {
+    id: String,
+    peer: String,
+}
+
+struct Shown {
+    id: String,
+    peer: String,
+    /// Dropping it ends it.
+    _live: Showing,
+}
+
+struct Seen {
+    id: String,
+    peer: String,
+    /// There was something to see.
+    begun: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Screens {
+    asked: Vec<Asked>,
+    shown: Vec<Shown>,
+    /// Shown as the user here asked, so there is no need for another yes.
+    offered: Vec<Asked>,
+    seen: Vec<Seen>,
+}
+
+impl App {
+    /// Which device asks, for the window.
+    pub(super) fn screen_asked(&self) -> Option<String> {
+        self.screens.asked.first().map(|a| self.name_of(&a.peer))
+    }
+
+    pub(super) fn screen_shown(&self) -> Vec<String> {
+        self.screens.shown.iter().map(|s| self.name_of(&s.peer)).collect()
+    }
+
+    pub(super) fn see_screen(&mut self, peer: String) -> Result<()> {
+        self.look(peer, handoff::new_id())
+    }
+
+    fn look(&mut self, peer: String, id: String) -> Result<()> {
+        let Some(ui) = self.ui.clone() else { bail!("Wunoo runs without a window") };
+        // One window for each device.
+        if let Some(old) = self.screens.seen.iter().find(|s| s.peer == peer).map(|s| s.id.clone()) {
+            self.close_screen(&old);
+        }
+        let name = self.name_of(&peer);
+        let kind = self.peers.iter().find(|p| p.id == peer).map_or("desktop", |p| kind_name(p.kind));
+        let viewer = ui.open_screen(&id, &name, kind, self.tx.clone())?;
+        self.node.watch_screen(peer.clone(), id.clone(), viewer);
+        self.screens.seen.push(Seen { id: id.clone(), peer: peer.clone(), begun: false });
+        if let Err(e) = self.send(&peer, Msg::ScreenAsk { id: id.clone() }) {
+            self.close_screen(&id);
+            return Err(e);
+        }
+        self.remind(id, PATIENCE + Duration::from_secs(10));
+        Ok(())
+    }
+
+    fn remind(&self, id: String, after: Duration) {
+        let tx = self.tx.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(after).await;
+            let _ = tx.send(Input::ScreenDue(id));
+        });
+    }
+
+    /// Nobody has answered by now, here or there.
+    pub(super) fn screen_due(&mut self, id: &str) {
+        if let Some(s) = self.screens.seen.iter().find(|s| s.id == id && !s.begun) {
+            let text = format!("{} did not answer", self.name_of(&s.peer));
+            self.toast(text);
+            self.close_screen(id);
+        }
+        self.screens.offered.retain(|o| o.id != id);
+        if let Some(i) = self.screens.asked.iter().position(|a| a.id == id) {
+            let reason = format!("Nobody answered on {}", self.settings.name);
+            self.refuse(i, reason);
+        }
+    }
+
+    pub(super) fn screen_begun(&mut self, id: &str) {
+        if let Some(s) = self.screens.seen.iter_mut().find(|s| s.id == id) {
+            s.begun = true;
+        }
+    }
+
+    /// The user has seen enough, or never got to see anything.
+    pub(super) fn close_screen(&mut self, id: &str) {
+        let Some(i) = self.screens.seen.iter().position(|s| s.id == id) else { return };
+        let s = self.screens.seen.remove(i);
+        self.node.stop_watching(s.id.clone());
+        self.node.send(s.peer, Msg::ScreenEnd { id: s.id, reason: String::new() });
+        if let Some(ui) = &self.ui {
+            ui.close_screen(id);
+        }
+    }
+
+    /// No more pictures come, and it was not us who ended it.
+    pub(super) fn screen_gone(&mut self, id: &str) {
+        let Some(s) = self.screens.seen.iter().find(|s| s.id == id) else { return };
+        let name = self.name_of(&s.peer);
+        self.toast(if self.online().any(|p| p.id == s.peer) {
+            format!("{name} no longer shows its screen")
+        } else {
+            format!("{name} is out of reach")
+        });
+        self.close_screen(id);
+    }
+
+    pub(super) fn show_screen(&mut self, peer: String) -> Result<()> {
+        let id = handoff::new_id();
+        self.send(&peer, Msg::ScreenOffer { id: id.clone() })?;
+        self.toast(format!("Waiting for {} to open", self.name_of(&peer)));
+        self.screens.offered.push(Asked { id: id.clone(), peer });
+        // Enough to find the other device and tap on it.
+        self.remind(id, PATIENCE);
+        Ok(())
+    }
+
+    pub(super) fn on_screen_offer(&mut self, peer: String, id: String) {
+        if let Err(e) = self.look(peer.clone(), id.clone()) {
+            self.node.send(peer, Msg::ScreenEnd { id, reason: format!("{e:#}") });
+        }
+    }
+
+    pub(super) fn on_screen_ask(&mut self, peer: String, id: String) {
+        if let Some(i) = self.screens.offered.iter().position(|o| o.id == id && o.peer == peer) {
+            self.screens.offered.remove(i);
+            self.toast = None;
+            self.begin_showing(peer, id);
+            return;
+        }
+        if self.ui.is_none() {
+            let reason = format!("Nobody can agree on {}: Wunoo runs without a window", self.settings.name);
+            self.node.send(peer, Msg::ScreenEnd { id, reason });
+            return;
+        }
+        // It only waits for the last one it asked for.
+        self.screens.asked.retain(|a| a.peer != peer);
+        let name = self.name_of(&peer);
+        self.popup(Popup {
+            tag: "screen".into(),
+            title: format!("Show this screen on {name}?"),
+            body: "Everything on it can be seen there until you stop".into(),
+            actions: vec![("show".into(), "Show it".into()), ("refuse".into(), "Not now".into())],
+            urgent: true,
+            ..Default::default()
+        });
+        self.screens.asked.push(Asked { id: id.clone(), peer });
+        self.remind(id, PATIENCE);
+        self.show();
+    }
+
+    pub(super) fn answer_screen(&mut self, yes: bool) -> Result<()> {
+        if self.screens.asked.is_empty() {
+            bail!("No device asks to see this screen");
+        }
+        if yes {
+            let a = self.screens.asked.remove(0);
+            self.close_popup("screen".into());
+            self.begin_showing(a.peer, a.id);
+        } else {
+            let reason = format!("{} does not show its screen now", self.settings.name);
+            self.refuse(0, reason);
+        }
+        Ok(())
+    }
+
+    fn refuse(&mut self, i: usize, reason: String) {
+        let a = self.screens.asked.remove(i);
+        self.close_popup("screen".into());
+        self.node.send(a.peer, Msg::ScreenEnd { id: a.id, reason });
+    }
+
+    fn begin_showing(&mut self, peer: String, id: String) {
+        self.screens.shown.retain(|s| s.peer != peer);
+        let (tx, over) = (self.tx.clone(), id.clone());
+        match Showing::start(&self.node, &peer, &id, move || drop(tx.send(Input::ScreenOver(over.clone())))) {
+            Ok(live) => self.screens.shown.push(Shown { id, peer, _live: live }),
+            Err(e) => {
+                let text = format!("{e:#}");
+                tracing::warn!("cannot show this screen: {text}");
+                self.toast(text.clone());
+                self.node.send(peer, Msg::ScreenEnd { id, reason: text });
+            }
+        }
+    }
+
+    pub(super) fn screen_over(&mut self, id: &str) {
+        self.screens.shown.retain(|s| s.id != id);
+    }
+
+    pub(super) fn stop_showing(&mut self) {
+        self.screens.offered.clear();
+        self.screens.shown.clear();
+    }
+
+    /// Refused or ended by the other side, whichever of the two it was.
+    pub(super) fn on_screen_end(&mut self, peer: &str, id: &str, reason: String) {
+        let s = &mut self.screens;
+        if s.seen.iter().any(|s| s.id == id && s.peer == peer) {
+            self.close_screen(id);
+            if !reason.is_empty() {
+                self.toast(reason);
+            }
+            return;
+        }
+        if s.asked.first().is_some_and(|a| a.id == id && a.peer == peer) {
+            self.close_popup("screen".into());
+        }
+        let s = &mut self.screens;
+        let offered = s.offered.len();
+        s.asked.retain(|a| a.id != id || a.peer != peer);
+        s.offered.retain(|a| a.id != id || a.peer != peer);
+        s.shown.retain(|a| a.id != id || a.peer != peer);
+        if s.offered.len() < offered {
+            let name = self.name_of(peer);
+            self.toast(if reason.is_empty() { format!("{name} did not want to see this screen") } else { reason });
+        }
+    }
+
+    /// The pictures end by themselves.
+    pub(super) fn screens_lost(&mut self, peer: &str) {
+        if self.screens.asked.first().is_some_and(|a| a.peer == peer) {
+            self.close_popup("screen".into());
+        }
+        self.screens.asked.retain(|a| a.peer != peer);
+        self.screens.offered.retain(|a| a.peer != peer);
+        self.screens.shown.retain(|s| s.peer != peer);
+    }
+}
