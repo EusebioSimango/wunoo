@@ -92,6 +92,7 @@ impl Window {
     pub fn new(tx: UnboundedSender<Input>) -> Result<Self> {
         let _ = slint::set_xdg_app_id("wunoo");
         let win = MainWindow::new()?;
+        color_emoji();
         wire(&win, tx.clone());
         accept_drops(&win, tx);
         // Closing the window keeps Wunoo connected; the status icon brings it back.
@@ -150,6 +151,8 @@ fn snapshots(win: &MainWindow, dir: PathBuf) {
             match w2 {
                 "dark" => w.global::<Theme>().set_dark(true),
                 "light" => w.global::<Theme>().set_dark(false),
+                "big" => api.set_call_big(true),
+                "small" => api.set_call_big(false),
                 "drag" => api.set_dragging(true),
                 "nodrag" => api.set_dragging(false),
                 "first-chat" => {
@@ -190,6 +193,14 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
             api.$hook(move |$($p),*| send($a));
         }};
     }
+    let drafts: Rc<RefCell<HashMap<String, SharedString>>> = Rc::default();
+    api.on_keep_draft({
+        let drafts = drafts.clone();
+        move |chat, text| {
+            drafts.borrow_mut().insert(chat.into(), text);
+        }
+    });
+    api.on_draft(move |chat| drafts.borrow().get(chat.as_str()).cloned().unwrap_or_default());
     api.on_initial(|s| {
         // A bare phone number has none.
         let letter = s.chars().find(|c| c.is_alphabetic());
@@ -297,6 +308,7 @@ fn accept_drops(win: &MainWindow, tx: UnboundedSender<Input>) {
         let Some(w) = weak.upgrade() else { return EventResult::Propagate };
         let api = w.global::<Api>();
         match e {
+            WindowEvent::Focused(on) => api.set_focused(*on),
             WindowEvent::HoveredFile(_) => api.set_dragging(true),
             WindowEvent::HoveredFileCancelled => api.set_dragging(false),
             WindowEvent::DroppedFile(p) => {
@@ -328,19 +340,114 @@ fn clock(ms: u64) -> SharedString {
 }
 
 /// "14:05" today, "3 Mar" before that.
+/// The conversation as it is shown: who goes on, and where time has passed.
+fn lines(c: &view::Chat) -> Vec<Line> {
+    const PAUSE: u64 = 20 * 60 * 1000;
+    // Naming the other person in a two-person chat is noise.
+    let group = c.lines.iter().any(|l| l.sender.as_ref().is_some_and(|s| *s != c.title));
+    let breaks = |a: &view::Line, b: &view::Line| b.time_ms.saturating_sub(a.time_ms) > PAUSE || day(a.time_ms) != day(b.time_ms);
+    let goes_on = |a: Option<&view::Line>, b: Option<&view::Line>| {
+        a.zip(b).is_some_and(|(a, b)| a.sender == b.sender && !breaks(a, b))
+    };
+    let at = |i: usize| c.lines.get(i);
+    let tones = tones(c);
+    let one = |(i, l): (usize, &view::Line)| {
+        let before = i.checked_sub(1).and_then(at);
+        Line {
+            mine: l.sender.is_none(),
+            sender: l.sender.as_deref().filter(|_| group).unwrap_or_default().into(),
+            text: (&l.text).into(),
+            stamp: if before.is_none_or(|b| breaks(b, l)) { stamp(l.time_ms) } else { "".into() },
+            first: !goes_on(before, Some(l)),
+            last: !goes_on(Some(l), at(i + 1)),
+            group,
+            huge: only_emoji(&l.text),
+            tone: l.sender.as_deref().and_then(|s| tones.get(s).copied()).unwrap_or_default(),
+        }
+    };
+    c.lines.iter().enumerate().map(one).collect()
+}
+
+/// Tells the people in a group apart: two have the same only if there are more people than
+/// colours. White is readable on all of them.
+fn tones(c: &view::Chat) -> HashMap<&str, slint::Color> {
+    const TONES: [u32; 6] = [0x4a62c8, 0xa8620c, 0x1f7f72, 0x9a4788, 0xb84d43, 0x5c7530];
+    let mut free = TONES.to_vec();
+    let mut tones = HashMap::new();
+    for name in c.lines.iter().filter_map(|l| l.sender.as_deref()) {
+        tones.entry(name).or_insert_with(|| {
+            if free.is_empty() {
+                free = TONES.to_vec();
+            }
+            // From the name, so that most keep theirs from one group to another.
+            let sum = name.bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b.into()));
+            slint::Color::from_argb_encoded(0xff00_0000 | free.remove(sum as usize % free.len()))
+        });
+    }
+    tones
+}
+
+/// Ordinary fonts have some emoji too, in black, and would be asked first.
+fn color_emoji() {
+    use slint::fontique_011::{fontique::GenericFamily, shared_collection};
+    let mut fonts = shared_collection();
+    let emoji: Vec<_> = fonts.generic_families(GenericFamily::Emoji).collect();
+    let rest: Vec<_> = fonts.generic_families(GenericFamily::SansSerif).filter(|f| !emoji.contains(f)).collect();
+    fonts.set_generic_families(GenericFamily::SansSerif, emoji.into_iter().chain(rest));
+}
+
+/// Up to three, and nothing else. Some are made of several characters.
+fn only_emoji(s: &str) -> bool {
+    let (mut count, mut joined) = (0, false);
+    for c in s.chars().filter(|c| !c.is_whitespace()) {
+        match c as u32 {
+            0x200d => joined = true,
+            // Skin tones, variants and flags' second halves belong to the one before.
+            0x1f3fb..=0x1f3ff | 0xfe0f | 0x20e3 if count > 0 => {}
+            0x1f1e6..=0x1f1ff => count += 1,
+            0x1f000..=0x1faff | 0x2600..=0x27bf | 0x2b00..=0x2bff | 0x2300..=0x23ff => {
+                count += if std::mem::take(&mut joined) { 0 } else { 2 };
+            }
+            _ => return false,
+        }
+    }
+    (1..=6).contains(&count)
+}
+
+/// The day and the time, for between messages.
+fn stamp(ms: u64) -> SharedString {
+    if ms == 0 {
+        return "".into();
+    }
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+    let tm = local(ms);
+    let clock = format!("{}:{:02}", tm.tm_hour, tm.tm_min);
+    match day(ms) {
+        d if d == day(now) => clock.into(),
+        d if d == day(now.saturating_sub(86_400_000)) => format!("Yesterday {clock}").into(),
+        _ => format!("{} {clock}", when(ms)).into(),
+    }
+}
+
+fn day(ms: u64) -> (i32, i32) {
+    let tm = local(ms);
+    (tm.tm_year, tm.tm_yday)
+}
+
+fn local(ms: u64) -> libc::tm {
+    let mut tm = unsafe { std::mem::zeroed::<libc::tm>() };
+    // SAFETY: both pointers are valid for the duration of the call.
+    unsafe { libc::localtime_r(&((ms / 1000) as libc::time_t), &mut tm) };
+    tm
+}
+
 fn when(ms: u64) -> SharedString {
     if ms == 0 {
         return "".into();
     }
-    let local = |t: i64| {
-        let mut tm = unsafe { std::mem::zeroed::<libc::tm>() };
-        // SAFETY: both pointers are valid for the duration of the call.
-        unsafe { libc::localtime_r(&(t as libc::time_t), &mut tm) };
-        tm
-    };
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
-    let (a, b) = (local((ms / 1000) as i64), local(now as i64));
-    if (a.tm_yday, a.tm_year) == (b.tm_yday, b.tm_year) {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+    let a = local(ms);
+    if day(ms) == day(now) {
         return format!("{}:{:02}", a.tm_hour, a.tm_min).into();
     }
     const M: [&str; 12] =
@@ -526,14 +633,7 @@ impl Screen {
         api.set_chat_open(chat.is_some());
         let Some(c) = chat else { return };
         api.set_chat(self.chat_row(&c));
-        let lines = c.lines.iter().map(|l| Line {
-            mine: l.sender.is_none(),
-            // Naming the other person in a two-person chat is noise.
-            sender: l.sender.as_deref().filter(|s| *s != c.title).unwrap_or_default().into(),
-            text: (&l.text).into(),
-            time: when(l.time_ms),
-        });
-        api.set_lines(model(lines.collect()));
+        api.set_lines(model(lines(&c)));
     }
 
     /// Updates what changed. Replacing unchanged lists would reset scrolling.
@@ -684,6 +784,9 @@ impl Screen {
         }
 
         api.set_in_call(v.call.is_some());
+        if v.call.is_none() {
+            api.set_call_big(false);
+        }
         if let Some(c) = &v.call {
             api.set_ringing(c.ringing);
             api.set_caller((&c.who).into());
@@ -747,4 +850,34 @@ fn qr(text: &str) -> Image {
         *p = if dark { Rgba8Pixel::new(0x17, 0x1b, 0x33, 255) } else { Rgba8Pixel::new(255, 255, 255, 255) };
     }
     Image::from_rgba8(buf)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn emoji_alone_are_large() {
+        for s in ["❤️", "😂😂😂", "👍🏽", "👨‍👩‍👧", "🇧🇷", "🎉 🎂"] {
+            assert!(only_emoji(s), "{s}");
+        }
+        for s in ["", "ok 👍", "😂😂😂😂", "12", "Olá"] {
+            assert!(!only_emoji(s), "{s}");
+        }
+    }
+
+    #[test]
+    fn messages_of_one_person_belong_together_until_time_passes() {
+        let line = |who: Option<&str>, min: u64| view::Line { sender: who.map(Into::into), text: "x".into(), time_ms: 1_700_000_000_000 + min * 60_000 };
+        let c = view::Chat { title: "Ana".into(), lines: vec![line(Some("Ana"), 0), line(Some("Ana"), 1), line(None, 2), line(None, 60)], ..Default::default() };
+        let l = lines(&c);
+        assert_eq!(l.iter().map(|l| (l.first, l.last)).collect::<Vec<_>>(), [(true, false), (false, true), (true, true), (true, true)]);
+        assert_eq!(l.iter().map(|l| !l.stamp.is_empty()).collect::<Vec<_>>(), [true, false, false, true]);
+        assert!(!l[0].group && l[0].sender.is_empty());
+
+        let c = view::Chat { title: "Friends".into(), lines: ["Marina", "Rui Tavares", "Ana", "Marina"].map(|w| line(Some(w), 0)).into(), ..Default::default() };
+        let l = lines(&c);
+        assert!(l[0].tone != l[1].tone && l[1].tone != l[2].tone && l[0].tone != l[2].tone);
+        assert_eq!(l[0].tone, l[3].tone);
+    }
 }
