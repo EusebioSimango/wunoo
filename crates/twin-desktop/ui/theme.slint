@@ -1,0 +1,188 @@
+import { Palette } from "std-widgets.slint";
+import "../../../assets/fonts/FamiljenGrotesk-Regular.ttf";
+import "../../../assets/fonts/FamiljenGrotesk-Medium.ttf";
+import "../../../assets/fonts/FamiljenGrotesk-SemiBold.ttf";
+import "../../../assets/fonts/FamiljenGrotesk-Bold.ttf";
+
+// Colour says where things are. Cobalt is this device, marigold is the other one;
+// neither is ever used as decoration.
+export global Theme {
+    in-out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    out property <color> ground: dark ? #12152a : #e8ebf4;
+    out property <color> surface: dark ? #1c2040 : #ffffff;
+    out property <color> raised: dark ? #272c54 : #f3f5fb;
+    out property <color> ink: dark ? #edeffa : #171b33;
+    out property <color> muted: dark ? #a3aacc : #565c7b;
+    out property <color> line: dark ? #2f3560 : #d3d8e8;
+    out property <color> here: dark ? #4a64f0 : #2b47d9;
+    out property <color> on-here: #ffffff;
+    out property <color> here-text: dark ? #94a6ff : #2b47d9;
+    out property <color> there: dark ? #ffbe45 : #ffb524;
+    out property <color> on-there: #2a1c00;
+    out property <color> danger: dark ? #ff7d90 : #b8243f;
+
+    out property <string> font: "Familjen Grotesk";
+    out property <length> display: 30px;
+    out property <length> title: 20px;
+    out property <length> body: 15px;
+    out property <length> small: 13px;
+}
+
+export component Txt inherits Text {
+    font-family: Theme.font;
+    font-size: Theme.body;
+    color: Theme.ink;
+    overflow: elide;
+    vertical-alignment: center;
+}
+
+export component Icon inherits Image {
+    in property <color> tint: Theme.ink;
+    colorize: tint;
+    width: 20px;
+    height: 20px;
+}
+
+export component Btn inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <color> fill: Theme.raised;
+    in property <color> ink: Theme.ink;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 40px;
+    min-width: 40px;
+    horizontal-stretch: 0;
+    border-radius: 12px;
+    background: touch.pressed ? fill.darker(12%) : touch.has-hover && enabled ? fill.darker(5%) : fill;
+    opacity: enabled ? 1 : 0.45;
+    forward-focus: focus;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { if (enabled) { clicked(); } }
+
+    HorizontalLayout {
+        padding-left: root.text == "" ? 10px : 16px;
+        padding-right: root.text == "" ? 10px : 16px;
+        spacing: 8px;
+        alignment: center;
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Icon { source: root.icon; tint: root.ink; }
+        }
+        if root.text != "": Txt {
+            text: root.text;
+            color: root.ink;
+            font-weight: 600;
+        }
+    }
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { root.clicked(); }
+    }
+    Rectangle {
+        visible: focus.has-focus;
+        x: -3px; y: -3px;
+        width: parent.width + 6px; height: parent.height + 6px;
+        border-radius: 15px;
+        border-width: 2px;
+        border-color: Theme.here-text;
+    }
+}
+
+export component Field inherits Rectangle {
+    in property <string> placeholder;
+    in-out property <string> text <=> input.text;
+    callback accepted(string);
+    callback edited(string);
+    public function clear() { input.text = ""; }
+    public function take-focus() { input.focus(); }
+    height: 44px;
+    horizontal-stretch: 1;
+    border-radius: 12px;
+    background: Theme.surface;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.here-text : Theme.line;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        input := TextInput {
+            font-family: Theme.font;
+            font-size: Theme.body;
+            color: Theme.ink;
+            selection-background-color: Theme.here;
+            selection-foreground-color: Theme.on-here;
+            vertical-alignment: center;
+            single-line: true;
+            accessible-label: root.placeholder;
+            accepted => { root.accepted(self.text); }
+            edited => { root.edited(self.text); }
+        }
+    }
+    if input.text == "" && input.preedit-text == "": Txt {
+        x: 14px;
+        width: parent.width - 28px;
+        text: root.placeholder;
+        color: Theme.muted;
+    }
+}
+
+export component Toggle inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    in property <bool> on;
+    callback toggled();
+    height: 62px;
+    accessible-role: switch;
+    accessible-label: label;
+    accessible-checkable: true;
+    accessible-checked: on;
+    accessible-action-default => { toggled(); }
+    HorizontalLayout {
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Txt { text: root.label; font-weight: 600; }
+            Txt { text: root.hint; font-size: Theme.small; color: Theme.muted; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 46px; height: 28px;
+                border-radius: 14px;
+                background: root.on ? Theme.here : Theme.line;
+                animate background { duration: 120ms; }
+                Rectangle {
+                    x: root.on ? 21px : 3px;
+                    width: 22px; height: 22px;
+                    border-radius: 11px;
+                    background: root.on ? #ffffff : Theme.surface;
+                    animate x { duration: 120ms; easing: ease-out; }
+                }
+                if keys.has-focus: Rectangle {
+                    x: -3px; y: -3px;
+                    width: 52px; height: 34px;
+                    border-radius: 17px;
+                    border-width: 2px;
+                    border-color: Theme.here-text;
+                }
+            }
+        }
+    }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { root.toggled(); return accept; }
+            reject
+        }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.toggled(); } }
+}

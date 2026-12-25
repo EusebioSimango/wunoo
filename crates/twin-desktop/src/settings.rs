@@ -1,0 +1,66 @@
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Settings {
+    pub name: String,
+    pub download_dir: PathBuf,
+    /// Copy on one device, paste on the other.
+    pub sync_clipboard: bool,
+    pub show_notifications: bool,
+    pub pause_on_call: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let name = hostname::get().ok().and_then(|h| h.into_string().ok()).unwrap_or("Computer".into());
+        Self {
+            name,
+            download_dir: dirs::download_dir()
+                .or_else(dirs::home_dir)
+                .unwrap_or_else(|| ".".into())
+                .join("Twin"),
+            sync_clipboard: true,
+            show_notifications: true,
+            pause_on_call: true,
+        }
+    }
+}
+
+/// `TWIN_HOME` runs an independent second instance, for development.
+pub fn data_dir() -> PathBuf {
+    match std::env::var_os("TWIN_HOME") {
+        Some(d) => d.into(),
+        None => dirs::data_dir().unwrap_or_else(|| ".".into()).join("twin"),
+    }
+}
+
+pub fn socket_path() -> PathBuf {
+    match std::env::var_os("TWIN_HOME") {
+        Some(d) => PathBuf::from(d).join("twin.sock"),
+        None => dirs::runtime_dir().unwrap_or_else(data_dir).join("twin.sock"),
+    }
+}
+
+impl Settings {
+    pub fn load(dir: &Path) -> Self {
+        match std::fs::read(dir.join("settings.json")) {
+            Ok(b) => serde_json::from_slice(&b).unwrap_or_else(|e| {
+                tracing::warn!("settings are unreadable, using defaults: {e}");
+                Self::default()
+            }),
+            Err(_) => Self::default(),
+        }
+    }
+
+    pub fn save(&self, dir: &Path) {
+        let r = serde_json::to_vec_pretty(self)
+            .map_err(Into::into)
+            .and_then(|b| twin_core::identity::write_private(&dir.join("settings.json"), &b));
+        if let Err(e) = r {
+            tracing::error!("cannot save settings: {e:#}");
+        }
+    }
+}

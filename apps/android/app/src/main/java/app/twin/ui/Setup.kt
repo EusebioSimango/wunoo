@@ -1,0 +1,274 @@
+package app.twin.ui
+
+import android.Manifest.permission
+import android.annotation.SuppressLint
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import app.twin.PhoneListener
+import app.twin.R
+import app.twin.Twin
+import app.twin.TwinState
+import com.google.zxing.BarcodeFormat
+import com.journeyapps.barcodescanner.BarcodeView
+import com.journeyapps.barcodescanner.DefaultDecoderFactory
+import uniffi.twin.PeerStatus
+
+/** Pairing: scan, pick a nearby device, or type an address. */
+@Composable
+fun PairScreen(s: TwinState, modifier: Modifier = Modifier, onCancel: (() -> Unit)?) {
+    val p = palette
+    val context = LocalContext.current
+    val code = s.code
+    if (code != null) {
+        Column(modifier.fillMaxSize().padding(24.dp), Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+            Txt("Does ${code.name} show the same number?", style = Type.title.copy(textAlign = TextAlign.Center))
+            Txt(code.code, style = Type.display.copy(fontSize = 56.sp, lineHeight = 64.sp, letterSpacing = 6.sp))
+            if (code.waiting) Txt("Now confirm on ${code.name}.", color = p.muted)
+            else {
+                Pill("They match", Modifier.fillMaxWidth(), p.here, p.onHere) { Twin.confirmCode(true) }
+                Pill("They don't", Modifier.fillMaxWidth(), p.surface) { Twin.confirmCode(false) }
+            }
+        }
+        return
+    }
+    var scanning by remember { mutableStateOf(false) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { scanning = it }
+    Column(
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+        Arrangement.spacedBy(14.dp),
+    ) {
+        Txt(if (s.pairing) "Pairing…" else "Pair your computer", Modifier.padding(top = 12.dp), Type.display)
+        Txt("Open Twin on the computer. It shows a code; point the phone at it.", color = p.muted)
+        Box(Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(28.dp)).background(p.here), Alignment.Center) {
+            if (scanning && !s.pairing) Scanner(Modifier.fillMaxSize()) {
+                scanning = false
+                Twin.pairWithLink(it)
+            }
+            else Pill(if (s.pairing) "Connecting" else "Scan the code", fill = p.there, ink = p.onThere, enabled = !s.pairing) {
+                val granted = ContextCompat.checkSelfPermission(context, permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                if (granted) scanning = true else camera.launch(permission.CAMERA)
+            }
+        }
+        s.pairError?.let { Txt(it, color = p.danger) }
+        if (s.nearby.isNotEmpty()) {
+            Txt("On this network", style = Type.title)
+            for (d in s.nearby) Row(verticalAlignment = Alignment.CenterVertically) {
+                Txt(d.name, Modifier.weight(1f), lines = 1)
+                Pill("Pair", fill = p.surface, enabled = !s.pairing) { Twin.pairNearby(d.id) }
+            }
+        }
+        Txt("No camera, or nothing found? Enter the computer's address or link.", color = p.muted)
+        var address by remember { mutableStateOf("") }
+        val connect = {
+            if (address.trim().startsWith("twin:")) Twin.pairWithLink(address) else Twin.pairAddress(address)
+        }
+        Row(Modifier.padding(bottom = 24.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Field(address, "192.168.1.20", Modifier.weight(1f), connect) { address = it }
+            Pill("Connect", fill = p.surface, enabled = address.isNotBlank() && !s.pairing, onClick = connect)
+        }
+        if (onCancel != null) Pill("Cancel", Modifier.fillMaxWidth().padding(bottom = 24.dp), p.surface, onClick = onCancel)
+    }
+}
+
+@Composable
+private fun Scanner(modifier: Modifier, onLink: (String) -> Unit) {
+    val found by rememberUpdatedState(onLink)
+    val context = LocalContext.current
+    val view = remember {
+        BarcodeView(context).apply {
+            decoderFactory = DefaultDecoderFactory(listOf(BarcodeFormat.QR_CODE))
+            decodeContinuous { r ->
+                if (r.text.startsWith("twin:")) {
+                    stopDecoding()
+                    found(r.text)
+                }
+            }
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { view.pause() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { view.resume() }
+    DisposableEffect(view) {
+        view.resume()
+        onDispose { view.pause() }
+    }
+    AndroidView({ view }, modifier)
+}
+
+@Composable
+private fun Field(value: String, hint: String, modifier: Modifier = Modifier, onDone: () -> Unit, onChange: (String) -> Unit) {
+    val p = palette
+    BasicTextField(
+        value, onChange, modifier,
+        textStyle = Type.body.copy(color = p.ink),
+        singleLine = true,
+        cursorBrush = SolidColor(p.here),
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { onDone() }),
+        decorationBox = { field ->
+            Box(Modifier.clip(RoundedCornerShape(24.dp)).background(p.surface).padding(horizontal = 18.dp, vertical = 13.dp)) {
+                if (value.isEmpty()) Txt(hint, color = p.muted, lines = 1)
+                field()
+            }
+        },
+    )
+}
+
+/** What the computer may do with this phone, each with what it is good for. */
+private class Ability(val title: String, val why: String, val on: (Context) -> Boolean, val ask: Ask)
+
+private sealed interface Ask {
+    class Permissions(vararg val names: String) : Ask
+    class Screen(val intent: (Context) -> Intent) : Ask
+}
+
+private fun granted(c: Context, vararg p: String) =
+    p.all { ContextCompat.checkSelfPermission(c, it) == PackageManager.PERMISSION_GRANTED }
+
+@SuppressLint("BatteryLife", "InlinedApi") // Staying reachable is what the app is for.
+private val abilities: List<Ability> = buildList {
+    val calls = arrayOf(
+        permission.READ_PHONE_STATE, permission.READ_CALL_LOG, permission.ANSWER_PHONE_CALLS, permission.CALL_PHONE,
+    )
+    add(
+        Ability("Messages, notifications and media", "Read and answer messages on the computer, and move what you play.",
+            { PhoneListener.enabled(it) },
+            Ask.Screen { c ->
+                Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
+                    Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                    ComponentName(c, PhoneListener::class.java).flattenToString(),
+                )
+            }),
+    )
+    add(
+        Ability("Open things right away", "Videos and links from the computer open without a tap.",
+            { Settings.canDrawOverlays(it) },
+            Ask.Screen { Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${it.packageName}")) }),
+    )
+    add(Ability("Calls", "See who is calling, answer, hang up and dial from the computer.", { granted(it, *calls) }, Ask.Permissions(*calls)))
+    add(Ability("Contacts", "Names instead of numbers, and search when you dial.", { granted(it, permission.READ_CONTACTS) }, Ask.Permissions(permission.READ_CONTACTS)))
+    add(Ability("Text messages", "Start a new text message from the computer.", { granted(it, permission.SEND_SMS) }, Ask.Permissions(permission.SEND_SMS)))
+    add(
+        Ability("Stay connected", "Keeps the connection while the phone sleeps.",
+            { it.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(it.packageName) },
+            Ask.Screen { Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${it.packageName}")) }),
+    )
+    if (Build.VERSION.SDK_INT >= 33) {
+        add(Ability("Show alerts", "Tells you about arriving files and videos.", { granted(it, permission.POST_NOTIFICATIONS) }, Ask.Permissions(permission.POST_NOTIFICATIONS)))
+    }
+}
+
+fun missingAbilities(c: Context) = abilities.count { !it.on(c) }
+
+@Composable
+fun SettingsScreen(s: TwinState, modifier: Modifier = Modifier, onPair: () -> Unit) {
+    val p = palette
+    val context = LocalContext.current
+    // Most of these are changed in system screens; look again on the way back.
+    var visit by remember { mutableIntStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { visit++ }
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { visit++ }
+
+    Column(
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+        Arrangement.spacedBy(6.dp),
+    ) {
+        Txt("What the computer can do", Modifier.padding(top = 12.dp, bottom = 4.dp), Type.title)
+        for (a in abilities) {
+            val on = remember(visit, s) { a.on(context) }
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Txt(a.title, style = Type.strong)
+                    Txt(a.why, style = Type.small, color = p.muted)
+                }
+                if (on) Txt("On", style = Type.strong, color = p.muted)
+                else Pill("Allow", fill = p.here, ink = p.onHere) {
+                    when (val ask = a.ask) {
+                        is Ask.Permissions -> request.launch(arrayOf(*ask.names))
+                        is Ask.Screen -> runCatching { context.startActivity(ask.intent(context)) }
+                            .onFailure { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Txt("Paste what the computer copies", style = Type.strong)
+                Txt("To send this phone's clipboard, use the Send clipboard tile in quick settings.", style = Type.small, color = p.muted)
+            }
+            Switch(
+                s.syncClipboard, Twin::setSyncClipboard,
+                colors = SwitchDefaults.colors(checkedTrackColor = p.here, checkedThumbColor = p.onHere),
+            )
+        }
+
+        Txt("Devices", Modifier.padding(top = 16.dp, bottom = 4.dp), Type.title)
+        for (d in s.paired) {
+            var sure by remember(d.id) { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Txt(d.name, style = Type.strong, lines = 1)
+                    Txt(if (d.status == PeerStatus.CONNECTED) "Connected" else "Out of reach", style = Type.small, color = p.muted)
+                }
+                if (s.paired.size > 1 && d.id != s.peer?.id) Pill("Use", fill = p.surface) { Twin.select(d.id) }
+                else Pill("Ring", fill = p.surface, icon = R.drawable.ic_bell, enabled = d.status == PeerStatus.CONNECTED) {
+                    Twin.send(uniffi.twin.Msg.Ring(true), d.id)
+                }
+                Pill(if (sure) "Really?" else "Forget", fill = p.surface, ink = p.danger) { if (sure) Twin.unpair(d.id) else sure = true }
+            }
+        }
+        Pill("Pair another device", Modifier.padding(vertical = 8.dp), p.surface, onClick = onPair)
+
+        Txt("This phone's name", Modifier.padding(top = 16.dp, bottom = 4.dp), Type.title)
+        var name by remember(s.name) { mutableStateOf(s.name) }
+        Row(Modifier.padding(bottom = 32.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Field(name, "Name", Modifier.weight(1f), { Twin.setName(name) }) { name = it }
+            Pill("Save", fill = p.surface, enabled = name.isNotBlank() && name != s.name) { Twin.setName(name) }
+        }
+    }
+}

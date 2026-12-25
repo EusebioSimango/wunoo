@@ -1,0 +1,70 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+val generated = layout.buildDirectory.dir("generated/twin")
+
+android {
+    namespace = "app.twin"
+    compileSdk = 36
+    defaultConfig {
+        applicationId = "app.twin"
+        // Android 11: the first version that lets apps write to Downloads directly.
+        minSdk = 30
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.1.0"
+        // JNA brings more, but the core is only built for these.
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Replace with a real key before distributing.
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    buildFeatures { compose = true; buildConfig = true }
+    sourceSets["main"].apply {
+        java.srcDir(generated.map { it.dir("kotlin") })
+        jniLibs.srcDir(generated.map { it.dir("jniLibs") })
+    }
+    packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+    lint { checkReleaseBuilds = false }
+}
+
+kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+
+/** The shared Rust core and its bindings. `-Pabi=x86_64` builds just one ABI. */
+val buildCore by tasks.registering(Exec::class) {
+    val root = rootDir.resolve("../..")
+    val release = gradle.startParameter.taskNames.any { it.contains("Release") }
+    val abis = (findProperty("abi") as String?)?.split(",") ?: listOf("arm64-v8a", "x86_64")
+    workingDir = root
+    commandLine(listOf("scripts/build-android-core.sh", if (release) "release" else "debug") + abis)
+    inputs.dir(root.resolve("crates/twin-core/src"))
+    inputs.files(root.resolve("crates/twin-core/Cargo.toml"), root.resolve("Cargo.lock"), root.resolve("scripts/build-android-core.sh"))
+    inputs.property("args", listOf(release.toString()) + abis)
+    outputs.dir(generated)
+}
+tasks.named("preBuild") { dependsOn(buildCore) }
+
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2025.12.01"))
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.activity:activity-compose:1.12.2")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
+    implementation("androidx.core:core-ktx:1.17.0")
+    // Scans without Google Play services, which not every phone has.
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    implementation("net.java.dev.jna:jna:5.18.1@aar")
+}

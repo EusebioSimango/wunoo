@@ -1,0 +1,1114 @@
+//! A running Twin device: finds peers, keeps one encrypted connection to each
+//! paired device, and moves messages and files over it.
+//!
+//! The API is synchronous and never blocks on the network, so it can be called
+//! from any UI thread and through bindings. Results arrive as [`Event`]s.
+
+use std::{
+    collections::HashMap,
+    net::SocketAddr,
+    path::PathBuf,
+    sync::{Arc, atomic::{AtomicU64, Ordering::Relaxed}},
+    time::{Duration, Instant},
+};
+
+use anyhow::{Context, Result, anyhow, bail};
+use parking_lot::Mutex;
+use tokio::{runtime::Runtime, sync::{Notify, mpsc}, task::JoinSet, time::timeout};
+use tokio_util::sync::CancellationToken;
+
+use crate::{
+    discovery::{Discovery, Found},
+    identity::{DeviceId, Identity, validate_id},
+    net,
+    pairing::{CodePairing, OpenLink, PairLink},
+    proto::*,
+    store::{Store, TrustedPeer},
+    tls,
+    transfer::{TransferUpdate, Transfers},
+};
+
+const HANDSHAKE: Duration = Duration::from_secs(8);
+/// How long an unpaired device may stay connected.
+const UNPAIRED_LIMIT: Duration = Duration::from_secs(180);
+const MAX_UNPAIRED: usize = 8;
+/// Two connections this close together mean both sides dialled at once.
+const SIMULTANEOUS: Duration = Duration::from_secs(3);
+
+#[derive(Debug, Clone)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct NodeConfig {
+    pub data_dir: String,
+    pub download_dir: String,
+    pub name: String,
+    pub kind: DeviceKind,
+    pub os: String,
+    /// 0 picks the default port, or any free one if that is taken.
+    pub port: u16,
+    pub discovery: bool,
+    /// Retry less and leave keep-alives to the other side.
+    pub on_battery: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
+pub enum PeerStatus {
+    /// Paired and connected.
+    Connected,
+    /// Paired, not reachable right now.
+    Offline,
+    /// On this network, not paired.
+    Nearby,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct Peer {
+    pub id: String,
+    pub name: String,
+    pub kind: DeviceKind,
+    pub os: String,
+    pub status: PeerStatus,
+    pub battery: Option<u8>,
+    pub charging: bool,
+}
+
+#[derive(Debug, Clone)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
+pub enum Event {
+    Peers { peers: Vec<Peer> },
+    /// Session is up: send it whatever state it should mirror.
+    Connected { peer: String },
+    Disconnected { peer: String },
+    /// Show the code; call `pair_confirm` with the user's answer.
+    PairCode { peer: String, name: String, code: String },
+    PairFinished { peer: String, name: String, ok: bool, reason: String },
+    Message { peer: String, msg: Msg },
+    Transfer { update: TransferUpdate },
+}
+
+/// Called from network threads. Must return quickly.
+#[cfg_attr(feature = "ffi", uniffi::export(with_foreign))]
+pub trait EventSink: Send + Sync {
+    fn on_event(&self, event: Event);
+}
+
+/// A file to send: a path, or an open seekable descriptor whose ownership moves
+/// to the node (how Android hands over shared content).
+#[derive(Debug, Clone)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct FileSource {
+    pub name: String,
+    pub size: u64,
+    pub path: Option<String>,
+    pub fd: Option<i32>,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Error), uniffi(flat_error))]
+pub enum TwinError {
+    #[error("{0:#}")]
+    Failed(anyhow::Error),
+}
+
+impl From<anyhow::Error> for TwinError {
+    fn from(e: anyhow::Error) -> Self {
+        Self::Failed(e)
+    }
+}
+
+struct Live {
+    seq: u64,
+    conn: quinn::Connection,
+    tx: mpsc::UnboundedSender<Msg>,
+    dialed: bool,
+    since: Instant,
+    /// Both sides trust each other; feature messages flow.
+    active: bool,
+    name: String,
+    kind: DeviceKind,
+    os: String,
+    callback: SocketAddr,
+    battery: Option<(u8, bool)>,
+    code: Option<CodePairing>,
+    /// We sent a link secret and await the verdict.
+    awaiting_link: bool,
+}
+
+struct Redial {
+    attempts: u32,
+    next: Instant,
+    busy: bool,
+}
+
+struct State {
+    store: Store,
+    nearby: HashMap<DeviceId, Found>,
+    live: HashMap<DeviceId, Live>,
+    redial: HashMap<DeviceId, Redial>,
+    link: Option<OpenLink>,
+    name: String,
+}
+
+pub(crate) struct Inner {
+    pub(crate) cfg: NodeConfig,
+    pub(crate) id: DeviceId,
+    identity: Identity,
+    endpoint: quinn::Endpoint,
+    port: u16,
+    sink: Arc<dyn EventSink>,
+    state: Mutex<State>,
+    pub(crate) transfers: Mutex<Transfers>,
+    pub(crate) download_dir: Mutex<PathBuf>,
+    wake: Notify,
+    seq: AtomicU64,
+    discovery: Mutex<Option<Discovery>>,
+    stop: CancellationToken,
+}
+
+#[cfg_attr(feature = "ffi", derive(uniffi::Object))]
+pub struct Node {
+    inner: Arc<Inner>,
+    rt: Mutex<Option<Runtime>>,
+    handle: tokio::runtime::Handle,
+}
+
+#[cfg_attr(feature = "ffi", uniffi::export)]
+impl Node {
+    #[cfg_attr(feature = "ffi", uniffi::constructor)]
+    pub fn start(cfg: NodeConfig, sink: Arc<dyn EventSink>) -> Result<Arc<Self>, TwinError> {
+        Ok(Self::start_inner(cfg, sink)?)
+    }
+
+    pub fn id(&self) -> String {
+        self.inner.id.clone()
+    }
+
+    pub fn port(&self) -> u16 {
+        self.inner.port
+    }
+
+    pub fn peers(&self) -> Vec<Peer> {
+        self.inner.peers()
+    }
+
+    /// Changes the name other devices see.
+    pub fn set_name(&self, name: String) {
+        self.inner.state.lock().name = name;
+        self.network_changed();
+    }
+
+    /// Queues a message. False if that device is not connected.
+    pub fn send(&self, peer: String, msg: Msg) -> bool {
+        self.inner.send(&peer, msg)
+    }
+
+    /// Sends to every connected device; returns how many there were.
+    pub fn broadcast(&self, msg: Msg) -> u32 {
+        let ids: Vec<_> = {
+            let s = self.inner.state.lock();
+            s.live.iter().filter(|(_, l)| l.active).map(|(id, _)| id.clone()).collect()
+        };
+        ids.iter().filter(|id| self.inner.send(id, msg.clone())).count() as u32
+    }
+
+    // Pairing
+
+    /// A fresh `twin://pair` link to show as a QR code. Replaces the previous one.
+    pub fn create_pair_link(&self) -> String {
+        let link = OpenLink::new();
+        let mut s = self.inner.state.lock();
+        let mut addrs: Vec<SocketAddr> =
+            net::local_addrs().into_iter().take(6).map(|ip| (ip, self.inner.port).into()).collect();
+        // For port forwards, VPNs and emulators.
+        if let Ok(extra) = std::env::var("TWIN_EXTRA_ADDRS") {
+            addrs.extend(extra.split(',').filter_map(net::parse_addr));
+        }
+        let uri = PairLink {
+            id: self.inner.id.clone(),
+            name: s.name.clone(),
+            secret: link.secret.clone(),
+            addrs,
+        }
+        .to_uri();
+        let secret = link.secret.clone();
+        s.link = Some(link);
+        drop(s);
+        self.handle.spawn(self.inner.clone().greet_nearby(secret));
+        uri
+    }
+
+    /// Stops accepting the link on screen.
+    pub fn close_pair_link(&self) {
+        self.inner.state.lock().link = None;
+    }
+
+    /// Pairs using a scanned or pasted link.
+    pub fn pair_with_link(&self, link: String) -> Result<(), TwinError> {
+        let l = PairLink::parse(&link)?;
+        if l.id == self.inner.id {
+            return Err(anyhow!("that is this device's own code").into());
+        }
+        let inner = self.inner.clone();
+        self.handle.spawn(async move {
+            let mut addrs = l.addrs.clone();
+            if let Some(f) = inner.state.lock().nearby.get(&l.id) {
+                addrs.extend(f.addrs.iter().copied());
+            }
+            if let Err(e) = inner.pair_by_secret(&l, addrs).await {
+                inner.pair_failed(&l.id, &l.name, &e);
+            }
+        });
+        Ok(())
+    }
+
+    /// Pairs with a nearby device by comparing a code.
+    pub fn pair(&self, peer: String) {
+        let inner = self.inner.clone();
+        self.handle.spawn(async move {
+            let found = inner.state.lock().nearby.get(&peer).cloned();
+            let (name, addrs) = found.map(|f| (f.name, f.addrs)).unwrap_or_default();
+            if let Err(e) = inner.pair_by_code(Some(peer.clone()), addrs).await {
+                inner.pair_failed(&peer, &name, &e);
+            }
+        });
+    }
+
+    /// Same, for a device that discovery cannot see.
+    pub fn pair_address(&self, address: String) -> Result<(), TwinError> {
+        let addr = net::parse_addr(&address)
+            .context("enter an address like 192.168.1.20 or 192.168.1.20:47474")?;
+        let inner = self.inner.clone();
+        self.handle.spawn(async move {
+            if let Err(e) = inner.pair_by_code(None, vec![addr]).await {
+                inner.pair_failed("", &addr.to_string(), &e);
+            }
+        });
+        Ok(())
+    }
+
+    /// The user's verdict on the code from `Event::PairCode`.
+    pub fn pair_confirm(&self, peer: String, matches: bool) {
+        self.inner.confirm_code(&peer, matches);
+    }
+
+    pub fn unpair(&self, peer: String) {
+        self.inner.send(&peer, Msg::Unpair);
+        self.inner.forget(&peer);
+        let live = self.inner.state.lock().live.get(&peer).map(|l| (l.seq, l.conn.clone()));
+        if let Some((_, conn)) = live {
+            self.handle.spawn(async move {
+                // Let the goodbye out first.
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                conn.close(0u32.into(), b"unpaired");
+            });
+        }
+    }
+
+    // Connectivity
+
+    /// Call when the device joins another network or wakes up: every address may
+    /// have changed, so waiting for timeouts would only delay reconnecting.
+    pub fn network_changed(&self) {
+        let conns: Vec<_> = {
+            let mut s = self.inner.state.lock();
+            s.nearby.clear();
+            s.live.values().map(|l| l.conn.clone()).collect()
+        };
+        for c in conns {
+            c.close(0u32.into(), b"network changed");
+        }
+        let inner = self.inner.clone();
+        self.handle.spawn_blocking(move || inner.restart_discovery());
+        self.reconnect();
+    }
+
+    /// Try to reach every offline paired device now.
+    pub fn reconnect(&self) {
+        let mut s = self.inner.state.lock();
+        for r in s.redial.values_mut() {
+            r.attempts = 0;
+            r.next = Instant::now();
+        }
+        drop(s);
+        self.inner.wake.notify_one();
+    }
+
+    // Transfers
+
+    /// Sends files and returns the transfer id. If the device is offline the
+    /// transfer waits for it.
+    pub fn send_files(&self, peer: String, files: Vec<FileSource>) -> Result<String, TwinError> {
+        Ok(self.inner.send_files(peer, files)?)
+    }
+
+    /// Applies to files that finish from now on.
+    pub fn set_download_dir(&self, dir: String) {
+        *self.inner.download_dir.lock() = dir.into();
+    }
+
+    pub fn cancel_transfer(&self, id: String) {
+        self.inner.cancel_transfer(&id);
+    }
+
+    pub fn shutdown(&self) {
+        let Some(rt) = self.rt.lock().take() else { return };
+        self.inner.stop.cancel();
+        self.inner.discovery.lock().take();
+        self.inner.endpoint.close(0u32.into(), b"bye");
+        let e = self.inner.endpoint.clone();
+        // Must not run on a runtime thread, where blocking is not allowed.
+        let _ = std::thread::spawn(move || {
+            rt.block_on(async { timeout(Duration::from_millis(500), e.wait_idle()).await.ok() });
+            rt.shutdown_background();
+        })
+        .join();
+    }
+}
+
+impl Drop for Node {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+impl Node {
+    fn start_inner(cfg: NodeConfig, sink: Arc<dyn EventSink>) -> Result<Arc<Self>> {
+        let data = PathBuf::from(&cfg.data_dir);
+        let identity = Identity::load_or_create(&data)?;
+        let store = Store::load(data.join("peers.json")).context("reading paired devices")?;
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(if cfg.on_battery { 2 } else { 4 })
+            .thread_name("twin-net")
+            .enable_all()
+            .build()?;
+        let handle = rt.handle().clone();
+
+        let socket = net::bind(if cfg.port == 0 { net::DEFAULT_PORT } else { cfg.port })?;
+        let port = socket.local_addr()?.port();
+        let endpoint = {
+            let _g = rt.enter();
+            quinn::Endpoint::new(
+                quinn::EndpointConfig::default(),
+                Some(tls::server_config(&identity, !cfg.on_battery)?),
+                socket,
+                Arc::new(quinn::TokioRuntime),
+            )?
+        };
+        let now = Instant::now();
+        let redial = store
+            .peers
+            .keys()
+            .map(|id| (id.clone(), Redial { attempts: 0, next: now, busy: false }))
+            .collect();
+        let inner = Arc::new(Inner {
+            id: identity.id.clone(),
+            identity,
+            endpoint,
+            port,
+            sink,
+            state: Mutex::new(State {
+                store,
+                nearby: HashMap::new(),
+                live: HashMap::new(),
+                redial,
+                link: None,
+                name: cfg.name.clone(),
+            }),
+            transfers: Mutex::default(),
+            download_dir: Mutex::new(PathBuf::from(&cfg.download_dir)),
+            wake: Notify::new(),
+            seq: AtomicU64::new(0),
+            discovery: Mutex::new(None),
+            stop: CancellationToken::new(),
+            cfg,
+        });
+        inner.clean_stale_partials();
+        handle.spawn(inner.clone().accept_loop());
+        handle.spawn(inner.clone().redial_loop());
+        let i = inner.clone();
+        handle.spawn_blocking(move || i.restart_discovery());
+        tracing::info!(id = %inner.id, port, "node started");
+        Ok(Arc::new(Self { inner, rt: Mutex::new(Some(rt)), handle }))
+    }
+
+    pub fn runtime(&self) -> &tokio::runtime::Handle {
+        &self.handle
+    }
+}
+
+impl Inner {
+    pub(crate) fn emit(&self, e: Event) {
+        self.sink.on_event(e);
+    }
+
+    fn emit_peers(&self) {
+        self.emit(Event::Peers { peers: self.peers() });
+    }
+
+    fn peers(&self) -> Vec<Peer> {
+        let s = self.state.lock();
+        let mut v: Vec<Peer> = s
+            .store
+            .peers
+            .iter()
+            .map(|(id, t)| {
+                let live = s.live.get(id).filter(|l| l.active);
+                Peer {
+                    id: id.clone(),
+                    name: t.name.clone(),
+                    kind: t.kind,
+                    os: t.os.clone(),
+                    status: if live.is_some() { PeerStatus::Connected } else { PeerStatus::Offline },
+                    battery: live.and_then(|l| l.battery).map(|b| b.0),
+                    charging: live.and_then(|l| l.battery).is_some_and(|b| b.1),
+                }
+            })
+            .collect();
+        v.extend(s.nearby.values().filter(|f| !s.store.peers.contains_key(&f.id)).map(|f| Peer {
+            id: f.id.clone(),
+            name: f.name.clone(),
+            kind: f.kind,
+            os: String::new(),
+            status: PeerStatus::Nearby,
+            battery: None,
+            charging: false,
+        }));
+        let rank = |p: &Peer| match p.status {
+            PeerStatus::Connected => 0,
+            PeerStatus::Offline => 1,
+            PeerStatus::Nearby => 2,
+        };
+        v.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.name.cmp(&b.name)));
+        v
+    }
+
+    pub(crate) fn send(&self, peer: &str, msg: Msg) -> bool {
+        let s = self.state.lock();
+        let Some(l) = s.live.get(peer).filter(|l| l.active) else { return false };
+        if msg.is_ephemeral()
+            && let Ok(b) = encode(&msg)
+        {
+            return l.conn.send_datagram(b.into()).is_ok();
+        }
+        l.tx.send(msg).is_ok()
+    }
+
+    pub(crate) fn connection(&self, peer: &str) -> Option<quinn::Connection> {
+        self.state.lock().live.get(peer).filter(|l| l.active).map(|l| l.conn.clone())
+    }
+
+    fn restart_discovery(self: &Arc<Self>) {
+        let mut slot = self.discovery.lock();
+        slot.take();
+        if !self.cfg.discovery || self.stop.is_cancelled() {
+            return;
+        }
+        let name = self.state.lock().name.clone();
+        let (a, b) = (Arc::downgrade(self), Arc::downgrade(self));
+        let started = Discovery::start(
+            &self.id,
+            &name,
+            self.cfg.kind,
+            self.port,
+            move |f| {
+                if let Some(i) = a.upgrade() {
+                    i.on_found(f)
+                }
+            },
+            move |label| {
+                if let Some(i) = b.upgrade() {
+                    i.state.lock().nearby.retain(|id, _| !id.starts_with(&label));
+                    i.emit_peers();
+                }
+            },
+        );
+        match started {
+            Ok(d) => *slot = Some(d),
+            Err(e) => tracing::warn!("discovery unavailable: {e:#}"),
+        }
+    }
+
+    fn on_found(&self, f: Found) {
+        let id = f.id.clone();
+        {
+            let mut s = self.state.lock();
+            s.nearby.insert(id.clone(), f);
+            let offline = !s.live.contains_key(&id);
+            if offline && let Some(r) = s.redial.get_mut(&id) {
+                r.attempts = 0;
+                r.next = Instant::now();
+            }
+        }
+        self.wake.notify_one();
+        self.emit_peers();
+    }
+
+    // Connections
+
+    async fn accept_loop(self: Arc<Self>) {
+        while let Some(incoming) = self.endpoint.accept().await {
+            let me = self.clone();
+            tokio::spawn(async move {
+                let r = async {
+                    let conn = timeout(HANDSHAKE, incoming).await??;
+                    me.clone().establish(conn, false).await
+                };
+                if let Err(e) = r.await {
+                    tracing::debug!("incoming connection dropped: {e:#}");
+                }
+            });
+        }
+    }
+
+    async fn redial_loop(self: Arc<Self>) {
+        while !self.stop.is_cancelled() {
+            let now = Instant::now();
+            let mut soonest = now + Duration::from_secs(300);
+            let mut due = vec![];
+            {
+                let mut s = self.state.lock();
+                let State { store, nearby, live, redial, .. } = &mut *s;
+                for (id, r) in redial.iter_mut() {
+                    if r.busy || live.get(id).is_some_and(|l| l.active) {
+                        continue;
+                    }
+                    if r.next > now {
+                        soonest = soonest.min(r.next);
+                        continue;
+                    }
+                    let mut addrs = nearby.get(id).map(|f| f.addrs.clone()).unwrap_or_default();
+                    for a in store.peers.get(id).map(|p| p.addrs.as_slice()).unwrap_or_default() {
+                        if !addrs.contains(a) {
+                            addrs.push(*a);
+                        }
+                    }
+                    r.attempts += 1;
+                    let cap = if self.cfg.on_battery { 300 } else { 45 };
+                    r.next = now + Duration::from_secs((1u64 << r.attempts.min(8)).min(cap));
+                    soonest = soonest.min(r.next);
+                    if !addrs.is_empty() {
+                        r.busy = true;
+                        due.push((id.clone(), addrs));
+                    }
+                }
+            }
+            for (id, addrs) in due {
+                let me = self.clone();
+                tokio::spawn(async move {
+                    if let Err(e) = me.dial(Some(id.clone()), addrs).await {
+                        tracing::debug!(peer = %&id[..8], "dial failed: {e:#}");
+                    }
+                    if let Some(r) = me.state.lock().redial.get_mut(&id) {
+                        r.busy = false;
+                    }
+                    me.wake.notify_one();
+                });
+            }
+            tokio::select! {
+                _ = tokio::time::sleep_until(soonest.into()) => {}
+                _ = self.wake.notified() => {}
+                _ = self.stop.cancelled() => {}
+            }
+        }
+    }
+
+    /// While a pairing link is shown, connects to the devices around, so that whichever
+    /// scans it can use that connection. Most firewalls block incoming connections, and
+    /// the device that shows the link is usually the computer that has one.
+    async fn greet_nearby(self: Arc<Self>, secret: String) {
+        loop {
+            let around: Vec<Found> = {
+                let s = self.state.lock();
+                if !s.link.as_ref().is_some_and(|l| l.secret == secret && !l.expired()) {
+                    return;
+                }
+                let new = |id: &DeviceId| !s.live.contains_key(id) && !s.store.peers.contains_key(id);
+                s.nearby.values().filter(|f| new(&f.id)).cloned().collect()
+            };
+            for f in around {
+                let me = self.clone();
+                tokio::spawn(async move {
+                    if let Err(e) = me.dial(Some(f.id.clone()), f.addrs).await {
+                        tracing::debug!(peer = %&f.id[..8], "greeting failed: {e:#}");
+                    }
+                });
+            }
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(3)) => {}
+                _ = self.stop.cancelled() => return,
+            }
+        }
+    }
+
+    /// Races all addresses; the first to complete a handshake wins.
+    async fn dial(self: &Arc<Self>, id: Option<DeviceId>, addrs: Vec<SocketAddr>) -> Result<DeviceId> {
+        if addrs.is_empty() {
+            bail!("no known address for this device");
+        }
+        let config = tls::client_config(&self.identity, id, !self.cfg.on_battery)?;
+        let mut attempts = JoinSet::new();
+        for a in addrs {
+            let connecting = self.endpoint.connect_with(config.clone(), a, "twin")?;
+            attempts.spawn(async move { anyhow::Ok(timeout(HANDSHAKE, connecting).await??) });
+        }
+        let mut last = anyhow!("could not reach the device");
+        while let Some(r) = attempts.join_next().await {
+            match r? {
+                Ok(conn) => return self.clone().establish(conn, true).await,
+                Err(e) => last = e,
+            }
+        }
+        Err(last.context("Could not reach the device. Check that both are on the same network, and that no firewall blocks UDP port 47474"))
+    }
+
+    /// Exchanges hellos and registers the session. Returns once it is usable.
+    async fn establish(self: Arc<Self>, conn: quinn::Connection, dialed: bool) -> Result<DeviceId> {
+        let id = tls::peer_id(&conn)?;
+        if id == self.id {
+            conn.close(0u32.into(), b"self");
+            bail!("that is this device");
+        }
+        let (mut send, mut recv) = timeout(HANDSHAKE, async {
+            if dialed { conn.open_bi().await } else { conn.accept_bi().await }
+        })
+        .await??;
+        let (trusted, name) = {
+            let s = self.state.lock();
+            (s.store.peers.contains_key(&id), s.name.clone())
+        };
+        let hello = Msg::Hello {
+            name,
+            kind: self.cfg.kind,
+            os: self.cfg.os.clone(),
+            version: PROTOCOL_VERSION,
+            trusts_you: trusted,
+            port: self.port,
+        };
+        write_frame(&mut send, &hello).await?;
+        let Msg::Hello { name, kind, os, trusts_you, port, .. } =
+            timeout(HANDSHAKE, read_frame(&mut recv)).await??
+        else {
+            bail!("peer did not say hello");
+        };
+        let name = display_name(&name);
+
+        if trusted && !trusts_you {
+            // It was unpaired on the other side while we were away.
+            self.forget(&id);
+        }
+        let active = trusted && trusts_you;
+
+        let remote = conn.remote_address();
+        let ip = remote.ip().to_canonical();
+        let callback = SocketAddr::new(ip, if dialed || port == 0 { remote.port() } else { port });
+
+        let (tx, mut rx) = mpsc::unbounded_channel::<Msg>();
+        let seq = self.seq.fetch_add(1, Relaxed);
+        {
+            let mut s = self.state.lock();
+            if let Some(old) = s.live.get(&id)
+                && old.conn.close_reason().is_none()
+            {
+                let simultaneous = old.dialed != dialed && old.since.elapsed() < SIMULTANEOUS;
+                // Both ends apply the same rule, so they keep the same connection:
+                // the one dialled by the smaller id.
+                if simultaneous && dialed != (self.id < id) {
+                    conn.close(0u32.into(), b"duplicate");
+                    return Ok(id);
+                }
+                old.conn.close(0u32.into(), b"replaced");
+            }
+            if !active && s.live.values().filter(|l| !l.active).count() >= MAX_UNPAIRED {
+                conn.close(0u32.into(), b"busy");
+                bail!("too many unpaired connections");
+            }
+            s.live.insert(
+                id.clone(),
+                Live {
+                    seq,
+                    conn: conn.clone(),
+                    tx,
+                    dialed,
+                    since: Instant::now(),
+                    active: false,
+                    name,
+                    kind,
+                    os,
+                    callback,
+                    battery: None,
+                    code: None,
+                    awaiting_link: false,
+                },
+            );
+        }
+
+        tokio::spawn(async move {
+            while let Some(m) = rx.recv().await {
+                if let Err(e) = write_frame(&mut send, &m).await {
+                    tracing::debug!("control stream closed: {e:#}");
+                    break;
+                }
+            }
+        });
+        if active {
+            self.activate(&id);
+        }
+        tokio::spawn(self.clone().read_loop(id.clone(), seq, conn.clone(), recv));
+        tokio::spawn(self.clone().stream_loop(id.clone(), conn.clone()));
+        tokio::spawn(self.datagram_loop(id.clone(), conn));
+        Ok(id)
+    }
+
+    async fn read_loop(
+        self: Arc<Self>,
+        id: DeviceId,
+        seq: u64,
+        conn: quinn::Connection,
+        mut recv: quinn::RecvStream,
+    ) {
+        let deadline = tokio::time::sleep(UNPAIRED_LIMIT);
+        tokio::pin!(deadline);
+        let mut check_deadline = true;
+        loop {
+            // `read_raw_frame` is not cancel safe, so the timer ends the session
+            // rather than resuming the read.
+            let frame = {
+                let read = read_raw_frame(&mut recv);
+                tokio::pin!(read);
+                loop {
+                    tokio::select! {
+                        r = &mut read => break r,
+                        _ = &mut deadline, if check_deadline => {
+                            check_deadline = false;
+                            if !self.is_active(&id) {
+                                break Err(anyhow!("not paired in time"));
+                            }
+                        }
+                    }
+                }
+            };
+            let msg = match frame.map(|f| decode::<Msg>(&f)) {
+                Ok(Ok(m)) => m,
+                Ok(Err(e)) => {
+                    tracing::warn!("ignoring malformed message: {e:#}");
+                    continue;
+                }
+                Err(e) => {
+                    tracing::debug!(peer = %&id[..8], "session ended: {e:#}");
+                    break;
+                }
+            };
+            self.clone().handle(&id, msg);
+        }
+        conn.close(0u32.into(), b"done");
+
+        let (ended, was_active, pairing) = {
+            let mut s = self.state.lock();
+            if s.live.get(&id).is_some_and(|l| l.seq == seq) {
+                let l = s.live.remove(&id).unwrap();
+                if let Some(r) = s.redial.get_mut(&id) {
+                    r.attempts = 0;
+                    r.next = Instant::now() + Duration::from_millis(500);
+                }
+                (true, l.active, (l.code.is_some() || l.awaiting_link).then_some(l.name))
+            } else {
+                (false, false, None)
+            }
+        };
+        if let Some(name) = pairing.filter(|_| !was_active) {
+            self.pair_failed(&id, &name, &anyhow!("the other device went away"));
+        }
+        if ended && was_active {
+            self.pause_transfers(&id);
+            self.emit(Event::Disconnected { peer: id });
+            self.emit_peers();
+            self.wake.notify_one();
+        }
+    }
+
+    async fn stream_loop(self: Arc<Self>, id: DeviceId, conn: quinn::Connection) {
+        while let Ok(stream) = conn.accept_uni().await {
+            if self.is_active(&id) {
+                let (me, id) = (self.clone(), id.clone());
+                tokio::spawn(async move { me.receive_file(id, stream).await });
+            }
+        }
+    }
+
+    async fn datagram_loop(self: Arc<Self>, id: DeviceId, conn: quinn::Connection) {
+        while let Ok(b) = conn.read_datagram().await {
+            if let Ok(msg) = decode::<Msg>(&b)
+                && msg.is_ephemeral()
+                && self.is_active(&id)
+            {
+                self.emit(Event::Message { peer: id.clone(), msg });
+            }
+        }
+    }
+
+    fn is_active(&self, id: &str) -> bool {
+        self.state.lock().live.get(id).is_some_and(|l| l.active)
+    }
+
+    /// Marks the session as belonging to a paired device and remembers it.
+    fn activate(self: &Arc<Self>, id: &str) {
+        {
+            let mut s = self.state.lock();
+            let State { store, live, redial, .. } = &mut *s;
+            let Some(l) = live.get_mut(id) else { return };
+            l.active = true;
+            l.code = None;
+            l.awaiting_link = false;
+            let known = store.peers.contains_key(id);
+            let p = store.peers.entry(id.to_string()).or_insert_with(TrustedPeer::default);
+            let changed = p.name != l.name || p.os != l.os || p.kind != l.kind;
+            p.name = l.name.clone();
+            p.kind = l.kind;
+            p.os = l.os.clone();
+            let moved = p.remember(l.callback);
+            if changed || moved || !known {
+                store.save();
+            }
+            redial
+                .entry(id.to_string())
+                .or_insert(Redial { attempts: 0, next: Instant::now(), busy: false })
+                .attempts = 0;
+        }
+        self.emit(Event::Connected { peer: id.to_string() });
+        self.emit_peers();
+        self.resume_transfers(id);
+    }
+
+    fn forget(&self, id: &str) {
+        {
+            let mut s = self.state.lock();
+            if s.store.peers.remove(id).is_none() {
+                return;
+            }
+            s.redial.remove(id);
+            s.store.save();
+            if let Some(l) = s.live.get_mut(id) {
+                l.active = false;
+            }
+        }
+        self.drop_transfers(id);
+        self.emit(Event::Disconnected { peer: id.to_string() });
+        self.emit_peers();
+    }
+
+    fn handle(self: Arc<Self>, id: &str, msg: Msg) {
+        if msg.is_pairing() {
+            self.handle_pairing(id, msg);
+            return;
+        }
+        if !self.is_active(id) {
+            tracing::warn!(peer = %&id[..8], "ignoring message from a device that is not paired");
+            return;
+        }
+        match msg {
+            Msg::Hello { .. } | Msg::Unknown => {}
+            Msg::Unpair => {
+                self.forget(id);
+                if let Some(l) = self.state.lock().live.get(id) {
+                    l.conn.close(0u32.into(), b"unpaired");
+                }
+            }
+            Msg::Battery { percent, charging } => {
+                if let Some(l) = self.state.lock().live.get_mut(id) {
+                    l.battery = Some((percent.min(100), charging));
+                }
+                self.emit_peers();
+            }
+            Msg::TransferOffer { id: t, files } => self.on_offer(id, t, files),
+            Msg::TransferAccept { id: t, files } => self.on_accept(id, &t, files),
+            Msg::TransferCancel { id: t, reason } => self.on_cancel(id, &t, reason),
+            Msg::TransferDone { id: t } => self.on_done(id, &t),
+            msg => self.emit(Event::Message { peer: id.to_string(), msg }),
+        }
+    }
+
+    // Pairing
+
+    fn send_unpaired(&self, id: &str, msg: Msg) {
+        if let Some(l) = self.state.lock().live.get(id) {
+            let _ = l.tx.send(msg);
+        }
+    }
+
+    fn pair_failed(&self, id: &str, name: &str, e: &anyhow::Error) {
+        self.emit(Event::PairFinished {
+            peer: id.into(),
+            name: name.into(),
+            ok: false,
+            reason: e.to_string(),
+        });
+    }
+
+    fn pair_succeeded(self: &Arc<Self>, id: &str) {
+        let name = {
+            let s = self.state.lock();
+            s.live.get(id).map(|l| l.name.clone()).unwrap_or_default()
+        };
+        self.activate(id);
+        self.emit(Event::PairFinished {
+            peer: id.into(),
+            name,
+            ok: true,
+            reason: String::new(),
+        });
+    }
+
+    async fn pair_by_secret(self: &Arc<Self>, l: &PairLink, addrs: Vec<SocketAddr>) -> Result<()> {
+        if !self.state.lock().live.contains_key(&l.id) {
+            self.dial(Some(l.id.clone()), addrs).await?;
+        }
+        if self.is_active(&l.id) {
+            self.pair_succeeded(&l.id);
+            return Ok(());
+        }
+        if let Some(live) = self.state.lock().live.get_mut(&l.id) {
+            live.awaiting_link = true;
+        }
+        self.send_unpaired(&l.id, Msg::PairSecret { secret: l.secret.clone() });
+        Ok(())
+    }
+
+    async fn pair_by_code(
+        self: &Arc<Self>,
+        id: Option<DeviceId>,
+        addrs: Vec<SocketAddr>,
+    ) -> Result<()> {
+        let connected = id.clone().filter(|id| self.state.lock().live.contains_key(id));
+        let id = match connected {
+            Some(id) => id,
+            None => self.dial(id, addrs).await?,
+        };
+        validate_id(&id)?;
+        if self.is_active(&id) {
+            self.pair_succeeded(&id);
+            return Ok(());
+        }
+        let (p, commit) = CodePairing::initiate();
+        {
+            let mut s = self.state.lock();
+            s.live.get_mut(&id).context("the other device went away")?.code = Some(p);
+        }
+        self.send_unpaired(&id, Msg::PairStart { commit });
+        Ok(())
+    }
+
+    fn handle_pairing(self: &Arc<Self>, id: &str, msg: Msg) {
+        if self.is_active(id) {
+            return;
+        }
+        if let Err(e) = self.pairing_step(id, msg) {
+            let name = {
+                let mut s = self.state.lock();
+                let Some(l) = s.live.get_mut(id) else { return };
+                l.code = None;
+                l.awaiting_link = false;
+                l.name.clone()
+            };
+            self.send_unpaired(id, Msg::PairConfirm { ok: false });
+            self.pair_failed(id, &name, &e);
+        }
+    }
+
+    fn pairing_step(self: &Arc<Self>, id: &str, msg: Msg) -> Result<()> {
+        let mut show = None;
+        let mut done = false;
+        {
+            let mut s = self.state.lock();
+            let State { live, link, .. } = &mut *s;
+            let busy = live.iter().any(|(other, l)| other != id && l.code.is_some());
+            let l = live.get_mut(id).context("the other device went away")?;
+            match msg {
+                Msg::PairStart { commit } => {
+                    if busy {
+                        let _ = l.tx.send(Msg::PairConfirm { ok: false });
+                        return Ok(());
+                    }
+                    if l.code.is_some() && *self.id < *id {
+                        // Both started at once; ours goes ahead.
+                        return Ok(());
+                    }
+                    let (p, nonce) = CodePairing::respond(commit);
+                    l.code = Some(p);
+                    let _ = l.tx.send(Msg::PairNonce { nonce });
+                }
+                Msg::PairNonce { nonce } => {
+                    let p = l.code.as_mut().context("unexpected pairing message")?;
+                    let reveal = p.on_nonce(&self.id, id, &nonce)?;
+                    show = p.code.clone().map(|c| (l.name.clone(), c));
+                    let _ = l.tx.send(Msg::PairReveal { nonce: reveal });
+                }
+                Msg::PairReveal { nonce } => {
+                    let p = l.code.as_mut().context("unexpected pairing message")?;
+                    p.on_reveal(&self.id, id, &nonce)?;
+                    show = p.code.clone().map(|c| (l.name.clone(), c));
+                }
+                Msg::PairSecret { secret } => {
+                    if !link.as_mut().is_some_and(|o| o.accepts(&secret)) {
+                        bail!("the code has expired; show a new one and scan again");
+                    }
+                    *link = None;
+                    let _ = l.tx.send(Msg::PairConfirm { ok: true });
+                    done = true;
+                }
+                Msg::PairConfirm { ok } => {
+                    if !ok {
+                        let was = l.code.take().is_some() || std::mem::take(&mut l.awaiting_link);
+                        let name = l.name.clone();
+                        drop(s);
+                        if was {
+                            let e = anyhow!("{name} did not accept");
+                            self.pair_failed(id, &name, &e);
+                        }
+                        return Ok(());
+                    }
+                    if std::mem::take(&mut l.awaiting_link) {
+                        done = true;
+                    } else {
+                        let p = l.code.as_mut().context("unexpected pairing message")?;
+                        p.peer_accepts = true;
+                        done = p.complete();
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some((name, code)) = show {
+            self.emit(Event::PairCode { peer: id.into(), name, code });
+        }
+        if done {
+            self.pair_succeeded(id);
+        }
+        Ok(())
+    }
+
+    fn confirm_code(self: &Arc<Self>, id: &str, matches: bool) {
+        let done = {
+            let mut s = self.state.lock();
+            let Some(l) = s.live.get_mut(id) else { return };
+            let Some(p) = l.code.as_mut().filter(|p| p.code.is_some()) else { return };
+            p.i_accept = matches;
+            let done = p.complete();
+            let _ = l.tx.send(Msg::PairConfirm { ok: matches });
+            if !matches {
+                l.code = None;
+            }
+            done
+        };
+        if done {
+            self.pair_succeeded(id);
+        }
+    }
+}
+
+/// Names come from other devices and end up in windows and notifications.
+fn display_name(raw: &str) -> String {
+    let s: String = raw.chars().filter(|c| !c.is_control()).take(40).collect();
+    let s = s.trim();
+    if s.is_empty() { "Unnamed device".into() } else { s.into() }
+}

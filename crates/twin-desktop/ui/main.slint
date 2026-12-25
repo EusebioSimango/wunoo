@@ -1,0 +1,822 @@
+import { ScrollView, ListView } from "std-widgets.slint";
+import { Theme, Txt, Icon, Btn, Field, Toggle } from "theme.slint";
+export { Theme }
+
+export struct Device { id: string, name: string, kind: string, online: bool, battery: int, charging: bool }
+export struct Media {
+    id: string, app: string, title: string, artist: string, playing: bool,
+    progress: float, elapsed: string, total: string,
+    can-seek: bool, can-next: bool, can-previous: bool, has-art: bool, art: image,
+}
+export struct ChatRow { id: string, app: string, title: string, preview: string, time: string, unread: bool, can-reply: bool, on-web: bool, has-icon: bool, icon: image }
+export struct Line { mine: bool, sender: string, text: string, time: string }
+export struct Act { id: string, title: string }
+export struct AlertRow { key: string, app: string, title: string, text: string, time: string, actions: [Act], has-icon: bool, icon: image }
+export struct TransferRow { id: string, title: string, outgoing: bool, state: string, progress: float, detail: string }
+export struct ContactRow { name: string, number: string, label: string }
+
+export enum Page { now, messages, calls, files, devices, settings }
+
+export global Api {
+    in property <bool> has-device;
+    in property <Device> device;
+    in property <[Device]> devices;
+    in property <[Device]> nearby;
+    in property <bool> has-here;
+    in property <Media> here;
+    in property <bool> has-there;
+    in property <Media> there;
+    in property <[ChatRow]> chats;
+    in property <int> unread;
+    in-out property <string> open-chat;
+    in property <bool> chat-open;
+    in property <ChatRow> chat;
+    in property <[Line]> lines;
+    in property <[AlertRow]> alerts;
+    in property <[TransferRow]> transfers;
+    in property <int> active-transfers;
+    in property <bool> in-call;
+    in property <bool> ringing;
+    in property <string> caller;
+    in property <[ContactRow]> contacts;
+    in property <bool> pairing;
+    in property <image> qr;
+    in property <string> link;
+    in property <string> code;
+    in property <string> code-name;
+    in property <bool> code-waiting;
+    in property <string> pair-error;
+    in property <string> toast;
+    in property <string> name;
+    in property <string> download-dir;
+    in property <bool> sync-clipboard;
+    in property <bool> show-notifications;
+    in property <bool> pause-on-call;
+    in property <bool> browser-connected;
+    in-out property <Page> page: Page.now;
+    in-out property <bool> dragging;
+    // Follows the window height; set from outside the layout to avoid a loop.
+    in-out property <length> art-size: 132px;
+
+    callback continue-there();
+    callback continue-here();
+    callback media(/* there */ bool, string, string);
+    callback seek(/* there */ bool, string, float);
+    callback select-chat(string);
+    callback reply(string, string);
+    callback open-chat-on-web(string);
+    callback act(string, string);
+    callback dismiss(string);
+    callback answer();
+    callback hangup();
+    callback silence();
+    callback dial(string);
+    callback find-contacts(string);
+    callback sms(string, string);
+    callback pick-files();
+    callback pick-folder();
+    callback cancel-transfer(string);
+    callback open-transfer(string);
+    callback clear-transfers();
+    callback start-pairing();
+    callback stop-pairing();
+    callback pair-nearby(string);
+    callback pair-text(string);
+    callback copy-link();
+    callback confirm-code(bool);
+    callback select-device(string);
+    callback unpair(string);
+    callback ring(string);
+    pure callback initial(string) -> string;
+    callback set-name(string);
+    callback pick-download-dir();
+    callback toggle-clipboard();
+    callback toggle-notifications();
+    callback toggle-pause-on-call();
+    callback dismiss-toast();
+}
+
+component NavItem inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <Page> page;
+    in property <int> badge;
+    property <bool> current: Api.page == page;
+    height: 44px;
+    border-radius: 12px;
+    background: current ? Theme.surface : touch.has-hover ? Theme.surface.with-alpha(0.5) : transparent;
+    accessible-role: tab;
+    accessible-label: text;
+    accessible-action-default => { Api.page = root.page; }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 12px;
+        spacing: 12px;
+        VerticalLayout { alignment: center; Icon { source: root.icon; tint: root.current ? Theme.ink : Theme.muted; } }
+        Txt { text: root.text; color: root.current ? Theme.ink : Theme.muted; font-weight: root.current ? 600 : 500; horizontal-stretch: 1; }
+        if root.badge > 0: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 22px;
+                min-width: 22px;
+                border-radius: 11px;
+                background: Theme.there;
+                HorizontalLayout {
+                    padding-left: 7px; padding-right: 7px;
+                    Txt { text: root.badge; color: Theme.on-there; font-size: Theme.small; font-weight: 700; horizontal-alignment: center; }
+                }
+            }
+        }
+    }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { Api.page = root.page; return accept; }
+            reject
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { Api.page = root.page; } }
+    if keys.has-focus: Rectangle { border-radius: 12px; border-width: 2px; border-color: Theme.here-text; }
+}
+
+component RoundBtn inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <color> ink;
+    in property <bool> enabled: true;
+    in property <bool> large;
+    callback clicked();
+    width: large ? 52px : 40px;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: large ? ink.with-alpha(touch.has-hover ? 0.28 : 0.18) : ink.with-alpha(touch.has-hover && enabled ? 0.14 : 0);
+    opacity: enabled ? 1 : 0.35;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { clicked(); }
+    Icon { source: root.icon; tint: root.ink; width: root.large ? 24px : 20px; height: self.width; }
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+    if keys.has-focus: Rectangle { border-radius: self.width / 2; border-width: 2px; border-color: root.ink; }
+}
+
+// One device on the stage. What it is playing, and the button that moves it across.
+component Slab inherits Rectangle {
+    in property <bool> remote;
+    in property <string> device;
+    in property <string> status;
+    in property <bool> playing-something;
+    in property <Media> media;
+    in property <string> empty-title;
+    in property <string> empty-hint;
+    in property <string> move-label;
+    in property <bool> can-move;
+    in property <bool> drop-target;
+    callback move();
+    out property <color> ink: remote ? Theme.on-there : Theme.on-here;
+    property <float> flight: 0;
+    property <length> art-size: Api.art-size;
+
+    border-radius: 28px;
+    background: remote ? Theme.there : Theme.here;
+    clip: true;
+
+    // The thing itself crosses the seam when it is sent.
+    timer := Timer { interval: 420ms; running: false; triggered => { self.running = false; root.flight = 0; } }
+
+    VerticalLayout {
+        padding: 26px;
+        spacing: 0px;
+        HorizontalLayout {
+            spacing: 12px;
+            Txt { text: root.device; color: root.ink; font-size: Theme.title; font-weight: 700; horizontal-stretch: 1; }
+            Txt { text: root.status; color: root.ink; font-weight: 500; horizontal-stretch: 0; }
+        }
+        Rectangle { vertical-stretch: 1; min-height: 12px; }
+
+        if root.playing-something: VerticalLayout {
+            vertical-stretch: 0;
+            spacing: 18px;
+            HorizontalLayout {
+                spacing: 20px;
+                Rectangle {
+                    width: root.art-size;
+                    height: root.art-size;
+                    Rectangle {
+                        x: root.flight * (root.remote ? -1 : 1) * root.width;
+                        opacity: 1 - root.flight * 0.6;
+                        border-radius: 18px;
+                        clip: true;
+                        background: root.ink.with-alpha(0.14);
+                        animate x, opacity { duration: root.flight > 0 ? 400ms : 0ms; easing: ease-in; }
+                        if root.media.has-art: Image {
+                            width: 100%; height: 100%;
+                            source: root.media.art;
+                            image-fit: cover;
+                        }
+                        if !root.media.has-art: Icon { source: @image-url("icons/play.svg"); tint: root.ink; width: 44px; height: 44px; opacity: 0.7; }
+                    }
+                }
+                VerticalLayout {
+                    alignment: end;
+                    spacing: 4px;
+                    horizontal-stretch: 1;
+                    Txt { text: root.media.app; color: root.ink; opacity: 0.85; font-weight: 500; }
+                    Txt { text: root.media.title; color: root.ink; font-size: 22px; font-weight: 700; wrap: word-wrap; max-height: 84px; vertical-alignment: bottom; }
+                    Txt { text: root.media.artist; color: root.ink; opacity: 0.85; }
+                }
+            }
+            VerticalLayout {
+                spacing: 4px;
+                vertical-stretch: 0;
+                Rectangle {
+                    height: 14px;
+                    Rectangle { height: 6px; border-radius: 3px; background: root.ink.with-alpha(0.22); }
+                    Rectangle { x: 0; height: 6px; border-radius: 3px; background: root.ink; width: parent.width * max(0, min(1, root.media.progress)); }
+                    TouchArea {
+                        enabled: root.media.can-seek && root.media.total != "";
+                        mouse-cursor: self.enabled ? MouseCursor.pointer : MouseCursor.default;
+                        clicked => { Api.seek(root.remote, root.media.id, self.mouse-x / self.width); }
+                    }
+                }
+                HorizontalLayout {
+                    height: 18px;
+                    Txt { text: root.media.elapsed; color: root.ink; font-size: Theme.small; font-weight: 500; }
+                    Rectangle { }
+                    Txt { text: root.media.total; color: root.ink; font-size: Theme.small; font-weight: 500; }
+                }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                height: 52px;
+                VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/previous.svg"); label: "Previous"; ink: root.ink; enabled: root.media.can-previous; clicked => { Api.media(root.remote, root.media.id, "previous"); } } }
+                RoundBtn { large: true; icon: root.media.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg"); label: root.media.playing ? "Pause" : "Play"; ink: root.ink; clicked => { Api.media(root.remote, root.media.id, "play_pause"); } }
+                VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/next.svg"); label: "Next"; ink: root.ink; enabled: root.media.can-next; clicked => { Api.media(root.remote, root.media.id, "next"); } } }
+                Rectangle { horizontal-stretch: 1; }
+                VerticalLayout {
+                    alignment: center;
+                    Btn {
+                        height: 48px;
+                        border-radius: 24px;
+                        text: root.move-label;
+                        // Painted in the colour of where it goes.
+                        fill: root.remote ? Theme.here : Theme.there;
+                        ink: root.remote ? Theme.on-here : Theme.on-there;
+                        enabled: root.can-move;
+                        clicked => { root.flight = 1; timer.running = true; root.move(); }
+                    }
+                }
+            }
+        }
+        if !root.playing-something: VerticalLayout {
+            spacing: 6px;
+            Txt { text: root.empty-title; color: root.ink; font-size: 22px; font-weight: 700; wrap: word-wrap; }
+            Txt { text: root.empty-hint; color: root.ink; wrap: word-wrap; overflow: clip; }
+        }
+    }
+
+    if root.drop-target && Api.dragging: Rectangle {
+        background: Theme.there;
+        border-radius: 28px;
+        border-width: 4px;
+        border-color: Theme.on-there;
+        VerticalLayout {
+            alignment: center;
+            spacing: 10px;
+            HorizontalLayout { alignment: center; Icon { source: @image-url("icons/down.svg"); tint: Theme.on-there; width: 44px; height: 44px; } }
+            Txt { text: "Drop to send to " + root.device; color: Theme.on-there; font-size: Theme.title; font-weight: 700; horizontal-alignment: center; }
+        }
+    }
+}
+
+component Avatar inherits Rectangle {
+    in property <bool> has-icon;
+    in property <image> icon;
+    in property <string> letter;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    clip: true;
+    background: Theme.raised;
+    if has-icon: Image { width: 100%; height: 100%; source: root.icon; image-fit: cover; }
+    if !has-icon: Txt { text: Api.initial(root.letter); font-weight: 700; horizontal-alignment: center; }
+}
+
+component AlertItem inherits Rectangle {
+    in property <AlertRow> a;
+    height: a.actions.length > 0 ? 106px : 66px;
+    VerticalLayout {
+        padding-top: 12px;
+        spacing: 8px;
+        alignment: start;
+        HorizontalLayout {
+            spacing: 14px;
+            Avatar { has-icon: a.has-icon; icon: a.icon; letter: a.app; }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                HorizontalLayout {
+                    spacing: 10px;
+                    Txt { text: a.title == "" ? a.app : a.title; font-weight: 600; horizontal-stretch: 1; }
+                    Txt { text: a.time; font-size: Theme.small; color: Theme.muted; horizontal-stretch: 0; }
+                }
+                Txt { text: a.text; color: Theme.muted; }
+            }
+            VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/close.svg"); label: "Dismiss"; ink: Theme.muted; clicked => { Api.dismiss(a.key); } } }
+        }
+        if a.actions.length > 0: HorizontalLayout {
+            padding-left: 54px;
+            spacing: 8px;
+            alignment: start;
+            for act in a.actions: Btn { height: 32px; border-radius: 10px; text: act.title; clicked => { Api.act(a.key, act.id); } }
+        }
+    }
+}
+
+component TransferItem inherits Rectangle {
+    in property <TransferRow> t;
+    property <bool> busy: t.state == "active" || t.state == "paused" || t.state == "waiting";
+    height: 68px;
+    HorizontalLayout {
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 40px; height: 40px;
+                border-radius: 12px;
+                // The colour of the device it is going to.
+                background: t.outgoing ? Theme.there : Theme.here;
+                Icon { source: t.outgoing ? @image-url("icons/up.svg") : @image-url("icons/down.svg"); tint: t.outgoing ? Theme.on-there : Theme.on-here; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 5px;
+            horizontal-stretch: 1;
+            Txt { text: t.title; font-weight: 600; }
+            if root.busy: Rectangle {
+                height: 6px;
+                border-radius: 3px;
+                background: Theme.line;
+                Rectangle { x: 0; height: 6px; border-radius: 3px; width: parent.width * t.progress; background: t.outgoing ? Theme.there : Theme.here; animate width { duration: 120ms; } }
+            }
+            Txt { text: t.detail; font-size: Theme.small; color: t.state == "failed" ? Theme.danger : Theme.muted; }
+        }
+        VerticalLayout {
+            alignment: center;
+            if root.busy: Btn { text: "Cancel"; clicked => { Api.cancel-transfer(t.id); } }
+            if t.state == "done" && !t.outgoing: Btn { text: "Open"; clicked => { Api.open-transfer(t.id); } }
+        }
+    }
+}
+
+component NowPage inherits Rectangle {
+    VerticalLayout {
+        spacing: 22px;
+        // The seam between the slabs is the subject of the page.
+        Rectangle {
+            vertical-stretch: 3;
+            min-height: 330px;
+                Slab {
+                    x: 0;
+                    width: (parent.width - 6px) / 2;
+                    height: parent.height;
+                    device: Api.name;
+                    playing-something: Api.has-here;
+                    media: Api.here;
+                    empty-title: "Nothing playing here";
+                    empty-hint: "Start a video or a song and it can move to " + (Api.has-device ? Api.device.name : "your phone") + ".";
+                    move-label: "Continue on " + Api.device.name;
+                    can-move: Api.device.online;
+                    move => { Api.continue-there(); }
+                }
+                Slab {
+                    remote: true;
+                    x: (parent.width + 6px) / 2;
+                    width: (parent.width - 6px) / 2;
+                    height: parent.height;
+                    device: Api.device.name;
+                    status: !Api.device.online ? "Out of reach" : Api.device.battery < 0 ? "" : Api.device.battery + "%" + (Api.device.charging ? " charging" : "");
+                    playing-something: Api.has-there;
+                    media: Api.there;
+                    empty-title: Api.device.online ? "Drop files here" : "Waiting for " + Api.device.name;
+                    empty-hint: Api.device.online ? "They land on " + Api.device.name + " straight away." : "It connects by itself when both devices are on the same network.";
+                    move-label: "Continue here";
+                    can-move: Api.device.online;
+                    drop-target: true;
+                    move => { Api.continue-here(); }
+                }
+        }
+        for t[i] in Api.transfers: Rectangle {
+            property <bool> shown: i < 2 && (t.state == "active" || t.state == "paused" || t.state == "waiting");
+            visible: shown;
+            height: shown ? 68px : 0px;
+            if shown: TransferItem { width: 100%; t: t; }
+        }
+        VerticalLayout {
+            vertical-stretch: 2;
+            min-height: 120px;
+            Txt { text: Api.alerts.length == 0 ? "No notifications on " + Api.device.name : "On " + Api.device.name; font-size: Theme.title; font-weight: 700; vertical-stretch: 0; }
+            ListView { for a in Api.alerts: AlertItem { width: parent.visible-width; a: a; } }
+        }
+    }
+}
+
+component Bubble inherits Rectangle {
+    in property <Line> line;
+    height: box.height + 8px;
+    box := Rectangle {
+        x: line.mine ? parent.width - self.width : 0;
+        width: min(root.width * 0.74, max(body.preferred-width, meta.preferred-width) + 30px);
+        height: layout.preferred-height;
+        border-radius: 16px;
+        background: line.mine ? Theme.here : Theme.raised;
+        layout := VerticalLayout {
+            padding: 10px;
+            padding-left: 14px;
+            padding-right: 14px;
+            spacing: 2px;
+            body := Txt { text: line.text; color: line.mine ? Theme.on-here : Theme.ink; wrap: word-wrap; overflow: clip; }
+            meta := Txt { text: line.mine || line.sender == "" ? line.time : line.sender + "  " + line.time; font-size: Theme.small; color: line.mine ? Theme.on-here : Theme.muted; opacity: line.mine ? 0.85 : 1; }
+        }
+    }
+}
+
+component Empty inherits Rectangle {
+    in property <string> title;
+    in property <string> hint;
+    VerticalLayout {
+        alignment: center;
+        spacing: 6px;
+        padding-left: 40px; padding-right: 40px;
+        Txt { text: root.title; font-size: Theme.title; font-weight: 700; horizontal-alignment: center; }
+        Txt { text: root.hint; color: Theme.muted; horizontal-alignment: center; wrap: word-wrap; overflow: clip; }
+    }
+}
+
+component MessagesPage inherits Rectangle {
+    if Api.chats.length == 0: Empty {
+        title: "No conversations yet";
+        hint: "Messages from any app on your phone show up here as they arrive, and you can answer them from this keyboard.";
+    }
+    if Api.chats.length > 0: HorizontalLayout {
+        spacing: 18px;
+        ListView {
+            width: 270px;
+            for c in Api.chats: Rectangle {
+                height: 66px;
+                border-radius: 14px;
+                background: c.id == Api.open-chat ? Theme.surface : row.has-hover ? Theme.surface.with-alpha(0.5) : transparent;
+                HorizontalLayout {
+                    padding: 12px;
+                    spacing: 12px;
+                    Avatar { has-icon: c.has-icon; icon: c.icon; letter: c.title; }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Txt { text: c.title; font-weight: c.unread ? 700 : 500; horizontal-stretch: 1; }
+                            Txt { text: c.time; font-size: Theme.small; color: Theme.muted; horizontal-stretch: 0; }
+                        }
+                        Txt { text: c.preview; font-size: Theme.small; color: c.unread ? Theme.ink : Theme.muted; }
+                    }
+                }
+                row := TouchArea { mouse-cursor: pointer; clicked => { Api.select-chat(c.id); } }
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            border-radius: 24px;
+            background: Theme.surface;
+            if !Api.chat-open: Empty { title: "Choose a conversation"; hint: ""; }
+            if Api.chat-open: VerticalLayout {
+                padding: 20px;
+                spacing: 14px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    Txt { text: Api.chat.title; font-size: Theme.title; font-weight: 700; horizontal-stretch: 1; }
+                    Txt { text: Api.chat.app; color: Theme.muted; horizontal-stretch: 0; }
+                    if Api.chat.on-web: VerticalLayout { alignment: center; horizontal-stretch: 0; Btn { text: "Open " + Api.chat.app + " Web"; clicked => { Api.open-chat-on-web(Api.chat.id); } } }
+                }
+                scroll := ScrollView {
+                    vertical-stretch: 1;
+                    // Follow the conversation as it grows.
+                    property <length> total: col.preferred-height;
+                    changed total => { self.content-y = min(0px, self.visible-height - total); }
+                    init => { self.content-y = min(0px, self.visible-height - total); }
+                    content-width: self.visible-width;
+                    content-height: max(self.visible-height, total);
+                    col := VerticalLayout {
+                        width: scroll.visible-width;
+                        alignment: end;
+                        for l in Api.lines: Bubble { width: scroll.visible-width - 12px; line: l; }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    field := Field {
+                        placeholder: Api.chat.can-reply ? "Reply to " + Api.chat.title : Api.chat.app + " does not allow replies from here";
+                        accepted(t) => { if (t != "") { Api.reply(Api.chat.id, t); self.clear(); } }
+                    }
+                    VerticalLayout { alignment: center; Btn { icon: @image-url("icons/send.svg"); fill: Theme.here; ink: Theme.on-here; enabled: Api.chat.can-reply && field.text != ""; clicked => { Api.reply(Api.chat.id, field.text); field.clear(); } } }
+                }
+            }
+        }
+    }
+}
+
+component CallsPage inherits Rectangle {
+    property <string> texting;
+    property <string> texting-name;
+    VerticalLayout {
+        spacing: 18px;
+        HorizontalLayout {
+            spacing: 10px;
+            query := Field {
+                placeholder: "Name or phone number";
+                edited(t) => { Api.find-contacts(t); }
+                accepted(t) => { Api.find-contacts(t); }
+            }
+            VerticalLayout { alignment: center; Btn { height: 44px; text: "Call"; fill: Theme.there; ink: Theme.on-there; enabled: query.text != "" && Api.device.online; clicked => { Api.dial(query.text); } } }
+        }
+        if root.texting != "": Rectangle {
+            border-radius: 20px;
+            background: Theme.surface;
+            VerticalLayout {
+                padding: 18px;
+                spacing: 12px;
+                Txt { text: "Text " + root.texting-name; font-weight: 700; }
+                HorizontalLayout {
+                    spacing: 10px;
+                    body := Field { placeholder: "Message"; accepted(t) => { if (t != "") { Api.sms(root.texting, t); root.texting = ""; } } }
+                    VerticalLayout { alignment: center; Btn { height: 44px; text: "Send"; fill: Theme.here; ink: Theme.on-here; enabled: body.text != ""; clicked => { Api.sms(root.texting, body.text); root.texting = ""; } } }
+                    VerticalLayout { alignment: center; Btn { height: 44px; text: "Cancel"; clicked => { root.texting = ""; } } }
+                }
+            }
+        }
+        if Api.contacts.length > 0: ListView {
+            vertical-stretch: 1;
+            for c in Api.contacts: Rectangle {
+                height: 60px;
+                HorizontalLayout {
+                    spacing: 14px;
+                    VerticalLayout { alignment: center; Avatar { letter: c.name; } }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Txt { text: c.name; font-weight: 600; }
+                        Txt { text: c.label == "" ? c.number : c.number + "  " + c.label; font-size: Theme.small; color: Theme.muted; }
+                    }
+                    VerticalLayout { alignment: center; Btn { text: "Text"; clicked => { root.texting = c.number; root.texting-name = c.name; } } }
+                    VerticalLayout { alignment: center; Btn { text: "Call"; icon: @image-url("icons/call.svg"); clicked => { Api.dial(c.number); } } }
+                }
+            }
+        }
+        if Api.contacts.length == 0: Empty {
+            vertical-stretch: 1;
+            title: query.text == "" ? "Call someone through " + Api.device.name : "No contact matches";
+            hint: query.text == "" ? "Search the contacts on your phone, or type a number. The call rings on the phone; answer and hang up from either." : "You can still call the number you typed.";
+        }
+    }
+}
+
+component FilesPage inherits Rectangle {
+    VerticalLayout {
+        spacing: 18px;
+        Rectangle {
+            height: 170px;
+            border-radius: 28px;
+            background: Theme.there;
+            border-width: Api.dragging ? 4px : 0px;
+            border-color: Theme.on-there;
+            HorizontalLayout {
+                padding: 28px;
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    spacing: 6px;
+                    Txt { text: Api.dragging ? "Drop to send" : "Drop files or folders here"; color: Theme.on-there; font-size: 22px; font-weight: 700; }
+                    Txt { text: Api.device.online ? "They go straight to " + Api.device.name + "." : "They wait until " + Api.device.name + " is back."; color: Theme.on-there; }
+                }
+                VerticalLayout { alignment: center; Btn { height: 48px; border-radius: 24px; text: "Choose files"; fill: Theme.on-there; ink: Theme.there; clicked => { Api.pick-files(); } } }
+                VerticalLayout { alignment: center; Btn { height: 48px; border-radius: 24px; text: "Choose folder"; fill: Theme.on-there.with-alpha(0.12); ink: Theme.on-there; clicked => { Api.pick-folder(); } } }
+            }
+        }
+        if Api.transfers.length > 0: HorizontalLayout {
+            Txt { text: "Transfers"; font-size: Theme.title; font-weight: 700; horizontal-stretch: 1; }
+            Btn { text: "Clear finished"; clicked => { Api.clear-transfers(); } }
+        }
+        if Api.transfers.length > 0: ListView {
+            vertical-stretch: 1;
+            for t in Api.transfers: TransferItem { width: parent.visible-width; t: t; }
+        }
+        if Api.transfers.length == 0: Empty { vertical-stretch: 1; title: "Nothing sent yet"; hint: "Received files are saved in " + Api.download-dir; }
+    }
+}
+
+component PairPanel inherits Rectangle {
+    border-radius: 28px;
+    background: Theme.surface;
+    if Api.code != "": VerticalLayout {
+        padding: 36px;
+        spacing: 14px;
+        alignment: center;
+        Txt { text: "Does " + Api.code-name + " show the same number?"; font-size: 22px; font-weight: 700; horizontal-alignment: center; wrap: word-wrap; overflow: clip; }
+        HorizontalLayout {
+            alignment: center;
+            padding-top: 10px;
+            padding-bottom: 10px;
+            Txt { text: Api.code; font-size: 72px; font-weight: 700; letter-spacing: 8px; }
+        }
+        if Api.code-waiting: Txt { text: "Now confirm on " + Api.code-name + "."; color: Theme.muted; horizontal-alignment: center; }
+        if !Api.code-waiting: HorizontalLayout {
+            alignment: center;
+            spacing: 10px;
+            Btn { height: 48px; border-radius: 24px; text: "They match"; fill: Theme.here; ink: Theme.on-here; clicked => { Api.confirm-code(true); } }
+            Btn { height: 48px; border-radius: 24px; text: "They don't"; clicked => { Api.confirm-code(false); } }
+        }
+    }
+    if Api.code == "": HorizontalLayout {
+        padding: 32px;
+        spacing: 32px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 264px; height: 264px;
+                border-radius: 20px;
+                background: #ffffff;
+                border-width: 1px;
+                border-color: Theme.line;
+                Image { width: 232px; height: 232px; source: Api.qr; image-rendering: pixelated; }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 12px;
+            Txt { text: "Scan with your phone"; font-size: 26px; font-weight: 700; wrap: word-wrap; overflow: clip; }
+            Txt { text: "Open Twin on the phone and point it at this code. That is all."; color: Theme.muted; wrap: word-wrap; overflow: clip; }
+            if Api.nearby.length > 0: Txt { text: "On this network"; font-weight: 700; }
+            for d in Api.nearby: HorizontalLayout {
+                spacing: 10px;
+                Txt { text: d.name; horizontal-stretch: 1; }
+                Btn { text: "Pair"; clicked => { Api.pair-nearby(d.id); } }
+            }
+            Txt { text: "Pairing with another computer? Enter its address or paste its link."; color: Theme.muted; wrap: word-wrap; overflow: clip; }
+            HorizontalLayout {
+                spacing: 8px;
+                target := Field { placeholder: "192.168.1.20 or twin://…"; accepted(t) => { Api.pair-text(t); } }
+                VerticalLayout { alignment: center; Btn { height: 44px; text: "Connect"; enabled: target.text != ""; clicked => { Api.pair-text(target.text); } } }
+            }
+            HorizontalLayout { alignment: start; Btn { text: "Copy this computer's link"; clicked => { Api.copy-link(); } } }
+            if Api.pair-error != "": Txt { text: Api.pair-error; color: Theme.danger; wrap: word-wrap; overflow: clip; }
+        }
+    }
+}
+
+component DevicesPage inherits Rectangle {
+    if Api.pairing || Api.code != "": VerticalLayout {
+        spacing: 14px;
+        PairPanel { vertical-stretch: 1; }
+        HorizontalLayout { alignment: end; Btn { text: "Cancel"; clicked => { Api.stop-pairing(); } } }
+    }
+    if !Api.pairing && Api.code == "": VerticalLayout {
+        spacing: 10px;
+        for d in Api.devices: Rectangle {
+            height: 84px;
+            border-radius: 20px;
+            background: Theme.surface;
+            HorizontalLayout {
+                padding: 20px;
+                spacing: 12px;
+                VerticalLayout { alignment: center; Rectangle { width: 12px; height: 34px; border-radius: 6px; background: d.online ? Theme.there : Theme.line; } }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Txt { text: d.name; font-weight: 700; font-size: 17px; }
+                    Txt { text: !d.online ? "Out of reach" : d.battery < 0 ? "Connected" : "Connected, battery at " + d.battery + "%"; color: Theme.muted; }
+                }
+                VerticalLayout { alignment: center; Btn { text: "Ring"; icon: @image-url("icons/bell.svg"); enabled: d.online; clicked => { Api.ring(d.id); } } }
+                if Api.devices.length > 1 && d.id != Api.device.id: VerticalLayout { alignment: center; Btn { text: "Use this one"; clicked => { Api.select-device(d.id); } } }
+                VerticalLayout {
+                    property <bool> sure;
+                    alignment: center;
+                    Btn { text: sure ? "Really forget?" : "Forget"; ink: Theme.danger; clicked => { if (sure) { Api.unpair(d.id); } else { sure = true; } } }
+                }
+            }
+        }
+        HorizontalLayout { alignment: start; Btn { height: 48px; border-radius: 24px; text: "Pair another device"; fill: Theme.here; ink: Theme.on-here; clicked => { Api.start-pairing(); } } }
+        Rectangle { vertical-stretch: 1; }
+    }
+}
+
+component SettingsPage inherits Rectangle {
+    ScrollView {
+        VerticalLayout {
+            x: 0;
+            width: min(root.width, 640px);
+            alignment: start;
+            spacing: 6px;
+            Txt { text: "Name shown on your other devices"; font-weight: 600; }
+            HorizontalLayout {
+                spacing: 8px;
+                name := Field { text: Api.name; accepted(t) => { Api.set-name(t); } }
+                VerticalLayout { alignment: center; Btn { height: 44px; text: "Save"; enabled: name.text != Api.name && name.text != ""; clicked => { Api.set-name(name.text); } } }
+            }
+            Rectangle { height: 14px; }
+            Txt { text: "Received files"; font-weight: 600; }
+            HorizontalLayout {
+                spacing: 8px;
+                Txt { text: Api.download-dir; color: Theme.muted; horizontal-stretch: 1; }
+                Btn { text: "Change"; clicked => { Api.pick-download-dir(); } }
+            }
+            Rectangle { height: 14px; }
+            Toggle { label: "Share the clipboard"; hint: "Copy on one device, paste on the other. Passwords from password managers are never sent."; on: Api.sync-clipboard; toggled => { Api.toggle-clipboard(); } }
+            Toggle { label: "Show phone notifications"; hint: "Pop up on this computer as they arrive."; on: Api.show-notifications; toggled => { Api.toggle-notifications(); } }
+            Toggle { label: "Pause media during calls"; hint: "Playback here stops when the phone rings and picks up afterwards."; on: Api.pause-on-call; toggled => { Api.toggle-pause-on-call(); } }
+            Rectangle { height: 14px; }
+            Txt { text: "Browser extension"; font-weight: 600; }
+            Txt { text: Api.browser-connected ? "Connected. Videos continue at the exact second." : "Not connected. Add it so videos on any site continue at the exact second."; color: Theme.muted; wrap: word-wrap; overflow: clip; }
+        }
+    }
+}
+
+component CallBanner inherits Rectangle {
+    height: 76px;
+    border-radius: 24px;
+    background: Theme.there;
+    HorizontalLayout {
+        padding: 14px;
+        padding-left: 24px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Txt { text: Api.caller; color: Theme.on-there; font-size: Theme.title; font-weight: 700; }
+            Txt { text: Api.ringing ? "Calling " + Api.device.name : "On a call on " + Api.device.name; color: Theme.on-there; }
+        }
+        if Api.ringing: Btn { height: 48px; border-radius: 24px; text: "Silence"; fill: Theme.on-there.with-alpha(0.12); ink: Theme.on-there; clicked => { Api.silence(); } }
+        if Api.ringing: Btn { height: 48px; border-radius: 24px; text: "Answer"; icon: @image-url("icons/call.svg"); fill: #0b6b3f; ink: #ffffff; clicked => { Api.answer(); } }
+        Btn { height: 48px; border-radius: 24px; text: Api.ringing ? "Decline" : "Hang up"; icon: @image-url("icons/hangup.svg"); fill: #a11d36; ink: #ffffff; clicked => { Api.hangup(); } }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "Twin";
+    icon: @image-url("../../../assets/twin.svg");
+    preferred-width: 1080px;
+    preferred-height: 740px;
+    min-width: 860px;
+    min-height: 600px;
+    background: Theme.ground;
+    default-font-family: Theme.font;
+    changed height => { Api.art-size = max(96px, min(176px, self.height * 0.2)); }
+
+    HorizontalLayout {
+        padding: 20px;
+        spacing: 22px;
+        VerticalLayout {
+            width: 190px;
+            spacing: 4px;
+            NavItem { icon: @image-url("icons/now.svg"); text: "Now"; page: Page.now; }
+            NavItem { icon: @image-url("icons/message.svg"); text: "Messages"; page: Page.messages; badge: Api.unread; }
+            NavItem { icon: @image-url("icons/call.svg"); text: "Calls"; page: Page.calls; }
+            NavItem { icon: @image-url("icons/files.svg"); text: "Files"; page: Page.files; badge: Api.active-transfers; }
+            Rectangle { vertical-stretch: 1; }
+            NavItem { icon: @image-url("icons/devices.svg"); text: "Devices"; page: Page.devices; }
+            NavItem { icon: @image-url("icons/settings.svg"); text: "Settings"; page: Page.settings; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 18px;
+            if Api.in-call: CallBanner { }
+            if Api.has-device && Api.page == Page.now: NowPage { vertical-stretch: 1; }
+            if Api.has-device && Api.page == Page.messages: MessagesPage { vertical-stretch: 1; }
+            if Api.has-device && Api.page == Page.calls: CallsPage { vertical-stretch: 1; }
+            if Api.has-device && Api.page == Page.files: FilesPage { vertical-stretch: 1; }
+            if Api.has-device && Api.page == Page.devices: DevicesPage { vertical-stretch: 1; }
+            // Until there is a device, every page is the pairing page.
+            if !Api.has-device && Api.page != Page.settings: PairPanel { vertical-stretch: 1; }
+            if Api.page == Page.settings: SettingsPage { vertical-stretch: 1; }
+        }
+    }
+
+    if Api.toast != "": Rectangle {
+        y: root.height - self.height - 24px;
+        width: min(root.width - 80px, t.preferred-width + 48px);
+        height: 48px;
+        border-radius: 24px;
+        background: Theme.ink;
+        accessible-role: text;
+        accessible-label: Api.toast;
+        t := Txt { width: parent.width - 48px; text: Api.toast; color: Theme.ground; font-weight: 500; horizontal-alignment: center; }
+        TouchArea { clicked => { Api.dismiss-toast(); } }
+    }
+}

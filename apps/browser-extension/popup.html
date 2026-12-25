@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: "Familjen Grotesk"; src: url(font.ttf); font-weight: 600; }
+  :root { color-scheme: light dark; --ink: #171b33; --muted: #565c7b; --bg: #e8ebf4; --here: #2b47d9; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #edeffa; --muted: #a3aacc; --bg: #12152a; --here: #4a64f0; } }
+  body { margin: 0; width: 320px; background: var(--bg); color: var(--ink); font: 15px/1.4 "Familjen Grotesk", system-ui, sans-serif; }
+  .here { background: var(--here); color: #fff; margin: 12px 12px 4px; border-radius: 20px; padding: 18px; }
+  .title { font-size: 17px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .sub { opacity: .85; }
+  .there { background: #ffb524; color: #2a1c00; margin: 0 12px 12px; border-radius: 20px; padding: 14px; display: grid; gap: 8px; }
+  button { font: inherit; border: 0; border-radius: 999px; padding: 11px 16px; cursor: pointer; background: #2a1c00; color: #ffb524; }
+  button.quiet { background: rgb(42 28 0 / .12); color: inherit; }
+  button:focus-visible { outline: 2px solid #2a1c00; outline-offset: 2px; }
+  button:disabled { opacity: .45; cursor: default; }
+  p { margin: 18px; }
+</style>
+<main id="app"></main>
+<script src="popup.js"></script>

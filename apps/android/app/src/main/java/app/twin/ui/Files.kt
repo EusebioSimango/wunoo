@@ -1,0 +1,130 @@
+package app.twin.ui
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import android.text.format.Formatter
+import app.twin.Files
+import app.twin.R
+import app.twin.Twin
+import app.twin.TwinState
+import app.twin.finished
+import app.twin.outgoing
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import uniffi.twin.TransferState
+import uniffi.twin.TransferUpdate
+
+@Composable
+fun FilesScreen(s: TwinState, modifier: Modifier = Modifier) {
+    val p = palette
+    val context = LocalContext.current
+    val send = { uris: List<Uri> ->
+        if (uris.isNotEmpty()) Twin.scope.launch(Dispatchers.IO) {
+            Twin.sendFiles(uris.mapNotNull { Files.open(context, it) })
+        }
+        Unit
+    }
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(), send)
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), send)
+    val name = s.peer?.name ?: return
+
+    LazyColumn(modifier.fillMaxSize().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        item {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(p.there).padding(20.dp)) {
+                Txt("Send to $name", style = Type.title, color = p.onThere)
+                Txt(
+                    if (s.online) "Or use Share, then Twin, in any app." else "It waits until $name is back.",
+                    color = p.onThere,
+                )
+                Spacer(Modifier.height(18.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("Photos", Modifier.weight(1f), p.onThere, p.there) {
+                        photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                    }
+                    Pill("Files", Modifier.weight(1f), p.onThere.copy(alpha = .12f), p.onThere) { files.launch(arrayOf("*/*")) }
+                }
+            }
+        }
+        if (s.transfers.isEmpty()) {
+            item { Txt("Files you receive are saved in Downloads, in the Twin folder.", Modifier.padding(20.dp), color = p.muted) }
+        } else {
+            item {
+                Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Txt("Transfers", Modifier.weight(1f), Type.title)
+                    if (s.transfers.any { it.finished }) Pill("Clear finished") { Twin.clearTransfers() }
+                }
+            }
+            items(s.transfers, key = { it.id }) { Transfer(it) }
+        }
+    }
+}
+
+@Composable
+private fun Transfer(t: TransferUpdate) {
+    val p = palette
+    val context = LocalContext.current
+    fun size(b: ULong) = Formatter.formatShortFileSize(context, b.toLong())
+    Row(
+        Modifier.fillMaxWidth().padding(8.dp),
+        Arrangement.spacedBy(14.dp),
+        Alignment.CenterVertically,
+    ) {
+        // The colour of the device it is going to.
+        val fill = if (t.outgoing) p.there else p.here
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(fill), Alignment.Center) {
+            Icon(
+                painterResource(if (t.outgoing) R.drawable.ic_up else R.drawable.ic_down), null,
+                Modifier.size(20.dp), if (t.outgoing) p.onThere else p.onHere,
+            )
+        }
+        Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+            Txt(t.title, style = Type.strong, lines = 1)
+            if (!t.finished) {
+                Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(p.line)) {
+                    val f = if (t.totalBytes == 0uL) 0f else t.doneBytes.toFloat() / t.totalBytes.toFloat()
+                    Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(fill))
+                }
+            }
+            Txt(
+                when (t.state) {
+                    TransferState.WAITING -> "Waiting for the computer"
+                    TransferState.PAUSED -> "Paused, resumes by itself"
+                    TransferState.ACTIVE -> "${size(t.doneBytes)} of ${size(t.totalBytes)}, ${size(t.bytesPerSecond)}/s"
+                    TransferState.DONE -> "${size(t.totalBytes)}, ${if (t.outgoing) "sent" else "saved in Downloads"}"
+                    TransferState.FAILED -> t.error ?: "It did not work"
+                    TransferState.CANCELLED -> "Cancelled"
+                },
+                style = Type.small,
+                color = if (t.state == TransferState.FAILED) p.danger else p.muted,
+                lines = 2,
+            )
+        }
+        if (!t.finished) Round(R.drawable.ic_close, "Cancel", p.muted) { Twin.cancelTransfer(t.id) }
+    }
+}

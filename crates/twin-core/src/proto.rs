@@ -1,0 +1,461 @@
+//! Wire format.
+//!
+//! Messages are MessagePack maps with named fields, each prefixed by a
+//! little-endian `u32` length. Compatibility rules, which every platform relies on:
+//!
+//! * fields may be added if they have a default; unknown fields are ignored;
+//! * message types may be added; unknown ones decode to [`Msg::Unknown`];
+//! * fields are never repurposed and types never renamed.
+
+use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+
+/// TLS ALPN. Bump only for changes that the rules above cannot absorb.
+pub const ALPN: &[u8] = b"twin/1";
+pub const PROTOCOL_VERSION: u32 = 1;
+
+/// Largest control message. Artwork is the only sizeable payload.
+pub const MAX_FRAME: usize = 2 * 1024 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceKind {
+    Phone,
+    Tablet,
+    Laptop,
+    #[default]
+    #[serde(other)]
+    Desktop,
+}
+
+/// Something that can be carried to another device: a video at a position, a
+/// song, a page.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+#[serde(default)]
+pub struct Handoff {
+    pub id: String,
+    /// Canonical https URL. Receivers prefer the native app that claims it.
+    pub url: String,
+    pub title: String,
+    /// Channel, artist or site.
+    pub subtitle: String,
+    /// Where to resume. `None` for things without a timeline.
+    pub position_ms: Option<u64>,
+    pub duration_ms: Option<u64>,
+    /// It was playing when it left, so it should be playing when it arrives.
+    pub playing: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+#[serde(default)]
+pub struct Player {
+    /// Stable for the lifetime of the player on its device.
+    pub id: String,
+    /// Human-readable app name: "YouTube", "Spotify".
+    pub app: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub playing: bool,
+    /// Position when the message was sent; receivers extrapolate while playing.
+    pub position_ms: Option<u64>,
+    pub duration_ms: Option<u64>,
+    pub can_seek: bool,
+    pub can_next: bool,
+    pub can_previous: bool,
+    /// Known address of the content. Absent means it is looked up on handoff.
+    pub url: Option<String>,
+    /// JPEG or PNG, at most a few hundred pixels wide.
+    #[serde(with = "serde_bytes")]
+    pub art: Option<Vec<u8>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
+#[serde(rename_all = "snake_case")]
+pub enum MediaAction {
+    PlayPause,
+    Play,
+    Pause,
+    Next,
+    Previous,
+    Seek { position_ms: u64 },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+#[serde(default)]
+pub struct NotificationAction {
+    pub id: String,
+    pub title: String,
+    /// The action takes text, i.e. it is an inline reply.
+    pub reply: bool,
+}
+
+/// One line of a conversation, when the app exposes it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+#[serde(default)]
+pub struct ChatLine {
+    /// `None` when sent by the owner of the device.
+    pub sender: Option<String>,
+    pub text: String,
+    pub time_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+#[serde(default)]
+pub struct Notification {
+    pub key: String,
+    /// Package or bundle id.
+    pub app_id: String,
+    pub app: String,
+    /// Stays the same for one conversation while titles change. Empty if unknown.
+    pub chat_id: String,
+    pub title: String,
+    pub text: String,
+    pub time_ms: u64,
+    /// Already on screen before we connected, so do not alert again.
+    pub silent: bool,
+    pub is_call: bool,
+    pub actions: Vec<NotificationAction>,
+    pub conversation: Vec<ChatLine>,
+    #[serde(with = "serde_bytes")]
+    pub icon: Option<Vec<u8>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
+#[serde(rename_all = "snake_case")]
+pub enum CallPhase {
+    Ringing,
+    Active,
+    #[default]
+    #[serde(other)]
+    Idle,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+#[serde(default)]
+pub struct Contact {
+    pub name: String,
+    pub number: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
+#[serde(rename_all = "snake_case")]
+pub enum MouseButton {
+    Left,
+    Middle,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
+#[serde(rename_all = "snake_case")]
+pub enum SpecialKey {
+    Backspace,
+    Enter,
+    Escape,
+    Tab,
+    Left,
+    Right,
+    Up,
+    Down,
+    VolumeUp,
+    VolumeDown,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+#[serde(default)]
+pub struct FileMeta {
+    /// Relative, `/`-separated. Receivers sanitise it.
+    pub name: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+#[serde(default)]
+pub struct FileProgress {
+    pub offset: u64,
+    pub done: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
+#[serde(tag = "t", rename_all = "snake_case")]
+pub enum Msg {
+    // Session
+    Hello {
+        name: String,
+        #[serde(default)]
+        kind: DeviceKind,
+        #[serde(default)]
+        os: String,
+        version: u32,
+        /// The sender has the receiver in its list of paired devices.
+        trusts_you: bool,
+        /// Port the sender accepts connections on, so it can be called back.
+        #[serde(default)]
+        port: u16,
+    },
+    Unpair,
+
+    // Pairing, see `pairing.rs`
+    PairStart {
+        #[serde(with = "serde_bytes")]
+        commit: Vec<u8>,
+    },
+    PairNonce {
+        #[serde(with = "serde_bytes")]
+        nonce: Vec<u8>,
+    },
+    PairReveal {
+        #[serde(with = "serde_bytes")]
+        nonce: Vec<u8>,
+    },
+    PairSecret {
+        secret: String,
+    },
+    PairConfirm {
+        ok: bool,
+    },
+
+    // State that is mirrored
+    Battery {
+        percent: u8,
+        charging: bool,
+    },
+    Clipboard {
+        text: String,
+    },
+    Media {
+        players: Vec<Player>,
+    },
+
+    // Handoff
+    MediaCommand {
+        player: String,
+        action: MediaAction,
+    },
+    /// "Take this." Answered with `HandoffResult`.
+    Handoff {
+        item: Handoff,
+    },
+    /// "Give me what you have." `None` asks for whatever is in front of the user.
+    HandoffRequest {
+        player: Option<String>,
+    },
+    HandoffResult {
+        id: String,
+        ok: bool,
+        #[serde(default)]
+        detail: String,
+    },
+
+    // Notifications and messages
+    NotificationPosted {
+        n: Notification,
+    },
+    NotificationRemoved {
+        key: String,
+    },
+    NotificationDismiss {
+        key: String,
+    },
+    NotificationAct {
+        key: String,
+        action: String,
+        #[serde(default)]
+        text: Option<String>,
+    },
+    SendSms {
+        number: String,
+        text: String,
+    },
+
+    // Calls
+    Call {
+        phase: CallPhase,
+        #[serde(default)]
+        number: String,
+        #[serde(default)]
+        name: String,
+    },
+    CallAnswer,
+    CallEnd,
+    CallSilence,
+    CallDial {
+        number: String,
+    },
+    ContactsQuery {
+        id: u32,
+        query: String,
+    },
+    ContactsResult {
+        id: u32,
+        contacts: Vec<Contact>,
+    },
+
+    // Find my device
+    Ring {
+        on: bool,
+    },
+
+    // Something the user asked for did not work, in words they can act on.
+    Problem {
+        text: String,
+    },
+
+    // Remote input
+    PointerMove {
+        dx: f32,
+        dy: f32,
+    },
+    PointerButton {
+        button: MouseButton,
+        down: bool,
+    },
+    Scroll {
+        dx: f32,
+        dy: f32,
+    },
+    TypeText {
+        text: String,
+    },
+    KeyPress {
+        key: SpecialKey,
+    },
+
+    // Transfers, see `transfer.rs`
+    TransferOffer {
+        id: String,
+        files: Vec<FileMeta>,
+    },
+    TransferAccept {
+        id: String,
+        files: Vec<FileProgress>,
+    },
+    TransferCancel {
+        id: String,
+        #[serde(default)]
+        reason: String,
+    },
+    TransferDone {
+        id: String,
+    },
+
+    /// A message from a newer version. Never sent.
+    #[serde(other)]
+    Unknown,
+}
+
+impl Msg {
+    /// Losing one of these is invisible, and a late one is worse than none.
+    pub fn is_ephemeral(&self) -> bool {
+        matches!(self, Msg::PointerMove { .. } | Msg::Scroll { .. })
+    }
+
+    /// Allowed before the devices are paired.
+    pub fn is_pairing(&self) -> bool {
+        matches!(
+            self,
+            Msg::PairStart { .. }
+                | Msg::PairNonce { .. }
+                | Msg::PairReveal { .. }
+                | Msg::PairSecret { .. }
+                | Msg::PairConfirm { .. }
+        )
+    }
+}
+
+pub fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>> {
+    rmp_serde::to_vec_named(value).context("encode")
+}
+
+pub fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
+    rmp_serde::from_slice(bytes).context("decode")
+}
+
+pub async fn write_frame<T: Serialize>(s: &mut quinn::SendStream, value: &T) -> Result<()> {
+    let body = encode(value)?;
+    if body.len() > MAX_FRAME {
+        bail!("message of {} bytes is over the limit", body.len());
+    }
+    let mut frame = Vec::with_capacity(4 + body.len());
+    frame.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    frame.extend_from_slice(&body);
+    s.write_all(&frame).await?;
+    Ok(())
+}
+
+/// Reads one frame without decoding it, so that a message we cannot parse does
+/// not desynchronise the stream.
+pub async fn read_raw_frame(r: &mut quinn::RecvStream) -> Result<Vec<u8>> {
+    let mut len = [0u8; 4];
+    r.read_exact(&mut len).await?;
+    let len = u32::from_le_bytes(len) as usize;
+    if len > MAX_FRAME {
+        bail!("peer announced a {len} byte message");
+    }
+    let mut body = vec![0u8; len];
+    r.read_exact(&mut body).await?;
+    Ok(body)
+}
+
+pub async fn read_frame<T: DeserializeOwned>(r: &mut quinn::RecvStream) -> Result<T> {
+    decode(&read_raw_frame(r).await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trips_binary_and_nested_enums() {
+        let m = Msg::Media {
+            players: vec![Player {
+                id: "a".into(),
+                art: Some(vec![0, 159, 255]),
+                position_ms: Some(5),
+                ..Default::default()
+            }],
+        };
+        assert_eq!(decode::<Msg>(&encode(&m).unwrap()).unwrap(), m);
+
+        let m = Msg::MediaCommand {
+            player: "x".into(),
+            action: MediaAction::Seek { position_ms: 9 },
+        };
+        assert_eq!(decode::<Msg>(&encode(&m).unwrap()).unwrap(), m);
+    }
+
+    #[test]
+    fn tolerates_messages_from_the_future() {
+        #[derive(Serialize)]
+        struct Future {
+            t: &'static str,
+            field: u32,
+        }
+        let b = encode(&Future { t: "teleport", field: 1 }).unwrap();
+        assert_eq!(decode::<Msg>(&b).unwrap(), Msg::Unknown);
+
+        #[derive(Serialize)]
+        struct Extended {
+            t: &'static str,
+            text: &'static str,
+            html: &'static str,
+        }
+        let b = encode(&Extended { t: "clipboard", text: "hi", html: "<b>" }).unwrap();
+        assert_eq!(decode::<Msg>(&b).unwrap(), Msg::Clipboard { text: "hi".into() });
+    }
+}
