@@ -185,6 +185,7 @@ impl Grain {
     }
 
     /// The same for all there is to see, on average.
+    #[cfg(test)]
     pub fn mean(&self) -> i32 {
         let all: f64 = self.detail.iter().map(|d| f64::from(*d)).sum();
         let sum: f64 = self.there.iter().zip(&self.detail).map(|(t, d)| f64::from(*t) * f64::from(*d)).sum();

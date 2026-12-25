@@ -26,6 +26,9 @@ use sys::*;
 const MIDDLE_QP: i32 = 26;
 /// For what shows pictures without knowing better: colours as on every screen.
 const BT709: u32 = 1;
+/// How light they are is meant for a screen. Phones believe what is said here, and would show
+/// everything too pale if it was called television.
+const SRGB: u32 = 13;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -788,7 +791,7 @@ impl Maker {
         seq.ue(b.depth.0).ue(b.depth.1).u(1, 0).flag(b.amp).flag(b.sao).u(1, 0);
         seq.ue(0).u(1, 0).flag(b.follow).flag(b.smooth).u(1, 1);
         // Neither shape nor edges of the pixels; the colours; nothing of fields, windows and time.
-        seq.u(2, 0).u(1, 1).u(3, 5).u(1, 0).u(1, 1).u(8, BT709).u(8, BT709).u(8, BT709).u(1, 0).u(3, 0).u(1, 0).u(1, 0);
+        seq.u(2, 0).u(1, 1).u(3, 5).u(1, 0).u(1, 1).u(8, BT709).u(8, SRGB).u(8, BT709).u(1, 0).u(3, 0).u(1, 0).u(1, 0);
         // How far things move at most.
         seq.u(1, 1).u(1, 0).u(1, 1).u(1, 1).ue(0).ue(0).ue(0).ue(15).ue(15);
         seq.u(1, 0).align();
@@ -874,7 +877,7 @@ impl Maker {
             if cut != (0, 0) {
                 seq.ue(0).ue(cut.0).ue(0).ue(cut.1);
             }
-            seq.u(1, 1).u(2, 0).u(1, 1).u(3, 5).u(1, 0).u(1, 1).u(8, BT709).u(8, BT709).u(8, BT709).u(1, 0).u(1, 0).u(2, 0).u(1, 0);
+            seq.u(1, 1).u(2, 0).u(1, 1).u(3, 5).u(1, 0).u(1, 1).u(8, BT709).u(8, SRGB).u(8, BT709).u(1, 0).u(1, 0).u(2, 0).u(1, 0);
             // Each picture is shown at once.
             seq.u(1, 1).u(1, 1).ue(0).ue(0).ue(15).ue(15).ue(0).ue(1).align();
             let mut pic = Bits::default();

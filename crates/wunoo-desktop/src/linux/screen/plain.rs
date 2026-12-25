@@ -3,7 +3,7 @@
 use anyhow::{Context, Result, bail};
 use openh264::{
     OpenH264API,
-    encoder::{Complexity, Encoder, EncoderConfig, FrameRate, QpRange, RateControlMode, UsageType, VuiConfig},
+    encoder::{Complexity, Encoder, EncoderConfig, FrameRate, QpRange, RateControlMode, TransferCharacteristics, UsageType, VuiConfig},
     formats::YUVSource,
 };
 use openh264_sys2 as sys;
@@ -61,7 +61,8 @@ impl Plain {
             .scene_change_detect(false)
             .max_frame_rate(FrameRate::from_hz(60.0))
             .num_threads(STRIPS as u16)
-            .vui(VuiConfig::bt709());
+            // Not for television, see `va`.
+            .vui(VuiConfig::bt709().transfer_characteristics(TransferCharacteristics::Srgb));
         let (w, h) = (to.0 as usize, to.1 as usize);
         Ok(Self {
             encoder: Encoder::with_api_config(OpenH264API::from_source(), cfg)?,
