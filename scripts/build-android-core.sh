@@ -14,7 +14,7 @@ ndk=${ANDROID_NDK_HOME:-$(ls -d "$sdk"/ndk/* 2>/dev/null | sort -V | tail -1)}
 host=$(ls "$ndk/toolchains/llvm/prebuilt" | head -1)
 bin="$ndk/toolchains/llvm/prebuilt/$host/bin"
 api=30
-out=apps/android/app/build/generated/twin
+out=apps/android/app/build/generated/wunoo
 dir=$profile; flags=(); [ "$profile" = release ] && flags=(--release)
 
 for abi in "${abis[@]}"; do
@@ -31,13 +31,13 @@ for abi in "${abis[@]}"; do
   export ANDROID_NDK_ROOT="$ndk"
   # Android 15+ devices may use 16 KB pages.
   export "CARGO_TARGET_$(tr a-z A-Z <<<"$env_target")_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384"
-  cargo build -p twin-core --lib --features ffi --target "$target" ${flags[@]+"${flags[@]}"}
+  cargo build -p wunoo-core --lib --features ffi --target "$target" ${flags[@]+"${flags[@]}"}
   mkdir -p "$out/jniLibs/$abi"
-  cp "target/$target/$dir/libtwin_core.so" "$out/jniLibs/$abi/"
+  cp "target/$target/$dir/libwunoo_core.so" "$out/jniLibs/$abi/"
   # Bindings come from the library's metadata, which release builds strip away.
-  lib="target/$target/$dir/libtwin_core.so"
+  lib="target/$target/$dir/libwunoo_core.so"
 done
 
-cargo build -p twin-core --lib --features ffi
-cargo run -q -p twin-core --features bindgen --bin uniffi-bindgen -- \
-  generate --library target/debug/libtwin_core.so --language kotlin --no-format --out-dir "$out/kotlin"
+cargo build -p wunoo-core --lib --features ffi
+cargo run -q -p wunoo-core --features bindgen --bin uniffi-bindgen -- \
+  generate --library target/debug/libwunoo_core.so --language kotlin --no-format --out-dir "$out/kotlin"

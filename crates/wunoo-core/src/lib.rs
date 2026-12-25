@@ -1,0 +1,27 @@
+//! Everything Wunoo devices share, independent of platform and UI.
+//!
+//! Desktop links this crate directly. Android (and iOS, later) call the same
+//! code through generated bindings (feature `ffi`), so there is exactly one
+//! implementation of the protocol, the crypto and the transfer engine.
+//!
+//! Start at [`node::Node`].
+
+pub mod discovery;
+#[cfg(feature = "ffi")]
+mod ffi;
+pub mod handoff;
+pub mod identity;
+pub mod net;
+pub mod node;
+pub mod pairing;
+pub mod proto;
+pub mod store;
+pub mod tls;
+pub mod transfer;
+
+pub use node::{Event, EventSink, FileSource, Node, NodeConfig, Peer, PeerStatus};
+pub use proto::*;
+pub use transfer::{Direction, TransferState, TransferUpdate};
+
+#[cfg(feature = "ffi")]
+uniffi::setup_scaffolding!("wunoo");

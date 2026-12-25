@@ -1,8 +1,8 @@
 // Watches the media elements of one frame and reports the one that matters.
 // Everything is driven by media events; an idle page costs nothing.
 (() => {
-  if (globalThis.twinWatching) return;
-  globalThis.twinWatching = true;
+  if (globalThis.wunooWatching) return;
+  globalThis.wunooWatching = true;
   const api = globalThis.browser ?? globalThis.chrome;
   let current = null;
   let reported = false;

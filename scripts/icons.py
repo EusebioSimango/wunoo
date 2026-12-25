@@ -3,7 +3,7 @@
 the same shapes. Handles only what those icons use."""
 import pathlib, re, xml.etree.ElementTree as ET
 root = pathlib.Path(__file__).resolve().parent.parent
-src = root / "crates/twin-desktop/ui/icons"
+src = root / "crates/wunoo-desktop/ui/icons"
 dst = root / "apps/android/app/src/main/res/drawable"
 def path(e):
     g = lambda k, d=0: float(e.get(k, d)); t = e.tag.split("}")[1]

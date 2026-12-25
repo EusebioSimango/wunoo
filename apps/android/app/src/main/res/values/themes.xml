@@ -1,11 +1,11 @@
 <resources>
     <color name="ground">#E8EBF4</color>
-    <style name="Theme.Twin" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Theme.Wunoo" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/ground</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
-    <style name="Theme.Twin.Invisible" parent="android:Theme.Translucent.NoTitleBar">
+    <style name="Theme.Wunoo.Invisible" parent="android:Theme.Translucent.NoTitleBar">
         <item name="android:windowAnimationStyle">@null</item>
         <item name="android:windowIsTranslucent">true</item>
     </style>

@@ -1,10 +1,12 @@
-# Twin
+# Wunoo
 
-Your phone and your computer as one. Start a video on one and continue on the other at
-the same second, send files, answer messages and calls, share the clipboard. Everything
-goes directly between your own devices, encrypted, with no account and no server.
+All your devices, working as one. No device is the main one: start a video here and
+continue it there at the same second, send files, answer messages and calls, share the
+clipboard. Everything goes directly between your own devices, encrypted, with no account
+and no server.
 
-"Twin" is a working name.
+Today that means Linux computers and Android phones. Other systems, and any device to any
+other, are where it is going; see [the roadmap](docs/ROADMAP.md).
 
 ## What it does
 
@@ -31,19 +33,19 @@ goes directly between your own devices, encrypted, with no account and no server
 
 Computer:
 
-    cargo run --release -p twin-desktop      # opens the window with the pairing code
-    target/release/twin install              # menu entry, autostart, file manager, browser link
+    cargo run --release -p wunoo-desktop      # opens the window with the pairing code
+    target/release/wunoo install              # menu entry, autostart, file manager, browser link
 
 Phone (needs the Android SDK and NDK):
 
     rustup target add aarch64-linux-android x86_64-linux-android
     cd apps/android && ./gradlew :app:installDebug     # JDK 17 or 21
 
-Then open Twin on both and scan the code. On the phone, Settings lists each permission
+Then open Wunoo on both and scan the code. On the phone, Settings lists each permission
 with what it is for; all of them are optional.
 
 Android blocks notification access for apps installed from a file. If the switch is
-greyed out: phone Settings, Apps, Twin, the three-dot menu, "Allow restricted settings".
+greyed out: phone Settings, Apps, Wunoo, the three-dot menu, "Allow restricted settings".
 
 Browser extension: open `chrome://extensions`, turn on developer mode, "Load unpacked",
 choose `apps/browser-extension`.
@@ -52,23 +54,23 @@ A firewall on the computer is normally fine: while the pairing code is shown, an
 reconnect, the computer calls the phone. If pairing still fails, or reconnecting is slow,
 allow it: `sudo ufw allow 47474/udp`.
 
-On Xiaomi phones also turn on Autostart for Twin (Settings, Apps, Permissions), or the
+On Xiaomi phones also turn on Autostart for Wunoo (Settings, Apps, Permissions), or the
 system stops it in the background.
 
 ## Command line
 
-The window is not needed; `twin --headless` runs without one.
+The window is not needed; `wunoo --headless` runs without one.
 
-    twin status                     twin send photo.jpg folder/
-    twin continue                   twin take
-    twin open https://example.com   twin reply "<chat>" "On my way"
-    twin call 600111222             twin ring
+    wunoo status                     wunoo send photo.jpg folder/
+    wunoo continue                   wunoo take
+    wunoo open https://example.com   wunoo reply "<chat>" "On my way"
+    wunoo call 600111222             wunoo ring
 
 ## Layout
 
-    crates/twin-core       identity, encryption, discovery, transfers, handoff (Rust, all platforms)
-    crates/twin-desktop    desktop app and command line (Rust, Slint)
-    apps/android           Android app (Kotlin, Compose) on top of twin-core
+    crates/wunoo-core       identity, encryption, discovery, transfers, handoff (Rust, all platforms)
+    crates/wunoo-desktop    desktop app and command line (Rust, Slint)
+    apps/android           Android app (Kotlin, Compose) on top of wunoo-core
     apps/browser-extension
     docs                   architecture, protocol, roadmap
 

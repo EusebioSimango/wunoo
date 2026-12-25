@@ -1,0 +1,1521 @@
+//! The application: one task that owns all state and handles one input at a time.
+//! Everything else (network, desktop services, window) only sends it inputs.
+
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+use anyhow::{Context, Result, anyhow, bail};
+use serde_json::{Value, json};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use wunoo_core::{
+    CallPhase, DeviceKind, Direction, Event, EventSink, Handoff, MediaAction, Msg, Node,
+    NodeConfig, Notification, Peer, PeerStatus, Player, TransferState, TransferUpdate,
+    handoff, transfer::sources_from_paths,
+};
+
+use crate::{
+    browser::{FromBrowser, ID_PREFIX},
+    ipc::{self, Reply, Request},
+    linux::{clipboard::Clipboard, input::Remote, media, notify::{Notifier, Popup}, tray},
+    settings::{Settings, data_dir},
+    ui,
+    view::*,
+};
+
+#[derive(Debug, Clone)]
+pub struct LocalPlayer {
+    pub player: Player,
+    pub art_url: Option<String>,
+    /// When `position_ms` was true.
+    pub at: Instant,
+}
+
+impl LocalPlayer {
+    /// The player with its position brought up to date.
+    fn now(&self) -> Player {
+        let mut p = self.player.clone();
+        if p.playing && let Some(pos) = p.position_ms {
+            let t = pos + self.at.elapsed().as_millis() as u64;
+            p.position_ms = Some(p.duration_ms.map_or(t, |d| t.min(d)));
+        }
+        p
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum Action {
+    Show,
+    OpenChatOnWeb { chat: String },
+    SelectDevice { id: String },
+    SendPaths { paths: Vec<PathBuf> },
+    PickFiles,
+    PickFolder,
+    ContinueThere { player: Option<String> },
+    ContinueHere { player: Option<String> },
+    Media { there: bool, player: String, action: MediaAction },
+    Reply { chat: String, text: String },
+    ReadChat { chat: String },
+    Act { key: String, action: String },
+    Dismiss { key: String },
+    Answer,
+    Hangup,
+    Silence,
+    Dial { number: String },
+    FindContacts { query: String },
+    Sms { number: String, text: String },
+    StartPairing,
+    StopPairing,
+    CopyLink,
+    PairNearby { id: String },
+    PairText { text: String },
+    ConfirmCode { yes: bool },
+    Unpair { id: String },
+    Ring { peer: Option<String> },
+    CancelTransfer { id: String },
+    OpenTransfer { id: String },
+    ClearTransfers,
+    SetName { name: String },
+    PickDownloadDir,
+    SetDownloadDir { dir: PathBuf },
+    ToggleClipboard,
+    ToggleNotifications,
+    TogglePauseOnCall,
+    DismissToast,
+    Quit,
+}
+
+pub enum Input {
+    Node(Event),
+    LocalMedia(Vec<LocalPlayer>),
+    Art { url: String, bytes: Option<Arc<Vec<u8>>> },
+    BrowserUp(UnboundedSender<Value>),
+    BrowserDown(UnboundedSender<Value>),
+    Browser(FromBrowser),
+    Clipboard(String),
+    PopupAction { tag: String, action: String },
+    PopupDismissed { tag: String },
+    Ui(Action),
+    Request(Request, Reply),
+    /// A handoff was resolved and can leave, or could not be.
+    HandoffReady { peer: String, player: Option<String>, item: Option<Handoff> },
+    ToastExpired(u64),
+    BrowserSilent,
+}
+
+struct Sink(UnboundedSender<Input>);
+impl EventSink for Sink {
+    fn on_event(&self, e: Event) {
+        let _ = self.0.send(Input::Node(e));
+    }
+}
+
+struct ChatState {
+    chat: Chat,
+    peer: String,
+    key: String,
+    reply_action: String,
+}
+
+struct Seek {
+    title: String,
+    position_ms: u64,
+    until: Instant,
+}
+
+struct App {
+    tx: UnboundedSender<Input>,
+    node: Arc<Node>,
+    settings: Settings,
+    peers: Vec<Peer>,
+    selected: Option<String>,
+    mpris: Vec<LocalPlayer>,
+    tabs: Vec<LocalPlayer>,
+    browser: Option<UnboundedSender<Value>>,
+    art: HashMap<String, Option<Arc<Vec<u8>>>>,
+    there: HashMap<String, Vec<LocalPlayer>>,
+    chats: Vec<ChatState>,
+    alerts: Vec<(String, Notification)>,
+    transfers: Vec<(TransferUpdate, Instant)>,
+    call: Option<(String, Call)>,
+    paused_for_call: Vec<String>,
+    contacts: Vec<ContactRow>,
+    contact_query: u32,
+    contact_reply: Option<Reply>,
+    pairing: Pairing,
+    code_peer: Option<String>,
+    toast: Option<(u64, String)>,
+    toast_seq: u64,
+    /// Handoffs on their way out, and the local player to pause once they land.
+    leaving: HashMap<String, Option<String>>,
+    seek: Option<Seek>,
+    /// Who asked for the page in front of the user.
+    page_wanted_by: Option<String>,
+    clipboard: Option<Clipboard>,
+    remote: Option<Remote>,
+    notifier: Option<Arc<Notifier>>,
+    tray: Option<ksni::Handle<tray::Icon>>,
+    ui: Option<ui::Handle>,
+    last_view: View,
+    ringing: bool,
+}
+
+const MAX_LINES: usize = 200;
+const MAX_ALERTS: usize = 60;
+const MAX_TRANSFERS: usize = 40;
+
+pub fn run(headless: bool, hidden: bool) -> Result<()> {
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
+    let (tx, rx) = unbounded_channel();
+
+    if let Err(e) = rt.block_on(ipc::serve(tx.clone())) {
+        if !headless && rt.block_on(ipc::request(&Request::Show)).is_ok() {
+            return Ok(());
+        }
+        return Err(e);
+    }
+
+    let dir = data_dir();
+    let settings = Settings::load(&dir);
+    let node = Node::start(
+        NodeConfig {
+            data_dir: dir.display().to_string(),
+            download_dir: settings.download_dir.display().to_string(),
+            name: settings.name.clone(),
+            kind: if has_battery() { DeviceKind::Laptop } else { DeviceKind::Desktop },
+            os: "Linux".into(),
+            port: std::env::var("WUNOO_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(0),
+            discovery: std::env::var_os("WUNOO_NO_DISCOVERY").is_none(),
+            on_battery: false,
+        },
+        Arc::new(Sink(tx.clone())),
+    )?;
+
+    let window = if headless { None } else { Some(ui::Window::new(tx.clone())?) };
+    let app = App {
+        tx: tx.clone(),
+        peers: node.peers(),
+        node: node.clone(),
+        settings,
+        selected: None,
+        mpris: vec![],
+        tabs: vec![],
+        browser: None,
+        art: HashMap::new(),
+        there: HashMap::new(),
+        chats: vec![],
+        alerts: vec![],
+        transfers: vec![],
+        call: None,
+        paused_for_call: vec![],
+        contacts: vec![],
+        contact_query: 0,
+        contact_reply: None,
+        pairing: Pairing::default(),
+        code_peer: None,
+        toast: None,
+        toast_seq: 0,
+        leaving: HashMap::new(),
+        seek: None,
+        page_wanted_by: None,
+        clipboard: None,
+        remote: None,
+        notifier: None,
+        tray: None,
+        ui: window.as_ref().map(|w| w.handle()),
+        last_view: View::default(),
+        ringing: false,
+    };
+    let main = rt.spawn(app.run(rx, headless));
+    match window {
+        Some(w) => {
+            w.run(hidden)?;
+            let _ = tx.send(Input::Ui(Action::Quit));
+            let _ = rt.block_on(tokio::time::timeout(Duration::from_secs(2), main));
+        }
+        None => rt.block_on(main)?,
+    }
+    node.shutdown();
+    let _ = std::fs::remove_file(crate::settings::socket_path());
+    rt.shutdown_background();
+    Ok(())
+}
+
+fn has_battery() -> bool {
+    std::fs::read_dir("/sys/class/power_supply")
+        .is_ok_and(|d| d.flatten().any(|e| e.file_name().to_string_lossy().starts_with("BAT")))
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
+}
+
+impl App {
+    async fn run(mut self, mut rx: UnboundedReceiver<Input>, headless: bool) {
+        match Clipboard::start(self.tx.clone()) {
+            Ok(c) => self.clipboard = Some(c),
+            Err(e) => tracing::warn!("clipboard sync is off: {e:#}"),
+        }
+        match Notifier::start(self.tx.clone()).await {
+            Ok(n) => self.notifier = Some(n),
+            Err(e) => tracing::warn!("desktop notifications are off: {e:#}"),
+        }
+        if !headless {
+            match tray::start(self.tx.clone()).await {
+                Ok(t) => self.tray = Some(t),
+                Err(e) => tracing::warn!("no status icon: {e:#}"),
+            }
+        }
+        let tx = self.tx.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Err(e) = media::watch(tx.clone()).await {
+                    tracing::warn!("media watch stopped: {e:#}");
+                }
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            }
+        });
+        // With nothing paired, the window opens on a ready-to-scan code.
+        if self.peer().is_none() && !headless {
+            let _ = self.act(Action::StartPairing).await;
+        }
+        self.render(true);
+        while let Some(input) = rx.recv().await {
+            if matches!(input, Input::Ui(Action::Quit)) {
+                break;
+            }
+            self.handle(input).await;
+            // Bursts (transfer progress, media) become one redraw.
+            while let Ok(more) = rx.try_recv() {
+                if matches!(more, Input::Ui(Action::Quit)) {
+                    return self.quit();
+                }
+                self.handle(more).await;
+            }
+            self.render(false);
+        }
+        self.quit();
+    }
+
+    fn quit(&self) {
+        if let Some(ui) = &self.ui {
+            ui.quit();
+        }
+    }
+
+    // Helpers
+
+    fn peer(&self) -> Option<&Peer> {
+        let connected = |p: &&Peer| p.status == PeerStatus::Connected;
+        let chosen = self.selected.as_ref().and_then(|id| self.peers.iter().find(|p| p.id == *id));
+        chosen
+            .filter(|p| p.status == PeerStatus::Connected)
+            .or_else(|| self.peers.iter().find(connected))
+            .or(chosen)
+            .or_else(|| self.peers.iter().find(|p| p.status == PeerStatus::Offline))
+    }
+
+    fn online_peer(&self) -> Result<String> {
+        match self.peer() {
+            Some(p) if p.status == PeerStatus::Connected => Ok(p.id.clone()),
+            Some(p) => bail!("{} is not reachable right now", p.name),
+            None => bail!("Pair a device first"),
+        }
+    }
+
+    fn peer_named(&self, name: Option<&str>) -> Result<String> {
+        match name {
+            None => self.peer().map(|p| p.id.clone()).context("Pair a device first"),
+            Some(n) => self
+                .peers
+                .iter()
+                .filter(|p| p.status != PeerStatus::Nearby)
+                .find(|p| p.name.eq_ignore_ascii_case(n) || p.id == n)
+                .map(|p| p.id.clone())
+                .with_context(|| format!("No paired device is called {n}")),
+        }
+    }
+
+    fn name_of(&self, id: &str) -> String {
+        self.peers.iter().find(|p| p.id == id).map(|p| p.name.clone()).unwrap_or("the other device".into())
+    }
+
+    fn send(&self, msg: Msg) -> Result<()> {
+        let id = self.online_peer()?;
+        if self.node.send(id, msg) { Ok(()) } else { bail!("The device just disconnected") }
+    }
+
+    fn toast(&mut self, text: impl Into<String>) {
+        self.toast_seq += 1;
+        let (seq, tx) = (self.toast_seq, self.tx.clone());
+        self.toast = Some((seq, text.into()));
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(6)).await;
+            let _ = tx.send(Input::ToastExpired(seq));
+        });
+    }
+
+    fn popup(&self, p: Popup) {
+        if let Some(n) = self.notifier.clone() {
+            tokio::spawn(async move {
+                if let Err(e) = n.show(p).await {
+                    tracing::warn!("cannot show notification: {e:#}");
+                }
+            });
+        }
+    }
+
+    fn close_popup(&self, tag: String) {
+        if let Some(n) = self.notifier.clone() {
+            tokio::spawn(async move { n.close(&tag).await });
+        }
+    }
+
+    /// Tabs replace the browser's MPRIS entry, which knows neither URL nor site.
+    fn players(&self) -> impl Iterator<Item = &LocalPlayer> {
+        let hide = !self.tabs.is_empty();
+        self.tabs.iter().chain(self.mpris.iter().filter(move |p| !(hide && media::is_browser(&p.player.id))))
+    }
+
+    fn find_player(&self, id: Option<&str>) -> Option<&LocalPlayer> {
+        match id {
+            Some(id) => self.players().find(|p| p.player.id == id),
+            None => self.players().find(|p| p.player.playing).or_else(|| self.players().next()),
+        }
+    }
+
+    fn control(&self, id: &str, action: MediaAction) {
+        if let Some(tab) = id.strip_prefix(ID_PREFIX) {
+            let (name, pos) = match action {
+                MediaAction::PlayPause => ("play_pause", None),
+                MediaAction::Play => ("play", None),
+                MediaAction::Pause => ("pause", None),
+                MediaAction::Next => ("next", None),
+                MediaAction::Previous => ("previous", None),
+                MediaAction::Seek { position_ms } => ("seek", Some(position_ms as f64 / 1000.0)),
+            };
+            self.to_browser(json!({ "type": "command", "id": tab, "action": name, "position": pos }));
+            return;
+        }
+        let id = id.to_string();
+        tokio::spawn(async move {
+            if let Err(e) = media::command(id, action).await {
+                tracing::warn!("media control failed: {e:#}");
+            }
+        });
+    }
+
+    fn to_browser(&self, v: Value) -> bool {
+        self.browser.as_ref().is_some_and(|b| b.send(v).is_ok())
+    }
+
+    // Inputs
+
+    async fn handle(&mut self, input: Input) {
+        match input {
+            Input::Node(e) => self.on_node(e).await,
+            Input::LocalMedia(p) => {
+                self.mpris = p;
+                self.media_changed();
+            }
+            Input::Art { url, bytes } => {
+                if self.art.len() > 100 {
+                    self.art.clear();
+                }
+                self.art.insert(url, bytes);
+                self.media_changed();
+            }
+            Input::BrowserUp(b) => {
+                self.browser = Some(b);
+                self.tell_browser_devices();
+            }
+            Input::BrowserDown(b) => {
+                if self.browser.as_ref().is_some_and(|x| x.same_channel(&b)) {
+                    self.browser = None;
+                    self.tabs.clear();
+                    self.media_changed();
+                }
+            }
+            Input::Browser(m) => self.on_browser(m),
+            Input::Clipboard(text) => {
+                if self.settings.sync_clipboard {
+                    self.node.broadcast(Msg::Clipboard { text });
+                }
+            }
+            Input::PopupAction { tag, action } => self.on_popup(tag, action).await,
+            Input::PopupDismissed { tag } => {
+                if let Some((peer, key)) = tag.strip_prefix("n:").and_then(|t| t.split_once('|')) {
+                    self.node.send(peer.into(), Msg::NotificationDismiss { key: key.into() });
+                }
+            }
+            Input::Ui(a) => {
+                if let Err(e) = self.act(a).await {
+                    self.toast(format!("{e:#}"));
+                }
+            }
+            Input::Request(q, reply) => self.on_request(q, reply).await,
+            Input::HandoffReady { peer, player, item } => self.on_handoff_ready(peer, player, item),
+            Input::ToastExpired(seq) => {
+                if self.toast.as_ref().is_some_and(|t| t.0 == seq) {
+                    self.toast = None;
+                }
+            }
+            Input::BrowserSilent => {
+                if let Some(peer) = self.page_wanted_by.take() {
+                    self.node.send(peer, Msg::Problem { text: "Nothing is open on the computer to continue".into() });
+                }
+            }
+        }
+    }
+
+    async fn on_node(&mut self, e: Event) {
+        match e {
+            Event::Peers { peers } => {
+                self.peers = peers;
+                if let Some(t) = &self.tray {
+                    let p = self.peer().filter(|p| p.status == PeerStatus::Connected);
+                    let (device, battery) = (p.map(|p| p.name.clone()), p.and_then(|p| p.battery));
+                    t.update(move |i| {
+                        i.device = device;
+                        i.battery = battery;
+                    })
+                    .await;
+                }
+                self.tell_browser_devices();
+            }
+            Event::Connected { peer } => {
+                self.node.send(peer, Msg::Media { players: self.shared_players() });
+            }
+            Event::Disconnected { peer } => {
+                self.there.remove(&peer);
+                if self.call.as_ref().is_some_and(|c| c.0 == peer) {
+                    self.end_call();
+                }
+                self.remote = None;
+            }
+            Event::PairCode { peer, name, code } => {
+                self.code_peer = Some(peer);
+                self.pairing.error = None;
+                self.pairing.waiting = false;
+                self.pairing.code_name = name.clone();
+                self.pairing.code = Some(code.clone());
+                self.popup(Popup {
+                    tag: "pair".into(),
+                    title: format!("{name} wants to pair"),
+                    body: format!("Check that it shows {code}"),
+                    actions: vec![("default".into(), "Open".into())],
+                    urgent: true,
+                    ..Default::default()
+                });
+                self.show();
+            }
+            Event::PairFinished { ok, name, reason, peer } => {
+                self.close_popup("pair".into());
+                self.code_peer = None;
+                self.pairing.code = None;
+                self.pairing.waiting = false;
+                if ok {
+                    self.pairing = Pairing::default();
+                    self.selected = Some(peer);
+                    self.toast(format!("Paired with {name}"));
+                } else {
+                    self.pairing.error = Some(reason);
+                }
+            }
+            Event::Transfer { update } => self.on_transfer(update),
+            Event::Message { peer, msg } => self.on_message(peer, msg).await,
+        }
+    }
+
+    async fn on_message(&mut self, peer: String, msg: Msg) {
+        match msg {
+            Msg::Clipboard { text } => {
+                if self.settings.sync_clipboard && let Some(c) = &self.clipboard {
+                    c.set(text);
+                }
+            }
+            Msg::Media { players } => {
+                let at = Instant::now();
+                let v = players.into_iter().map(|player| LocalPlayer { player, art_url: None, at });
+                self.there.insert(peer, v.collect());
+            }
+            Msg::MediaCommand { player, action } => self.control(&player, action),
+            Msg::Handoff { item } => self.receive_handoff(peer, item),
+            Msg::HandoffRequest { player } => self.give(peer, player),
+            Msg::HandoffResult { id, ok, detail } => {
+                let Some(player) = self.leaving.remove(&id) else { return };
+                if ok {
+                    if let Some(p) = player {
+                        self.control(&p, MediaAction::Pause);
+                    }
+                    if !detail.is_empty() {
+                        self.toast(detail);
+                    }
+                } else {
+                    let name = self.name_of(&peer);
+                    self.toast(if detail.is_empty() { format!("{name} could not open it") } else { detail });
+                }
+            }
+            Msg::NotificationPosted { n } => self.on_notification(peer, n),
+            Msg::NotificationRemoved { key } => {
+                self.close_popup(format!("n:{peer}|{key}"));
+                self.alerts.retain(|(p, n)| !(*p == peer && n.key == key));
+            }
+            Msg::Call { phase, number, name } => self.on_call(peer, phase, number, name),
+            Msg::ContactsResult { id, contacts } if id == self.contact_query => {
+                self.contacts = contacts
+                    .into_iter()
+                    .map(|c| ContactRow { name: c.name, number: c.number, label: c.label })
+                    .collect();
+                if let Some(r) = self.contact_reply.take() {
+                    let _ = r.send(Ok(serde_json::to_value(&self.contacts).unwrap()));
+                }
+            }
+            Msg::Ring { on } => self.ring_here(peer, on),
+            Msg::Problem { text } => self.toast(text),
+            m @ (Msg::PointerMove { .. }
+            | Msg::PointerButton { .. }
+            | Msg::Scroll { .. }
+            | Msg::TypeText { .. }
+            | Msg::KeyPress { .. }) => {
+                if self.remote.is_none() {
+                    match Remote::new() {
+                        Ok(r) => self.remote = Some(r),
+                        Err(e) => {
+                            // Once per gesture, not once per pixel.
+                            if !matches!(m, Msg::PointerMove { .. } | Msg::Scroll { .. }) {
+                                self.node.send(peer, Msg::Problem { text: format!("{e:#}") });
+                            }
+                            return;
+                        }
+                    }
+                }
+                if let Some(r) = &mut self.remote && let Err(e) = r.apply(&m) {
+                    tracing::warn!("remote input failed: {e:#}");
+                    self.remote = None;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // Media and handoff
+
+    fn shared_players(&self) -> Vec<Player> {
+        self.players()
+            .map(|p| {
+                let mut q = p.now();
+                q.art = p.art_url.as_ref().and_then(|u| self.art.get(u)).cloned().flatten().map(|a| a.to_vec());
+                q
+            })
+            .collect()
+    }
+
+    fn media_changed(&mut self) {
+        let wanted: Vec<String> = self
+            .players()
+            .filter_map(|p| p.art_url.clone())
+            .filter(|u| !self.art.contains_key(u))
+            .collect();
+        for url in wanted {
+            self.art.insert(url.clone(), None);
+            let tx = self.tx.clone();
+            tokio::task::spawn_blocking(move || {
+                let bytes = wunoo_core::handoff::fetch_art(&url).and_then(|b| shrink(&b)).map(Arc::new);
+                if bytes.is_some() {
+                    let _ = tx.send(Input::Art { url, bytes });
+                }
+            });
+        }
+        self.node.broadcast(Msg::Media { players: self.shared_players() });
+        self.finish_seek();
+    }
+
+    /// Something was opened here that could not start at a position by itself.
+    fn finish_seek(&mut self) {
+        let Some(s) = &self.seek else { return };
+        if s.until < Instant::now() {
+            self.seek = None;
+            return;
+        }
+        let same = |a: &str, b: &str| {
+            let (a, b) = (a.to_lowercase(), b.to_lowercase());
+            !a.is_empty() && (a.contains(&b) || b.contains(&a))
+        };
+        let hit = self
+            .players()
+            .find(|p| p.player.playing && p.player.can_seek && same(&p.player.title, &s.title))
+            .map(|p| p.player.id.clone());
+        if let Some(id) = hit {
+            let position_ms = s.position_ms;
+            self.seek = None;
+            self.control(&id, MediaAction::Seek { position_ms });
+        }
+    }
+
+    /// Sends what is on this computer to `peer`.
+    fn give(&mut self, peer: String, player: Option<String>) {
+        if let Some(p) = self.find_player(player.as_deref()) {
+            let (id, now) = (p.player.id.clone(), p.now());
+            let tx = self.tx.clone();
+            tokio::task::spawn_blocking(move || {
+                let item = handoff::from_player(&now);
+                let _ = tx.send(Input::HandoffReady { peer, player: Some(id), item });
+            });
+        } else if self.to_browser(json!({ "type": "get_active" })) {
+            self.page_wanted_by = Some(peer);
+            let tx = self.tx.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_secs(3)).await;
+                let _ = tx.send(Input::BrowserSilent);
+            });
+        } else {
+            let text = "Nothing is playing on the computer".to_string();
+            self.toast("Nothing is playing here");
+            self.node.send(peer, Msg::Problem { text });
+        }
+    }
+
+    fn on_handoff_ready(&mut self, peer: String, player: Option<String>, item: Option<Handoff>) {
+        let Some(mut item) = item else {
+            let hint = if self.browser.is_none() {
+                "Add the Wunoo extension to your browser to continue this"
+            } else {
+                "This app does not say what it is playing, so it cannot be continued elsewhere"
+            };
+            self.toast(hint);
+            self.node.send(peer, Msg::Problem { text: hint.into() });
+            return;
+        };
+        // It played on while the link was looked up.
+        if let Some(now) = player.as_deref().and_then(|id| self.find_player(Some(id))).map(|p| p.now())
+            && now.title == item.title
+        {
+            item.position_ms = now.position_ms;
+        }
+        self.leaving.insert(item.id.clone(), player);
+        if !self.node.send(peer.clone(), Msg::Handoff { item: item.clone() }) {
+            self.leaving.remove(&item.id);
+            let name = self.name_of(&peer);
+            self.toast(format!("{name} is not reachable right now"));
+        }
+    }
+
+    fn receive_handoff(&mut self, peer: String, item: Handoff) {
+        let ok = handoff::is_safe_to_open(&item.url);
+        let mut detail = String::new();
+        if ok {
+            let url = handoff::link_at_position(&item);
+            let position = item.position_ms.filter(|p| *p > 0);
+            let in_browser = self.to_browser(json!({
+                "type": "open",
+                "url": url,
+                "position": position.map(|p| p as f64 / 1000.0),
+                "playing": item.playing,
+            }));
+            if !in_browser {
+                if let (Some(position_ms), false) = (position, handoff::link_carries_position(&url)) {
+                    self.seek = Some(Seek {
+                        title: item.title.clone(),
+                        position_ms,
+                        until: Instant::now() + Duration::from_secs(45),
+                    });
+                }
+                if let Err(e) = open_link(&url) {
+                    detail = format!("The computer could not open the link: {e}");
+                }
+            }
+            let what = if item.title.is_empty() { url } else { item.title.clone() };
+            let name = self.name_of(&peer);
+            self.toast(format!("Continuing {what} from {name}"));
+        } else {
+            detail = "The computer refused to open that kind of link".into();
+        }
+        let ok = ok && detail.is_empty();
+        self.node.send(peer, Msg::HandoffResult { id: item.id, ok, detail });
+    }
+
+    fn on_browser(&mut self, m: FromBrowser) {
+        match m {
+            FromBrowser::Players { players } => {
+                self.tabs = players.into_iter().map(|p| p.into_local()).collect();
+                self.media_changed();
+            }
+            FromBrowser::SendPage { url, title, to } => match self.peer_named(to.as_deref()) {
+                Ok(peer) => self.send_link(peer, url, title),
+                Err(e) => self.toast(format!("{e:#}")),
+            },
+            FromBrowser::ContinueTab { id } => match self.online_peer() {
+                Ok(peer) => self.give(peer, Some(format!("{ID_PREFIX}{id}"))),
+                Err(e) => self.toast(format!("{e:#}")),
+            },
+            FromBrowser::Active { url, title } => {
+                if let Some(peer) = self.page_wanted_by.take() {
+                    self.send_link(peer, url, title);
+                }
+            }
+            FromBrowser::Unknown => {}
+        }
+    }
+
+    fn send_link(&mut self, peer: String, url: String, title: String) {
+        if !handoff::is_safe_to_open(&url) {
+            self.toast("Only web pages can be sent");
+            return;
+        }
+        let item = Handoff { id: handoff::new_id(), url: handoff::clean(&url), title, ..Default::default() };
+        self.on_handoff_ready(peer, None, Some(item));
+    }
+
+    fn tell_browser_devices(&self) {
+        let devices: Vec<Value> = self
+            .peers
+            .iter()
+            .filter(|p| p.status != PeerStatus::Nearby)
+            .map(|p| json!({ "id": p.id, "name": p.name, "online": p.status == PeerStatus::Connected }))
+            .collect();
+        self.to_browser(json!({ "type": "devices", "devices": devices }));
+    }
+
+    // Notifications, messages, calls
+
+    fn on_notification(&mut self, peer: String, n: Notification) {
+        let tag = format!("n:{peer}|{}", n.key);
+        let reply = n.actions.iter().find(|a| a.reply).map(|a| a.id.clone());
+        let icon = n.icon.clone().map(Arc::new);
+        let is_chat = !n.is_call && (reply.is_some() || !n.conversation.is_empty());
+        if is_chat {
+            let known = if n.chat_id.is_empty() { &n.title } else { &n.chat_id };
+            let id = format!("{}|{known}", n.app_id);
+            let i = match self.chats.iter().position(|c| c.chat.id == id && c.peer == peer) {
+                Some(i) => i,
+                None => {
+                    self.chats.push(ChatState {
+                        chat: Chat { id, app: n.app.clone(), web: chat_on_web(&n.app_id, &n.chat_id), ..Default::default() },
+                        peer: peer.clone(),
+                        key: String::new(),
+                        reply_action: String::new(),
+                    });
+                    self.chats.len() - 1
+                }
+            };
+            let mut c = self.chats.remove(i);
+            c.chat.title = n.title.clone();
+            let incoming: Vec<Line> = if n.conversation.is_empty() {
+                vec![Line { sender: Some(n.title.clone()), text: n.text.clone(), time_ms: n.time_ms }]
+            } else {
+                let to_line = |l: &wunoo_core::ChatLine| Line {
+                    sender: l.sender.clone(),
+                    text: l.text.clone(),
+                    time_ms: l.time_ms,
+                };
+                n.conversation.iter().map(to_line).collect()
+            };
+            let mut news = false;
+            for l in incoming {
+                // Apps repeat history with every notification, and echo our replies.
+                let seen = c.chat.lines.iter().any(|o| {
+                    o.text == l.text
+                        && o.sender.is_none() == l.sender.is_none()
+                        && (o.time_ms == l.time_ms
+                            || (l.sender.is_none() && o.time_ms.abs_diff(l.time_ms) < 120_000))
+                });
+                if !seen && !l.text.is_empty() {
+                    news |= l.sender.is_some();
+                    c.chat.lines.push(l);
+                }
+            }
+            c.chat.lines.sort_by_key(|l| l.time_ms);
+            let extra = c.chat.lines.len().saturating_sub(MAX_LINES);
+            c.chat.lines.drain(..extra);
+            // Once answered, on whichever device, it is no longer waiting.
+            c.chat.unread = (c.chat.unread || news) && c.chat.lines.last().is_some_and(|l| l.sender.is_some());
+            c.key = n.key.clone();
+            if let Some(r) = &reply {
+                c.reply_action = r.clone();
+                c.chat.can_reply = true;
+            }
+            if icon.is_some() {
+                c.chat.icon = icon;
+            }
+            // Most recent conversation first.
+            self.chats.insert(0, c);
+            if !news {
+                return;
+            }
+        } else if !n.is_call {
+            self.alerts.retain(|(p, o)| !(*p == peer && o.key == n.key));
+            self.alerts.insert(0, (peer.clone(), n.clone()));
+            self.alerts.truncate(MAX_ALERTS);
+        }
+
+        if n.silent || !self.settings.show_notifications {
+            return;
+        }
+        let mut actions = vec![("default".to_string(), "Open".to_string())];
+        // GNOME shows at most three buttons.
+        actions.extend(n.actions.iter().take(3).map(|a| (format!("{}{}", if a.reply { "reply:" } else { "act:" }, a.id), a.title.clone())));
+        let title = if n.title.is_empty() { n.app.clone() } else { n.title.clone() };
+        self.popup(Popup { tag, title, body: n.text, actions, icon: n.icon, urgent: n.is_call });
+    }
+
+    async fn on_popup(&mut self, tag: String, action: String) {
+        let r = match tag.as_str() {
+            "call" => match action.as_str() {
+                "answer" => self.act(Action::Answer).await,
+                "decline" => self.act(Action::Hangup).await,
+                _ => {
+                    self.show();
+                    Ok(())
+                }
+            },
+            "ring" => {
+                self.ringing = false;
+                Ok(())
+            }
+            _ => {
+                let Some((peer, key)) = tag.strip_prefix("n:").and_then(|t| t.split_once('|')) else {
+                    if tag.starts_with("t:") && action != "default" {
+                        let _ = self.act(Action::OpenTransfer { id: tag[2..].into() }).await;
+                    } else {
+                        self.show();
+                    }
+                    return;
+                };
+                if let Some(a) = action.strip_prefix("act:") {
+                    self.node.send(
+                        peer.into(),
+                        Msg::NotificationAct { key: key.into(), action: a.into(), text: None },
+                    );
+                } else {
+                    // Replying needs a text field, which popups here do not have.
+                    let chat = self.chats.iter().find(|c| c.key == key).map(|c| c.chat.id.clone());
+                    if let Some(ui) = &self.ui {
+                        ui.open_chat(chat);
+                    }
+                    self.show();
+                }
+                Ok(())
+            }
+        };
+        if let Err(e) = r {
+            self.toast(format!("{e:#}"));
+        }
+    }
+
+    fn reply(&mut self, chat: &str, text: String) -> Result<()> {
+        let text = text.trim().to_string();
+        if text.is_empty() {
+            bail!("Write something first");
+        }
+        let c = self.chats.iter_mut().find(|c| c.chat.id == chat).context("That conversation is gone")?;
+        if !c.chat.can_reply {
+            bail!("{} does not allow replies from here", c.chat.app);
+        }
+        let msg = Msg::NotificationAct { key: c.key.clone(), action: c.reply_action.clone(), text: Some(text.clone()) };
+        if !self.node.send(c.peer.clone(), msg) {
+            bail!("The phone is not reachable, so the reply was not sent");
+        }
+        c.chat.lines.push(Line { sender: None, text, time_ms: now_ms() });
+        c.chat.unread = false;
+        Ok(())
+    }
+
+    fn on_call(&mut self, peer: String, phase: CallPhase, number: String, name: String) {
+        if phase == CallPhase::Idle {
+            self.end_call();
+            return;
+        }
+        let who = [name, number].into_iter().find(|s| !s.is_empty()).unwrap_or("Unknown number".into());
+        let ringing = phase == CallPhase::Ringing;
+        if self.call.is_none() && self.settings.pause_on_call {
+            self.paused_for_call =
+                self.players().filter(|p| p.player.playing).map(|p| p.player.id.clone()).collect();
+            for p in &self.paused_for_call {
+                self.control(p, MediaAction::Pause);
+            }
+        }
+        if ringing {
+            self.popup(Popup {
+                tag: "call".into(),
+                title: format!("{who} is calling"),
+                body: self.name_of(&peer),
+                actions: vec![
+                    ("default".into(), "Open".into()),
+                    ("answer".into(), "Answer".into()),
+                    ("decline".into(), "Decline".into()),
+                ],
+                urgent: true,
+                ..Default::default()
+            });
+        } else {
+            self.close_popup("call".into());
+        }
+        self.call = Some((peer, Call { ringing, who }));
+    }
+
+    fn end_call(&mut self) {
+        self.call = None;
+        self.close_popup("call".into());
+        for p in std::mem::take(&mut self.paused_for_call) {
+            self.control(&p, MediaAction::Play);
+        }
+    }
+
+    fn call_msg(&self, m: Msg) -> Result<()> {
+        let (peer, _) = self.call.as_ref().context("There is no call")?;
+        if self.node.send(peer.clone(), m) { Ok(()) } else { bail!("The phone just disconnected") }
+    }
+
+    fn ring_here(&mut self, peer: String, on: bool) {
+        self.ringing = on;
+        if !on {
+            self.close_popup("ring".into());
+            return;
+        }
+        let name = self.name_of(&peer);
+        self.popup(Popup {
+            tag: "ring".into(),
+            title: "Here I am".into(),
+            body: format!("{name} is looking for this computer"),
+            actions: vec![("default".into(), "Stop".into())],
+            urgent: true,
+            ..Default::default()
+        });
+        tokio::spawn(async {
+            for _ in 0..4 {
+                let _ = tokio::process::Command::new("canberra-gtk-play")
+                    .args(["-i", "phone-incoming-call"])
+                    .status()
+                    .await;
+            }
+        });
+    }
+
+    // Transfers
+
+    fn on_transfer(&mut self, u: TransferUpdate) {
+        if u.state == TransferState::Done && u.direction == Direction::Incoming {
+            let name = self.name_of(&u.peer);
+            self.popup(Popup {
+                tag: format!("t:{}", u.id),
+                title: format!("{} arrived", u.title),
+                body: format!("From {name}"),
+                actions: vec![("default".into(), "Show".into()), ("open".into(), "Open".into())],
+                ..Default::default()
+            });
+        }
+        match self.transfers.iter_mut().find(|(t, _)| t.id == u.id) {
+            Some(t) => *t = (u, Instant::now()),
+            None => self.transfers.insert(0, (u, Instant::now())),
+        }
+        let finished = |s| matches!(s, TransferState::Done | TransferState::Failed | TransferState::Cancelled);
+        let mut kept = 0;
+        self.transfers.retain(|(t, _)| {
+            kept += 1;
+            kept <= MAX_TRANSFERS || !finished(t.state)
+        });
+    }
+
+    fn send_paths(&mut self, peer: String, paths: Vec<PathBuf>) -> Result<String> {
+        let files = sources_from_paths(&paths)?;
+        Ok(self.node.send_files(peer, files)?)
+    }
+
+    // Commands
+
+    fn show(&self) {
+        if let Some(ui) = &self.ui {
+            ui.show();
+        }
+    }
+
+    async fn act(&mut self, a: Action) -> Result<()> {
+        match a {
+            Action::Show => self.show(),
+            Action::Quit => {}
+            Action::SelectDevice { id } => self.selected = Some(id),
+            Action::SendPaths { paths } => {
+                let peer = self.peer_named(None)?;
+                self.send_paths(peer, paths)?;
+            }
+            Action::PickFiles | Action::PickFolder => {
+                self.peer_named(None)?;
+                let (tx, folder) = (self.tx.clone(), matches!(a, Action::PickFolder));
+                tokio::spawn(async move {
+                    let d = rfd::AsyncFileDialog::new().set_title("Send with Wunoo");
+                    let picked = if folder { d.pick_folders().await } else { d.pick_files().await };
+                    if let Some(f) = picked {
+                        let paths = f.iter().map(|f| f.path().to_path_buf()).collect();
+                        let _ = tx.send(Input::Ui(Action::SendPaths { paths }));
+                    }
+                });
+            }
+            Action::ContinueThere { player } => {
+                let peer = self.online_peer()?;
+                self.give(peer, player);
+            }
+            Action::ContinueHere { player } => self.send(Msg::HandoffRequest { player })?,
+            Action::Media { there: false, player, action } => self.control(&player, action),
+            Action::Media { there: true, player, action } => {
+                self.send(Msg::MediaCommand { player, action })?
+            }
+            Action::Reply { chat, text } => self.reply(&chat, text)?,
+            Action::OpenChatOnWeb { chat } => {
+                let url = self.chats.iter().find(|c| c.chat.id == chat).and_then(|c| c.chat.web.clone());
+                open_link(&url.context("That conversation is gone")?)?;
+            }
+            Action::ReadChat { chat } => {
+                if let Some(c) = self.chats.iter_mut().find(|c| c.chat.id == chat) {
+                    c.chat.unread = false;
+                    let tag = format!("n:{}|{}", c.peer, c.key);
+                    self.close_popup(tag);
+                }
+            }
+            Action::Act { key, action } => {
+                let (peer, _) = self.alerts.iter().find(|(_, n)| n.key == key).context("It is gone")?;
+                self.node.send(peer.clone(), Msg::NotificationAct { key, action, text: None });
+            }
+            Action::Dismiss { key } => {
+                if let Some(i) = self.alerts.iter().position(|(_, n)| n.key == key) {
+                    let (peer, _) = self.alerts.remove(i);
+                    self.close_popup(format!("n:{peer}|{key}"));
+                    self.node.send(peer, Msg::NotificationDismiss { key });
+                }
+            }
+            Action::Answer => self.call_msg(Msg::CallAnswer)?,
+            Action::Hangup => self.call_msg(Msg::CallEnd)?,
+            Action::Silence => self.call_msg(Msg::CallSilence)?,
+            Action::Dial { number } => {
+                let number = clean_number(&number)?;
+                self.send(Msg::CallDial { number })?;
+            }
+            Action::FindContacts { query } => {
+                self.contact_query += 1;
+                let id = self.contact_query;
+                self.contacts.clear();
+                if !query.trim().is_empty() {
+                    self.send(Msg::ContactsQuery { id, query: query.trim().into() })?;
+                }
+            }
+            Action::Sms { number, text } => {
+                let number = clean_number(&number)?;
+                if text.trim().is_empty() {
+                    bail!("Write something first");
+                }
+                self.send(Msg::SendSms { number, text })?;
+            }
+            Action::StartPairing => {
+                self.pairing =
+                    Pairing { link: Some(self.node.create_pair_link()), ..Default::default() };
+            }
+            Action::StopPairing => {
+                self.node.close_pair_link();
+                if let Some(p) = self.code_peer.take() {
+                    self.node.pair_confirm(p, false);
+                }
+                self.pairing = Pairing::default();
+            }
+            Action::CopyLink => {
+                let link = self.pairing.link.clone().context("There is no link to copy")?;
+                self.clipboard.as_ref().context("The clipboard is not available")?.set(link);
+                self.toast("Copied. Paste it in Wunoo on the other computer.");
+            }
+            Action::PairNearby { id } => {
+                self.pairing.error = None;
+                self.node.pair(id);
+            }
+            Action::PairText { text } => {
+                self.pairing.error = None;
+                let r = if text.trim().starts_with("wunoo:") {
+                    self.node.pair_with_link(text)
+                } else {
+                    self.node.pair_address(text)
+                };
+                if let Err(e) = r {
+                    self.pairing.error = Some(e.to_string());
+                }
+            }
+            Action::ConfirmCode { yes } => {
+                let p = self.code_peer.clone().context("There is nothing to confirm")?;
+                self.pairing.waiting = yes;
+                if !yes {
+                    self.code_peer = None;
+                    self.pairing.code = None;
+                }
+                self.node.pair_confirm(p, yes);
+            }
+            Action::Unpair { id } => {
+                self.node.unpair(id.clone());
+                self.chats.retain(|c| c.peer != id);
+                self.alerts.retain(|(p, _)| *p != id);
+            }
+            Action::Ring { peer } => {
+                let id = match peer {
+                    Some(p) => p,
+                    None => self.online_peer()?,
+                };
+                self.node.send(id, Msg::Ring { on: true });
+            }
+            Action::CancelTransfer { id } => self.node.cancel_transfer(id),
+            Action::OpenTransfer { id } => {
+                let t = self.transfers.iter().find(|(t, _)| t.id == id).context("It is gone")?;
+                let first = t.0.saved.first().context("Nothing was saved")?;
+                let p = PathBuf::from(first);
+                // One file opens; several show the folder they are in.
+                let target = if t.0.saved.len() == 1 { p } else { p.parent().map(Into::into).unwrap_or(p) };
+                open::that_detached(target)?;
+            }
+            Action::ClearTransfers => self.transfers.retain(|(t, _)| {
+                matches!(t.state, TransferState::Active | TransferState::Waiting | TransferState::Paused)
+            }),
+            Action::SetName { name } => {
+                let name = name.trim().to_string();
+                if name.is_empty() || name == self.settings.name {
+                    return Ok(());
+                }
+                self.settings.name = name.clone();
+                self.settings.save(&data_dir());
+                self.node.set_name(name);
+            }
+            Action::PickDownloadDir => {
+                let tx = self.tx.clone();
+                let start = self.settings.download_dir.clone();
+                tokio::spawn(async move {
+                    let d = rfd::AsyncFileDialog::new().set_title("Save received files in").set_directory(start);
+                    if let Some(f) = d.pick_folder().await {
+                        let _ = tx.send(Input::Ui(Action::SetDownloadDir { dir: f.path().into() }));
+                    }
+                });
+            }
+            Action::SetDownloadDir { dir } => {
+                self.settings.download_dir = dir.clone();
+                self.settings.save(&data_dir());
+                self.node.set_download_dir(dir.display().to_string());
+            }
+            Action::ToggleClipboard => self.toggle(|s| &mut s.sync_clipboard),
+            Action::ToggleNotifications => self.toggle(|s| &mut s.show_notifications),
+            Action::TogglePauseOnCall => self.toggle(|s| &mut s.pause_on_call),
+            Action::DismissToast => self.toast = None,
+        }
+        Ok(())
+    }
+
+    fn toggle(&mut self, f: impl Fn(&mut Settings) -> &mut bool) {
+        let v = f(&mut self.settings);
+        *v = !*v;
+        self.settings.save(&data_dir());
+    }
+
+    async fn on_request(&mut self, q: Request, reply: Reply) {
+        let r: Result<Value> = async {
+            let act = match q {
+                Request::Status => return Ok(serde_json::to_value(self.view())?),
+                Request::Pair { target: None } => {
+                    self.act(Action::StartPairing).await?;
+                    return Ok(self.pairing.link.clone().into());
+                }
+                Request::Pair { target: Some(t) } => {
+                    self.act(Action::PairText { text: t }).await?;
+                    if let Some(e) = self.pairing.error.take() {
+                        bail!(e);
+                    }
+                    return Ok(Value::Null);
+                }
+                Request::Send { paths, to } => {
+                    let peer = self.peer_named(to.as_deref())?;
+                    return Ok(self.send_paths(peer, paths)?.into());
+                }
+                Request::Open { url, to } => {
+                    let peer = self.peer_named(to.as_deref())?;
+                    if !handoff::is_safe_to_open(&url) {
+                        bail!("Only web links can be opened on another device");
+                    }
+                    self.send_link(peer, url, String::new());
+                    return Ok(Value::Null);
+                }
+                Request::Contacts { query } => {
+                    self.act(Action::FindContacts { query }).await?;
+                    // Answered when the phone does; see `on_message`.
+                    return Err(anyhow!("later"));
+                }
+                Request::Media { action, there } => {
+                    let action = match action.as_str() {
+                        "play-pause" => MediaAction::PlayPause,
+                        "next" => MediaAction::Next,
+                        "previous" => MediaAction::Previous,
+                        s => MediaAction::Seek {
+                            position_ms: s.parse::<u64>().context("Use play-pause, next, previous or a number of seconds")? * 1000,
+                        },
+                    };
+                    let player = if there {
+                        let id = self.online_peer()?;
+                        self.there.get(&id).and_then(|v| v.first()).map(|p| p.player.id.clone())
+                    } else {
+                        self.find_player(None).map(|p| p.player.id.clone())
+                    };
+                    Action::Media { there, player: player.context("Nothing is playing")?, action }
+                }
+                Request::Copy { text } => {
+                    self.send(Msg::Clipboard { text })?;
+                    return Ok(Value::Null);
+                }
+                Request::Ring { off: true } => {
+                    self.send(Msg::Ring { on: false })?;
+                    return Ok(Value::Null);
+                }
+                Request::Unpair { device } => Action::Unpair { id: self.peer_named(Some(&device))? },
+                Request::Ring { off: false } => Action::Ring { peer: None },
+                Request::Show => Action::Show,
+                Request::Continue { player } => Action::ContinueThere { player },
+                Request::Take { player } => Action::ContinueHere { player },
+                Request::Confirm { yes } => Action::ConfirmCode { yes },
+                Request::Reply { chat, text } => Action::Reply { chat, text },
+                Request::Sms { number, text } => Action::Sms { number, text },
+                Request::Call { number } => Action::Dial { number },
+                Request::Answer => Action::Answer,
+                Request::Hangup => Action::Hangup,
+                Request::Quit => {
+                    let _ = self.tx.send(Input::Ui(Action::Quit));
+                    return Ok(Value::Null);
+                }
+            };
+            self.act(act).await?;
+            Ok(Value::Null)
+        }
+        .await;
+        match r {
+            Err(e) if e.to_string() == "later" => self.contact_reply = Some(reply),
+            r => {
+                let _ = reply.send(r.map_err(|e| format!("{e:#}")));
+            }
+        }
+    }
+
+    // View
+
+    fn view(&self) -> View {
+        let device = |p: &Peer| Device {
+            id: p.id.clone(),
+            name: p.name.clone(),
+            kind: match p.kind {
+                DeviceKind::Phone => "phone",
+                DeviceKind::Tablet => "tablet",
+                DeviceKind::Laptop => "laptop",
+                DeviceKind::Desktop => "desktop",
+            }
+            .into(),
+            online: p.status == PeerStatus::Connected,
+            battery: p.battery,
+            charging: p.charging,
+        };
+        let media = |p: &LocalPlayer, art: Option<Arc<Vec<u8>>>| {
+            let q = p.now();
+            Media {
+                id: q.id,
+                app: q.app,
+                title: q.title,
+                artist: q.artist,
+                playing: q.playing,
+                position_ms: q.position_ms,
+                duration_ms: q.duration_ms,
+                can_seek: q.can_seek,
+                can_next: q.can_next,
+                can_previous: q.can_previous,
+                art,
+            }
+        };
+        let selected = self.peer();
+        let mut here: Vec<Media> = self
+            .players()
+            .map(|p| media(p, p.art_url.as_ref().and_then(|u| self.art.get(u)).cloned().flatten()))
+            .collect();
+        here.sort_by_key(|m| !m.playing);
+        let mut there: Vec<Media> = selected
+            .and_then(|p| self.there.get(&p.id))
+            .into_iter()
+            .flatten()
+            .map(|p| media(p, p.player.art.clone().map(Arc::new)))
+            .collect();
+        there.sort_by_key(|m| !m.playing);
+        View {
+            device: selected.map(device),
+            devices: self.peers.iter().filter(|p| p.status != PeerStatus::Nearby).map(device).collect(),
+            nearby: self.peers.iter().filter(|p| p.status == PeerStatus::Nearby).map(device).collect(),
+            here,
+            there,
+            chats: self.chats.iter().map(|c| c.chat.clone()).collect(),
+            alerts: self
+                .alerts
+                .iter()
+                .map(|(_, n)| Alert {
+                    key: n.key.clone(),
+                    app: n.app.clone(),
+                    title: n.title.clone(),
+                    text: n.text.clone(),
+                    time_ms: n.time_ms,
+                    actions: n.actions.iter().filter(|a| !a.reply).map(|a| (a.id.clone(), a.title.clone())).collect(),
+                    icon: n.icon.clone().map(Arc::new),
+                })
+                .collect(),
+            transfers: self.transfers.iter().map(|(t, _)| self.transfer_view(t)).collect(),
+            call: self.call.as_ref().map(|c| c.1.clone()),
+            contacts: self.contacts.clone(),
+            pairing: self.pairing.clone(),
+            toast: self.toast.as_ref().map(|t| t.1.clone()),
+            settings: SettingsView {
+                name: self.settings.name.clone(),
+                download_dir: self.settings.download_dir.display().to_string(),
+                sync_clipboard: self.settings.sync_clipboard,
+                show_notifications: self.settings.show_notifications,
+                pause_on_call: self.settings.pause_on_call,
+                browser_connected: self.browser.is_some(),
+            },
+        }
+    }
+
+    fn transfer_view(&self, t: &TransferUpdate) -> Transfer {
+        let name = self.name_of(&t.peer);
+        let (state, detail) = match t.state {
+            TransferState::Waiting => ("waiting", format!("Starts when {name} is back")),
+            TransferState::Paused => ("paused", format!("Paused at {} of {}, resumes by itself", size(t.done_bytes), size(t.total_bytes))),
+            TransferState::Active => {
+                let left = t.total_bytes.saturating_sub(t.done_bytes);
+                let eta = if t.bytes_per_second > 0 { left / t.bytes_per_second } else { 0 };
+                let mut d = format!("{} of {}", size(t.done_bytes), size(t.total_bytes));
+                if t.bytes_per_second > 0 {
+                    d += &format!(", {}/s", size(t.bytes_per_second));
+                }
+                if eta >= 3 {
+                    d += &format!(", {} left", duration(eta));
+                }
+                ("active", d)
+            }
+            TransferState::Done => ("done", match t.direction {
+                Direction::Outgoing => format!("{} sent to {name}", size(t.total_bytes)),
+                Direction::Incoming => format!("{} from {name}", size(t.total_bytes)),
+            }),
+            TransferState::Failed => ("failed", t.error.clone().unwrap_or("It did not work".into())),
+            TransferState::Cancelled => ("cancelled", "Cancelled".into()),
+        };
+        Transfer {
+            id: t.id.clone(),
+            title: t.title.clone(),
+            outgoing: t.direction == Direction::Outgoing,
+            state: state.into(),
+            progress: if t.state == TransferState::Done { 1.0 }
+                else if t.total_bytes == 0 { 0.0 }
+                else { t.done_bytes as f32 / t.total_bytes as f32 },
+            detail,
+            saved: t.saved.clone(),
+        }
+    }
+
+    fn render(&mut self, force: bool) {
+        let Some(ui) = &self.ui else { return };
+        let v = self.view();
+        if force || v != self.last_view {
+            ui.update(v.clone());
+            self.last_view = v;
+        }
+    }
+}
+
+/// Covers are shown at a few hundred pixels at most; sending more wastes the link.
+fn shrink(bytes: &[u8]) -> Option<Vec<u8>> {
+    let small = image::load_from_memory(bytes).ok()?.thumbnail(400, 400).to_rgb8();
+    let mut out = std::io::Cursor::new(vec![]);
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 82).encode_image(&small).ok()?;
+    Some(out.into_inner())
+}
+
+fn clean_number(s: &str) -> Result<String> {
+    let n: String = s.chars().filter(|c| c.is_ascii_digit() || "+*#,;".contains(*c)).collect();
+    if n.chars().filter(char::is_ascii_digit).count() < 2 {
+        bail!("Enter a phone number");
+    }
+    Ok(n)
+}
+
+pub fn size(b: u64) -> String {
+    let units = ["bytes", "KB", "MB", "GB", "TB"];
+    let mut v = b as f64;
+    let mut u = 0;
+    while v >= 1000.0 && u < 4 {
+        v /= 1000.0;
+        u += 1;
+    }
+    if u == 0 || v >= 100.0 { format!("{v:.0} {}", units[u]) } else { format!("{v:.1} {}", units[u]) }
+}
+
+fn duration(s: u64) -> String {
+    match s {
+        0..60 => format!("{s} seconds"),
+        60..120 => "a minute".into(),
+        120..3600 => format!("{} minutes", s / 60),
+        _ => format!("{} h {} min", s / 3600, s / 60 % 60),
+    }
+}
+
+fn open_link(url: &str) -> std::io::Result<()> {
+    if std::env::var_os("WUNOO_DRY_OPEN").is_some() {
+        tracing::info!("would open {url}");
+        return Ok(());
+    }
+    open::that_detached(url)
+}
+
+/// Where to read more of a conversation than its notifications carry.
+fn chat_on_web(app_id: &str, chat_id: &str) -> Option<String> {
+    let url = match app_id {
+        "com.whatsapp" | "com.whatsapp.w4b" => {
+            // One-to-one chats are identified by the phone number.
+            let number = chat_id
+                .strip_suffix("@s.whatsapp.net")
+                .filter(|n| (7..=15).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()));
+            return Some(match number {
+                Some(n) => format!("https://web.whatsapp.com/send?phone={n}"),
+                None => "https://web.whatsapp.com/".into(),
+            });
+        }
+        "org.telegram.messenger" | "org.telegram.messenger.web" => "https://web.telegram.org/",
+        "com.google.android.apps.messaging" => "https://messages.google.com/web/",
+        "com.facebook.orca" => "https://www.messenger.com/",
+        "com.instagram.android" => "https://www.instagram.com/direct/inbox/",
+        "com.discord" => "https://discord.com/channels/@me",
+        "com.Slack" => "https://app.slack.com/client",
+        _ => return None,
+    };
+    Some(url.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_are_cleaned_before_dialling() {
+        assert_eq!(clean_number("+258 84 (123) 45-67").unwrap(), "+258841234567");
+        assert!(clean_number("abc").is_err());
+    }
+
+    #[test]
+    fn sizes_read_naturally() {
+        assert_eq!(size(12), "12 bytes");
+        assert_eq!(size(1_500_000), "1.5 MB");
+        assert_eq!(size(250_000_000), "250 MB");
+    }
+
+    #[test]
+    fn whatsapp_opens_the_right_chat() {
+        let web = |id| super::chat_on_web("com.whatsapp", id).unwrap();
+        assert_eq!(web("34600111222@s.whatsapp.net"), "https://web.whatsapp.com/send?phone=34600111222");
+        for other in ["120363041234567890@g.us", "x&y@s.whatsapp.net", ""] {
+            assert_eq!(web(other), "https://web.whatsapp.com/");
+        }
+        assert_eq!(super::chat_on_web("org.example.chat", ""), None);
+    }
+}

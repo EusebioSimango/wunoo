@@ -1,6 +1,6 @@
-// Connects tabs to the Twin app through native messaging.
+// Connects tabs to the Wunoo app through native messaging.
 const api = globalThis.browser ?? globalThis.chrome;
-const HOST = "app.twin.host";
+const HOST = "app.wunoo.host";
 
 let port = null;
 let devices = [];
@@ -145,7 +145,7 @@ api.contextMenus.onClicked.addListener((info, tab) => {
   toApp({ type: "send_page", url: link ? info.linkUrl : tab.url, title: link ? "" : tab.title });
 });
 
-// If Twin was not running, try again every so often.
+// If Wunoo was not running, try again every so often.
 api.alarms.create("connect", { periodInMinutes: 0.5 });
 api.alarms.onAlarm.addListener(connect);
 api.runtime.onStartup.addListener(connect);

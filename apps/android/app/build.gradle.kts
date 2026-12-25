@@ -4,13 +4,13 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val generated = layout.buildDirectory.dir("generated/twin")
+val generated = layout.buildDirectory.dir("generated/wunoo")
 
 android {
-    namespace = "app.twin"
+    namespace = "app.wunoo"
     compileSdk = 36
     defaultConfig {
-        applicationId = "app.twin"
+        applicationId = "app.wunoo"
         // Android 11: the first version that lets apps write to Downloads directly.
         minSdk = 30
         targetSdk = 36
@@ -50,8 +50,8 @@ val buildCore by tasks.registering(Exec::class) {
     val abis = (findProperty("abi") as String?)?.split(",") ?: listOf("arm64-v8a", "x86_64")
     workingDir = root
     commandLine(listOf("scripts/build-android-core.sh", if (release) "release" else "debug") + abis)
-    inputs.dir(root.resolve("crates/twin-core/src"))
-    inputs.files(root.resolve("crates/twin-core/Cargo.toml"), root.resolve("Cargo.lock"), root.resolve("scripts/build-android-core.sh"))
+    inputs.dir(root.resolve("crates/wunoo-core/src"))
+    inputs.files(root.resolve("crates/wunoo-core/Cargo.toml"), root.resolve("Cargo.lock"), root.resolve("scripts/build-android-core.sh"))
     inputs.property("args", listOf(release.toString()) + abis)
     outputs.dir(generated)
 }

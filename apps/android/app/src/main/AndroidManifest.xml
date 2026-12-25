@@ -42,13 +42,13 @@
     </queries>
 
     <application
-        android:name=".TwinApp"
+        android:name=".WunooApp"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/no_backup"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Twin">
+        android:theme="@style/Theme.Wunoo">
 
         <activity
             android:name=".MainActivity"
@@ -64,7 +64,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="twin" android:host="pair" />
+                <data android:scheme="wunoo" android:host="pair" />
             </intent-filter>
         </activity>
 
@@ -74,7 +74,7 @@
             android:excludeFromRecents="true"
             android:label="@string/share_label"
             android:taskAffinity=""
-            android:theme="@style/Theme.Twin.Invisible">
+            android:theme="@style/Theme.Wunoo.Invisible">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
@@ -88,7 +88,7 @@
             android:exported="false"
             android:excludeFromRecents="true"
             android:taskAffinity=""
-            android:theme="@style/Theme.Twin.Invisible" />
+            android:theme="@style/Theme.Wunoo.Invisible" />
 
         <service
             android:name=".LinkService"
@@ -108,7 +108,7 @@
         <service
             android:name=".ContinueTile"
             android:exported="true"
-            android:icon="@drawable/ic_twin"
+            android:icon="@drawable/ic_wunoo"
             android:label="@string/tile_continue"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>

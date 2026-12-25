@@ -5,7 +5,7 @@ interface and the parts only its operating system can provide.
 
     Android (Kotlin, Compose) ─┐
     iOS (Swift), later ────────┤ UniFFI ─┐
-    HarmonyOS (ArkTS), later ──┘         ├─ twin-core
+    HarmonyOS (ArkTS), later ──┘         ├─ wunoo-core
     Linux, Windows, macOS (Slint) ───────┘
 
 **Why Rust and native, not Flutter or React Native.** Nearly everything here is about the
@@ -28,7 +28,7 @@ worth sharing, is shared.
 
 1. The source finds the link: from the player or the browser extension if they give one,
    otherwise by searching YouTube for title, artist and duration. A result is used only if
-   those agree. For apps Twin does not know, the duration must match as well.
+   those agree. For apps Wunoo does not know, the duration must match as well.
 2. The receiver opens it, with the position in the link if the site supports it. If not
    (Spotify), it seeks once the right title shows up in the media session.
 3. The receiver confirms, and only then does the source pause.
@@ -45,7 +45,7 @@ history, media arrive as the text of the notification, and archived or silenced 
 notify nobody stay invisible. "Open WhatsApp Web" covers the rest.
 
 Unofficial WhatsApp Web libraries would give full history. They break WhatsApp's terms and
-accounts get banned for it, so Twin does not use them.
+accounts get banned for it, so Wunoo does not use them.
 
 ## Platform limits that no app can remove
 

@@ -11,11 +11,11 @@ const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStar
 
 api.runtime.sendMessage({ type: "popup" }).then((s) => {
   if (!s.connected) {
-    app.append(el("p", "", "Twin is not running on this computer. Open it, then try again."));
+    app.append(el("p", "", "Wunoo is not running on this computer. Open it, then try again."));
     return;
   }
   if (!s.devices.length) {
-    app.append(el("p", "", "Pair your phone in the Twin window first."));
+    app.append(el("p", "", "Pair your phone in the Wunoo window first."));
     return;
   }
   const d = s.devices.find((d) => d.online) ?? s.devices[0];

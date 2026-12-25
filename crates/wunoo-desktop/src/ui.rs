@@ -1,0 +1,536 @@
+//! Connects the window to the application: views in, actions out.
+
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    hash::{DefaultHasher, Hash, Hasher},
+    path::PathBuf,
+    rc::Rc,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+use anyhow::Result;
+use slint::{
+    ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode,
+    VecModel, Weak,
+    winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent},
+};
+use tokio::sync::mpsc::UnboundedSender;
+use wunoo_core::MediaAction;
+
+use crate::{app::{Action, Input}, view::{self, View}};
+
+slint::include_modules!();
+
+#[derive(Clone)]
+pub struct Handle(Weak<MainWindow>);
+
+pub struct Window {
+    win: MainWindow,
+    _timer: Timer,
+}
+
+#[derive(Default)]
+struct Screen {
+    view: View,
+    at: Option<Instant>,
+    images: HashMap<u64, Image>,
+    open_chat: String,
+}
+
+thread_local! {
+    static SCREEN: RefCell<Screen> = RefCell::default();
+}
+
+impl Handle {
+    pub fn update(&self, v: View) {
+        let _ = self.0.upgrade_in_event_loop(move |w| {
+            SCREEN.with_borrow_mut(|s| {
+                let old = std::mem::replace(&mut s.view, v);
+                s.at = Some(Instant::now());
+                s.apply(&w, &old);
+            })
+        });
+    }
+
+    pub fn show(&self) {
+        let _ = self.0.upgrade_in_event_loop(|w| {
+            let _ = w.show();
+            w.window().set_minimized(false);
+            w.window().with_winit_window(|w| w.focus_window());
+        });
+    }
+
+    /// Goes to the messages, and to one conversation if given.
+    pub fn open_chat(&self, id: Option<String>) {
+        let _ = self.0.upgrade_in_event_loop(move |w| {
+            let api = w.global::<Api>();
+            if let Some(id) = id {
+                api.set_page(Page::Messages);
+                api.invoke_select_chat(id.into());
+            } else {
+                api.set_page(Page::Now);
+            }
+        });
+    }
+
+    pub fn quit(&self) {
+        let _ = slint::invoke_from_event_loop(|| {
+            let _ = slint::quit_event_loop();
+        });
+    }
+}
+
+impl Window {
+    pub fn new(tx: UnboundedSender<Input>) -> Result<Self> {
+        let _ = slint::set_xdg_app_id("wunoo");
+        let win = MainWindow::new()?;
+        wire(&win, tx.clone());
+        accept_drops(&win, tx);
+        // Closing the window keeps Wunoo connected; the status icon brings it back.
+        win.window().on_close_requested(|| slint::CloseRequestResponse::HideWindow);
+
+        let timer = Timer::default();
+        let weak = win.as_weak();
+        timer.start(TimerMode::Repeated, Duration::from_millis(500), move || {
+            let Some(w) = weak.upgrade() else { return };
+            if w.window().is_visible() {
+                SCREEN.with_borrow_mut(|s| s.tick(&w));
+            }
+        });
+        Ok(Self { win, _timer: timer })
+    }
+
+    pub fn handle(&self) -> Handle {
+        Handle(self.win.as_weak())
+    }
+
+    pub fn run(&self, hidden: bool) -> Result<()> {
+        if !hidden {
+            self.win.show()?;
+        }
+        if let Some(path) = std::env::var_os("WUNOO_SNAPSHOT") {
+            snapshots(&self.win, path.into());
+        }
+        slint::run_event_loop_until_quit()?;
+        Ok(())
+    }
+}
+
+/// Development aid: `kill -USR1` is overkill, so a file named `page` in the given
+/// directory selects a page and the window is rendered next to it once a second.
+fn snapshots(win: &MainWindow, dir: PathBuf) {
+    let weak = win.as_weak();
+    let t = Timer::default();
+    t.start(TimerMode::Repeated, Duration::from_secs(1), move || {
+        let Some(w) = weak.upgrade() else { return };
+        let Ok(req) = std::fs::read_to_string(dir.join("page")) else { return };
+        let mut words = req.split_whitespace();
+        let page = match words.next().unwrap_or_default() {
+            "messages" => Page::Messages,
+            "calls" => Page::Calls,
+            "files" => Page::Files,
+            "devices" => Page::Devices,
+            "settings" => Page::Settings,
+            _ => Page::Now,
+        };
+        let api = w.global::<Api>();
+        if api.get_page() != page {
+            api.set_page(page);
+            return;
+        }
+        for w2 in words {
+            match w2 {
+                "dark" => w.global::<Theme>().set_dark(true),
+                "light" => w.global::<Theme>().set_dark(false),
+                "drag" => api.set_dragging(true),
+                "first-chat" => {
+                    let id = SCREEN.with_borrow(|s| s.view.chats.first().map(|c| c.id.clone()));
+                    if let Some(id) = id {
+                        api.invoke_select_chat(id.into());
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Ok(b) = w.window().take_snapshot() {
+            let _ = image::save_buffer(
+                dir.join("window.png"),
+                b.as_bytes(),
+                b.width(),
+                b.height(),
+                image::ColorType::Rgba8,
+            );
+            let _ = std::fs::remove_file(dir.join("page"));
+        }
+    });
+    std::mem::forget(t);
+}
+
+fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
+    let api = win.global::<Api>();
+    let send = Rc::new(move |a: Action| {
+        let _ = tx.send(Input::Ui(a));
+    });
+    macro_rules! on {
+        ($hook:ident, || $a:expr) => {{
+            let send = send.clone();
+            api.$hook(move || send($a));
+        }};
+        ($hook:ident, |$($p:ident),*| $a:expr) => {{
+            let send = send.clone();
+            api.$hook(move |$($p),*| send($a));
+        }};
+    }
+    api.on_initial(|s| {
+        // A bare phone number has none.
+        let letter = s.chars().find(|c| c.is_alphabetic());
+        letter.map_or("#".into(), |c| c.to_uppercase().collect::<String>()).into()
+    });
+    on!(on_continue_there, || Action::ContinueThere { player: shown(false) });
+    on!(on_continue_here, || Action::ContinueHere { player: shown(true) });
+    on!(on_media, |there, id, what| Action::Media {
+        there,
+        player: id.into(),
+        action: match what.as_str() {
+            "next" => MediaAction::Next,
+            "previous" => MediaAction::Previous,
+            _ => MediaAction::PlayPause,
+        },
+    });
+    on!(on_seek, |there, id, f| {
+        let d = SCREEN.with_borrow(|s| {
+            let list = if there { &s.view.there } else { &s.view.here };
+            list.first().and_then(|m| m.duration_ms).unwrap_or(0)
+        });
+        let position_ms = (d as f32 * f.clamp(0.0, 1.0)) as u64;
+        Action::Media { there, player: id.into(), action: MediaAction::Seek { position_ms } }
+    });
+    on!(on_reply, |id, text| Action::Reply { chat: id.into(), text: text.into() });
+    on!(on_open_chat_on_web, |id| Action::OpenChatOnWeb { chat: id.into() });
+    on!(on_act, |key, action| Action::Act { key: key.into(), action: action.into() });
+    on!(on_dismiss, |key| Action::Dismiss { key: key.into() });
+    on!(on_answer, || Action::Answer);
+    on!(on_hangup, || Action::Hangup);
+    on!(on_silence, || Action::Silence);
+    on!(on_dial, |n| Action::Dial { number: n.into() });
+    on!(on_find_contacts, |q| Action::FindContacts { query: q.into() });
+    on!(on_sms, |n, t| Action::Sms { number: n.into(), text: t.into() });
+    on!(on_pick_files, || Action::PickFiles);
+    on!(on_pick_folder, || Action::PickFolder);
+    on!(on_cancel_transfer, |id| Action::CancelTransfer { id: id.into() });
+    on!(on_open_transfer, |id| Action::OpenTransfer { id: id.into() });
+    on!(on_clear_transfers, || Action::ClearTransfers);
+    on!(on_start_pairing, || Action::StartPairing);
+    on!(on_stop_pairing, || Action::StopPairing);
+    on!(on_pair_nearby, |id| Action::PairNearby { id: id.into() });
+    on!(on_pair_text, |t| Action::PairText { text: t.into() });
+    on!(on_copy_link, || Action::CopyLink);
+    on!(on_confirm_code, |yes| Action::ConfirmCode { yes });
+    on!(on_select_device, |id| Action::SelectDevice { id: id.into() });
+    on!(on_unpair, |id| Action::Unpair { id: id.into() });
+    on!(on_ring, |id| Action::Ring { peer: Some(id.into()) });
+    on!(on_set_name, |n| Action::SetName { name: n.into() });
+    on!(on_pick_download_dir, || Action::PickDownloadDir);
+    on!(on_toggle_clipboard, || Action::ToggleClipboard);
+    on!(on_toggle_notifications, || Action::ToggleNotifications);
+    on!(on_toggle_pause_on_call, || Action::TogglePauseOnCall);
+    on!(on_dismiss_toast, || Action::DismissToast);
+
+    let weak = win.as_weak();
+    api.on_select_chat(move |id| {
+        let Some(w) = weak.upgrade() else { return };
+        SCREEN.with_borrow_mut(|s| {
+            s.open_chat = id.to_string();
+            s.apply_chat(&w);
+        });
+        send(Action::ReadChat { chat: id.into() });
+    });
+}
+
+fn shown(there: bool) -> Option<String> {
+    SCREEN.with_borrow(|s| if there { &s.view.there } else { &s.view.here }.first().map(|m| m.id.clone()))
+}
+
+/// Files dragged from a file manager. They come one event each, so they are
+/// collected for a moment and sent as one transfer.
+fn accept_drops(win: &MainWindow, tx: UnboundedSender<Input>) {
+    let weak = win.as_weak();
+    let dropped: Rc<RefCell<Vec<PathBuf>>> = Rc::default();
+    let flush = Rc::new(Timer::default());
+    win.window().on_winit_window_event(move |_, e| {
+        let Some(w) = weak.upgrade() else { return EventResult::Propagate };
+        let api = w.global::<Api>();
+        match e {
+            WindowEvent::HoveredFile(_) => api.set_dragging(true),
+            WindowEvent::HoveredFileCancelled => api.set_dragging(false),
+            WindowEvent::DroppedFile(p) => {
+                api.set_dragging(false);
+                dropped.borrow_mut().push(p.clone());
+                let (dropped, tx) = (dropped.clone(), tx.clone());
+                flush.start(TimerMode::SingleShot, Duration::from_millis(80), move || {
+                    let paths = std::mem::take(&mut *dropped.borrow_mut());
+                    let _ = tx.send(Input::Ui(Action::SendPaths { paths }));
+                });
+            }
+            _ => {}
+        }
+        EventResult::Propagate
+    });
+}
+
+fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
+    ModelRc::new(VecModel::from(v))
+}
+
+fn clock(ms: u64) -> SharedString {
+    let s = ms / 1000;
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60).into()
+    } else {
+        format!("{}:{:02}", s / 60, s % 60).into()
+    }
+}
+
+/// "14:05" today, "3 Mar" before that.
+fn when(ms: u64) -> SharedString {
+    if ms == 0 {
+        return "".into();
+    }
+    let local = |t: i64| {
+        let mut tm = unsafe { std::mem::zeroed::<libc::tm>() };
+        // SAFETY: both pointers are valid for the duration of the call.
+        unsafe { libc::localtime_r(&(t as libc::time_t), &mut tm) };
+        tm
+    };
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    let (a, b) = (local((ms / 1000) as i64), local(now as i64));
+    if (a.tm_yday, a.tm_year) == (b.tm_yday, b.tm_year) {
+        return format!("{}:{:02}", a.tm_hour, a.tm_min).into();
+    }
+    const M: [&str; 12] =
+        ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    format!("{} {}", a.tm_mday, M[a.tm_mon.clamp(0, 11) as usize]).into()
+}
+
+impl Screen {
+    fn image(&mut self, bytes: Option<&std::sync::Arc<Vec<u8>>>) -> Option<Image> {
+        let bytes = bytes?;
+        let mut h = DefaultHasher::new();
+        bytes.hash(&mut h);
+        let key = h.finish();
+        if let Some(i) = self.images.get(&key) {
+            return Some(i.clone());
+        }
+        let rgba = image::load_from_memory(bytes).ok()?.to_rgba8();
+        let buf = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&rgba, rgba.width(), rgba.height());
+        let img = Image::from_rgba8(buf);
+        if self.images.len() > 200 {
+            self.images.clear();
+        }
+        self.images.insert(key, img.clone());
+        Some(img)
+    }
+
+    fn media(&mut self, m: &view::Media) -> Media {
+        let run = if m.playing { self.at.map_or(0, |a| a.elapsed().as_millis() as u64) } else { 0 };
+        let pos = m.position_ms.map(|p| m.duration_ms.map_or(p + run, |d| (p + run).min(d)));
+        let art = self.image(m.art.as_ref());
+        Media {
+            id: (&m.id).into(),
+            app: (&m.app).into(),
+            title: (&m.title).into(),
+            artist: (&m.artist).into(),
+            playing: m.playing,
+            progress: match (pos, m.duration_ms) {
+                (Some(p), Some(d)) if d > 0 => p as f32 / d as f32,
+                _ => 0.0,
+            },
+            elapsed: pos.map(clock).unwrap_or_default(),
+            total: m.duration_ms.map(clock).unwrap_or_default(),
+            can_seek: m.can_seek,
+            can_next: m.can_next,
+            can_previous: m.can_previous,
+            has_art: art.is_some(),
+            art: art.unwrap_or_default(),
+        }
+    }
+
+    fn tick(&mut self, w: &MainWindow) {
+        let api = w.global::<Api>();
+        if let Some(m) = self.view.here.first().filter(|m| m.playing).cloned() {
+            api.set_here(self.media(&m));
+        }
+        if let Some(m) = self.view.there.first().filter(|m| m.playing).cloned() {
+            api.set_there(self.media(&m));
+        }
+    }
+
+    fn chat_row(&mut self, c: &view::Chat) -> ChatRow {
+        let icon = self.image(c.icon.as_ref());
+        let last = c.lines.last();
+        ChatRow {
+            id: (&c.id).into(),
+            app: (&c.app).into(),
+            title: (&c.title).into(),
+            preview: last
+                .map(|l| if l.sender.is_none() { format!("You: {}", l.text) } else { l.text.clone() })
+                .unwrap_or_default()
+                .replace('\n', " ")
+                .into(),
+            time: last.map(|l| when(l.time_ms)).unwrap_or_default(),
+            unread: c.unread,
+            can_reply: c.can_reply,
+            on_web: c.web.is_some(),
+            has_icon: icon.is_some(),
+            icon: icon.unwrap_or_default(),
+        }
+    }
+
+    fn apply_chat(&mut self, w: &MainWindow) {
+        let api = w.global::<Api>();
+        api.set_open_chat((&self.open_chat).into());
+        let chat = self.view.chats.iter().find(|c| c.id == self.open_chat).cloned();
+        api.set_chat_open(chat.is_some());
+        let Some(c) = chat else { return };
+        api.set_chat(self.chat_row(&c));
+        let lines = c.lines.iter().map(|l| Line {
+            mine: l.sender.is_none(),
+            // Naming the other person in a two-person chat is noise.
+            sender: l.sender.as_deref().filter(|s| *s != c.title).unwrap_or_default().into(),
+            text: (&l.text).into(),
+            time: when(l.time_ms),
+        });
+        api.set_lines(model(lines.collect()));
+    }
+
+    /// Updates what changed. Replacing unchanged lists would reset scrolling.
+    fn apply(&mut self, w: &MainWindow, old: &View) {
+        let api = w.global::<Api>();
+        let v = self.view.clone();
+        let first = !api.get_has_device() && v.device.is_some();
+
+        let device = |d: &view::Device| Device {
+            id: (&d.id).into(),
+            name: (&d.name).into(),
+            kind: (&d.kind).into(),
+            online: d.online,
+            battery: d.battery.map_or(-1, i32::from),
+            charging: d.charging,
+        };
+        api.set_has_device(v.device.is_some());
+        api.set_device(v.device.as_ref().map(device).unwrap_or_default());
+        if v.devices != old.devices {
+            api.set_devices(model(v.devices.iter().map(device).collect()));
+        }
+        if v.nearby != old.nearby {
+            api.set_nearby(model(v.nearby.iter().map(device).collect()));
+        }
+        if first {
+            api.set_page(Page::Now);
+        }
+
+        api.set_has_here(!v.here.is_empty());
+        if let Some(m) = v.here.first() {
+            api.set_here(self.media(m));
+        }
+        api.set_has_there(!v.there.is_empty());
+        if let Some(m) = v.there.first() {
+            api.set_there(self.media(m));
+        }
+
+        if v.chats != old.chats {
+            let rows = v.chats.iter().map(|c| self.chat_row(c)).collect();
+            api.set_chats(model(rows));
+            api.set_unread(v.chats.iter().filter(|c| c.unread).count() as i32);
+            self.apply_chat(w);
+        }
+        if v.alerts != old.alerts {
+            let rows = v.alerts.iter().map(|a| {
+                let icon = self.image(a.icon.as_ref());
+                AlertRow {
+                    key: (&a.key).into(),
+                    app: (&a.app).into(),
+                    title: (&a.title).into(),
+                    text: a.text.replace('\n', " ").into(),
+                    time: when(a.time_ms),
+                    actions: model(
+                        a.actions.iter().map(|(id, t)| Act { id: id.into(), title: t.into() }).collect(),
+                    ),
+                    has_icon: icon.is_some(),
+                    icon: icon.unwrap_or_default(),
+                }
+            });
+            let rows = rows.collect();
+            api.set_alerts(model(rows));
+        }
+        if v.transfers != old.transfers {
+            let rows = v.transfers.iter().map(|t| TransferRow {
+                id: (&t.id).into(),
+                title: (&t.title).into(),
+                outgoing: t.outgoing,
+                state: (&t.state).into(),
+                progress: t.progress,
+                detail: (&t.detail).into(),
+            });
+            api.set_transfers(model(rows.collect()));
+            api.set_active_transfers(v.transfers.iter().filter(|t| t.state == "active").count() as i32);
+        }
+        if v.contacts != old.contacts {
+            let rows = v.contacts.iter().map(|c| ContactRow {
+                name: (&c.name).into(),
+                number: (&c.number).into(),
+                label: (&c.label).into(),
+            });
+            api.set_contacts(model(rows.collect()));
+        }
+
+        api.set_in_call(v.call.is_some());
+        if let Some(c) = &v.call {
+            api.set_ringing(c.ringing);
+            api.set_caller((&c.who).into());
+        }
+
+        if v.pairing.link != old.pairing.link
+            && let Some(l) = &v.pairing.link
+        {
+            api.set_link(l.into());
+            api.set_qr(qr(l));
+        }
+        api.set_pairing(v.pairing.link.is_some());
+        api.set_code(v.pairing.code.clone().unwrap_or_default().into());
+        api.set_code_name((&v.pairing.code_name).into());
+        api.set_code_waiting(v.pairing.waiting);
+        api.set_pair_error(v.pairing.error.clone().unwrap_or_default().into());
+        if v.pairing.code.is_some() && old.pairing.code.is_none() {
+            api.set_page(Page::Devices);
+        }
+
+        api.set_toast(v.toast.clone().unwrap_or_default().into());
+        let s = &v.settings;
+        api.set_name((&s.name).into());
+        api.set_download_dir((&s.download_dir).into());
+        api.set_sync_clipboard(s.sync_clipboard);
+        api.set_show_notifications(s.show_notifications);
+        api.set_pause_on_call(s.pause_on_call);
+        api.set_browser_connected(s.browser_connected);
+    }
+}
+
+fn qr(text: &str) -> Image {
+    let Ok(code) = qrcode::QrCode::with_error_correction_level(text, qrcode::EcLevel::L) else {
+        return Image::default();
+    };
+    let n = code.width();
+    // Whole pixels per module, or scanners struggle.
+    let k = (464 / n).max(1);
+    let colors = code.to_colors();
+    let size = (n * k) as u32;
+    let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(size, size);
+    for (i, p) in buf.make_mut_slice().iter_mut().enumerate() {
+        let (x, y) = (i % (n * k) / k, i / (n * k) / k);
+        let dark = colors[y * n + x] == qrcode::Color::Dark;
+        *p = if dark { Rgba8Pixel::new(0x17, 0x1b, 0x33, 255) } else { Rgba8Pixel::new(255, 255, 255, 255) };
+    }
+    Image::from_rgba8(buf)
+}

@@ -5697,72 +5697,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
 
 [[package]]
-name = "twin-core"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "blake3",
- "bytes",
- "data-encoding",
- "if-addrs",
- "mdns-sd",
- "parking_lot",
- "percent-encoding",
- "quinn",
- "rand 0.9.5",
- "rcgen",
- "rmp-serde",
- "rustix 1.1.7",
- "rustls",
- "rustls-webpki",
- "serde",
- "serde_bytes",
- "serde_json",
- "sha2",
- "socket2",
- "subtle",
- "tempfile",
- "thiserror 2.0.24",
- "tokio",
- "tokio-util",
- "tracing",
- "tracing-android",
- "tracing-subscriber",
- "uniffi",
- "ureq",
- "url",
-]
-
-[[package]]
-name = "twin-desktop"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "arboard",
- "clap",
- "dirs",
- "futures-util",
- "hostname",
- "image",
- "ksni",
- "libc",
- "open",
- "parking_lot",
- "qrcode",
- "rfd",
- "serde",
- "serde_json",
- "slint",
- "slint-build",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "twin-core",
- "x11rb",
- "zbus",
-]
-
-[[package]]
 name = "typed-index-collections"
 version = "3.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6932,6 +6866,72 @@ name = "writeable"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
+
+[[package]]
+name = "wunoo-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "bytes",
+ "data-encoding",
+ "if-addrs",
+ "mdns-sd",
+ "parking_lot",
+ "percent-encoding",
+ "quinn",
+ "rand 0.9.5",
+ "rcgen",
+ "rmp-serde",
+ "rustix 1.1.7",
+ "rustls",
+ "rustls-webpki",
+ "serde",
+ "serde_bytes",
+ "serde_json",
+ "sha2",
+ "socket2",
+ "subtle",
+ "tempfile",
+ "thiserror 2.0.24",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "tracing-android",
+ "tracing-subscriber",
+ "uniffi",
+ "ureq",
+ "url",
+]
+
+[[package]]
+name = "wunoo-desktop"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "arboard",
+ "clap",
+ "dirs",
+ "futures-util",
+ "hostname",
+ "image",
+ "ksni",
+ "libc",
+ "open",
+ "parking_lot",
+ "qrcode",
+ "rfd",
+ "serde",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "wunoo-core",
+ "x11rb",
+ "zbus",
+]
 
 [[package]]
 name = "x11-dl"

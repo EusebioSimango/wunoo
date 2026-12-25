@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/twin-core", "crates/twin-desktop"]
+members = ["crates/wunoo-core", "crates/wunoo-desktop"]
 
 [workspace.package]
 version = "0.1.0"
@@ -8,7 +8,7 @@ edition = "2024"
 rust-version = "1.93"
 
 [workspace.dependencies]
-twin-core = { path = "crates/twin-core" }
+wunoo-core = { path = "crates/wunoo-core" }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
