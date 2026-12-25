@@ -12,11 +12,13 @@ systems are where it is going; see [the roadmap](docs/ROADMAP.md).
 
 | | |
 |---|---|
-| **All devices in one place** | Every device shows what it plays. Choose what to send, then where; with only one place to go, it just goes. |
+| **All devices in one place** | Pair once: a new device joins all the ones you have. Every device shows what every other one plays, as it happens. |
+| **Where you already look** | What plays elsewhere sits in Android's control centre and notifications, and in the sound menu and tray on Linux, with its cover, play and pause, and "Continue here". On the phone, the volume keys set the volume of the other device. |
 | **Continue anywhere** | Moves what is playing, with its position, to or from this device, or between two others. The first device pauses only once the second has opened it. |
 | **Files** | From the app, drag and drop, the file manager, or Share on the phone, where each device has its own button. Resumes after a lost connection and waits for a device that is away. |
 | **Messages** | WhatsApp, SMS, Telegram, Signal and any other app whose notifications have a Reply button. Tested with SMS and a stand-in chat app so far; real WhatsApp accounts are next. |
 | **Calls** | See who is calling, answer, silence, hang up, dial, search contacts. Music on the computer pauses. With several phones, choose which one calls. |
+| **Move a call** | Talk on the computer, move to another computer, and go back to the phone, without hanging up. Over Bluetooth; so far tested only against a stand-in for Bluetooth, not with a real call. |
 | **Clipboard, touchpad, keyboard, find my phone** | |
 
 ## Status
@@ -56,6 +58,9 @@ A firewall on the computer is normally fine: while the pairing code is shown, an
 reconnect, the computer calls the phone. If pairing still fails, or reconnecting is slow,
 allow it: `sudo ufw allow 47474/udp`.
 
+To talk on the computer, pair the phone with it in the system's Bluetooth settings, once.
+Wunoo connects the two only for the call. The computer needs PipeWire for its sound.
+
 On Xiaomi phones also turn on Autostart for Wunoo (Settings, Apps, Permissions), or the
 system stops it in the background.
 
@@ -67,6 +72,7 @@ The window is not needed; `wunoo --headless` runs without one.
     wunoo continue                   wunoo take
     wunoo open https://example.com   wunoo reply "<chat>" "On my way"
     wunoo call 600111222             wunoo ring
+    wunoo talk                       wunoo talk --back
 
 With several devices, say which: `wunoo send photo.jpg --to "Pixel 9"`,
 `wunoo take --from "Pixel 9"`, `wunoo ring "Pixel 9"`. From one device to another:

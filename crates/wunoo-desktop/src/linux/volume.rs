@@ -1,0 +1,54 @@
+//! How loud this computer is, through whichever tool the sound system brings.
+
+use std::time::Duration;
+
+use tokio::process::Command;
+
+const WPCTL: [&str; 2] = ["wpctl", "@DEFAULT_AUDIO_SINK@"];
+const PACTL: [&str; 2] = ["pactl", "@DEFAULT_SINK@"];
+
+async fn run(tool: &str, args: &[&str]) -> Option<String> {
+    let run = Command::new(tool).args(args).kill_on_drop(true).output();
+    let out = tokio::time::timeout(Duration::from_secs(2), run).await.ok()?.ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+pub async fn get() -> Option<u8> {
+    if let Some(s) = run(WPCTL[0], &["get-volume", WPCTL[1]]).await {
+        return from_wpctl(&s);
+    }
+    from_pactl(&run(PACTL[0], &["get-sink-volume", PACTL[1]]).await?)
+}
+
+pub async fn set(percent: u8) {
+    let v = format!("{}%", percent.min(100));
+    if run(WPCTL[0], &["set-volume", WPCTL[1], &v]).await.is_none() {
+        run(PACTL[0], &["set-sink-volume", PACTL[1], &v]).await;
+    }
+}
+
+/// `Volume: 0.39` or `Volume: 0.39 [MUTED]`
+fn from_wpctl(s: &str) -> Option<u8> {
+    let v: f32 = s.split_whitespace().nth(1)?.parse().ok()?;
+    Some(if s.contains("MUTED") { 0 } else { (v * 100.0).round().clamp(0.0, 100.0) as u8 })
+}
+
+/// `Volume: front-left: 25559 /  39% / -24.55 dB, ...`
+fn from_pactl(s: &str) -> Option<u8> {
+    let v: u32 = s.split('/').nth(1)?.trim().strip_suffix('%')?.parse().ok()?;
+    Some(v.min(100) as u8)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_both_tools() {
+        assert_eq!(from_wpctl("Volume: 0.39\n"), Some(39));
+        assert_eq!(from_wpctl("Volume: 1.20"), Some(100));
+        assert_eq!(from_wpctl("Volume: 0.39 [MUTED]"), Some(0));
+        assert_eq!(from_pactl("Volume: front-left: 25559 /  39% / -24.55 dB,   front-right: 1 / 40% / 0 dB"), Some(39));
+        assert_eq!(from_pactl("nonsense"), None);
+    }
+}

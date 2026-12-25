@@ -28,8 +28,15 @@ struct Dev {
 
 const WAIT: Duration = Duration::from_secs(20);
 
+/// `RUST_LOG=wunoo_core=debug` shows what went on.
+fn logs() {
+    let filter = tracing_subscriber::EnvFilter::from_default_env();
+    let _ = tracing_subscriber::fmt().with_env_filter(filter).with_test_writer().try_init();
+}
+
 impl Dev {
     fn new(name: &str) -> Self {
+        logs();
         Self::at(name, Arc::new(tempfile::tempdir().unwrap()), 0)
     }
 
@@ -186,6 +193,95 @@ fn unpairing_is_mutual() {
     b.wait("disconnect", |e| matches!(e, Event::Disconnected { .. }).then_some(()));
     assert!(a.node.peers().is_empty());
     assert!(b.node.peers().is_empty());
+}
+
+/// The names a device has in its group, once there are as many as expected.
+fn group(d: &Dev, n: usize, online: bool) -> Vec<String> {
+    let end = Instant::now() + WAIT;
+    loop {
+        let all = d.node.peers();
+        let ok = all.len() == n && (!online || all.iter().all(|p| p.status == PeerStatus::Connected));
+        if ok || Instant::now() > end {
+            let mut names: Vec<_> = all.into_iter().map(|p| p.name).collect();
+            names.sort();
+            assert!(ok, "{} has {names:?}, not {n} connected", d.name);
+            return names;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn a_new_device_joins_all_the_others() {
+    let (a, b) = paired();
+    let c = Dev::new("tablet");
+    // Paired with one of them only.
+    c.node.pair_with_link(b.link()).unwrap();
+    assert_eq!(group(&a, 2, true), ["phone", "tablet"]);
+    assert_eq!(group(&b, 2, true), ["laptop", "tablet"]);
+    assert_eq!(group(&c, 2, true), ["laptop", "phone"]);
+    assert!(a.node.send(c.node.id(), Msg::Clipboard { text: "hi".into() }));
+    c.wait("a message from the one it never met", |e| match e {
+        Event::Message { peer, msg: Msg::Clipboard { .. } } if peer == a.node.id() => Some(()),
+        _ => None,
+    });
+
+    // Removed on one, gone from all, and not brought back by anyone.
+    a.node.unpair(c.node.id());
+    assert_eq!(group(&a, 1, true), ["phone"]);
+    assert_eq!(group(&b, 1, true), ["laptop"]);
+    group(&c, 0, true);
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!((a.node.peers().len(), b.node.peers().len(), c.node.peers().len()), (1, 1, 0));
+
+    // Pairing again is welcome everywhere.
+    c.node.pair_with_link(a.link()).unwrap();
+    assert_eq!(group(&b, 2, true), ["laptop", "tablet"]);
+    assert_eq!(group(&c, 2, true), ["laptop", "phone"]);
+}
+
+#[test]
+fn devices_paired_before_there_were_groups_find_each_other() {
+    // Two pairs with one device in common, as older versions stored them.
+    let (hub, b) = paired();
+    let c = Dev::new("tablet");
+    let names = [("laptop", &hub), ("phone", &b), ("tablet", &c)];
+    let homes = names.map(|(n, d)| (n, d.dir.clone(), d.node.port(), d.node.id()));
+    names.iter().for_each(|(_, d)| d.node.shutdown());
+    // Frees their ports.
+    drop((hub, b, c));
+    let known = |ids: &[usize]| {
+        let all = ids.iter().map(|i| {
+            let (name, _, port, id) = &homes[*i];
+            format!(r#""{id}": {{"name": "{name}", "kind": "desktop", "os": "", "addrs": ["127.0.0.1:{port}"]}}"#)
+        });
+        format!("{{{}}}", all.collect::<Vec<_>>().join(","))
+    };
+    for (i, knows) in [(0, known(&[1, 2])), (1, known(&[0])), (2, known(&[0]))] {
+        let dir = homes[i].1.path().join("data");
+        let file = fs::read_dir(&dir).unwrap().flatten().map(|f| f.path()).find(|f| f.ends_with("peers.json"));
+        fs::write(file.unwrap_or(dir.join("peers.json")), knows).unwrap();
+    }
+    let again: Vec<_> = homes.iter().map(|(n, dir, port, _)| Dev::at(n, dir.clone(), *port)).collect();
+    assert_eq!(group(&again[1], 2, true), ["laptop", "tablet"]);
+    assert_eq!(group(&again[2], 2, true), ["laptop", "phone"]);
+}
+
+#[test]
+fn a_device_that_was_away_hears_who_joined_and_left() {
+    let (a, mut b) = paired();
+    let c = Dev::new("tablet");
+    c.node.pair_with_link(b.link()).unwrap();
+    group(&a, 2, true);
+    let (dir, port) = (b.dir.clone(), b.node.port());
+    b.node.shutdown();
+    a.node.unpair(c.node.id());
+    let d = Dev::new("desktop");
+    d.node.pair_with_link(a.link()).unwrap();
+    group(&d, 2, false);
+    b = Dev::at("phone", dir, port);
+    assert_eq!(group(&b, 2, true), ["desktop", "laptop"]);
+    assert_eq!(group(&d, 2, true), ["laptop", "phone"]);
 }
 
 #[test]

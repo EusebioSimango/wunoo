@@ -20,7 +20,9 @@ use wunoo_core::{
 use crate::{
     browser::{FromBrowser, ID_PREFIX},
     ipc::{self, Reply, Request},
-    linux::{clipboard::Clipboard, input::Remote, media, notify::{Notifier, Popup}, tray},
+    linux::{
+        clipboard::Clipboard, elsewhere::Elsewhere, handsfree, input::Remote, media, notify::{Notifier, Popup}, tray, volume,
+    },
     settings::{Settings, data_dir},
     ui,
     view::*,
@@ -36,7 +38,7 @@ pub struct LocalPlayer {
 
 impl LocalPlayer {
     /// The player with its position brought up to date.
-    fn now(&self) -> Player {
+    pub fn now(&self) -> Player {
         let mut p = self.player.clone();
         if p.playing && let Some(pos) = p.position_ms {
             let t = pos + self.at.elapsed().as_millis() as u64;
@@ -72,6 +74,8 @@ pub enum Action {
     Answer,
     Hangup,
     Silence,
+    /// Brings the sound of the call here, answering first if it rings, or gives it back.
+    Talk { here: bool },
     Dial { number: String },
     FindContacts { query: String },
     Sms { number: String, text: String },
@@ -99,6 +103,8 @@ pub enum Action {
 pub enum Input {
     Node(Event),
     LocalMedia(Vec<LocalPlayer>),
+    /// How loud this computer is now.
+    Volume(u8),
     Art { url: String, bytes: Option<Arc<Vec<u8>>> },
     BrowserUp(UnboundedSender<Value>),
     BrowserDown(UnboundedSender<Value>),
@@ -111,6 +117,8 @@ pub enum Input {
     /// A handoff was resolved and can leave, or could not be.
     HandoffReady { peer: String, player: Option<String>, item: Option<Handoff> },
     ToastExpired(u64),
+    /// The sound of a call arrived here, left, or could not.
+    Talking { peer: String, here: bool, error: Option<String> },
     BrowserSilent,
 }
 
@@ -175,6 +183,13 @@ struct App {
     passing: HashMap<String, (String, Instant)>,
     /// Handoffs passed on: id to where from, where to, and what.
     passed: HashMap<String, (String, String, String)>,
+    /// Players of other devices, shown to this desktop.
+    elsewhere: Elsewhere,
+    /// When each player here was last heard, to put the latest first.
+    played: HashMap<String, Instant>,
+    volume: Option<u8>,
+    /// Someone could be listening here, and watching from another device.
+    volume_wanted: tokio::sync::watch::Sender<bool>,
     seek: Option<Seek>,
     /// Who asked for the page in front of the user.
     page_wanted_by: Option<String>,
@@ -182,6 +197,7 @@ struct App {
     remote: Option<Remote>,
     notifier: Option<Arc<Notifier>>,
     tray: Option<ksni::Handle<tray::Icon>>,
+    in_tray: Vec<tray::Playing>,
     ui: Option<ui::Handle>,
     last_view: View,
     ringing: bool,
@@ -246,12 +262,17 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         sending: None,
         passing: HashMap::new(),
         passed: HashMap::new(),
+        elsewhere: Elsewhere::new(tx.clone(), data_dir().join("covers")),
+        played: HashMap::new(),
+        volume: None,
+        volume_wanted: tokio::sync::watch::Sender::new(false),
         seek: None,
         page_wanted_by: None,
         clipboard: None,
         remote: None,
         notifier: None,
         tray: None,
+        in_tray: vec![],
         ui: window.as_ref().map(|w| w.handle()),
         last_view: View::default(),
         ringing: false,
@@ -327,6 +348,16 @@ impl App {
                 tokio::time::sleep(Duration::from_secs(5)).await;
             }
         });
+        let (tx, mut wanted) = (self.tx.clone(), self.volume_wanted.subscribe());
+        tokio::spawn(async move {
+            // No sound system says when this changes without a library of its own.
+            while wanted.wait_for(|w| *w).await.is_ok() {
+                if let Some(v) = volume::get().await && tx.send(Input::Volume(v)).is_err() {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_secs(2)).await;
+            }
+        });
         // With nothing paired, the window opens on a ready-to-scan code.
         if self.paired().next().is_none() && !headless {
             let _ = self.act(Action::StartPairing).await;
@@ -344,9 +375,41 @@ impl App {
                 }
                 self.handle(more).await;
             }
+            self.show_elsewhere().await;
             self.render(false);
         }
         self.quit();
+    }
+
+    async fn show_elsewhere(&mut self) {
+        let now: Vec<_> = self
+            .peers
+            .iter()
+            .filter(|p| is_online(p))
+            .map(|p| (p.id.as_str(), p.name.as_str(), self.there.get(&p.id).and_then(|v| best(v))))
+            .collect();
+        let playing: Vec<_> = now
+            .iter()
+            .filter_map(|(id, name, p)| {
+                let p = &p.filter(|p| !p.player.title.is_empty())?.player;
+                Some(tray::Playing {
+                    on: id.to_string(),
+                    name: name.to_string(),
+                    player: p.id.clone(),
+                    title: p.title.clone(),
+                    playing: p.playing,
+                })
+            })
+            .collect();
+        self.elsewhere.sync(&now).await;
+        if let Some(t) = &self.tray
+            && self.in_tray != playing
+        {
+            self.in_tray = playing.clone();
+            t.update(move |i| i.playing = playing).await;
+        }
+        let wanted = !now.is_empty() && self.players().any(|p| p.player.playing);
+        self.volume_wanted.send_if_modified(|w| std::mem::replace(w, wanted) != wanted);
     }
 
     fn quit(&self) {
@@ -514,6 +577,33 @@ impl App {
     async fn handle(&mut self, input: Input) {
         match input {
             Input::Node(e) => self.on_node(e).await,
+            Input::Talking { peer, here, error } => {
+                let failed = error.is_some();
+                if let Some(e) = error {
+                    // Whoever asked may be holding the phone.
+                    self.node.send(peer.clone(), Msg::Problem { text: e.clone() });
+                    self.toast(e);
+                }
+                match self.calls.iter_mut().find(|c| c.0 == peer) {
+                    Some((_, c)) => {
+                        c.moving = false;
+                        c.here = if failed { c.here } else { here };
+                        let here = c.here;
+                        self.node.broadcast(Msg::CallSound { phone: peer, here });
+                    }
+                    // It ended on the way here.
+                    None if here && !failed => {
+                        let name = self.name_of(&peer);
+                        tokio::spawn(async move { handsfree::talk(&name, false).await.ok() });
+                    }
+                    None => {}
+                }
+            }
+            Input::Volume(v) => {
+                if self.volume.replace(v) != Some(v) {
+                    self.node.broadcast(Msg::Volume { percent: v });
+                }
+            }
             Input::LocalMedia(p) => {
                 self.mpris = p;
                 self.media_changed();
@@ -578,7 +668,11 @@ impl App {
                 }
                 self.tell_browser_devices();
             }
+            Event::Joined { name, through, .. } => self.toast(format!("{name} joined your devices, through {through}")),
             Event::Connected { peer } => {
+                if let Some(percent) = self.volume {
+                    self.node.send(peer.clone(), Msg::Volume { percent });
+                }
                 self.node.send(peer, Msg::Media { players: self.shared_players() });
             }
             Event::Disconnected { peer } => {
@@ -634,6 +728,10 @@ impl App {
                 self.there.insert(peer, v.collect());
             }
             Msg::MediaCommand { player, action } => self.control(&player, action),
+            Msg::SetVolume { percent } => {
+                self.volume = Some(percent.min(100));
+                tokio::spawn(volume::set(percent));
+            }
             Msg::Handoff { item } => self.receive_handoff(peer, item),
             Msg::HandoffRequest { player } => self.give(peer, player),
             Msg::HandoffResult { id, ok, detail } if self.passed.get(&id).is_some_and(|p| p.1 == peer) => {
@@ -668,6 +766,13 @@ impl App {
                 self.alerts.retain(|(p, n)| !(*p == peer && n.key == key));
             }
             Msg::Call { phase, number, name } => self.on_call(peer, phase, number, name),
+            Msg::CallTalk { here } => self.talk(&peer, here),
+            // Another computer took it over; the phone has already moved the sound.
+            Msg::CallSound { phone, here: true } => {
+                if self.calls.iter().any(|c| c.0 == phone && c.1.here) {
+                    self.talk(&phone, false);
+                }
+            }
             Msg::ContactsResult { id, contacts } if id == self.contact_query => {
                 self.contacts = contacts
                     .into_iter()
@@ -711,7 +816,10 @@ impl App {
     // Media and handoff
 
     fn shared_players(&self) -> Vec<Player> {
-        self.players()
+        let mut v: Vec<_> = self.players().collect();
+        // Of several that are paused, the last one heard is the one meant.
+        v.sort_by_key(|p| (!p.player.playing, self.played.get(&p.player.id).map_or(Duration::MAX, |t| t.elapsed())));
+        v.into_iter()
             .map(|p| {
                 let mut q = p.now();
                 q.art = p.art_url.as_ref().and_then(|u| self.art.get(u)).cloned().flatten().map(|a| a.to_vec());
@@ -721,6 +829,14 @@ impl App {
     }
 
     fn media_changed(&mut self) {
+        let ids: Vec<_> = self.players().map(|p| (p.player.id.clone(), p.player.playing)).collect();
+        self.played.retain(|id, _| ids.iter().any(|i| i.0 == *id));
+        self.played.extend(ids.into_iter().filter(|i| i.1).map(|i| (i.0, Instant::now())));
+        // An evening of videos leaves many covers behind.
+        if self.art.len() > 100 {
+            let used: Vec<_> = self.players().filter_map(|p| p.art_url.clone()).collect();
+            self.art.retain(|u, _| used.contains(u));
+        }
         let wanted: Vec<String> = self
             .players()
             .filter_map(|p| p.art_url.clone())
@@ -1060,16 +1176,19 @@ impl App {
             }
         }
         let device = self.name_of(&peer);
+        let before = self.calls.iter().find(|c| c.0 == peer).map(|c| c.1.clone()).unwrap_or_default();
         self.calls.retain(|c| c.0 != peer);
-        self.calls.push((peer, Call { ringing, who, device }));
+        self.calls.push((peer, Call { ringing, who, device, here: before.here, moving: before.moving }));
         self.show_ringing();
     }
 
     fn end_call(&mut self, peer: &str) {
-        let before = self.calls.len();
-        self.calls.retain(|c| c.0 != peer);
-        if self.calls.len() == before {
-            return;
+        let Some(i) = self.calls.iter().position(|c| c.0 == peer) else { return };
+        let (_, call) = self.calls.remove(i);
+        if call.here || call.moving {
+            // Or the next call would ring here without being asked.
+            let name = call.device;
+            tokio::spawn(async move { handsfree::talk(&name, false).await.ok() });
         }
         self.show_ringing();
         if self.calls.is_empty() {
@@ -1077,6 +1196,19 @@ impl App {
                 self.control(&p, MediaAction::Play);
             }
         }
+    }
+
+    fn talk(&mut self, peer: &str, here: bool) {
+        let Some((_, call)) = self.calls.iter_mut().find(|c| c.0 == peer) else { return };
+        if call.moving || call.here == here {
+            return;
+        }
+        call.moving = true;
+        let (tx, peer, name) = (self.tx.clone(), peer.to_string(), call.device.clone());
+        tokio::spawn(async move {
+            let error = handsfree::talk(&name, here).await.err().map(|e| format!("{e:#}"));
+            let _ = tx.send(Input::Talking { peer, here, error });
+        });
     }
 
     fn show_ringing(&self) {
@@ -1225,6 +1357,13 @@ impl App {
             Action::Answer => self.call_msg(Msg::CallAnswer)?,
             Action::Hangup => self.call_msg(Msg::CallEnd)?,
             Action::Silence => self.call_msg(Msg::CallSilence)?,
+            Action::Talk { here } => {
+                let (peer, call) = self.call().context("There is no call")?.clone();
+                if here && call.ringing {
+                    self.send(&peer, Msg::CallAnswer)?;
+                }
+                self.talk(&peer, here);
+            }
             Action::Dial { number } => {
                 let number = clean_number(&number)?;
                 self.to_phone(Msg::CallDial { number })?;
@@ -1435,6 +1574,7 @@ impl App {
                 Request::Call { number } => Action::Dial { number },
                 Request::Answer => Action::Answer,
                 Request::Hangup => Action::Hangup,
+                Request::Talk { back } => Action::Talk { here: !back },
                 Request::Quit => {
                     let _ = self.tx.send(Input::Ui(Action::Quit));
                     return Ok(Value::Null);

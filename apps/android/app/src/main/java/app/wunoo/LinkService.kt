@@ -6,21 +6,26 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.database.ContentObserver
+import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
+import android.provider.Settings
 import android.telephony.TelephonyManager
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import app.wunoo.device.Calls
+import app.wunoo.device.Elsewhere
 import app.wunoo.device.Notices
 import uniffi.wunoo.Msg
-import uniffi.wunoo.PeerStatus
 
 /** Keeps the connection while the app is not on screen. Runs only if something is paired. */
 class LinkService : Service() {
@@ -50,6 +55,10 @@ class LinkService : Service() {
         }
     }
 
+    private val volume = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(self: Boolean) = Loudness.changed(this@LinkService)
+    }
+
     /** Hearing other devices announce themselves costs battery; only worth it in use. */
     private fun listen(on: Boolean) {
         multicast?.let { if (on && !it.isHeld) it.acquire() else if (!on && it.isHeld) it.release() }
@@ -64,6 +73,7 @@ class LinkService : Service() {
         multicast = getSystemService(WifiManager::class.java)
             .createMulticastLock("wunoo").apply { setReferenceCounted(false) }
         listen(getSystemService(PowerManager::class.java).isInteractive)
+        contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, volume)
         val request = NetworkRequest.Builder()
             .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
             .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
@@ -88,6 +98,7 @@ class LinkService : Service() {
     override fun onDestroy() {
         listen(false)
         unregisterReceiver(screen)
+        contentResolver.unregisterContentObserver(volume)
         getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networks)
         super.onDestroy()
     }
@@ -97,8 +108,12 @@ class LinkService : Service() {
     companion object {
         private var shown: Any? = null
 
-        /** Starts, refreshes or stops the service to match what is paired. */
-        fun update(context: Context) {
+        /** Starts, refreshes or stops the service to match what is paired. Any thread. */
+        fun update(context: Context) = main.post { refresh(context) }
+
+        private val main = Handler(Looper.getMainLooper())
+
+        private fun refresh(context: Context) {
             val s = Wunoo.state.value
             val intent = Intent(context, LinkService::class.java)
             if (s.paired.isEmpty()) {
@@ -106,10 +121,12 @@ class LinkService : Service() {
                 context.stopService(intent)
                 return
             }
-            // Battery changes on the other side are not worth a refresh.
-            val now = s.paired.filter { it.status == PeerStatus.CONNECTED }.map { it.name } to s.paired.size
+            // Batteries, positions and the like are not worth a refresh.
+            val here = s.here.firstOrNull()
+            val now = listOf(s.call, s.callSound, s.online.map { it.name }, here?.title, here?.playing, Elsewhere.list().map { it.look })
             if (now == shown) return
             shown = now
+            Notices.updateOthers(context)
             try {
                 ContextCompat.startForegroundService(context, intent)
             } catch (e: IllegalStateException) {
@@ -118,6 +135,35 @@ class LinkService : Service() {
                 android.util.Log.w("wunoo", "service start refused: ${e.message}")
             }
         }
+    }
+}
+
+/** The media volume, which other devices can see and set. */
+object Loudness {
+    private var last = -1
+
+    private fun manager(c: Context) = c.getSystemService(AudioManager::class.java)
+
+    fun now(c: Context) = manager(c).run {
+        getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+    }
+
+    fun changed(c: Context) {
+        val v = now(c)
+        if (v == last) return
+        last = v
+        Wunoo.broadcast(Msg.Volume(v.toUByte()))
+    }
+
+    fun set(c: Context, percent: Int) = with(manager(c)) {
+        val max = getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val before = getStreamVolume(AudioManager.STREAM_MUSIC)
+        var to = (percent.coerceIn(0, 100) * max + 50) / 100
+        // This phone has fewer steps than 100. A small change is still a change.
+        val was = before * 100 / max
+        if (to == before && percent != was) to = (before + if (percent > was) 1 else -1).coerceIn(0, max)
+        runCatching { setStreamVolume(AudioManager.STREAM_MUSIC, to, AudioManager.FLAG_SHOW_UI) }
+        changed(c)
     }
 }
 
@@ -141,5 +187,7 @@ object PhoneState {
 
 class BootReceiver : BroadcastReceiver() {
     // Creating the process already started Wunoo; the service follows from its state.
-    override fun onReceive(context: Context, intent: Intent) = LinkService.update(context)
+    override fun onReceive(context: Context, intent: Intent) {
+        LinkService.update(context)
+    }
 }

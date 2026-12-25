@@ -227,6 +227,7 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_answer, || Action::Answer);
     on!(on_hangup, || Action::Hangup);
     on!(on_silence, || Action::Silence);
+    on!(on_talk, |here| Action::Talk { here });
     on!(on_dial, |n| Action::Dial { number: n.into() });
     on!(on_find_contacts, |q| Action::FindContacts { query: q.into() });
     on!(on_sms, |n, t| Action::Sms { number: n.into(), text: t.into() });
@@ -554,6 +555,8 @@ impl Screen {
             api.set_ringing(c.ringing);
             api.set_caller((&c.who).into());
             api.set_caller_device((&c.device).into());
+            api.set_call_here(c.here);
+            api.set_call_moving(c.moving);
         }
 
         if v.pairing.link != old.pairing.link

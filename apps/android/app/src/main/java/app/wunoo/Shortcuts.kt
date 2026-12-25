@@ -3,6 +3,10 @@ package app.wunoo
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
+import androidx.annotation.RequiresApi
+import android.graphics.drawable.Icon
+import android.content.ComponentName
+import android.app.StatusBarManager
 import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
@@ -18,6 +22,7 @@ import android.util.Patterns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
@@ -38,6 +43,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.wunoo.FileSource
 import uniffi.wunoo.Handoff
+import uniffi.wunoo.MediaAction
 
 /** Invisible, until it has to ask which device. */
 abstract class AskingActivity : ComponentActivity() {
@@ -139,10 +145,21 @@ object Files {
  * clipboard, and opening another app.
  */
 class QuickActivity : AskingActivity() {
+    private val pick = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@registerForActivityResult finish()
+        Wunoo.scope.launch(Dispatchers.IO) {
+            val files = uris.mapNotNull { Files.open(this@QuickActivity, it) }
+            val asks = files.isNotEmpty() && Wunoo.offer(Parcel.Files(files))
+            runOnUiThread { if (asks) ask() else finish() }
+        }
+    }
+
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         when (intent.action) {
             CONTINUE -> if (Wunoo.continueThere()) return ask()
+            LIKELY -> if (Wunoo.continueLikely()) return ask()
+            FILES -> return pick.launch(arrayOf("*/*"))
             OPEN -> {
                 @Suppress("DEPRECATION")
                 val b = intent.getBundleExtra("item")!!
@@ -169,6 +186,8 @@ class QuickActivity : AskingActivity() {
 
     companion object {
         const val CONTINUE = "continue"
+        const val LIKELY = "likely"
+        const val FILES = "files"
         const val CLIPBOARD = "clipboard"
         private const val OPEN = "open"
 
@@ -191,11 +210,14 @@ class QuickActivity : AskingActivity() {
 }
 
 abstract class QuickTile(private val action: String) : TileService() {
+    protected open fun Tile.describe(s: WunooState) = Unit
+
     override fun onStartListening() {
         qsTile?.apply {
             val s = Wunoo.state.value
             state = if (s.online.isNotEmpty()) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
             subtitle = if (s.online.size > 1) "${s.online.size} devices" else s.paired.firstOrNull()?.name
+            describe(s)
             updateTile()
         }
     }
@@ -211,15 +233,66 @@ abstract class QuickTile(private val action: String) : TileService() {
     }
 }
 
-class ContinueTile : QuickTile(QuickActivity.CONTINUE)
+/** One tile, in either direction: whatever plays, to where it does not play yet. */
+class ContinueTile : QuickTile(QuickActivity.LIKELY) {
+    override fun Tile.describe(s: WunooState) {
+        val (player, from) = s.move ?: (null to null)
+        label = when {
+            player == null -> getString(R.string.tile_continue)
+            from != null -> "Continue here"
+            s.online.size == 1 -> "Continue on ${s.online[0].name}"
+            else -> "Continue on…"
+        }
+        if (player != null) subtitle = player.title
+        // Lit while there is something to move.
+        state = if (player != null && s.online.isNotEmpty()) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+    }
+}
+
 class ClipboardTile : QuickTile(QuickActivity.CLIPBOARD)
+class FilesTile : QuickTile(QuickActivity.FILES)
+
+/** Puts our tiles into the control centre without the user having to look for them. */
+object Tiles {
+    class Entry(val service: Class<*>, val label: Int, val icon: Int)
+
+    val all = listOf(
+        Entry(ContinueTile::class.java, R.string.tile_continue, R.drawable.ic_wunoo),
+        Entry(FilesTile::class.java, R.string.tile_files, R.drawable.ic_up),
+        Entry(ClipboardTile::class.java, R.string.tile_clipboard, R.drawable.ic_clip),
+    )
+
+    @RequiresApi(33)
+    fun add(c: Context, t: Entry) = c.getSystemService(StatusBarManager::class.java).requestAddTileService(
+        ComponentName(c, t.service), c.getString(t.label), Icon.createWithResource(c, t.icon), c.mainExecutor,
+    ) { r ->
+        if (r == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) Wunoo.toast("Already in the control centre")
+    }
+}
 
 class ActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == STOP_RINGING) Ringer.stop(context)
+        if (intent.action == STOP_RINGING) {
+            Ringer.stop(context)
+            return
+        }
+        if (intent.action == TALK) return Wunoo.talkOn(intent.getStringExtra("computer"))
+        val device = intent.getStringExtra("device") ?: return
+        val player = Wunoo.state.value.best(device) ?: return
+        when (intent.action) {
+            HERE -> Wunoo.continueHere(device, player.id)
+            PLAY_PAUSE -> Wunoo.control(device, player.id, if (player.playing) MediaAction.Pause else MediaAction.Play)
+            NEXT -> Wunoo.control(device, player.id, MediaAction.Next)
+            PREVIOUS -> Wunoo.control(device, player.id, MediaAction.Previous)
+        }
     }
 
     companion object {
+        const val TALK = "talk"
+        const val HERE = "here"
+        const val PLAY_PAUSE = "play_pause"
+        const val NEXT = "next"
+        const val PREVIOUS = "previous"
         const val STOP_RINGING = "stop_ringing"
     }
 }

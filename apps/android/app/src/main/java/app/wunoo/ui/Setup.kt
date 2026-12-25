@@ -16,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -52,6 +53,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.wunoo.PhoneListener
 import app.wunoo.R
+import app.wunoo.Tiles
 import app.wunoo.Wunoo
 import app.wunoo.WunooState
 import com.google.zxing.BarcodeFormat
@@ -239,12 +241,21 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Txt("Paste what you copy elsewhere", style = Type.strong)
-                Txt("To send this phone's clipboard, use the Send clipboard tile in quick settings.", style = Type.small, color = p.muted)
+                Txt("To send this phone's clipboard, use Send clipboard in the control centre.", style = Type.small, color = p.muted)
             }
             Switch(
                 s.syncClipboard, Wunoo::setSyncClipboard,
                 colors = SwitchDefaults.colors(checkedTrackColor = p.here, checkedThumbColor = p.onHere),
             )
+        }
+
+        // Before Android 13, only the user could put them there.
+        if (Build.VERSION.SDK_INT >= 33) {
+            Txt("In the control centre", Modifier.padding(top = 16.dp), Type.title)
+            Txt("What plays on your other devices shows up there by itself. Add these for the rest.", style = Type.small, color = p.muted)
+            FlowRow(Modifier.padding(vertical = 6.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+                for (t in Tiles.all) Pill(context.getString(t.label), fill = p.surface, icon = t.icon) { Tiles.add(context, t) }
+            }
         }
 
         Txt("Devices", Modifier.padding(top = 16.dp, bottom = 4.dp), Type.title)
@@ -258,7 +269,7 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
                 Pill("Ring", fill = p.surface, icon = R.drawable.ic_bell, enabled = d.status == PeerStatus.CONNECTED) {
                     Wunoo.send(uniffi.wunoo.Msg.Ring(true), d.id)
                 }
-                Pill(if (sure) "Really?" else "Forget", fill = p.surface, ink = p.danger) { if (sure) Wunoo.unpair(d.id) else sure = true }
+                Pill(if (sure) "From all?" else "Remove", fill = p.surface, ink = p.danger) { if (sure) Wunoo.unpair(d.id) else sure = true }
             }
         }
         Pill("Pair another device", Modifier.padding(vertical = 8.dp), p.surface, onClick = onPair)

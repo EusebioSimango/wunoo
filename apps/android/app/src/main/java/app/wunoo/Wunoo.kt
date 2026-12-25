@@ -12,6 +12,7 @@ import android.os.ParcelFileDescriptor
 import android.os.PersistableBundle
 import android.provider.Settings
 import app.wunoo.device.Calls
+import app.wunoo.device.Elsewhere
 import app.wunoo.device.Media
 import app.wunoo.device.Notices
 import app.wunoo.device.Opener
@@ -26,6 +27,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -65,6 +68,10 @@ data class WunooState(
     val here: List<Player> = emptyList(),
     /** Playing on each computer, and when we heard about it. */
     val there: Map<String, Remote> = emptyMap(),
+    val volumes: Map<String, Int> = emptyMap(),
+    /** Who this phone is on a call with, and the computer that has its sound, if any. */
+    val call: String? = null,
+    val callSound: String? = null,
     val transfers: List<TransferUpdate> = emptyList(),
     val code: PairCode? = null,
     val pairing: Boolean = false,
@@ -84,6 +91,18 @@ data class WunooState(
         .sortedWith(compareBy({ it.status != PeerStatus.CONNECTED }, { it.name.lowercase() }))
     val nearby get() = peers.filter { it.status == PeerStatus.NEARBY }
     val online get() = peers.filter { it.status == PeerStatus.CONNECTED }
+
+    /** What a device is about: what plays, or else what was there first. */
+    fun best(device: String): Player? = there[device]?.players?.let { all -> all.find { it.playing } ?: all.firstOrNull() }
+
+    /** What "continue" most likely means right now: the player, and where it is. */
+    val move: Pair<Player, String?>?
+        get() {
+            val mine = here.firstOrNull()
+            val away = online.mapNotNull { d -> best(d.id)?.let { it to d.id } }
+            return mine?.takeIf { it.playing }?.let { it to null }
+                ?: away.find { it.first.playing } ?: mine?.let { it to null } ?: away.firstOrNull()
+        }
 
     /** What the touchpad moves the pointer on. */
     val computers get() = paired.filter { it.kind == DeviceKind.LAPTOP || it.kind == DeviceKind.DESKTOP }
@@ -190,6 +209,10 @@ object Wunoo {
             node = n
             _state.update { it.copy(peers = n.peers()) }
             LinkService.update(context)
+            launch(Dispatchers.Main) {
+                state.map { listOf(it.there, it.online, it.volumes, it.here, it.callSound) }.distinctUntilChanged()
+                    .collect { Elsewhere.update(context, state.value) }
+            }
             for (e in events) {
                 // One bad message must not end the loop.
                 runCatching { handle(e) }.onFailure { android.util.Log.e("wunoo", "event failed", it) }
@@ -313,6 +336,28 @@ object Wunoo {
             return false
         }
         return offer(Parcel.Playing(player, null))
+    }
+
+    fun onCall(who: String?) {
+        _state.update { it.copy(call = who, callSound = if (who == null) null else it.callSound) }
+        LinkService.update(context)
+    }
+
+    /** Moves the sound of the call on this phone to a computer, or back from it. */
+    fun talkOn(computer: String?) {
+        val now = _state.value.callSound
+        if (computer != null) trySend(Msg.CallTalk(true), computer) else if (now != null) trySend(Msg.CallTalk(false), now)
+    }
+
+    /** The "Continue" tile. Returns whether it has to ask where to. */
+    fun continueLikely(): Boolean {
+        val (player, from) = _state.value.move ?: run {
+            toast("Nothing is playing on any of your devices")
+            return false
+        }
+        if (from == null) return offer(Parcel.Playing(player, null))
+        continueHere(from, player.id)
+        return false
     }
 
     private fun give(player: Player, to: String) {
@@ -473,13 +518,15 @@ object Wunoo {
                 LinkService.update(context)
                 ShareTargets.update(context, _state.value)
             }
+            is Event.Joined -> toast("${e.name} joined your devices, through ${e.through}")
             is Event.Connected -> {
                 PhoneState.send(e.peer)
+                send(Msg.Volume(Loudness.now(context).toUByte()), e.peer)
                 send(Msg.Media(_state.value.here.map(Media::now)), e.peer)
                 PhoneListener.sendCurrent(e.peer)
             }
             is Event.Disconnected -> {
-                _state.update { it.copy(there = it.there - e.peer) }
+                _state.update { it.copy(there = it.there - e.peer, volumes = it.volumes - e.peer) }
                 passing.remove(e.peer)
                 Ringer.stop(context, e.peer)
             }
@@ -523,6 +570,12 @@ object Wunoo {
                 it.copy(there = it.there + (peer to WunooState.Remote(msg.players, Media.clock())))
             }
             is Msg.MediaCommand -> Media.control(msg.player, msg.action)
+            is Msg.Volume -> _state.update { it.copy(volumes = it.volumes + (peer to msg.percent.toInt())) }
+            is Msg.CallSound -> if (msg.phone == node?.id()) _state.update {
+                // The one that lets go may speak after the one that took over.
+                if (msg.here) it.copy(callSound = peer) else if (it.callSound == peer) it.copy(callSound = null) else it
+            }
+            is Msg.SetVolume -> Loudness.set(context, msg.percent.toInt())
             is Msg.Handoff -> {
                 val to = passing.remove(peer)?.takeIf { Media.clock() - it.second < 20_000 }?.first
                 if (to != null) passOn(peer, to, msg.item) else Opener.receive(context, peer, msg.item)

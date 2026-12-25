@@ -13,6 +13,12 @@ The code in `crates/wunoo-core/src/proto.rs` is the reference.
   continue; a BLAKE3 hash closes the file. Names are cleaned and can never leave the
   download folder.
 
+## Group
+
+`group` carries the members (id, name, kind, addresses, when they joined) and the removals
+(id, when). Only a paired device is listened to. The receiver merges, keeps the later of
+joining and removal, and passes on what was news to it. At most 64 members.
+
 ## Pairing
 
 **Link or QR:** `wunoo://pair?id=<device id>&s=<secret>&a=<address>&n=<name>`. The link fixes

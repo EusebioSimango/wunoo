@@ -16,7 +16,11 @@ use zbus::{
 use crate::app::{Input, LocalPlayer};
 
 const PREFIX: &str = "org.mpris.MediaPlayer2.";
-const PATH: &str = "/org/mpris/MediaPlayer2";
+/// What we publish ourselves, for players on other devices.
+pub const OWN: &str = "org.mpris.MediaPlayer2.wunoo_";
+/// These repeat players that are somewhere else, or already listed.
+const MIRRORS: &[&str] = &[OWN, "org.mpris.MediaPlayer2.kdeconnect", "org.mpris.MediaPlayer2.playerctld"];
+pub const PATH: &str = "/org/mpris/MediaPlayer2";
 const IFACE: &str = "org.mpris.MediaPlayer2.Player";
 const BROWSERS: &[&str] =
     &["chromium", "chrome", "edge", "brave", "vivaldi", "opera", "firefox", "zen", "librewolf"];
@@ -61,7 +65,7 @@ async fn snapshot(conn: &Connection) -> Vec<LocalPlayer> {
     let Ok(dbus) = fdo::DBusProxy::new(conn).await else { return vec![] };
     let names = dbus.list_names().await.unwrap_or_default();
     let mut out = vec![];
-    for n in names.iter().filter(|n| n.starts_with(PREFIX)) {
+    for n in names.iter().filter(|n| n.starts_with(PREFIX) && !MIRRORS.iter().any(|m| n.starts_with(m))) {
         // One hung player must not take the others down.
         match tokio::time::timeout(Duration::from_millis(800), read(conn, n.as_str())).await {
             Ok(Ok(p)) => out.extend(p),

@@ -51,7 +51,7 @@ enum Cmd {
     Pair { target: Option<String> },
     /// Answer whether the pairing codes match
     Confirm { #[arg(value_parser = clap::builder::BoolishValueParser::new(), action = clap::ArgAction::Set)] yes: bool },
-    /// Forget a device
+    /// Remove a device, from all of yours
     Unpair { device: String },
     /// Reply to a conversation listed by `status`
     Reply { chat: String, text: String },
@@ -61,6 +61,8 @@ enum Cmd {
     Call { number: String },
     /// Answer the ringing call
     Answer,
+    /// Bring the sound of the call to this computer, or give it back to the phone
+    Talk { #[arg(long)] back: bool },
     /// Hang up or decline
     Hangup,
     /// Search the phone's contacts
@@ -121,6 +123,7 @@ fn main() -> Result<()> {
         Cmd::Call { number } => Request::Call { number },
         Cmd::Answer => Request::Answer,
         Cmd::Hangup => Request::Hangup,
+        Cmd::Talk { back } => Request::Talk { back },
         Cmd::Contacts { query } => Request::Contacts { query },
         Cmd::Media { action, on } => Request::Media { action, on },
         Cmd::Copy { text, to } => Request::Copy { text, to },

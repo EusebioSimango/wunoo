@@ -47,6 +47,8 @@ export global Api {
     in property <bool> in-call;
     in property <bool> ringing;
     in property <string> caller;
+    in property <bool> call-here;
+    in property <bool> call-moving;
     in property <[ContactRow]> contacts;
     in property <bool> pairing;
     in property <image> qr;
@@ -84,6 +86,7 @@ export global Api {
     callback answer();
     callback hangup();
     callback silence();
+    callback talk(/* here */ bool);
     callback dial(string);
     callback find-contacts(string);
     callback sms(string, string);
@@ -851,7 +854,7 @@ component PairPanel inherits Rectangle {
             alignment: center;
             spacing: 12px;
             Txt { text: "Scan with your phone"; font-size: 26px; font-weight: 700; wrap: word-wrap; overflow: clip; }
-            Txt { text: "Open Wunoo on the phone and point it at this code. That is all."; color: Theme.muted; wrap: word-wrap; overflow: clip; }
+            Txt { text: "Open Wunoo on the phone and point it at this code. It joins all the devices you already have."; color: Theme.muted; wrap: word-wrap; overflow: clip; }
             if Api.nearby.length > 0: Txt { text: "On this network"; font-weight: 700; }
             for d in Api.nearby: HorizontalLayout {
                 spacing: 10px;
@@ -896,7 +899,7 @@ component DevicesPage inherits Rectangle {
                 VerticalLayout {
                     property <bool> sure;
                     alignment: center;
-                    Btn { text: sure ? "Really forget?" : "Forget"; ink: Theme.danger; clicked => { if (sure) { Api.unpair(d.id); } else { sure = true; } } }
+                    Btn { text: sure ? "From all your devices?" : "Remove"; ink: Theme.danger; clicked => { if (sure) { Api.unpair(d.id); } else { sure = true; } } }
                 }
             }
         }
@@ -939,7 +942,10 @@ component SettingsPage inherits Rectangle {
 component CallBanner inherits Rectangle {
     height: 76px;
     border-radius: 24px;
-    background: Theme.there;
+    // The colour of where you talk.
+    background: Api.call-here ? Theme.here : Theme.there;
+    property <color> ink: Api.call-here ? Theme.on-here : Theme.on-there;
+    animate background { duration: 250ms; }
     HorizontalLayout {
         padding: 14px;
         padding-left: 24px;
@@ -947,11 +953,20 @@ component CallBanner inherits Rectangle {
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
-            Txt { text: Api.caller; color: Theme.on-there; font-size: Theme.title; font-weight: 700; }
-            Txt { text: Api.ringing ? "Calling " + Api.caller-device : "On a call on " + Api.caller-device; color: Theme.on-there; }
+            Txt { text: Api.caller; color: root.ink; font-size: Theme.title; font-weight: 700; }
+            Txt { text: Api.ringing ? "Calling " + Api.caller-device : Api.call-here ? "You are talking on this computer" : "On a call on " + Api.caller-device; color: root.ink; }
         }
         if Api.ringing: Btn { height: 48px; border-radius: 24px; text: "Silence"; fill: Theme.on-there.with-alpha(0.12); ink: Theme.on-there; clicked => { Api.silence(); } }
-        if Api.ringing: Btn { height: 48px; border-radius: 24px; text: "Answer"; icon: @image-url("icons/call.svg"); fill: #0b6b3f; ink: #ffffff; clicked => { Api.answer(); } }
+        if Api.ringing: Btn { height: 48px; border-radius: 24px; text: "Answer on phone"; icon: @image-url("icons/call.svg"); fill: #0b6b3f; ink: #ffffff; clicked => { Api.answer(); } }
+        Btn {
+            height: 48px;
+            border-radius: 24px;
+            enabled: !Api.call-moving;
+            text: Api.call-moving ? "Moving it over" : Api.call-here ? "Talk on " + Api.caller-device : Api.ringing ? "Answer here" : "Talk here";
+            fill: Api.call-here ? Theme.there : Theme.here;
+            ink: Api.call-here ? Theme.on-there : Theme.on-here;
+            clicked => { Api.talk(!Api.call-here); }
+        }
         Btn { height: 48px; border-radius: 24px; text: Api.ringing ? "Decline" : "Hang up"; icon: @image-url("icons/hangup.svg"); fill: #a11d36; ink: #ffffff; clicked => { Api.hangup(); } }
     }
 }

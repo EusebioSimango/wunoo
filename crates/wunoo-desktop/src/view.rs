@@ -115,6 +115,10 @@ pub struct Call {
     pub who: String,
     /// Name of the phone.
     pub device: String,
+    /// Its sound is on this computer.
+    pub here: bool,
+    /// The sound is on its way.
+    pub moving: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]

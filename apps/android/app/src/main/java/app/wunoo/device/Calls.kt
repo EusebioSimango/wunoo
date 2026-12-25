@@ -46,7 +46,9 @@ object Calls {
             TelephonyManager.EXTRA_STATE_OFFHOOK -> CallPhase.ACTIVE
             else -> CallPhase.IDLE
         }
-        Wunoo.broadcast(Msg.Call(phase, number, nameFor(c, number)))
+        val name = nameFor(c, number)
+        Wunoo.broadcast(Msg.Call(phase, number, name))
+        Wunoo.onCall(if (phase == CallPhase.ACTIVE) name.ifEmpty { number } else null)
         if (phase != CallPhase.RINGING) ringerBefore?.let {
             runCatching { c.getSystemService(AudioManager::class.java).ringerMode = it }
             ringerBefore = null

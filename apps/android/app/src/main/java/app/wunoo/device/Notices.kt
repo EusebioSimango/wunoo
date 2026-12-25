@@ -7,6 +7,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
+import android.graphics.drawable.Icon
 import android.media.MediaScannerConnection
 import android.os.Handler
 import android.os.Looper
@@ -18,9 +20,9 @@ import app.wunoo.QuickActivity
 import app.wunoo.R
 import app.wunoo.WunooState
 import app.wunoo.finished
+import app.wunoo.isOnline
 import app.wunoo.outgoing
 import uniffi.wunoo.Handoff
-import uniffi.wunoo.PeerStatus
 import uniffi.wunoo.TransferState
 import uniffi.wunoo.TransferUpdate
 
@@ -31,16 +33,19 @@ object Notices {
     private const val ID_PAIR = 2
     private const val ID_RING = 3
     private const val ID_ARRIVAL = 4
-    private const val LINK = "link"
+    private const val LINK = "status"
+    private const val ELSEWHERE = "elsewhere"
     private const val ARRIVAL = "arrival"
     private const val FILES = "files"
 
     private fun manager(c: Context) = c.getSystemService(NotificationManager::class.java)
 
     fun createChannels(c: Context) {
+        // Its importance cannot be raised, only replaced.
+        manager(c).deleteNotificationChannel("link")
         manager(c).createNotificationChannels(
             listOf(
-                NotificationChannel(LINK, "Connection", NotificationManager.IMPORTANCE_MIN),
+                NotificationChannel(LINK, "Your devices", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
                 NotificationChannel(ARRIVAL, "Continue here", NotificationManager.IMPORTANCE_HIGH),
                 NotificationChannel(FILES, "Files", NotificationManager.IMPORTANCE_LOW),
             ),
@@ -49,7 +54,7 @@ object Notices {
 
     private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 
-    private fun app(c: Context) =
+    fun app(c: Context): PendingIntent =
         PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), FLAGS)
 
     private fun builder(c: Context, channel: String) = NotificationCompat.Builder(c, channel)
@@ -57,15 +62,96 @@ object Notices {
         .setColor(0xFF2B47D9.toInt())
 
     fun link(c: Context, s: WunooState): Notification {
-        val on = s.paired.filter { it.status == PeerStatus.CONNECTED }.joinToString { it.name }
-        return builder(c, LINK)
-            .setContentTitle(if (on.isEmpty()) "Looking for your devices" else "Connected to $on")
+        if (s.call != null && s.computers.any { it.isOnline }) return call(c, s)
+        Elsewhere.list().firstOrNull()?.let { return elsewhere(c, it, true) }
+        val on = s.online.map { it.name }.sorted()
+        val b = builder(c, LINK).setContentIntent(app(c)).setOngoing(true).setShowWhen(false).setSilent(true)
+        val here = s.here.firstOrNull()?.takeIf { on.isNotEmpty() }
+        if (here != null) {
+            val art = here.art?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+            b.setContentTitle(here.title)
+                .setContentText(if (here.playing) "Playing on this phone" else "Paused on this phone")
+                .setLargeIcon(art)
+                .addAction(0, if (on.size == 1) "Continue on ${on[0]}" else "Continue on…", quick(c, QuickActivity.CONTINUE))
+        } else {
+            b.setContentTitle(
+                when (on.size) {
+                    0 -> "Looking for your devices"
+                    1, 2 -> "Connected to ${on.joinToString(" and ")}"
+                    else -> "${on.size} devices connected"
+                },
+            )
+            if (on.size > 2) b.setContentText(on.joinToString())
+            // Files wait for a device that is away; the clipboard does not.
+            b.addAction(0, "Send files", quick(c, QuickActivity.FILES))
+        }
+        if (on.isNotEmpty()) b.addAction(0, "Send clipboard", quick(c, QuickActivity.CLIPBOARD))
+        return b.build()
+    }
+
+    private fun call(c: Context, s: WunooState): Notification {
+        val b = builder(c, LINK).setContentIntent(app(c)).setOngoing(true).setShowWhen(false).setSilent(true)
+            .setContentTitle(if (s.call.isNullOrEmpty()) "On a call" else "On a call with ${s.call}")
+        fun talk(id: String?, title: String) = b.addAction(
+            0, title,
+            PendingIntent.getBroadcast(
+                c, "talk$id".hashCode(),
+                Intent(c, ActionReceiver::class.java).setAction(ActionReceiver.TALK).putExtra("computer", id), FLAGS,
+            ),
+        )
+        val on = s.computers.find { it.id == s.callSound }
+        b.setContentText(if (on != null) "You are talking on ${on.name}" else "It can move to a computer")
+        if (on != null) talk(null, "Talk on this phone")
+        s.computers.filter { it.isOnline && it.id != s.callSound }.take(2).forEach { talk(it.id, "Talk on ${it.name}") }
+        return b.build()
+    }
+
+    /** A player, like the ones music apps show, for what plays on another device. */
+    private fun elsewhere(c: Context, x: Elsewhere.Shown, main: Boolean): Notification {
+        val p = x.player
+        fun does(what: String, icon: Int, title: String) = Notification.Action.Builder(
+            Icon.createWithResource(c, icon), title,
+            PendingIntent.getBroadcast(
+                c, "$what|${x.device}".hashCode(),
+                Intent(c, ActionReceiver::class.java).setAction(what).putExtra("device", x.device), FLAGS,
+            ),
+        ).build()
+        val actions = buildList {
+            if (p.canPrevious) add(does(ActionReceiver.PREVIOUS, R.drawable.ic_previous, "Previous"))
+            add(does(ActionReceiver.PLAY_PAUSE, if (p.playing) R.drawable.ic_pause else R.drawable.ic_play, if (p.playing) "Pause" else "Play"))
+            if (p.canNext) add(does(ActionReceiver.NEXT, R.drawable.ic_next, "Next"))
+            add(does(ActionReceiver.HERE, R.drawable.ic_here, "Continue here"))
+        }
+        return Notification.Builder(c, LINK)
+            .setSmallIcon(R.drawable.ic_wunoo)
+            .setColor(0xFF2B47D9.toInt())
+            .setContentTitle(p.title)
+            .setContentText(x.line)
+            .setSubText(if (p.playing) p.app else "Paused")
+            .setLargeIcon(x.art)
             .setContentIntent(app(c))
-            .setOngoing(true)
+            .setOngoing(main || p.playing)
             .setShowWhen(false)
-            .addAction(0, "Continue elsewhere", quick(c, QuickActivity.CONTINUE))
-            .addAction(0, "Send clipboard", quick(c, QuickActivity.CLIPBOARD))
+            .setOnlyAlertOnce(true)
+            .setCategory(Notification.CATEGORY_TRANSPORT)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .apply { actions.forEach(::addAction) }
+            .setStyle(
+                Notification.MediaStyle().setMediaSession(x.session.sessionToken)
+                    .setShowActionsInCompactView(*(actions.indices.toList().takeLast(3).toIntArray())),
+            )
             .build()
+    }
+
+    private var others = emptySet<String>()
+
+    /** The first device has the permanent notification; any further one gets its own. */
+    fun updateOthers(c: Context) {
+        val rest = Elsewhere.list().drop(1)
+        for (x in rest) manager(c).notify(ELSEWHERE + x.device, 0, elsewhere(c, x, false))
+        val now = rest.mapTo(mutableSetOf()) { it.device }
+        (others - now).forEach { manager(c).cancel(ELSEWHERE + it, 0) }
+        others = now
     }
 
     private fun quick(c: Context, what: String) = PendingIntent.getActivity(

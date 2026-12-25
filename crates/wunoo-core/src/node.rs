@@ -23,7 +23,7 @@ use crate::{
     net,
     pairing::{CodePairing, OpenLink, PairLink},
     proto::*,
-    store::{Store, TrustedPeer},
+    store::{MAX_ADDRS, Store, TrustedPeer},
     tls,
     transfer::{TransferUpdate, Transfers},
 };
@@ -34,6 +34,10 @@ const UNPAIRED_LIMIT: Duration = Duration::from_secs(180);
 const MAX_UNPAIRED: usize = 8;
 /// Two connections this close together mean both sides dialled at once.
 const SIMULTANEOUS: Duration = Duration::from_secs(3);
+const MAX_GROUP: usize = 64;
+const MAX_REMOVED: usize = 256;
+/// How long an introduced device may refuse us before we conclude that it is right.
+const UNMET_LIMIT: Duration = Duration::from_secs(24 * 3600);
 
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
@@ -83,6 +87,8 @@ pub enum Event {
     /// Show the code; call `pair_confirm` with the user's answer.
     PairCode { peer: String, name: String, code: String },
     PairFinished { peer: String, name: String, ok: bool, reason: String },
+    /// Another device of the group brought this one in.
+    Joined { peer: String, name: String, through: String },
     Message { peer: String, msg: Msg },
     Transfer { update: TransferUpdate },
 }
@@ -292,9 +298,10 @@ impl Node {
         self.inner.confirm_code(&peer, matches);
     }
 
+    /// Removes a device from the group: here, and on every other device in it.
     pub fn unpair(&self, peer: String) {
         self.inner.send(&peer, Msg::Unpair);
-        self.inner.forget(&peer);
+        self.inner.remove(&peer);
         let live = self.inner.state.lock().live.get(&peer).map(|l| (l.seq, l.conn.clone()));
         if let Some((_, conn)) = live {
             self.handle.spawn(async move {
@@ -596,6 +603,7 @@ impl Inner {
             for (id, addrs) in due {
                 let me = self.clone();
                 tokio::spawn(async move {
+                    tracing::debug!(me = %&me.id[..8], peer = %&id[..8], "dialling {addrs:?}");
                     if let Err(e) = me.dial(Some(id.clone()), addrs).await {
                         tracing::debug!(peer = %&id[..8], "dial failed: {e:#}");
                     }
@@ -695,9 +703,17 @@ impl Inner {
 
         if trusted && !trusts_you {
             // It was unpaired on the other side while we were away.
+            let unmet = self.state.lock().store.peers.get(&id).is_some_and(|p| {
+                p.introduced.is_some_and(|at| now_ms().saturating_sub(at) < UNMET_LIMIT.as_millis() as u64)
+            });
+            if unmet {
+                conn.close(0u32.into(), b"later");
+                bail!("not introduced to it yet");
+            }
             self.forget(&id);
         }
         let active = trusted && trusts_you;
+        tracing::debug!(me = %&self.id[..8], peer = %&id[..8], dialed, trusted, trusts_you, "hello");
 
         let remote = conn.remote_address();
         let ip = remote.ip().to_canonical();
@@ -853,20 +869,31 @@ impl Inner {
 
     /// Marks the session as belonging to a paired device and remembers it.
     fn activate(self: &Arc<Self>, id: &str) {
+        let mut new;
         {
             let mut s = self.state.lock();
             let State { store, live, redial, .. } = &mut *s;
             let Some(l) = live.get_mut(id) else { return };
+            new = !store.peers.get(id).is_some_and(|p| p.introduced.is_none());
             l.active = true;
             l.code = None;
             l.awaiting_link = false;
             let known = store.peers.contains_key(id);
-            let p = store.peers.entry(id.to_string()).or_insert_with(TrustedPeer::default);
-            let changed = p.name != l.name || p.os != l.os || p.kind != l.kind;
+            // Pairing again undoes an earlier removal, on every device.
+            let undone = if known { None } else { store.removed.remove(id) };
+            let since = now_ms().max(undone.map_or(0, |at| at + 1));
+            let p = store
+                .peers
+                .entry(id.to_string())
+                .or_insert_with(|| TrustedPeer { since, ..Default::default() });
+            let changed = p.name != l.name || p.os != l.os || p.kind != l.kind || p.introduced.is_some();
+            p.introduced = None;
             p.name = l.name.clone();
             p.kind = l.kind;
             p.os = l.os.clone();
             let moved = p.remember(l.callback);
+            // Others may be looking for it where it used to be.
+            new |= moved;
             if changed || moved || !known {
                 store.save();
             }
@@ -878,6 +905,164 @@ impl Inner {
         self.emit(Event::Connected { peer: id.to_string() });
         self.emit_peers();
         self.resume_transfers(id);
+        if new { self.share_group() } else { self.introduce_to(id) }
+    }
+
+    // The group. Every member tells the others who belongs to it; the latest news about
+    // a device wins, so it does not matter who hears what first.
+
+    fn share_group(&self) {
+        let ids: Vec<_> = {
+            let s = self.state.lock();
+            s.live.iter().filter(|(_, l)| l.active).map(|(id, _)| id.clone()).collect()
+        };
+        for id in ids {
+            self.introduce_to(&id);
+        }
+    }
+
+    fn introduce_to(&self, id: &str) {
+        let s = self.state.lock();
+        let Some(l) = s.live.get(id).filter(|l| l.active) else { return };
+        // An address on this machine means something else on another one.
+        let near = l.conn.remote_address().ip().to_canonical().is_loopback();
+        let members: Vec<_> = s
+            .store
+            .peers
+            .iter()
+            .filter(|(m, _)| *m != id)
+            .take(MAX_GROUP)
+            .map(|(m, p)| Member {
+                id: m.clone(),
+                name: p.name.clone(),
+                kind: p.kind,
+                os: p.os.clone(),
+                addrs: p.addrs.iter().filter(|a| near || !a.ip().is_loopback()).map(|a| a.to_string()).collect(),
+                since: p.since,
+            })
+            .collect();
+        let removed: Vec<_> =
+            s.store.removed.iter().map(|(id, at)| Removed { id: id.clone(), at: *at }).collect();
+        if !members.is_empty() || !removed.is_empty() {
+            let _ = l.tx.send(Msg::Group { members, removed });
+        }
+    }
+
+    fn on_group(self: &Arc<Self>, from: &str, members: Vec<Member>, removed: Vec<Removed>) {
+        // Clocks differ, but a date far ahead could never be undone.
+        let latest = now_ms() + 24 * 3600 * 1000;
+        let mut gone = vec![];
+        let mut joined = vec![];
+        let mut found = false;
+        let through;
+        {
+            let mut s = self.state.lock();
+            let State { store, redial, live, .. } = &mut *s;
+            through = live.get(from).map(|l| l.name.clone()).unwrap_or_default();
+            for r in removed.into_iter().take(MAX_REMOVED) {
+                let at = r.at.min(latest);
+                if r.id == self.id || validate_id(&r.id).is_err() || store.removed.get(&r.id).is_some_and(|t| *t >= at) {
+                    continue;
+                }
+                match store.peers.get(&r.id) {
+                    Some(p) if p.since > at => continue,
+                    Some(_) => gone.push((r.id, at)),
+                    // Remembered all the same, in case someone else introduces it later.
+                    None if store.removed.len() < MAX_REMOVED => {
+                        store.removed.insert(r.id, at);
+                    }
+                    None => {}
+                }
+            }
+            for m in members {
+                if m.id == self.id || validate_id(&m.id).is_err() || gone.iter().any(|g| g.0 == m.id) {
+                    continue;
+                }
+                let since = m.since.min(latest);
+                if store.removed.get(&m.id).is_some_and(|at| *at >= since) {
+                    continue;
+                }
+                let addrs = m.addrs.iter().filter_map(|a| a.parse::<SocketAddr>().ok());
+                if let Some(p) = store.peers.get_mut(&m.id) {
+                    p.since = p.since.max(since);
+                    if live.get(&m.id).is_some_and(|l| l.active) {
+                        continue;
+                    }
+                    let fresh: Vec<_> = addrs.filter(|a| !p.addrs.contains(a)).take(MAX_ADDRS).collect();
+                    if !fresh.is_empty() {
+                        p.addrs.splice(0..0, fresh);
+                        p.addrs.truncate(MAX_ADDRS);
+                        found = true;
+                        if let Some(r) = redial.get_mut(&m.id) {
+                            r.attempts = 0;
+                            r.next = Instant::now();
+                        }
+                    }
+                    continue;
+                }
+                if store.peers.len() >= MAX_GROUP {
+                    tracing::warn!("too many devices in the group");
+                    break;
+                }
+                let name = display_name(&m.name);
+                store.removed.remove(&m.id);
+                store.peers.insert(
+                    m.id.clone(),
+                    TrustedPeer {
+                        name: name.clone(),
+                        kind: m.kind,
+                        os: m.os,
+                        addrs: addrs.take(MAX_ADDRS).collect(),
+                        since,
+                        introduced: Some(now_ms()),
+                    },
+                );
+                redial.insert(m.id.clone(), Redial { attempts: 0, next: Instant::now(), busy: false });
+                joined.push((m.id, name));
+            }
+            store.save();
+        }
+        let news = !gone.is_empty() || !joined.is_empty();
+        tracing::debug!(me = %&self.id[..8], from = %&from[..8], "group: {} joined, {} left", joined.len(), gone.len());
+        for (id, at) in gone {
+            self.remove_at(&id, at);
+        }
+        for (peer, name) in joined {
+            self.emit(Event::Joined { peer, name, through: through.clone() });
+        }
+        if news || found {
+            self.wake.notify_one();
+        }
+        if news {
+            self.emit_peers();
+            self.share_group();
+        }
+    }
+
+    fn remove(&self, id: &str) {
+        self.remove_at(id, now_ms());
+        self.share_group();
+    }
+
+    /// Forgets a device for good: nobody in the group can bring it back but by pairing.
+    fn remove_at(&self, id: &str, at: u64) {
+        {
+            let mut s = self.state.lock();
+            let since = s.store.peers.get(id).map_or(0, |p| p.since);
+            s.store.removed.insert(id.to_string(), at.max(since));
+            s.store.save();
+        }
+        self.forget(id);
+        let conn = self.state.lock().live.get(id).map(|l| (l.conn.clone(), l.tx.clone()));
+        if let Some((conn, tx)) = conn {
+            let _ = tx.send(Msg::Unpair);
+            tokio::runtime::Handle::try_current().ok().map(|h| {
+                h.spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                    conn.close(0u32.into(), b"unpaired");
+                })
+            });
+        }
     }
 
     fn forget(&self, id: &str) {
@@ -908,10 +1093,19 @@ impl Inner {
         }
         match msg {
             Msg::Hello { .. } | Msg::Unknown => {}
+            Msg::Group { members, removed } => self.on_group(id, members, removed),
             Msg::Unpair => {
-                self.forget(id);
-                if let Some(l) = self.state.lock().live.get(id) {
-                    l.conn.close(0u32.into(), b"unpaired");
+                // We are no longer in its group, so none of its other devices know us.
+                let (all, conns): (Vec<_>, Vec<_>) = {
+                    let s = self.state.lock();
+                    let conns = s.live.values().filter(|l| l.active).map(|l| l.conn.clone()).collect();
+                    (s.store.peers.keys().cloned().collect(), conns)
+                };
+                for p in all {
+                    self.forget(&p);
+                }
+                for c in conns {
+                    c.close(0u32.into(), b"unpaired");
                 }
             }
             Msg::Battery { percent, charging } => {
@@ -1107,6 +1301,12 @@ impl Inner {
 }
 
 /// Names come from other devices and end up in windows and notifications.
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
 fn display_name(raw: &str) -> String {
     let s: String = raw.chars().filter(|c| !c.is_control()).take(40).collect();
     let s = s.trim();

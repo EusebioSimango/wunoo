@@ -52,7 +52,7 @@ object Media {
     private fun key(c: MediaController) = "${c.packageName}#${c.sessionToken.hashCode()}"
 
     private fun update(active: List<MediaController>) {
-        val now = active.associateBy(::key)
+        val now = active.filter { it.packageName !in MIRRORS }.associateBy(::key)
         controllers.keys.minus(now.keys).forEach { k ->
             controllers.remove(k)?.let { (c, cb) -> c.unregisterCallback(cb) }
         }
@@ -76,9 +76,9 @@ object Media {
         finishArrival()
     }
 
+    /** Apps report in bursts, some without a pause: the first of them sets the time. */
     private fun publishSoon() {
-        main.removeCallbacks(publish)
-        main.postDelayed(publish, 150)
+        if (!main.hasCallbacks(publish)) main.postDelayed(publish, 150)
     }
 
     private fun read(c: MediaController): Player? {
@@ -222,6 +222,9 @@ object Media {
         val want = a.item.title.lowercase()
         return want.isEmpty() || t.contains(want) || want.contains(t)
     }
+
+    /** These show what plays on other devices, ours included. */
+    private val MIRRORS = setOf(Wunoo.context.packageName, "org.kde.kdeconnect_tp")
 
     private val INACTIVE = setOf(PlaybackState.STATE_NONE, PlaybackState.STATE_STOPPED, PlaybackState.STATE_ERROR)
 }

@@ -1,0 +1,111 @@
+//! Talking on this computer. To a phone, the computer is a Bluetooth hands-free unit:
+//! when one connects during a call, the phone moves the sound to it, and when it leaves,
+//! the phone takes the sound back. The sound system does the rest.
+
+use std::{collections::HashMap, time::Duration};
+
+use anyhow::{Context, Result, bail};
+use zbus::{
+    Connection,
+    zvariant::{OwnedObjectPath, OwnedValue},
+};
+
+/// What a phone offers, and what this computer has to be.
+const PHONE: &str = "0000111f-0000-1000-8000-00805f9b34fb";
+const UNIT: &str = "0000111e-0000-1000-8000-00805f9b34fb";
+
+type Interfaces = HashMap<String, HashMap<String, OwnedValue>>;
+
+struct Found {
+    path: OwnedObjectPath,
+    name: String,
+}
+
+fn text(p: &HashMap<String, OwnedValue>, k: &str) -> String {
+    p.get(k).and_then(|v| v.downcast_ref::<String>().ok()).unwrap_or_default()
+}
+
+fn flag(p: &HashMap<String, OwnedValue>, k: &str) -> bool {
+    p.get(k).and_then(|v| v.downcast_ref::<bool>().ok()).unwrap_or(false)
+}
+
+fn offers(p: &HashMap<String, OwnedValue>, uuid: &str) -> bool {
+    let list = p.get("UUIDs").and_then(|v| v.try_clone().ok()).and_then(|v| Vec::<String>::try_from(v).ok());
+    list.is_some_and(|l| l.iter().any(|u| u == uuid))
+}
+
+/// The one called `name`, or the only one there is. People rename phones in one place
+/// and not in the other.
+fn pick(mut phones: Vec<Found>, name: &str) -> Result<Found> {
+    if let Some(i) = phones.iter().position(|p| p.name.eq_ignore_ascii_case(name)) {
+        return Ok(phones.swap_remove(i));
+    }
+    match phones.len() {
+        1 => Ok(phones.remove(0)),
+        0 => bail!("Pair {name} with this computer in the Bluetooth settings first, just once"),
+        _ => bail!("Several phones are paired by Bluetooth, and none is called {name}"),
+    }
+}
+
+async fn find(bus: &Connection, name: &str) -> Result<Found> {
+    let reply = bus
+        .call_method(Some("org.bluez"), "/", Some("org.freedesktop.DBus.ObjectManager"), "GetManagedObjects", &())
+        .await
+        .context("This computer has no Bluetooth")?;
+    let all: HashMap<OwnedObjectPath, Interfaces> = reply.body().deserialize()?;
+    let mut phones = vec![];
+    let (mut on, mut able) = (false, false);
+    for (path, mut i) in all {
+        if let Some(a) = i.get("org.bluez.Adapter1") {
+            on |= flag(a, "Powered");
+            able |= offers(a, UNIT);
+        }
+        if let Some(d) = i.remove("org.bluez.Device1")
+            && flag(&d, "Paired")
+            && offers(&d, PHONE)
+        {
+            phones.push(Found { path, name: text(&d, "Alias") });
+        }
+    }
+    if !on {
+        bail!("Turn on Bluetooth on this computer first");
+    }
+    if !able {
+        bail!("The sound system of this computer cannot take calls. PipeWire can");
+    }
+    pick(phones, name)
+}
+
+/// Brings the sound of the call on `phone` here, or gives it back.
+pub async fn talk(phone: &str, here: bool) -> Result<()> {
+    let bus = Connection::system().await.context("This computer has no Bluetooth")?;
+    let found = find(&bus, phone).await?;
+    let method = if here { "ConnectProfile" } else { "DisconnectProfile" };
+    let call = bus.call_method(Some("org.bluez"), &found.path, Some("org.bluez.Device1"), method, &(PHONE,));
+    match tokio::time::timeout(Duration::from_secs(15), call).await {
+        Ok(Ok(_)) => Ok(()),
+        Ok(Err(e)) if here && e.to_string().contains("AlreadyConnected") => Ok(()),
+        Ok(Err(e)) if !here && e.to_string().contains("NotConnected") => Ok(()),
+        Ok(Err(e)) => {
+            tracing::warn!("hands-free {method} failed: {e}");
+            bail!("{phone} did not answer by Bluetooth. Check that it is on there, and close by")
+        }
+        Err(_) => bail!("{phone} did not answer by Bluetooth in time"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_phone_that_is_meant() {
+        let phones = |names: &[&str]| {
+            names.iter().map(|n| Found { path: OwnedObjectPath::default(), name: n.to_string() }).collect::<Vec<_>>()
+        };
+        assert_eq!(pick(phones(&["Old", "Pixel 9"]), "pixel 9").unwrap().name, "Pixel 9");
+        assert_eq!(pick(phones(&["Renamed"]), "Pixel 9").unwrap().name, "Renamed");
+        assert!(pick(phones(&["Old", "Older"]), "Pixel 9").is_err());
+        assert!(pick(phones(&[]), "Pixel 9").is_err());
+    }
+}

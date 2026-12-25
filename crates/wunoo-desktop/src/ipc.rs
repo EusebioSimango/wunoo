@@ -34,6 +34,7 @@ pub enum Request {
     Call { number: String },
     Answer,
     Hangup,
+    Talk { back: bool },
     Contacts { query: String },
     Media { action: String, on: Option<String> },
     Copy { text: String, to: Option<String> },

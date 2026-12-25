@@ -24,6 +24,35 @@ worth sharing, is shared.
 | `transfer` | A stream per file, checked with BLAKE3, resumed from what is on disk. |
 | `handoff` | Turns "this player, this title" into a link others can open at a position. |
 
+## One group
+
+Devices are paired once. When two pair, each tells its other devices who joined, and they
+trust the newcomer because a device they trust vouches for it. Removing a device removes it
+everywhere. For each device the latest news wins, so it does not matter in which order
+devices hear it, or that some were away. A device that was introduced but does not know
+us is tried for a day, then dropped.
+
+This means every device in the group can add another one. Remove a lost device from any of
+the others; those that are off hear of it when they return.
+
+## What plays elsewhere
+
+Each device tells the others what it plays, whenever that changes. On Android a media session
+stands for each other device, which is what puts it in the control centre; on Linux an MPRIS
+player does the same for the sound menu. Wunoo skips its own players, and those of KDE
+Connect, when it looks for what plays here, or devices would echo each other.
+
+## Moving a call
+
+To a phone, a computer can be a Bluetooth hands-free unit, like a car. When one connects
+during a call, Android sends the call's sound there, and takes it back when it leaves. Wunoo
+connects and disconnects that one profile through BlueZ, and PipeWire carries the sound. The
+messages between devices say only where the sound is and who should fetch it.
+
+Wunoo disconnects the profile after the call, or the next one would go to the computer
+without anyone asking. A phone may still connect by itself, as it does to a headset; how
+often that happens in practice is not known yet.
+
 ## How a handoff works
 
 1. The source finds the link: from the player or the browser extension if they give one,
@@ -34,8 +63,8 @@ worth sharing, is shared.
 3. The receiver confirms, and only then does the source pause.
 
 To move something between two *other* devices, the one in your hand asks the first for the
-handoff, hands it to the second, and passes the confirmation back. So the two never need to
-be paired with each other, and need nothing new in the protocol.
+handoff, hands it to the second, and passes the confirmation back. So it works even
+before those two have found each other.
 
 The search sends the title of what is playing to YouTube, only when you press Continue and
 only if the app gave no link. Nothing else leaves the local network.
@@ -55,8 +84,9 @@ accounts get banned for it, so Wunoo does not use them.
 
 - **Android:** an app in the background cannot read the clipboard, hence the quick settings
   tile. Opening things without a tap needs "Display over other apps".
-- **Calls:** the sound stays on the phone. Android gives call audio only to the system.
-  Routing it to the computer means acting as a Bluetooth headset (see the roadmap).
+- **Calls:** Android gives the sound of a call only to the system and to Bluetooth. So it can
+  move to a computer in Bluetooth range, but not over Wi-Fi, and not to another phone:
+  Android phones do not act as hands-free units.
 - **Wayland:** pointer control needs the remote desktop portal, not implemented yet.
 - **iOS:** no app may read other apps' notifications or control calls, and background time
   is short. Handoff through sharing, files and clipboard will be possible.

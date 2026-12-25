@@ -1,16 +1,21 @@
 //! Paired devices, on disk.
 
-use std::{collections::BTreeMap, net::SocketAddr, path::PathBuf};
+use std::{
+    collections::BTreeMap,
+    net::SocketAddr,
+    path::{Path, PathBuf},
+};
 
 use anyhow::Result;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::{
     identity::{DeviceId, write_private},
     proto::DeviceKind,
 };
 
-const MAX_ADDRS: usize = 6;
+pub const MAX_ADDRS: usize = 6;
+const REMOVED: &str = "removed.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -20,6 +25,11 @@ pub struct TrustedPeer {
     pub os: String,
     /// Where it was last reachable, most recent first.
     pub addrs: Vec<SocketAddr>,
+    /// When it was paired, here or on another device of the group.
+    pub since: u64,
+    /// When another device introduced it, while the two have not met yet. Until then it
+    /// may not know us either, which is no reason to forget it.
+    pub introduced: Option<u64>,
 }
 
 impl TrustedPeer {
@@ -38,24 +48,34 @@ impl TrustedPeer {
 pub struct Store {
     path: PathBuf,
     pub peers: BTreeMap<DeviceId, TrustedPeer>,
+    /// Devices that were removed, and when, so that nobody brings them back.
+    pub removed: BTreeMap<DeviceId, u64>,
 }
 
 impl Store {
     pub fn load(path: PathBuf) -> Result<Self> {
-        let peers = match std::fs::read(&path) {
-            Ok(b) => serde_json::from_slice(&b)?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
-            Err(e) => return Err(e.into()),
-        };
-        Ok(Self { path, peers })
+        let peers = read(&path)?;
+        let removed = read(&path.with_file_name(REMOVED))?;
+        Ok(Self { path, peers, removed })
     }
 
     pub fn save(&self) {
-        let r = serde_json::to_vec_pretty(&self.peers)
-            .map_err(Into::into)
-            .and_then(|b| write_private(&self.path, &b));
+        let r = write(&self.path, &self.peers)
+            .and_then(|()| write(&self.path.with_file_name(REMOVED), &self.removed));
         if let Err(e) = r {
             tracing::error!("could not save paired devices: {e:#}");
         }
     }
+}
+
+fn read<T: DeserializeOwned + Default>(path: &Path) -> Result<T> {
+    match std::fs::read(path) {
+        Ok(b) => Ok(serde_json::from_slice(&b)?),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(T::default()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn write<T: Serialize>(path: &Path, v: &T) -> Result<()> {
+    write_private(path, &serde_json::to_vec_pretty(v)?)
 }

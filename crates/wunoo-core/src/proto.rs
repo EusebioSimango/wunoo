@@ -190,6 +190,28 @@ pub struct FileProgress {
     pub done: bool,
 }
 
+/// A device of the group, as one member describes it to another.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+#[serde(default)]
+pub struct Member {
+    pub id: String,
+    pub name: String,
+    pub kind: DeviceKind,
+    pub os: String,
+    pub addrs: Vec<String>,
+    /// When it was paired, in Unix milliseconds. The later of joining and leaving wins.
+    pub since: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+#[serde(default)]
+pub struct Removed {
+    pub id: String,
+    pub at: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 #[serde(tag = "t", rename_all = "snake_case")]
@@ -209,6 +231,13 @@ pub enum Msg {
         port: u16,
     },
     Unpair,
+    /// Who else belongs to the user. Pairing with one device pairs with all of them.
+    Group {
+        #[serde(default)]
+        members: Vec<Member>,
+        #[serde(default)]
+        removed: Vec<Removed>,
+    },
 
     // Pairing, see `pairing.rs`
     PairStart {
@@ -241,11 +270,18 @@ pub enum Msg {
     Media {
         players: Vec<Player>,
     },
+    /// How loud the sender is, of 100.
+    Volume {
+        percent: u8,
+    },
 
     // Handoff
     MediaCommand {
         player: String,
         action: MediaAction,
+    },
+    SetVolume {
+        percent: u8,
     },
     /// "Take this." Answered with `HandoffResult`.
     Handoff {
@@ -294,6 +330,15 @@ pub enum Msg {
     CallAnswer,
     CallEnd,
     CallSilence,
+    /// To a computer: bring the sound of this phone's call to you, or give it back.
+    CallTalk {
+        here: bool,
+    },
+    /// From a computer, to everyone: the sound of a phone's call is here now, or left.
+    CallSound {
+        phone: String,
+        here: bool,
+    },
     CallDial {
         number: String,
     },
