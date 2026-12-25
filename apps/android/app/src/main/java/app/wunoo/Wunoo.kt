@@ -578,6 +578,7 @@ object Wunoo {
             is Event.Joined -> toast("${e.name} joined your devices, through ${e.through}")
             is Event.Connected -> {
                 PhoneState.send(e.peer)
+                Calls.send(e.peer)
                 if (looking) send(Msg.PhotosAsk, e.peer)
                 // It may have changed, or its answer got lost.
                 _state.value.folder?.takeIf { it.on == e.peer }?.let { send(Msg.FolderAsk(it.path), e.peer) }

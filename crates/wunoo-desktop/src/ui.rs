@@ -235,7 +235,7 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_pick_shared_folder, || Action::PickSharedFolder);
     on!(on_stop_sharing, || Action::ShareFolder { dir: None });
     on!(on_check_calls, || Action::CheckCalls);
-    on!(on_bluetooth_settings, || Action::BluetoothSettings);
+    on!(on_call_settings, || Action::CallSettings);
     on!(on_look_at_photos, || Action::LookAtPhotos);
     on!(on_fetch_photo, |on, id| Action::FetchPhoto { on: on.into(), id: id.into() });
     on!(on_silence, || Action::Silence);
@@ -570,6 +570,7 @@ impl Screen {
             api.set_browsing(v.folder.is_some());
         }
         api.set_calls_need(v.calls_need.clone().unwrap_or_default().into());
+        api.set_calls_need_sound(v.calls_need_sound);
         api.set_no_photos(v.no_photos.join(" and ").into());
         if v.transfers != old.transfers {
             let rows = v.transfers.iter().map(|t| TransferRow {

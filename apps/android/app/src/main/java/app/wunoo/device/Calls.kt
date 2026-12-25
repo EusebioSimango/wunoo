@@ -7,10 +7,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.ContactsContract.PhoneLookup
 import android.telecom.TelecomManager
 import android.telephony.SmsManager
+import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import app.wunoo.Wunoo
@@ -46,8 +48,52 @@ object Calls {
             TelephonyManager.EXTRA_STATE_OFFHOOK -> CallPhase.ACTIVE
             else -> CallPhase.IDLE
         }
+        // A busy phone delivers these late. Then the listener has already told the truth.
+        @Suppress("DEPRECATION")
+        if (direct != null && phase != phaseOf(c.getSystemService(TelephonyManager::class.java).callState)) return
+        report(c, phase)
+    }
+
+    private fun phaseOf(state: Int) = when (state) {
+        TelephonyManager.CALL_STATE_RINGING -> CallPhase.RINGING
+        TelephonyManager.CALL_STATE_OFFHOOK -> CallPhase.ACTIVE
+        else -> CallPhase.IDLE
+    }
+
+    private var direct: Any? = null
+
+    /**
+     * Hears about answering and hanging up without delay. Ringing is left to the broadcast,
+     * which knows the number. Does nothing until allowed; may be called again.
+     */
+    fun listen(c: Context) {
+        if (Build.VERSION.SDK_INT < 31 || direct != null || !reported(c)) return
+        val l = object : TelephonyCallback(), TelephonyCallback.CallStateListener {
+            override fun onCallStateChanged(state: Int) {
+                val phase = phaseOf(state)
+                if (phase != CallPhase.RINGING) report(c, phase)
+            }
+        }
+        runCatching { c.getSystemService(TelephonyManager::class.java).registerTelephonyCallback(c.mainExecutor, l) }
+            .onSuccess { direct = l }
+            .onFailure { android.util.Log.w("wunoo", "cannot listen to calls", it) }
+    }
+
+    /** What was last told; null while there is no call. */
+    private var current: Msg.Call? = null
+
+    /** For a device that connects during a call. */
+    fun send(peer: String) {
+        current?.let { Wunoo.send(it, peer) }
+    }
+
+    /** Main thread. */
+    private fun report(c: Context, phase: CallPhase) {
         val name = nameFor(c, number)
-        Wunoo.broadcast(Msg.Call(phase, number, name))
+        val now = Msg.Call(phase, number, name).takeIf { phase != CallPhase.IDLE }
+        if (now == current) return
+        current = now
+        Wunoo.broadcast(now ?: Msg.Call(phase, number, name))
         Wunoo.onCall(if (phase == CallPhase.ACTIVE) name.ifEmpty { number } else null)
         if (phase != CallPhase.RINGING) ringerBefore?.let {
             runCatching { c.getSystemService(AudioManager::class.java).ringerMode = it }

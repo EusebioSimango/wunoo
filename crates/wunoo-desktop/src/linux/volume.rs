@@ -27,6 +27,17 @@ pub async fn set(percent: u8) {
     }
 }
 
+/// Why nobody would hear the user talk here, if so.
+pub async fn microphone_problem() -> Option<String> {
+    // Without this tool there is no telling.
+    run(WPCTL[0], &["get-volume", WPCTL[1]]).await?;
+    match run(WPCTL[0], &["get-volume", "@DEFAULT_AUDIO_SOURCE@"]).await.as_deref().map(from_wpctl) {
+        None => Some("This computer has no microphone, so callers would not hear you".into()),
+        Some(Some(0)) => Some("The microphone of this computer is muted, so callers would not hear you".into()),
+        _ => None,
+    }
+}
+
 /// `Volume: 0.39` or `Volume: 0.39 [MUTED]`
 fn from_wpctl(s: &str) -> Option<u8> {
     let v: f32 = s.split_whitespace().nth(1)?.parse().ok()?;

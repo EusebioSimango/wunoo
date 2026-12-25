@@ -42,6 +42,12 @@ stands for each other device, which is what puts it in the control centre; on Li
 player does the same for the sound menu. Wunoo skips its own players, and those of KDE
 Connect, when it looks for what plays here, or devices would echo each other.
 
+## A call when the network drops
+The sound of a moved call travels by Bluetooth, everything else over the network. If a phone
+goes out of reach while its call is talked through a computer, the computer leaves the sound
+alone. When the phone is back it says whether the call goes on, as it does to every device that
+connects during one; if it does not, the computer lets go of the hands-free connection.
+
 ## Looking through folders
 `FolderAsk {path}` asks what is in a folder; `Folder {path, allowed, entries, error}` answers,
 folders first. Paths are relative to what the asked device shares, separated by `/`; empty is

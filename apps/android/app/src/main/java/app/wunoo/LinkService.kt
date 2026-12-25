@@ -91,6 +91,7 @@ class LinkService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        Calls.listen(this)
         Notices.updateLink(this, Wunoo.state.value)
         return START_STICKY
     }

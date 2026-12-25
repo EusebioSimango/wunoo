@@ -56,6 +56,7 @@ export global Api {
     in property <[FolderRow]> folder;
     in property <string> shared-folder;
     in property <string> calls-need;
+    in property <bool> calls-need-sound;
     // Names of phones that keep them to themselves.
     in property <string> no-photos;
     in property <bool> in-call;
@@ -110,7 +111,7 @@ export global Api {
     callback pick-shared-folder();
     callback stop-sharing();
     callback check-calls();
-    callback bluetooth-settings();
+    callback call-settings();
     callback fetch-photo(/* device */ string, string);
     callback talk(/* here */ bool);
     callback dial(string);
@@ -810,7 +811,7 @@ component CallsPage inherits Rectangle {
                     Txt { text: "Talk through this computer"; font-weight: 700; }
                     Txt { text: Api.calls-need + "."; color: Theme.muted; wrap: word-wrap; overflow: clip; }
                 }
-                VerticalLayout { alignment: center; Btn { text: "Bluetooth settings"; clicked => { Api.bluetooth-settings(); } } }
+                VerticalLayout { alignment: center; Btn { text: Api.calls-need-sound ? "Sound settings" : "Bluetooth settings"; clicked => { Api.call-settings(); } } }
             }
         }
         if Api.calls-need == "": Txt { text: "Calls on " + Api.phone.name + " can be talked through this computer."; color: Theme.muted; }

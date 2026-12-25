@@ -19,6 +19,7 @@ type Interfaces = HashMap<String, HashMap<String, OwnedValue>>;
 struct Found {
     path: OwnedObjectPath,
     name: String,
+    connected: bool,
 }
 
 fn text(p: &HashMap<String, OwnedValue>, k: &str) -> String {
@@ -43,7 +44,14 @@ fn pick(mut phones: Vec<Found>, name: &str) -> Result<Found> {
     match phones.len() {
         1 => Ok(phones.remove(0)),
         0 => bail!("Pair {name} with this computer in the Bluetooth settings first, just once"),
-        _ => bail!("Several phones are paired by Bluetooth, and none is called {name}"),
+        _ => {
+            // The one in use is most likely the one meant.
+            let mut near = phones.into_iter().filter(|p| p.connected);
+            match (near.next(), near.next()) {
+                (Some(p), None) => Ok(p),
+                _ => bail!("Several phones are paired by Bluetooth. Name the right one {name} in the Bluetooth settings"),
+            }
+        }
     }
 }
 
@@ -64,7 +72,7 @@ async fn find(bus: &Connection, name: &str) -> Result<Found> {
             && flag(&d, "Paired")
             && offers(&d, PHONE)
         {
-            phones.push(Found { path, name: text(&d, "Alias") });
+            phones.push(Found { path, name: text(&d, "Alias"), connected: flag(&d, "Connected") });
         }
     }
     if !on {
@@ -85,17 +93,27 @@ pub async fn missing(phone: &str) -> Option<String> {
     find(&bus, phone).await.err().map(|e| format!("{e:#}"))
 }
 
-/// Opens the desktop's own Bluetooth settings.
-pub fn open_settings() -> Result<()> {
-    let known: [(&str, &[&str]); 5] = [
-        ("gnome-control-center", &["bluetooth"]),
-        ("unity-control-center", &["bluetooth"]),
-        ("systemsettings", &["kcm_bluetooth"]),
-        ("blueman-manager", &[]),
-        ("cinnamon-settings", &["blueberry"]),
-    ];
+/// Opens the desktop's own settings, for sound or for Bluetooth.
+pub fn open_settings(sound: bool) -> Result<()> {
+    let known: [(&str, &[&str]); 5] = if sound {
+        [
+            ("gnome-control-center", &["sound"]),
+            ("unity-control-center", &["sound"]),
+            ("systemsettings", &["kcm_pulseaudio"]),
+            ("cinnamon-settings", &["sound"]),
+            ("pavucontrol", &[]),
+        ]
+    } else {
+        [
+            ("gnome-control-center", &["bluetooth"]),
+            ("unity-control-center", &["bluetooth"]),
+            ("systemsettings", &["kcm_bluetooth"]),
+            ("blueman-manager", &[]),
+            ("cinnamon-settings", &["blueberry"]),
+        ]
+    };
     let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_lowercase();
-    // On Unity both are often installed, and only its own shows Bluetooth.
+    // On Unity both are often installed, and only its own works.
     let order = known.iter().filter(|k| desktop.contains("unity") && k.0.starts_with("unity")).chain(&known);
     for (program, args) in order {
         if let Ok(mut child) = std::process::Command::new(program).args(*args).spawn() {
@@ -103,7 +121,7 @@ pub fn open_settings() -> Result<()> {
             return Ok(());
         }
     }
-    bail!("Open the Bluetooth settings of this computer yourself")
+    bail!("Open the {} settings of this computer yourself", if sound { "sound" } else { "Bluetooth" })
 }
 
 /// Brings the sound of the call on `phone` here, or gives it back.
@@ -131,11 +149,19 @@ mod tests {
     #[test]
     fn finds_the_phone_that_is_meant() {
         let phones = |names: &[&str]| {
-            names.iter().map(|n| Found { path: OwnedObjectPath::default(), name: n.to_string() }).collect::<Vec<_>>()
+            let one = |n: &&str| Found {
+                path: OwnedObjectPath::default(),
+                name: n.trim_end_matches('*').into(),
+                connected: n.ends_with('*'),
+            };
+            names.iter().map(one).collect::<Vec<_>>()
         };
         assert_eq!(pick(phones(&["Old", "Pixel 9"]), "pixel 9").unwrap().name, "Pixel 9");
         assert_eq!(pick(phones(&["Renamed"]), "Pixel 9").unwrap().name, "Renamed");
         assert!(pick(phones(&["Old", "Older"]), "Pixel 9").is_err());
+        assert_eq!(pick(phones(&["Old", "Renamed*"]), "Pixel 9").unwrap().name, "Renamed");
+        assert_eq!(pick(phones(&["Old*", "Pixel 9"]), "Pixel 9").unwrap().name, "Pixel 9");
+        assert!(pick(phones(&["Old*", "Older*"]), "Pixel 9").is_err());
         assert!(pick(phones(&[]), "Pixel 9").is_err());
     }
 }

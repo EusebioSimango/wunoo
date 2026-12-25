@@ -21,6 +21,8 @@ pub struct View {
     pub folder: Option<Folder>,
     /// What is missing before a call can be talked through here.
     pub calls_need: Option<String>,
+    /// That is about its sound, not about Bluetooth.
+    pub calls_need_sound: bool,
     /// The latest pictures on the phones, newest first.
     pub photos: Vec<Photo>,
     /// Phones that do not let Wunoo see their pictures.
