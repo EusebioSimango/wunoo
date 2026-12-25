@@ -7,8 +7,6 @@ import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
-import android.graphics.PixelFormat
-import android.media.ImageReader
 import android.media.MediaCodec
 import android.media.MediaCodecInfo.CodecCapabilities
 import android.media.MediaCodecInfo.EncoderCapabilities
@@ -19,6 +17,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
 import android.view.WindowManager
@@ -27,6 +27,7 @@ import androidx.core.content.ContextCompat
 import app.wunoo.device.Eyes
 import app.wunoo.device.Hurry
 import app.wunoo.device.Notices
+import app.wunoo.device.Painter
 import app.wunoo.device.Screens
 import java.nio.ByteBuffer
 import kotlin.math.abs
@@ -38,7 +39,7 @@ import uniffi.wunoo.Watched
 
 /** While another device sees the screen of this phone. */
 class ScreenService : Service() {
-    private val thread = HandlerThread("screen")
+    private val thread = HandlerThread("screen", Process.THREAD_PRIORITY_DISPLAY)
     private lateinit var handler: Handler
     private var request: Screens.Request? = null
     private var projection: MediaProjection? = null
@@ -146,11 +147,15 @@ private class Video(val context: Context, val handler: Handler, val over: (Video
     private var rate = MOST
     /** Looks the same with half as much, if both devices know it. */
     private var hevc = false
-    /** Nothing new is made into video until what is on its way has got there. */
-    private var resting = false
-    private var outputs = 0
-    /** Where the display draws when it is not for the video. */
-    private var spare: ImageReader? = null
+    private var painter: Painter? = null
+    /** The display has drawn something since. When that was. */
+    private var drawn = 0L
+    /** How often the same is still given to the encoder, which makes it better each time. */
+    private var again = 0
+    private var asked = false
+    /** When those went in that have not come out yet. */
+    private val inside = ArrayDeque<Long>()
+    private val told = Told()
     @Volatile private var show: Show? = null
     @Volatile private var ended = false
 
@@ -161,10 +166,17 @@ private class Video(val context: Context, val handler: Handler, val over: (Video
         hevc = r.hevc && Eyes.knows(MediaFormat.MIMETYPE_VIDEO_HEVC, true)
         handler.post {
             attempt {
+                val (w, h) = fit()
+                painter = Painter(w, h, handler) {
+                    if (drawn == 0L) drawn = SystemClock.elapsedRealtime()
+                    again = AGAIN
+                    told.drawn++
+                    now()
+                }
                 encode()
                 display = p.createVirtualDisplay(
                     "Wunoo", size.first, size.second, context.resources.configuration.densityDpi,
-                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, handler,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, painter!!.surface, null, handler,
                 )
             }
         }
@@ -179,10 +191,6 @@ private class Video(val context: Context, val handler: Handler, val over: (Video
                 val (oldCodec, oldSurface) = codec to surface
                 encode()
                 d.resize(size.first, size.second, context.resources.configuration.densityDpi)
-                d.surface = surface
-                resting = false
-                spare?.close()
-                spare = null
                 oldCodec?.release()
                 oldSurface?.release()
             }
@@ -212,13 +220,10 @@ private class Video(val context: Context, val handler: Handler, val over: (Video
             setInteger(MediaFormat.KEY_COLOR_FORMAT, CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, rate)
             setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
-            setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, FPS.toFloat())
             // As fast as it can, rather than just in time.
             setInteger(MediaFormat.KEY_OPERATING_RATE, FPS * 2)
             // Asked for when needed.
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 3600)
-            // What stands still gets sharper.
-            setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 120_000)
             setInteger(MediaFormat.KEY_BITRATE_MODE, EncoderCapabilities.BITRATE_MODE_VBR)
             setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
             setInteger(MediaFormat.KEY_LATENCY, 1)
@@ -247,7 +252,9 @@ private class Video(val context: Context, val handler: Handler, val over: (Video
         surface = c.createInputSurface()
         codec = c
         head = ByteArray(0)
+        inside.clear()
         c.start()
+        painter!!.paintOn(surface!!, size.first, size.second)
     }
 
     private fun out(b: ByteBuffer, info: MediaCodec.BufferInfo) {
@@ -269,31 +276,52 @@ private class Video(val context: Context, val handler: Handler, val over: (Video
             rate = fits
             set(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, rate)
         }
-        outputs++
-        if (!resting && s.wait() > PAUSE) {
-            resting = true
-            set(MediaCodec.PARAMETER_KEY_SUSPEND, 1)
-            handler.postDelayed(resume, s.wait().toLong())
+        val now = SystemClock.elapsedRealtime()
+        told.made(now - (inside.removeFirstOrNull() ?: now), whole.size, rate)
+        next()
+    }
+
+    /** Gives the encoder the newest picture, as soon as there is room for it. */
+    private fun next() {
+        if (asked || ended) return
+        val s = show ?: return
+        val now = SystemClock.elapsedRealtime()
+        // Some encoders leave one out.
+        if (inside.isNotEmpty() && now - inside.first() > LOST) inside.clear()
+        val wait = when {
+            drawn == 0L && again == 0 -> return
+            // Before that it waits for others in there.
+            inside.size >= INSIDE -> SOON
+            drawn == 0L -> max(told.last + STILL - now, s.wait().toLong())
+            else -> s.wait().toLong()
         }
+        if (wait > 0) {
+            asked = true
+            // What is known about the link changes with each answer.
+            handler.postDelayed(ask, if (drawn == 0L) wait else min(wait, SOON))
+            return
+        }
+        if (drawn != 0L) told.held(now - drawn) else again--
+        drawn = 0L
+        told.last = now
+        inside += now
+        attempt { painter?.paint(System.nanoTime()) }
+        if (again > 0) next()
+    }
+
+    /** It may have been about to wait for something that takes longer. */
+    private fun now() {
+        handler.removeCallbacks(ask)
+        asked = false
+        next()
+    }
+
+    private val ask = Runnable {
+        asked = false
+        next()
     }
 
     private fun fitting(s: Show) = s.rate().toInt().coerceAtMost(MOST)
-
-    private val resume = object : Runnable {
-        override fun run() {
-            val s = show ?: return
-            if (!resting || ended) return
-            val left = s.wait().toLong()
-            if (left > 0) {
-                handler.postDelayed(this, left)
-                return
-            }
-            resting = false
-            set(MediaCodec.PARAMETER_KEY_SUSPEND, 0)
-            // What was missed may have been the last that moved.
-            unlessMoving()
-        }
-    }
 
     /** Whether it says itself what kind of video it is. */
     private fun starts(d: ByteArray): Boolean {
@@ -303,26 +331,10 @@ private class Video(val context: Context, val handler: Handler, val over: (Video
 
     private fun more() {
         set(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
-        unlessMoving()
-    }
-
-    /** Takes the screen as it is now, if nothing moves on it that would do so. */
-    private fun unlessMoving() {
-        val before = outputs
-        handler.postDelayed({ if (outputs == before && !resting) again() }, 40)
-    }
-
-    /**
-     * A display draws all of its picture when it gets another surface. Without any it would go
-     * off, and begin with black.
-     */
-    private fun again() {
-        val d = display ?: return
-        val aside = spare ?: ImageReader.newInstance(size.first, size.second, PixelFormat.RGBA_8888, 2).also { spare = it }
-        d.surface = aside.surface
-        handler.postDelayed({
-            if (display === d && !ended) d.surface = surface
-        }, 30)
+        // Also if nothing moves.
+        if (drawn == 0L) drawn = SystemClock.elapsedRealtime()
+        again = AGAIN
+        now()
     }
 
     private fun set(key: String, value: Int) = runCatching { codec?.setParameters(Bundle().apply { putInt(key, value) }) }
@@ -337,7 +349,8 @@ private class Video(val context: Context, val handler: Handler, val over: (Video
             codec?.release()
             codec = null
             surface?.release()
-            spare?.close()
+            painter?.close()
+            painter = null
             show?.close()
             show = null
         }
@@ -355,7 +368,48 @@ private class Video(val context: Context, val handler: Handler, val over: (Video
         const val LONGEST = 1600
         const val MOST = 24_000_000
         const val FPS = 60
-        /** Milliseconds that are worth a pause. Pictures are not all equally far apart. */
-        const val PAUSE = 14u
+        /** What stands still is made anew so often, each time after so many milliseconds. */
+        const val AGAIN = 10
+        const val STILL = 120L
+        /** More of them in the encoder only wait there. */
+        const val INSIDE = 2
+        const val LOST = 250L
+        const val SOON = 3L
+    }
+}
+
+/** What to know about the last pictures, for the log. Milliseconds. */
+private class Told {
+    var last = 0L
+    var drawn = 0
+    private var since = SystemClock.elapsedRealtime()
+    private var out = 0
+    private var bytes = 0
+    private var making = 0L
+    private var slowest = 0L
+    private var held = 0L
+    private var longest = 0L
+
+    fun held(ms: Long) {
+        held += ms
+        longest = max(longest, ms)
+    }
+
+    fun made(ms: Long, size: Int, rate: Int) {
+        out++
+        bytes += size
+        making += ms
+        slowest = max(slowest, ms)
+        val over = SystemClock.elapsedRealtime() - since
+        if (over < 2000) return
+        Log.i("wunoo", "shows: $drawn drawn, $out made in $over ms; waited ${held / out}, most $longest; making took ${making / out}, most $slowest; ${bytes / out} bytes each, ${rate / 1000} kbit/s")
+        since += over
+        drawn = 0
+        out = 0
+        bytes = 0
+        making = 0
+        slowest = 0
+        held = 0
+        longest = 0
     }
 }
