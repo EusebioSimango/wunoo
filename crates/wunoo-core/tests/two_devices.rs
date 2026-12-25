@@ -26,7 +26,8 @@ struct Dev {
     name: String,
 }
 
-const WAIT: Duration = Duration::from_secs(20);
+// Long, as a busy machine is slow. What hangs does so for ever.
+const WAIT: Duration = Duration::from_secs(90);
 
 /// `RUST_LOG=wunoo_core=debug` shows what went on.
 fn logs() {
