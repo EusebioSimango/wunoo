@@ -1587,7 +1587,8 @@ component CallStage inherits CallInk {
         }
         Rectangle { vertical-stretch: 1; }
     }
-    RoundBtn { x: parent.width - self.width - 18px; y: 18px; icon: @image-url("icons/collapse.svg"); label: "Make it small"; ink: root.ink; clicked => { Api.call-big = false; } }
+    // Not on the right: once it is small, the button that hangs up is there.
+    RoundBtn { x: 18px; y: 18px; icon: @image-url("icons/collapse.svg"); label: "Make it small"; ink: root.ink; clicked => { Api.call-big = false; } }
 }
 
 // The same in one line, above whichever page is open. It grows when it is clicked.
