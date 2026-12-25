@@ -3,15 +3,16 @@
 //! The sender offers a list of files; the receiver answers with how much of each it
 //! already has; the sender streams the rest, one QUIC stream per file, followed by
 //! the BLAKE3 hash of the whole file. When a connection drops, the offer is
-//! repeated with the same id on the next one and continues where it stopped.
+//! repeated with the same id on the next one and continues where it stopped. Both
+//! sides keep notes on disk, so this also works after a restart of either.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     fs::{self, File, OpenOptions},
     io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     sync::{Arc, atomic::{AtomicBool, AtomicU64, Ordering::Relaxed}},
-    time::{Duration, Instant},
+    time::{Duration, Instant, UNIX_EPOCH},
 };
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -23,6 +24,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     handoff::new_id,
+    identity::write_private,
     node::{Event, FileSource, Inner},
     proto::*,
 };
@@ -30,6 +32,9 @@ use crate::{
 const CHUNK: usize = 256 * 1024;
 const MAX_FILES: usize = 10_000;
 const PARTIALS: &str = ".wunoo-partial";
+/// In the data folder: transfers still to be sent, and what arrived of the others.
+const QUEUE: &str = "sending.json";
+const NOTES: &str = "arriving";
 const PARTIAL_LIFETIME: Duration = Duration::from_secs(3 * 24 * 3600);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,8 +117,39 @@ impl Progress {
 }
 
 enum Source {
-    Path(PathBuf),
+    /// With the time it was last changed when its first byte was sent; 0 if unknown.
+    Path(PathBuf, AtomicU64),
+    /// Cannot be opened again, so it does not outlive a restart.
     Open(File),
+}
+
+fn changed_ms(p: &Path) -> u64 {
+    let t = fs::metadata(p).and_then(|m| m.modified()).ok();
+    t.and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64)
+}
+
+/// An outgoing transfer on disk.
+#[derive(Serialize, Deserialize)]
+struct Queued {
+    peer: String,
+    files: Vec<FileMeta>,
+    sources: Vec<(PathBuf, u64)>,
+}
+
+/// What happened to an incoming transfer, one per line.
+#[derive(Serialize, Deserialize)]
+enum Step {
+    /// A folder of the offer, and its name here.
+    Root(String, String),
+    File(usize, PathBuf),
+    All,
+}
+
+#[derive(Default)]
+struct Recalled {
+    roots: HashMap<String, String>,
+    files: BTreeMap<usize, PathBuf>,
+    all: bool,
 }
 
 struct Outgoing {
@@ -149,6 +185,8 @@ struct Incoming {
 pub(crate) struct Transfers {
     out: HashMap<String, Outgoing>,
     inc: HashMap<String, Arc<Incoming>>,
+    /// Held while the queue is written, so that an older one never overwrites a newer.
+    saving: Arc<Mutex<()>>,
 }
 
 fn title(files: &[FileMeta]) -> String {
@@ -163,6 +201,18 @@ fn title(files: &[FileMeta]) -> String {
 }
 
 impl Outgoing {
+    fn new(peer: String, sources: Vec<Source>, meta: Vec<FileMeta>) -> Self {
+        Self {
+            peer,
+            sources: Arc::new(sources),
+            meta,
+            cancel: CancellationToken::new(),
+            progress: Arc::new(Progress::new()),
+            state: TransferState::Waiting,
+            run: 0,
+        }
+    }
+
     fn update(&self, id: &str, error: Option<String>) -> Event {
         Event::Transfer {
             update: TransferUpdate {
@@ -350,6 +400,96 @@ impl Inner {
         }
         // Fails, as it should, unless the folder is empty.
         let _ = fs::remove_dir(self.downloads().join(PARTIALS));
+        for e in fs::read_dir(self.data_dir().join(NOTES)).into_iter().flatten().flatten() {
+            let age = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+            if age.is_some_and(|a| a > PARTIAL_LIFETIME) {
+                let _ = fs::remove_file(e.path());
+            }
+        }
+    }
+
+    // Notes on disk
+
+    fn data_dir(&self) -> PathBuf {
+        PathBuf::from(&self.cfg.data_dir)
+    }
+
+    fn notes_path(&self, peer: &str, id: &str) -> PathBuf {
+        self.data_dir().join(NOTES).join(format!("{}-{id}", &peer[..16]))
+    }
+
+    fn note(&self, peer: &str, id: &str, step: &Step) {
+        let p = self.notes_path(peer, id);
+        let write = || -> Result<()> {
+            fs::create_dir_all(p.parent().unwrap())?;
+            let mut f = OpenOptions::new().create(true).append(true).open(&p)?;
+            f.write_all(format!("{}\n", serde_json::to_string(step)?).as_bytes())?;
+            Ok(())
+        };
+        if let Err(e) = write() {
+            tracing::warn!("cannot remember what arrived: {e:#}");
+        }
+    }
+
+    fn recall(&self, peer: &str, id: &str) -> Recalled {
+        let mut r = Recalled::default();
+        let text = fs::read_to_string(self.notes_path(peer, id)).unwrap_or_default();
+        for step in text.lines().filter_map(|l| serde_json::from_str(l).ok()) {
+            match step {
+                Step::Root(from, to) => drop(r.roots.insert(from, to)),
+                Step::File(i, p) => drop(r.files.insert(i, p)),
+                Step::All => r.all = true,
+            }
+        }
+        r
+    }
+
+    /// Writes down what is still to be sent.
+    fn save_queue(&self) {
+        let saving = self.transfers.lock().saving.clone();
+        let _one = saving.lock();
+        let queue: BTreeMap<String, Queued> = {
+            let t = self.transfers.lock();
+            let keep = |o: &Outgoing| {
+                let path = |s: &Source| match s {
+                    Source::Path(p, t) => Some((p.clone(), t.load(Relaxed))),
+                    Source::Open(_) => None,
+                };
+                let sources = o.sources.iter().map(path).collect::<Option<_>>()?;
+                Some(Queued { peer: o.peer.clone(), files: o.meta.clone(), sources })
+            };
+            t.out.iter().filter_map(|(id, o)| Some((id.clone(), keep(o)?))).collect()
+        };
+        let path = self.data_dir().join(QUEUE);
+        let r = if queue.is_empty() {
+            let _ = fs::remove_file(path);
+            Ok(())
+        } else {
+            serde_json::to_vec(&queue).map_err(Into::into).and_then(|b| write_private(&path, &b))
+        };
+        if let Err(e) = r {
+            tracing::warn!("cannot remember what is being sent: {e:#}");
+        }
+    }
+
+    /// Picks up what was still to be sent when the program ended.
+    pub(crate) fn load_queue(&self) {
+        let Ok(b) = fs::read(self.data_dir().join(QUEUE)) else { return };
+        let queue: BTreeMap<String, Queued> = serde_json::from_slice(&b).unwrap_or_else(|e| {
+            tracing::warn!("the list of files to send is unreadable: {e}");
+            BTreeMap::new()
+        });
+        for (id, q) in queue {
+            let known = self.is_paired(&q.peer);
+            if !known || !valid_transfer_id(&id) || q.files.len() != q.sources.len() {
+                continue;
+            }
+            let sources = q.sources.into_iter().map(|(p, t)| Source::Path(p, t.into())).collect();
+            let out = Outgoing::new(q.peer, sources, q.files);
+            let e = out.update(&id, None);
+            self.transfers.lock().out.insert(id, out);
+            self.emit(e);
+        }
     }
 
     // Sending
@@ -370,7 +510,7 @@ impl Inner {
                     // SAFETY: the caller transfers ownership of an open descriptor.
                     Source::Open(File::from(unsafe { OwnedFd::from_raw_fd(fd) }))
                 }
-                (_, Some(p)) => Source::Path(p.into()),
+                (_, Some(p)) => Source::Path(p.into(), 0.into()),
                 _ => bail!("file without content"),
             });
         }
@@ -385,24 +525,17 @@ impl Inner {
         if encode(&offer)?.len() > MAX_FRAME {
             bail!("too many files at once; compress the folder first");
         }
-        let out = Outgoing {
-            peer: peer.clone(),
-            sources: Arc::new(sources),
-            meta,
-            cancel: CancellationToken::new(),
-            progress: Arc::new(Progress::new()),
-            state: TransferState::Waiting,
-            run: 0,
-        };
+        let out = Outgoing::new(peer.clone(), sources, meta);
         let e = out.update(&id, None);
         // Registered before offering: the answer can be faster than we are.
         self.transfers.lock().out.insert(id.clone(), out);
         self.emit(e);
         self.send(&peer, offer);
+        self.save_queue();
         Ok(id)
     }
 
-    pub(crate) fn on_accept(self: &Arc<Self>, peer: &str, id: &str, have: Vec<FileProgress>) {
+    pub(crate) fn on_accept(self: &Arc<Self>, peer: &str, id: &str, mut have: Vec<FileProgress>) {
         let Some(conn) = self.connection(peer) else { return };
         let (event, sources, meta, cancel, progress, run) = {
             let mut t = self.transfers.lock();
@@ -415,6 +548,15 @@ impl Inner {
             o.cancel = CancellationToken::new();
             o.run += 1;
             o.state = TransferState::Active;
+            for (s, h) in o.sources.iter().zip(&mut have).filter(|(_, h)| !h.done) {
+                let Source::Path(p, sent) = s else { continue };
+                let now = changed_ms(p);
+                // Never the rest of a new version after the start of an old one.
+                if h.offset > 0 && now != sent.load(Relaxed) {
+                    h.offset = 0;
+                }
+                sent.store(now, Relaxed);
+            }
             let done = o.meta.iter().zip(&have).map(|(m, h)| if h.done { m.size } else { h.offset.min(m.size) });
             o.progress.restart(done.sum());
             (
@@ -427,6 +569,7 @@ impl Inner {
             )
         };
         self.emit(event);
+        self.save_queue();
         let (me, id) = (self.clone(), id.to_string());
         tokio::spawn(async move {
             let work = async {
@@ -477,8 +620,11 @@ impl Inner {
         let reader = tokio::task::spawn_blocking(move || -> Result<blake3::Hash> {
             let opened;
             let mut f: &File = match &sources[index] {
-                Source::Path(p) => {
-                    opened = File::open(p)?;
+                Source::Path(p, _) => {
+                    opened = File::open(p).context("it is no longer there")?;
+                    if opened.metadata()?.len() != size {
+                        bail!("it changed since; send it again");
+                    }
                     &opened
                 }
                 Source::Open(f) => f,
@@ -549,6 +695,7 @@ impl Inner {
             o.progress.done.store(o.meta.iter().map(|f| f.size).sum(), Relaxed);
         }
         self.emit(o.update(id, error));
+        self.save_queue();
     }
 
     pub(crate) fn on_done(&self, peer: &str, id: &str) {
@@ -576,7 +723,14 @@ impl Inner {
             Some(i) if i.peer != peer || i.files.len() != files.len() => return,
             Some(i) => i,
             None => {
-                if let Err(e) = self.check_room(&files) {
+                let before = self.recall(peer, &id);
+                if before.all {
+                    // Everything arrived, but the news of it did not.
+                    self.send(peer, Msg::TransferDone { id });
+                    return;
+                }
+                let missing = files.iter().enumerate().filter(|(i, _)| !before.files.contains_key(i));
+                if let Err(e) = self.check_room(missing.map(|(_, f)| f.size)) {
                     self.send(peer, Msg::TransferCancel { id, reason: format!("{e:#}") });
                     return;
                 }
@@ -584,17 +738,18 @@ impl Inner {
                     peer: peer.into(),
                     files: files
                         .into_iter()
-                        .map(|meta| IncomingFile {
+                        .enumerate()
+                        .map(|(i, meta)| IncomingFile {
                             meta,
                             lock: Default::default(),
-                            done: AtomicBool::new(false),
+                            done: AtomicBool::new(before.files.contains_key(&i)),
                         })
                         .collect(),
                     cancel: CancellationToken::new(),
                     progress: Progress::new(),
                     state: Mutex::new(TransferState::Active),
-                    roots: Mutex::default(),
-                    saved: Mutex::default(),
+                    roots: Mutex::new(before.roots),
+                    saved: Mutex::new(before.files.into_values().collect()),
                 });
                 self.transfers.lock().inc.insert(id.clone(), i.clone());
                 i
@@ -620,10 +775,10 @@ impl Inner {
         });
     }
 
-    fn check_room(&self, files: &[FileMeta]) -> Result<()> {
+    fn check_room(&self, sizes: impl Iterator<Item = u64>) -> Result<()> {
         let dir = self.downloads();
         fs::create_dir_all(dir.join(PARTIALS)).context("cannot write to the download folder")?;
-        let need = files.iter().fold(0u64, |a, f| a.saturating_add(f.size));
+        let need = sizes.fold(0u64, |a, s| a.saturating_add(s));
         if free_space(&dir).is_some_and(|free| free < need.saturating_add(64 << 20)) {
             bail!("not enough free space on the other device");
         }
@@ -651,6 +806,8 @@ impl Inner {
                     return;
                 }
                 *inc.state.lock() = TransferState::Done;
+                let _ = fs::remove_file(self.notes_path(&peer, &h.id));
+                self.note(&peer, &h.id, &Step::All);
                 self.send(&peer, Msg::TransferDone { id: h.id.clone() });
                 self.emit(inc.update(&h.id, None));
             }
@@ -743,13 +900,14 @@ impl Inner {
             let _ = fs::remove_file(&part);
             bail!("{} arrived damaged", file.meta.name);
         }
-        let saved = self.move_into_place(inc, &file.meta.name, &part)?;
+        let saved = self.move_into_place(inc, &h.id, &file.meta.name, &part)?;
+        self.note(&inc.peer, &h.id, &Step::File(index, saved.clone()));
         inc.saved.lock().push(saved);
         file.done.store(true, Relaxed);
         Ok(())
     }
 
-    fn move_into_place(&self, inc: &Incoming, name: &str, part: &Path) -> Result<PathBuf> {
+    fn move_into_place(&self, inc: &Incoming, id: &str, name: &str, part: &Path) -> Result<PathBuf> {
         let mut parts = safe_path(name);
         let file_name = parts.pop().unwrap();
         let mut dir = self.downloads();
@@ -760,6 +918,7 @@ impl Inner {
                 Some(m) => m.clone(),
                 None => {
                     let m = reserve_dir(&dir, &root)?;
+                    self.note(&inc.peer, id, &Step::Root(root.clone(), m.clone()));
                     roots.insert(root, m.clone());
                     m
                 }
@@ -783,6 +942,7 @@ impl Inner {
         for i in 0..inc.files.len() {
             let _ = fs::remove_file(self.part_path(&inc.peer, id, i));
         }
+        let _ = fs::remove_file(self.notes_path(&inc.peer, id));
         self.emit(inc.update(id, error));
     }
 

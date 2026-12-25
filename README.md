@@ -17,7 +17,7 @@ systems are where it is going; see [the roadmap](docs/ROADMAP.md).
 | **Photos** | The latest photos and screenshots of your phones, on every other device. New ones turn up within seconds; one click gets and opens them. |
 | **Look through your devices** | Open the folders of a phone from another device and get a file or a whole folder. Phones share their files once you allow it; computers share nothing until you choose a folder. |
 | **Continue anywhere** | Moves what is playing, with its position, to or from this device, or between two others. The first device pauses only once the second has opened it. |
-| **Files** | From the app, drag and drop, the file manager, or Share on the phone, where each device has its own button. Resumes after a lost connection and waits for a device that is away. |
+| **Files** | From the app, drag and drop, the file manager, or Share on the phone, where each device has its own button. Resumes after a lost connection, waits for a device that is away, and goes on after a restart of the computer. Files sent from a phone need Wunoo to keep running on it until they arrive. |
 | **Messages** | WhatsApp, SMS, Telegram, Signal and any other app whose notifications have a Reply button. Tested with SMS and a stand-in chat app so far; real WhatsApp accounts are next. |
 | **Calls** | See who is calling, answer, silence, hang up, dial, search contacts. Music on the computer pauses. With several phones, choose which one calls. |
 | **Move a call** | Talk on the computer, move to another computer, and go back to the phone, without hanging up. Over Bluetooth; so far tested only against a stand-in for Bluetooth, not with a real call. |

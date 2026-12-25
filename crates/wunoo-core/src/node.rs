@@ -34,6 +34,8 @@ const UNPAIRED_LIMIT: Duration = Duration::from_secs(180);
 const MAX_UNPAIRED: usize = 8;
 /// Two connections this close together mean both sides dialled at once.
 const SIMULTANEOUS: Duration = Duration::from_secs(3);
+/// How long a connection that gave way to another may take to deliver what was said on it.
+const LAST_WORDS: Duration = Duration::from_secs(3);
 const MAX_GROUP: usize = 64;
 const MAX_REMOVED: usize = 256;
 /// How long an introduced device may refuse us before we conclude that it is right.
@@ -431,6 +433,7 @@ impl Node {
             cfg,
         });
         inner.clean_stale_partials();
+        inner.load_queue();
         handle.spawn(inner.clone().accept_loop());
         handle.spawn(inner.clone().redial_loop());
         let i = inner.clone();
@@ -447,6 +450,10 @@ impl Node {
 impl Inner {
     pub(crate) fn emit(&self, e: Event) {
         self.sink.on_event(e);
+    }
+
+    pub(crate) fn is_paired(&self, id: &str) -> bool {
+        self.state.lock().store.peers.contains_key(id)
     }
 
     fn emit_peers(&self) {
@@ -730,10 +737,21 @@ impl Inner {
                 // Both ends apply the same rule, so they keep the same connection:
                 // the one dialled by the smaller id.
                 if simultaneous && dialed != (self.id < id) {
-                    conn.close(0u32.into(), b"duplicate");
+                    if active {
+                        // The other side may have used it before it heard of the other one.
+                        tokio::spawn(self.clone().hear_out(id.clone(), conn, send, recv));
+                    } else {
+                        conn.close(0u32.into(), b"duplicate");
+                    }
                     return Ok(id);
                 }
-                old.conn.close(0u32.into(), b"replaced");
+                // Taking it off the list ends its queue; its reader closes it once both
+                // sides have heard everything. This is for one that no longer answers.
+                let old = old.conn.clone();
+                tokio::spawn(async move {
+                    let _ = timeout(LAST_WORDS, old.closed()).await;
+                    old.close(0u32.into(), b"replaced");
+                });
             }
             if !active && s.live.values().filter(|l| !l.active).count() >= MAX_UNPAIRED {
                 conn.close(0u32.into(), b"busy");
@@ -747,7 +765,8 @@ impl Inner {
                     tx,
                     dialed,
                     since: Instant::now(),
-                    active: false,
+                    // From the start, for messages still arriving on the one it replaces.
+                    active,
                     name,
                     kind,
                     os,
@@ -759,21 +778,48 @@ impl Inner {
             );
         }
 
-        tokio::spawn(async move {
+        let writer = tokio::spawn(async move {
             while let Some(m) = rx.recv().await {
                 if let Err(e) = write_frame(&mut send, &m).await {
                     tracing::debug!("control stream closed: {e:#}");
-                    break;
+                    return;
                 }
             }
+            let _ = send.finish();
+            let _ = send.stopped().await;
         });
         if active {
             self.activate(&id);
         }
-        tokio::spawn(self.clone().read_loop(id.clone(), seq, conn.clone(), recv));
+        tokio::spawn(self.clone().read_loop(id.clone(), seq, conn.clone(), recv, writer));
         tokio::spawn(self.clone().stream_loop(id.clone(), conn.clone()));
         tokio::spawn(self.datagram_loop(id.clone(), conn));
         Ok(id)
+    }
+
+    /// Handles what was said on a connection that lost to another one.
+    async fn hear_out(
+        self: Arc<Self>,
+        id: DeviceId,
+        conn: quinn::Connection,
+        _send: quinn::SendStream,
+        mut recv: quinn::RecvStream,
+    ) {
+        let _ = timeout(LAST_WORDS, async {
+            while let Ok(f) = read_raw_frame(&mut recv).await {
+                if let Ok(m) = decode::<Msg>(&f)
+                    && !m.is_pairing()
+                {
+                    self.clone().handle(&id, m);
+                }
+            }
+        })
+        .await;
+        conn.close(0u32.into(), b"duplicate");
+    }
+
+    fn is_current(&self, id: &str, seq: u64) -> bool {
+        self.state.lock().live.get(id).is_some_and(|l| l.seq == seq)
     }
 
     async fn read_loop(
@@ -782,6 +828,7 @@ impl Inner {
         seq: u64,
         conn: quinn::Connection,
         mut recv: quinn::RecvStream,
+        writer: tokio::task::JoinHandle<()>,
     ) {
         let deadline = tokio::time::sleep(UNPAIRED_LIMIT);
         tokio::pin!(deadline);
@@ -812,10 +859,22 @@ impl Inner {
                 }
                 Err(e) => {
                     tracing::debug!(peer = %&id[..8], "session ended: {e:#}");
+                    // It has moved to another connection, which we are about to see too.
+                    if matches!(e.downcast_ref(), Some(quinn::ReadExactError::FinishedEarly(0))) {
+                        let _ = timeout(Duration::from_secs(1), async {
+                            while self.is_current(&id, seq) {
+                                tokio::time::sleep(Duration::from_millis(5)).await;
+                            }
+                        })
+                        .await;
+                    }
                     break;
                 }
             };
             self.clone().handle(&id, msg);
+        }
+        if !self.is_current(&id, seq) {
+            let _ = timeout(LAST_WORDS, writer).await;
         }
         conn.close(0u32.into(), b"done");
 

@@ -21,7 +21,7 @@ worth sharing, is shared.
 | `discovery` | mDNS, last known addresses, and addresses in pairing links. |
 | `net`, `node` | One QUIC connection per pair, kept alive and re-established. `Node` is the whole API: calls in, events out. |
 | `pairing` | One-time link, or a six-digit code compared by eye. |
-| `transfer` | A stream per file, checked with BLAKE3, resumed from what is on disk. |
+| `transfer` | A stream per file, checked with BLAKE3, resumed from what is on disk. The sender keeps its queue in `sending.json` and the receiver notes what arrived under `arriving/`, so either may restart. Files handed over as open descriptors (Android) cannot be opened again and are not kept. |
 | `handoff` | Turns "this player, this title" into a link others can open at a position. |
 
 ## One group

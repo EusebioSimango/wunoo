@@ -329,6 +329,117 @@ fn an_interrupted_transfer_resumes_where_it_stopped() {
     assert!(fs::read(&u.saved[0]).unwrap() == data);
 }
 
+/// Two devices that come back at the same moment call each other. Only one connection
+/// stays, but what was said on the other one must not be lost.
+#[test]
+fn nothing_is_lost_when_both_call_at_once() {
+    let (mut a, mut b) = paired();
+    for round in 0..25 {
+        let (pa, da, pb, db) = (a.node.port(), a.dir.clone(), b.node.port(), b.dir.clone());
+        a.node.shutdown();
+        b.node.shutdown();
+        drop((a, b));
+        (a, b) = std::thread::scope(|s| {
+            let a = s.spawn(|| Dev::at("laptop", da, pa));
+            let b = s.spawn(|| Dev::at("phone", db, pb));
+            (a.join().unwrap(), b.join().unwrap())
+        });
+        let (ia, ib) = (a.node.id(), b.node.id());
+        std::thread::scope(|s| {
+            for (me, to) in [(&mut a, ib), (&mut b, ia)] {
+                s.spawn(move || {
+                    me.wait_connected();
+                    assert!(me.node.send(to, Msg::Clipboard { text: format!("{round}") }));
+                });
+            }
+        });
+        for d in [&a, &b] {
+            d.wait(&format!("message {round}"), |e| match e {
+                Event::Message { msg: Msg::Clipboard { text }, .. } if text == format!("{round}") => Some(()),
+                _ => None,
+            });
+        }
+    }
+}
+
+/// Stops a device as if its computer was switched off, and starts it again.
+fn restarted(d: Dev) -> Dev {
+    let (name, port, dir) = (d.name.clone(), d.node.port(), d.dir.clone());
+    d.node.shutdown();
+    drop(d);
+    std::thread::sleep(Duration::from_millis(300));
+    Dev::at(&name, dir, port)
+}
+
+fn halfway(d: &Dev, bytes: u64) {
+    d.wait("some progress", |e| match e {
+        Event::Transfer { update } if update.done_bytes > bytes => Some(()),
+        _ => None,
+    })
+}
+
+#[test]
+fn a_transfer_goes_on_after_the_sender_restarts() {
+    let (a, b) = paired();
+    let f = a.dir.path().join("large.bin");
+    let data: Vec<u8> = (0..300_000_000u32).map(|i| (i ^ (i >> 11)) as u8).collect();
+    fs::write(&f, &data).unwrap();
+    a.node.send_files(b.node.id(), sources_from_paths(&[f]).unwrap()).unwrap();
+    halfway(&b, 20_000_000);
+    let a = restarted(a);
+    a.wait_transfer(TransferState::Waiting);
+    let resumed = a.wait_transfer(TransferState::Active);
+    assert!(resumed.done_bytes > 10_000_000, "restarted from {}", resumed.done_bytes);
+    a.wait_transfer(TransferState::Done);
+    let u = b.wait_transfer(TransferState::Done);
+    assert!(fs::read(&u.saved[0]).unwrap() == data);
+    // Nothing is left to send the next time.
+    assert!(!a.dir.path().join("data/sending.json").exists());
+}
+
+#[test]
+fn a_file_that_changed_meanwhile_starts_over() {
+    let (a, b) = paired();
+    let f = a.dir.path().join("large.bin");
+    fs::write(&f, vec![1u8; 300_000_000]).unwrap();
+    a.node.send_files(b.node.id(), sources_from_paths(std::slice::from_ref(&f)).unwrap()).unwrap();
+    halfway(&b, 20_000_000);
+    let (port, dir) = (a.node.port(), a.dir.clone());
+    a.node.shutdown();
+    drop(a);
+    fs::write(&f, vec![2u8; 300_000_000]).unwrap();
+    let a = Dev::at("laptop", dir, port);
+    a.wait_transfer(TransferState::Done);
+    let u = b.wait_transfer(TransferState::Done);
+    assert!(fs::read(&u.saved[0]).unwrap().iter().all(|b| *b == 2));
+}
+
+#[test]
+fn a_folder_arrives_once_even_if_the_receiver_restarts() {
+    let (a, b) = paired();
+    let d = a.dir.path().join("Trip");
+    fs::create_dir(&d).unwrap();
+    for i in 0..40 {
+        fs::write(d.join(format!("{i:02}.bin")), vec![i as u8; 10_000_000]).unwrap();
+    }
+    a.node.send_files(b.node.id(), sources_from_paths(&[d]).unwrap()).unwrap();
+    halfway(&b, 60_000_000);
+    let b = restarted(b);
+    let resumed = b.wait_transfer(TransferState::Active);
+    assert!(resumed.done_bytes > 40_000_000, "restarted from {}", resumed.done_bytes);
+    let u = b.wait_transfer(TransferState::Done);
+    a.wait_transfer(TransferState::Done);
+    assert_eq!(u.saved.len(), 40);
+    let got = b.dir.path().join("downloads");
+    let top: Vec<_> = fs::read_dir(&got).unwrap().flatten().map(|e| e.file_name()).filter(|n| n != ".wunoo-partial").collect();
+    assert_eq!(top, ["Trip"]);
+    assert_eq!(fs::read_dir(got.join("Trip")).unwrap().count(), 40);
+    for i in 0..40 {
+        let f = fs::read(got.join(format!("Trip/{i:02}.bin"))).unwrap();
+        assert!(f.len() == 10_000_000 && f.iter().all(|b| *b == i as u8), "{i} is wrong");
+    }
+}
+
 #[test]
 fn files_sent_to_an_offline_device_wait_for_it() {
     let (a, b) = paired();
