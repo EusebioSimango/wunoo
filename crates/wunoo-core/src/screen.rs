@@ -43,6 +43,8 @@ const MOST: f64 = 40e6;
 const AHEAD: Duration = Duration::from_millis(50);
 /// Pictures a second. A little more than screens have, so that it is them who set the beat.
 const OFTEN: f64 = 125.0;
+/// Nothing at all for this long is a stop. It says nothing about how much fits between stops.
+const STOP: Duration = Duration::from_millis(120);
 const JUDGED_EVERY: Duration = Duration::from_millis(500);
 /// A queue this long, all the time, is one that we fill.
 const QUEUE: Duration = Duration::from_millis(50);
@@ -62,6 +64,8 @@ struct Way {
     through: usize,
     /// The least it ever takes.
     floor: Duration,
+    /// How many of those on it were held up by a stop, and are late for no other reason.
+    held: usize,
 }
 
 struct Verdict {
@@ -72,7 +76,7 @@ struct Verdict {
 
 impl Way {
     fn new(now: Instant) -> Self {
-        Self { on: VecDeque::new(), since: now, ended: now, fastest: None, through: 0, floor: Duration::MAX }
+        Self { on: VecDeque::new(), since: now, ended: now, fastest: None, through: 0, floor: Duration::MAX, held: 0 }
     }
 
     fn begin(&mut self, now: Instant, size: usize) {
@@ -85,12 +89,20 @@ impl Way {
 
     fn end(&mut self, now: Instant) -> Option<Verdict> {
         let (t, size) = self.on.pop_front()?;
+        let quiet = now.duration_since(self.ended.max(t));
         self.ended = now;
+        if quiet > STOP {
+            self.held = self.on.len() + 1;
+        }
+        self.through += size;
+        if self.held > 0 {
+            self.held -= 1;
+            return None;
+        }
         let took = now.duration_since(t);
         let fastest = self.fastest.map_or(took, |f| f.min(took));
         self.fastest = Some(fastest);
         self.floor = self.floor.min(took);
-        self.through += size;
         let over = now.duration_since(self.since);
         if over < JUDGED_EVERY {
             return None;
@@ -473,6 +485,21 @@ mod tests {
         });
         assert!(n > 55.0, "{n} pictures a second");
         assert!(rate > 30e6, "{rate}");
+    }
+
+    #[test]
+    fn stops_do_not_cost_quality() {
+        // As measured: 10 Mbit/s, and again and again nothing for 600 ms.
+        let mut free = Duration::ZERO;
+        let (_, rate) = over(40, |t, bytes| {
+            free = free.max(t) + Duration::from_secs_f64(bytes as f64 * 8.0 / 10e6);
+            let into = free.as_millis() as u64 % 2000;
+            if into < 600 {
+                free += Duration::from_millis(600 - into);
+            }
+            free + Duration::from_millis(5)
+        });
+        assert!((5e6..15e6).contains(&rate), "{rate}");
     }
 
     #[test]
