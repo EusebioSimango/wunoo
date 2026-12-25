@@ -120,6 +120,7 @@ pub enum Action {
     ToggleClipboard,
     ToggleNotifications,
     TogglePauseOnCall,
+    ToggleCoverColors,
     DismissToast,
     Quit,
 }
@@ -1804,6 +1805,7 @@ impl App {
             Action::ToggleClipboard => self.toggle(|s| &mut s.sync_clipboard),
             Action::ToggleNotifications => self.toggle(|s| &mut s.show_notifications),
             Action::TogglePauseOnCall => self.toggle(|s| &mut s.pause_on_call),
+            Action::ToggleCoverColors => self.toggle(|s| &mut s.cover_colors),
             Action::DismissToast => self.toast = None,
         }
         Ok(())
@@ -2064,6 +2066,7 @@ impl App {
                 sync_clipboard: self.settings.sync_clipboard,
                 show_notifications: self.settings.show_notifications,
                 pause_on_call: self.settings.pause_on_call,
+                cover_colors: self.settings.cover_colors,
                 shared_folder: self.settings.shared_folder.as_ref().map(|d| d.display().to_string()),
                 browser_connected: self.browser.is_some(),
             },

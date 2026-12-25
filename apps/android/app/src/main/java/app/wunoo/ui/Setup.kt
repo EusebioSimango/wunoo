@@ -270,6 +270,17 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
             )
         }
 
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Txt("Colors from the cover", style = Type.strong)
+                Txt("What plays gives its color to the card, instead of blue for this phone and yellow for other devices.", style = Type.small, color = p.muted)
+            }
+            Switch(
+                s.coverColors, Wunoo::setCoverColors,
+                colors = SwitchDefaults.colors(checkedTrackColor = p.here, checkedThumbColor = p.onHere),
+            )
+        }
+
         // Before Android 13, only the user could put them there.
         if (Build.VERSION.SDK_INT >= 33) {
             Txt("In the control centre", Modifier.padding(top = 16.dp), Type.title)

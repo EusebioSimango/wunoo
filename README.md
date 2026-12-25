@@ -13,7 +13,7 @@ systems are where it is going; see [the roadmap](docs/ROADMAP.md).
 | | |
 |---|---|
 | **All devices in one place** | Pair once: a new device joins all the ones you have. Every device shows what every other one plays, as it happens. |
-| **Where you already look** | What plays elsewhere sits in Android's control centre and notifications, and in the sound menu and tray on Linux, with its cover, play and pause, and "Continue here". A home screen widget does the same and changes colour with the device that plays. Each device's card has its volume; on some phones, Xiaomi's for one, the volume keys set it too while the other device plays. |
+| **Where you already look** | What plays elsewhere sits in Android's control centre and notifications, and in the sound menu and tray on Linux, with its cover, play and pause, and "Continue here". A home screen widget does the same, with the cover across all of it. Cards are blue for the device you hold and yellow for the others or, if you prefer, take the colours of the cover. Each device's card has its volume; on some phones, Xiaomi's for one, the volume keys set it too while the other device plays. |
 | **Photos** | The latest photos and screenshots of your phones, on every other device. New ones turn up within seconds; one click gets and opens them. |
 | **Look through your devices** | Open the folders of a phone from another device see what is in photos and videos, find a file by name, and get it or a whole folder. Phones share their files once you allow it; computers share nothing until you choose a folder. |
 | **Continue anywhere** | Moves what is playing, with its position, to or from this device, or between two others. The first device pauses only once the second has opened it. |

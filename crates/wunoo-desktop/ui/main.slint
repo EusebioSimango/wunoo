@@ -6,6 +6,8 @@ export struct Media {
     id: string, app: string, title: string, artist: string, playing: bool,
     progress: float, elapsed: string, total: string,
     can-seek: bool, can-next: bool, can-previous: bool, has-art: bool, art: image,
+    // The colour of the cover, if the cards are to take it.
+    has-tint: bool, tint: color,
 }
 export struct Device { id: string, name: string, kind: string, online: bool, status: string, has-media: bool, media: Media, volume: int }
 /* `name` is for asking, with the folders above it. */
@@ -81,6 +83,7 @@ export global Api {
     in property <bool> sync-clipboard;
     in property <bool> show-notifications;
     in property <bool> pause-on-call;
+    in property <bool> cover-colors;
     in property <bool> browser-connected;
     in-out property <Page> page: Page.now;
     in-out property <bool> dragging;
@@ -141,6 +144,7 @@ export global Api {
     callback toggle-clipboard();
     callback toggle-notifications();
     callback toggle-pause-on-call();
+    callback toggle-cover-colors();
     callback dismiss-toast();
 }
 
@@ -273,19 +277,27 @@ component KindIcon inherits Icon {
 component Cover inherits Rectangle {
     in property <Media> media;
     in property <color> ink;
-    clip: true;
-    background: ink.with-alpha(0.14);
-    if media.has-art: Image { width: 100%; height: 100%; source: root.media.art; image-fit: cover; }
-    if !media.has-art: Icon { source: @image-url("icons/play.svg"); tint: root.ink; width: parent.width / 3; height: self.width; opacity: 0.7; }
+    in property <length> radius;
+    // Clipped in here: a radius given from outside does not reach the clip.
+    Rectangle {
+        clip: true;
+        border-radius: root.radius;
+        background: root.ink.with-alpha(0.14);
+        if root.media.has-art: Image { width: 100%; height: 100%; source: root.media.art; image-fit: cover; }
+        if !root.media.has-art: Icon { source: @image-url("icons/play.svg"); tint: root.ink; width: parent.width / 3; height: self.width; opacity: 0.7; }
+    }
 }
 
 // One of several other devices: the same as a slab, in less room.
 component Tile inherits Rectangle {
     in property <Device> d;
-    property <color> ink: d.online ? Theme.on-there : Theme.muted;
+    property <bool> tinted: d.online && d.has-media && d.media.has-tint;
+    property <color> ink: tinted ? white : d.online ? Theme.on-there : Theme.muted;
+    property <color> fill: tinted ? d.media.tint : d.online ? Theme.there : Theme.surface;
+    animate fill { duration: 300ms; }
     border-radius: 24px;
     // Colour means it is there. Out of reach, it has none.
-    background: d.online ? Theme.there : Theme.surface;
+    background: tinted ? @linear-gradient(180deg, fill 0%, fill.darker(90%) 100%) : fill;
     clip: true;
     accessible-role: groupbox;
     accessible-label: d.name;
@@ -306,7 +318,7 @@ component Tile inherits Rectangle {
         if d.online && d.has-media: HorizontalLayout {
             spacing: 14px;
             height: 52px;
-            Cover { width: 52px; border-radius: 12px; media: d.media; ink: root.ink; }
+            Cover { width: 52px; radius: 12px; media: d.media; ink: root.ink; }
             VerticalLayout {
                 alignment: center;
                 horizontal-stretch: 1;
@@ -317,11 +329,11 @@ component Tile inherits Rectangle {
         if d.online && d.has-media: HorizontalLayout {
             spacing: 6px;
             height: 40px;
-            RoundBtn { icon: d.media.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg"); label: (d.media.playing ? "Pause on " : "Play on ") + d.name; ink: root.ink; solid: true; on-ink: root.background; clicked => { Api.media(d.id, d.media.id, "play_pause"); } }
+            RoundBtn { icon: d.media.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg"); label: (d.media.playing ? "Pause on " : "Play on ") + d.name; ink: root.ink; solid: true; on-ink: root.fill; clicked => { Api.media(d.id, d.media.id, "play_pause"); } }
             if d.volume >= 0: Loudness { d: d; ink: root.ink; }
             Rectangle { horizontal-stretch: 1; min-width: 0px; }
             if Api.online > 1: Btn { border-radius: 20px; text: "Send to…"; fill: root.ink.with-alpha(0.12); ink: root.ink; clicked => { Api.pass(d.id, d.media.id); } }
-            Btn { border-radius: 20px; text: "Continue here"; fill: Theme.here; ink: Theme.on-here; clicked => { Api.continue-here(d.id, d.media.id); } }
+            Btn { border-radius: 20px; text: "Continue here"; fill: root.tinted ? Theme.here-bright : Theme.here; ink: Theme.on-here; clicked => { Api.continue-here(d.id, d.media.id); } }
         }
     }
 }
@@ -420,7 +432,10 @@ component Slab inherits Rectangle {
     in property <bool> can-move;
     in property <bool> drop-target;
     callback move();
-    out property <color> ink: !remote ? Theme.on-here : online ? Theme.on-there : Theme.ink;
+    property <bool> tinted: playing-something && media.has-tint;
+    out property <color> ink: tinted ? white : !remote ? Theme.on-here : online ? Theme.on-there : Theme.ink;
+    property <color> fill: tinted ? media.tint : !remote ? Theme.here : online ? Theme.there : Theme.surface;
+    animate fill { duration: 300ms; }
     property <float> flight: 0;
     // Videos have wide pictures, and the sides of those matter.
     property <bool> wide: media.has-art && media.art.width > media.art.height * 1.3;
@@ -431,7 +446,7 @@ component Slab inherits Rectangle {
     property <bool> skips: !media.can-previous && !media.can-next && media.can-seek;
 
     border-radius: 28px;
-    background: !remote ? Theme.here : online ? Theme.there : Theme.surface;
+    background: tinted ? @linear-gradient(180deg, fill 0%, fill.darker(90%) 100%) : fill;
     clip: true;
 
     // The thing itself crosses the seam when it is sent.
@@ -461,7 +476,7 @@ component Slab inherits Rectangle {
                     Cover {
                         x: root.flight * (root.remote ? -1 : 1) * root.width;
                         opacity: 1 - root.flight * 0.6;
-                        border-radius: 18px;
+                        radius: 18px;
                         media: root.media;
                         ink: root.ink;
                         animate x, opacity { duration: root.flight > 0 ? 400ms : 0ms; easing: ease-in; }
@@ -479,7 +494,7 @@ component Slab inherits Rectangle {
                         Cover {
                             x: root.flight * (root.remote ? -1 : 1) * root.width;
                             opacity: 1 - root.flight * 0.6;
-                            border-radius: 18px;
+                            radius: 18px;
                             media: root.media;
                             ink: root.ink;
                             animate x, opacity { duration: root.flight > 0 ? 400ms : 0ms; easing: ease-in; }
@@ -512,7 +527,7 @@ component Slab inherits Rectangle {
                 spacing: 6px;
                 height: 52px;
                 VerticalLayout { alignment: center; RoundBtn { icon: root.skips ? @image-url("icons/back10.svg") : @image-url("icons/previous.svg"); label: root.skips ? "Back 10 seconds" : "Previous"; ink: root.ink; enabled: root.skips || root.media.can-previous; clicked => { Api.media(root.id, root.media.id, root.skips ? "back" : "previous"); } } }
-                RoundBtn { large: true; icon: root.media.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg"); label: root.media.playing ? "Pause" : "Play"; ink: root.ink; solid: true; on-ink: root.background; clicked => { Api.media(root.id, root.media.id, "play_pause"); } }
+                RoundBtn { large: true; icon: root.media.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg"); label: root.media.playing ? "Pause" : "Play"; ink: root.ink; solid: true; on-ink: root.fill; clicked => { Api.media(root.id, root.media.id, "play_pause"); } }
                 VerticalLayout { alignment: center; RoundBtn { icon: root.skips ? @image-url("icons/ahead10.svg") : @image-url("icons/next.svg"); label: root.skips ? "Ahead 10 seconds" : "Next"; ink: root.ink; enabled: root.skips || root.media.can-next; clicked => { Api.media(root.id, root.media.id, root.skips ? "ahead" : "next"); } } }
                 if root.remote && Api.device.volume >= 0: VerticalLayout { alignment: center; horizontal-stretch: 1; Loudness { d: Api.device; ink: root.ink; } }
                 if !root.remote || Api.device.volume < 0: Rectangle { horizontal-stretch: 1; }
@@ -522,7 +537,7 @@ component Slab inherits Rectangle {
                 border-radius: 24px;
                 text: root.move-label;
                 // Painted in the colour of where it goes.
-                fill: root.remote ? Theme.here : Theme.there;
+                fill: root.remote ? (root.tinted ? Theme.here-bright : Theme.here) : Theme.there;
                 ink: root.remote ? Theme.on-here : Theme.on-there;
                 enabled: root.can-move;
                 clicked => {
@@ -1202,6 +1217,7 @@ component SettingsPage inherits Rectangle {
             Toggle { label: "Share the clipboard"; hint: "Copy on one device, paste on the others. Passwords from password managers are never sent."; on: Api.sync-clipboard; toggled => { Api.toggle-clipboard(); } }
             Toggle { label: "Show phone notifications"; hint: "Pop up on this computer as they arrive."; on: Api.show-notifications; toggled => { Api.toggle-notifications(); } }
             Toggle { label: "Pause media during calls"; hint: "Playback here stops when the phone rings and picks up afterwards."; on: Api.pause-on-call; toggled => { Api.toggle-pause-on-call(); } }
+            Toggle { label: "Colors from the cover"; hint: "What plays gives its color to the card, instead of blue for this computer and yellow for other devices."; on: Api.cover-colors; toggled => { Api.toggle-cover-colors(); } }
             Rectangle { height: 14px; }
             Txt { text: "Browser extension"; font-weight: 600; }
             Txt { text: Api.browser-connected ? "Connected. Videos continue at the exact second." : "Not connected. Add it so videos on any site continue at the exact second."; color: Theme.muted; wrap: word-wrap; overflow: clip; }

@@ -17,6 +17,7 @@ pub mod node;
 pub mod pairing;
 pub mod proto;
 pub mod store;
+pub mod tint;
 pub mod tls;
 pub mod transfer;
 

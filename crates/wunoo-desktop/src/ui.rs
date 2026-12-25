@@ -37,6 +37,7 @@ struct Screen {
     /// Where the last skip went. The next one starts there, before the player has answered.
     skipped: Option<(Instant, u64)>,
     images: HashMap<u64, Image>,
+    tints: HashMap<u64, Option<u32>>,
     open_chat: String,
     /// Kept across updates, so that a ticking clock does not rebuild what is under
     /// the pointer.
@@ -265,6 +266,7 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_toggle_clipboard, || Action::ToggleClipboard);
     on!(on_toggle_notifications, || Action::ToggleNotifications);
     on!(on_toggle_pause_on_call, || Action::TogglePauseOnCall);
+    on!(on_toggle_cover_colors, || Action::ToggleCoverColors);
     on!(on_dismiss_toast, || Action::DismissToast);
 
     let weak = win.as_weak();
@@ -361,6 +363,12 @@ fn skip(on: &Option<String>, by: i64) -> MediaAction {
     })
 }
 
+fn key(bytes: &[u8]) -> u64 {
+    let mut h = DefaultHasher::new();
+    bytes.hash(&mut h);
+    h.finish()
+}
+
 impl Screen {
     fn playing(&self, on: &Option<String>) -> Option<&view::Media> {
         match on {
@@ -376,9 +384,7 @@ impl Screen {
 
     fn image(&mut self, bytes: Option<&std::sync::Arc<Vec<u8>>>) -> Option<Image> {
         let bytes = bytes?;
-        let mut h = DefaultHasher::new();
-        bytes.hash(&mut h);
-        let key = h.finish();
+        let key = key(bytes);
         if let Some(i) = self.images.get(&key) {
             return Some(i.clone());
         }
@@ -392,9 +398,23 @@ impl Screen {
         Some(img)
     }
 
+    /// The colour of a cover, if the cards are to take it.
+    fn tint(&mut self, bytes: Option<&std::sync::Arc<Vec<u8>>>) -> Option<slint::Color> {
+        let bytes = bytes.filter(|_| self.view.settings.cover_colors)?;
+        if self.tints.len() > 200 {
+            self.tints.clear();
+        }
+        let tint = *self.tints.entry(key(bytes)).or_insert_with(|| {
+            let small = image::load_from_memory(bytes).ok()?.thumbnail_exact(32, 32).to_rgb8();
+            wunoo_core::tint::of_cover(&small)
+        });
+        tint.map(|c| slint::Color::from_argb_encoded(0xff00_0000 | c))
+    }
+
     fn media(&mut self, m: &view::Media) -> Media {
         let pos = self.position(m);
         let art = self.image(m.art.as_ref());
+        let tint = self.tint(m.art.as_ref());
         Media {
             id: (&m.id).into(),
             app: (&m.app).into(),
@@ -412,6 +432,8 @@ impl Screen {
             can_previous: m.can_previous,
             has_art: art.is_some(),
             art: art.unwrap_or_default(),
+            has_tint: tint.is_some(),
+            tint: tint.unwrap_or_default(),
         }
     }
 
@@ -673,6 +695,7 @@ impl Screen {
         api.set_sync_clipboard(s.sync_clipboard);
         api.set_show_notifications(s.show_notifications);
         api.set_pause_on_call(s.pause_on_call);
+        api.set_cover_colors(s.cover_colors);
         api.set_shared_folder(s.shared_folder.clone().unwrap_or_default().into());
         api.set_browser_connected(s.browser_connected);
     }

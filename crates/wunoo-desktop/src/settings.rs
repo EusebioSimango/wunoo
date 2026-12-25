@@ -11,6 +11,8 @@ pub struct Settings {
     pub sync_clipboard: bool,
     pub show_notifications: bool,
     pub pause_on_call: bool,
+    /// Cards take the colour of the cover, not of where it plays.
+    pub cover_colors: bool,
     /// Your other devices may look through it and take files. Nothing unless chosen.
     pub shared_folder: Option<PathBuf>,
 }
@@ -27,6 +29,7 @@ impl Default for Settings {
             sync_clipboard: true,
             show_notifications: true,
             pause_on_call: true,
+            cover_colors: false,
             shared_folder: None,
         }
     }

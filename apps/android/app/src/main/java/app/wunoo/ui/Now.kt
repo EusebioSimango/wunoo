@@ -1,5 +1,6 @@
 package app.wunoo.ui
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -12,6 +13,7 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -49,7 +51,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -73,6 +78,7 @@ import uniffi.wunoo.DeviceKind
 import uniffi.wunoo.MediaAction
 import uniffi.wunoo.Peer
 import uniffi.wunoo.Player
+import uniffi.wunoo.tintOfCover
 
 /**
  * Every device, this one at the bottom where the thumb is. Things move across the
@@ -114,6 +120,7 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
             compact = several && !(fills && alone),
             fills = fills,
             big = big,
+            tinted = s.coverColors,
             onFiles = {
                 filesFor = d.id
                 pick.launch(arrayOf("*/*"))
@@ -140,6 +147,7 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
         moving = s.moving != null,
         fills = fills,
         big = big,
+        tinted = s.coverColors,
     ) { Wunoo.continueThere(it.id) }
 
     // Room goes to what plays. With nothing on it, this phone needs but a line.
@@ -180,6 +188,7 @@ private fun Slab(
     fills: Boolean,
     /** The only one that plays, with room for a picture. */
     big: Boolean,
+    tinted: Boolean,
     moving: Boolean = false,
     /** How loud it is there, if it says. */
     volume: Int? = null,
@@ -190,8 +199,12 @@ private fun Slab(
     val p = palette
     val there = on != null
     // Colour means it is there. Out of reach, it has none.
-    val ink = if (!there) p.onHere else if (online) p.onThere else p.ink
-    val fill = if (!there) p.here else if (online) p.there else p.surface
+    val art = if (player == null || !online) null else rememberArt(player)
+    // Unless the user would rather have the colour of the cover.
+    val tint = remember(art, tinted) { if (tinted) art?.let(::tintOf) else null }
+    val ink = if (tint != null) Color.White else if (!there) p.onHere else if (online) p.onThere else p.ink
+    val fill by animateColorAsState(tint ?: if (!there) p.here else if (online) p.there else p.surface, tween(300))
+    val end by animateColorAsState(tint?.let { lerp(it, Color.Black, .48f) } ?: fill, tween(300))
     val flight = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val fly = Modifier.graphicsLayer {
@@ -200,7 +213,7 @@ private fun Slab(
         alpha = 1f - flight.value * .7f
     }
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(if (compact) 24.dp else 28.dp)).background(fill)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(if (compact) 24.dp else 28.dp)).background(Brush.verticalGradient(listOf(fill, end)))
             .padding(20.dp, if (compact) 10.dp else 14.dp, 20.dp, if (!fills && player == null) (if (compact) 10.dp else 14.dp) else if (compact) 14.dp else 20.dp),
     ) {
         Row(Modifier.heightIn(min = 48.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
@@ -220,7 +233,6 @@ private fun Slab(
         // Not a local function: Compose takes references to one for equal, whatever player they
         // hold, and would go on telling the last player what is meant for this one.
         val act: (MediaAction) -> Unit = { Wunoo.control(on, player.id, it) }
-        val art = rememberArt(player)
         // Videos have wide pictures, and the sides of those matter.
         val wide = art != null && art.width > art.height * 1.3f
         val credit = listOf(player.artist, player.app).filter { it.isNotEmpty() }.joinToString()
@@ -257,7 +269,7 @@ private fun Slab(
                 if (moving) "Moving it over" else moveLabel,
                 Modifier.weight(1f),
                 // Painted in the colour of where it goes.
-                fill = if (there) p.here else p.there,
+                fill = if (!there) p.there else if (tint != null) Bright else p.here,
                 ink = if (there) p.onHere else p.onThere,
                 enabled = canMove,
             ) {
@@ -270,6 +282,16 @@ private fun Slab(
             }
         }
     }
+}
+
+/** The blue of this phone on a card with the colour of a cover, which is dark. */
+private val Bright = Color(0xFF4A64F0)
+
+private fun tintOf(art: ImageBitmap): Color? {
+    val small = Bitmap.createScaledBitmap(art.asAndroidBitmap(), 32, 32, true)
+    val px = IntArray(32 * 32).also { small.getPixels(it, 0, 32, 0, 0, 32, 32) }
+    val rgb = ByteArray(px.size * 3) { (px[it / 3] shr (16 - it % 3 * 8)).toByte() }
+    return tintOfCover(rgb)?.let { Color(0xFF000000 or it.toLong()) }
 }
 
 @Composable

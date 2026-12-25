@@ -22,15 +22,12 @@
 - Windows and macOS: the core and window are portable; media, notifications, clipboard and
   input each need a platform module next to `src/linux`.
 - iOS app: Swift interface over the same core. Share sheet, files, clipboard, handoff.
-- The cover of the video or song across the whole media card in the notification shade and the
-  control centre, with the title and the buttons on top of it, instead of a small square. On
-  HyperOS the system draws that card from what Wunoo gives it (white, with a small picture), so
-  it takes a notification of our own. Looked into on 2026-12-25: Android lets an app give the
-  title, the cover, the progress and the buttons, not the layout, and nothing published says that
-  HyperOS offers more. Still to try on the phone: whether our own can stand in for the system's
-  card in the shade without losing the one in the control centre and on the lock screen, which
-  Android makes from the same notification, and without showing two.
-  Edge gives covers of only 150x83, so a sharper one is needed as well.
+- The cover across the whole media card in the notification shade, as the home screen widget has
+  it. Not possible as of 2026-12-25: the system draws that card, white and with a small picture on
+  HyperOS, and an app gives it only the title, the cover, the progress and the buttons. A
+  notification of our own would not do either, as since Android 12 they no longer get the full
+  area. Look again when Android or HyperOS offers more.
+- Sharper covers from Edge, which gives them at only 150x83.
 - Previews of videos and documents that are on a computer; pictures have them, and so do
   photos, videos and songs on a phone.
 - Phone volume keys for the volume of other devices work on HyperOS (Android 17), but not on

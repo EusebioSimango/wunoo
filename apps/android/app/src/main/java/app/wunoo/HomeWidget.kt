@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.view.Gravity
 import android.view.View
 import android.widget.RemoteViews
 import app.wunoo.device.Elsewhere
@@ -45,14 +46,18 @@ class HomeWidget : AppWidgetProvider() {
                 c, "w$what|$device".hashCode(),
                 Intent(c, ActionReceiver::class.java).setAction(what).putExtra("device", device), FLAGS,
             )
-            // The colour says where it plays, as it does everywhere else.
-            fun look(fill: Int, ink: Int, title: String, line: String, cover: Bitmap?) {
+            // The colour says where it plays, as it does everywhere else. With a cover, that fills
+            // the widget, and the button keeps the colour of where it goes.
+            fun look(fill: Int, plain: Int, title: String, line: String, cover: Bitmap?) {
+                val ink = if (cover == null) plain else HERE_INK
                 v.setInt(android.R.id.background, "setBackgroundResource", fill)
-                for (id in intArrayOf(R.id.title, R.id.line)) v.setTextColor(id, ink)
+                for (id in intArrayOf(R.id.title, R.id.line, R.id.second)) v.setTextColor(id, ink)
                 v.setInt(R.id.play, "setColorFilter", ink)
                 v.setTextViewText(R.id.title, title)
                 v.setTextViewText(R.id.line, line)
-                v.setViewVisibility(R.id.cover, if (cover == null) View.GONE else View.VISIBLE)
+                for (id in intArrayOf(R.id.cover, R.id.shade)) v.setViewVisibility(id, if (cover == null) View.GONE else View.VISIBLE)
+                v.setInt(R.id.what, "setGravity", if (cover == null) Gravity.CENTER_VERTICAL else Gravity.BOTTOM)
+                v.setInt(R.id.second, "setBackgroundResource", if (cover == null) R.drawable.widget_pill_soft else R.drawable.widget_pill_glass)
                 if (cover != null) v.setImageViewBitmap(R.id.cover, cover)
             }
             v.setOnClickPendingIntent(android.R.id.background, Notices.app(c))
@@ -76,11 +81,9 @@ class HomeWidget : AppWidgetProvider() {
                         },
                         if (s.paired.isEmpty()) "Open Wunoo to pair one" else "Nothing is playing", null,
                     )
-                    v.setTextColor(R.id.second, PLAIN_INK)
                 }
                 there != null && playing === there.player -> {
                     look(R.drawable.widget_there, THERE_INK, playing.title, there.line, there.art)
-                    v.setTextColor(R.id.second, THERE_INK)
                     v.setInt(R.id.move, "setBackgroundResource", R.drawable.widget_pill_here)
                     v.setTextColor(R.id.move, HERE_INK)
                     v.setTextViewText(R.id.move, "Continue here")
@@ -90,7 +93,6 @@ class HomeWidget : AppWidgetProvider() {
                 else -> {
                     val art = playing.art?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
                     look(R.drawable.widget_here, HERE_INK, playing.title, "On this phone", art)
-                    v.setTextColor(R.id.second, HERE_INK)
                     v.setInt(R.id.move, "setBackgroundResource", R.drawable.widget_pill_there)
                     v.setTextColor(R.id.move, THERE_INK)
                     v.setTextViewText(R.id.move, s.online.singleOrNull()?.let { "Continue on ${it.name}" } ?: "Continue on…")

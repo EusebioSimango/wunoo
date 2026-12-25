@@ -89,6 +89,8 @@ data class WunooState(
     /** The player being handed over, while its link is looked up and opened. */
     val moving: String? = null,
     val syncClipboard: Boolean = true,
+    /** Cards take the colour of the cover, not of where it plays. */
+    val coverColors: Boolean = false,
     /** Something waits for the user to choose a device. */
     val sending: Parcel? = null,
 ) {
@@ -191,6 +193,7 @@ object Wunoo {
             it.copy(
                 name = prefs.getString("name", null) ?: defaultName(),
                 syncClipboard = prefs.getBoolean("clipboard", true),
+                coverColors = prefs.getBoolean("coverColors", false),
             )
         }
         start()
@@ -539,6 +542,11 @@ object Wunoo {
                 toast(if (one != null) "Sent to ${one.name}'s clipboard" else "Sent to the clipboard of your devices")
             }
         }
+    }
+
+    fun setCoverColors(on: Boolean) {
+        prefs.edit().putBoolean("coverColors", on).apply()
+        _state.update { it.copy(coverColors = on) }
     }
 
     fun setSyncClipboard(on: Boolean) {

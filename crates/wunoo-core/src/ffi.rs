@@ -50,6 +50,12 @@ fn handoff_from_link(url: String, title: String) -> Option<Handoff> {
     })
 }
 
+/// The colour a cover lends to its card, as 0xRRGGBB. Three bytes for each pixel.
+#[uniffi::export]
+fn tint_of_cover(rgb: Vec<u8>) -> Option<u32> {
+    crate::tint::of_cover(&rgb)
+}
+
 #[uniffi::export]
 fn link_at_position(item: Handoff) -> String {
     handoff::link_at_position(&item)
