@@ -26,7 +26,7 @@ object Media {
     private var readAt = 0L
     private var arriving: Arrival? = null
 
-    private class Arrival(val item: Handoff, val pkg: String?, val until: Long)
+    private data class Arrival(val item: Handoff, val pkg: String?, val until: Long, val placed: Long? = null)
 
     fun clock() = SystemClock.elapsedRealtime()
 
@@ -207,14 +207,28 @@ object Media {
         val state = c.playbackState ?: return
         // The right thing is loaded. Seeking before it plays is ignored by many apps.
         if (state.state != PlaybackState.STATE_PLAYING) {
-            if (a.item.playing) c.transportControls.play()
+            // Once it has played, a pause is the user's.
+            if (a.item.playing && a.placed == null) c.transportControls.play()
             return
         }
-        arriving = null
-        if (position != null && kotlin.math.abs(state.position - position) > 4_000) {
-            c.transportControls.seekTo(position)
+        if (position == null) {
+            arriving = null
+            return
+        }
+        val now = clock()
+        val at = state.position + ((now - state.lastPositionUpdateTime) * state.playbackSpeed).toLong()
+        val since = a.placed
+        if (since == null) {
+            if (kotlin.math.abs(at - position) > 4_000) c.transportControls.seekTo(position)
+            // If the app had this loaded already, it plays before it has dealt with the link,
+            // and then starts over. Watch it for a moment.
+            arriving = a.copy(placed = now, until = now + SETTLES)
+        } else if (at < 4_000 && position + (now - since) > at + 4_000) {
+            c.transportControls.seekTo(position + (now - since))
         }
     }
+
+    private const val SETTLES = 8_000L
 
     private fun matches(c: MediaController, a: Arrival): Boolean {
         if (a.pkg != null && c.packageName != a.pkg) return false

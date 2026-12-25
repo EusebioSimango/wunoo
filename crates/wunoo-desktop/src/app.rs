@@ -208,6 +208,8 @@ struct App {
     elsewhere: Elsewhere,
     /// When each player here was last heard, to put the latest first.
     played: HashMap<String, Instant>,
+    /// When something last played on each of the other devices.
+    heard: HashMap<String, Instant>,
     volume: Option<u8>,
     volumes: HashMap<String, u8>,
     /// By device; `None` if it does not allow it.
@@ -296,6 +298,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         passed: HashMap::new(),
         elsewhere: Elsewhere::new(tx.clone(), data_dir().join("covers")),
         played: HashMap::new(),
+        heard: HashMap::new(),
         volume: None,
         volumes: HashMap::new(),
         photos: HashMap::new(),
@@ -593,6 +596,20 @@ impl App {
         }
     }
 
+    /// The one that plays, on whichever device, else the one heard last. As (device, player);
+    /// this computer is `None`.
+    fn meant(&self) -> Option<(Option<String>, String)> {
+        let age = |t: Option<&Instant>| t.map_or(Duration::MAX, |t| t.elapsed());
+        let here = self.find_player(None).map(|p| {
+            ((!p.player.playing, age(self.played.get(&p.player.id))), (None, p.player.id.clone()))
+        });
+        let there = self.there.iter().filter_map(|(on, v)| {
+            let p = best(v)?;
+            Some(((!p.player.playing, age(self.heard.get(on))), (Some(on.clone()), p.player.id.clone())))
+        });
+        here.into_iter().chain(there).min_by_key(|(k, _)| *k).map(|(_, v)| v)
+    }
+
     fn control(&self, id: &str, action: MediaAction) {
         if let Some(tab) = id.strip_prefix(ID_PREFIX) {
             let (name, pos) = match action {
@@ -781,7 +798,13 @@ impl App {
             Msg::Media { players } => {
                 let at = Instant::now();
                 let v = players.into_iter().map(|player| LocalPlayer { player, art_url: None, at });
-                self.there.insert(peer, v.collect());
+                let now: Vec<_> = v.collect();
+                let before = self.there.get(&peer).into_iter().flatten();
+                // One that has just paused was heard until now.
+                if now.iter().chain(before).any(|p| p.player.playing) {
+                    self.heard.insert(peer.clone(), at);
+                }
+                self.there.insert(peer, now);
             }
             Msg::MediaCommand { player, action } => self.control(&player, action),
             Msg::Volume { percent } => {
@@ -1741,11 +1764,12 @@ impl App {
                         },
                     };
                     let on = on.map(|n| self.peer_named(Some(&n))).transpose()?;
-                    let player = match &on {
-                        Some(id) => self.there.get(id).and_then(|v| best(v)).map(|p| p.player.id.clone()),
-                        None => self.find_player(None).map(|p| p.player.id.clone()),
+                    let found = match on {
+                        Some(id) => self.there.get(&id).and_then(|v| best(v)).map(|p| p.player.id.clone()).map(|p| (Some(id), p)),
+                        None => self.meant(),
                     };
-                    Action::Media { on, player: player.context("Nothing is playing")?, action }
+                    let (on, player) = found.context("Nothing is playing")?;
+                    Action::Media { on, player, action }
                 }
                 Request::Copy { text, to: Some(to) } => {
                     self.send(&self.peer_named(Some(&to))?, Msg::Clipboard { text })?;

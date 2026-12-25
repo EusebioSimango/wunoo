@@ -19,7 +19,8 @@
   input each need a platform module next to `src/linux`.
 - iOS app: Swift interface over the same core. Share sheet, files, clipboard, handoff.
 - Thumbnails and search while looking through another device's folders.
-- Phone volume keys for the volume of other devices; Android wants a media route for that.
+- Phone volume keys for the volume of other devices work on HyperOS (Android 17), but not on
+  Google's Android 14, which wants a media route for that.
 
 ## Later
 - Use phone apps on the computer (screen mirroring with input).

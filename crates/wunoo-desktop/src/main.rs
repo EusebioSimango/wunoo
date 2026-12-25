@@ -77,7 +77,7 @@ enum Cmd {
     Hangup,
     /// Search the phone's contacts
     Contacts { query: String },
-    /// Control playback: play-pause, next, previous, or seconds to seek to
+    /// Control what plays, on whichever device: play-pause, next, previous, or seconds to seek to
     Media { action: String, /// On another device
         #[arg(long)] on: Option<String> },
     /// Put text on the clipboard of your other devices, or of one
