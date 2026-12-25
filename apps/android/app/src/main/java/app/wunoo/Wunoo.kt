@@ -706,7 +706,7 @@ object Wunoo {
             is Msg.SetVolume -> Loudness.set(context, msg.percent.toInt())
             is Msg.Handoff -> {
                 val to = passing.remove(peer)?.takeIf { Media.clock() - it.second < 20_000 }?.first
-                if (to != null) passOn(peer, to, msg.item) else Opener.receive(context, peer, msg.item)
+                if (to != null) passOn(peer, to, msg.item.copy(from = nameOf(peer))) else Opener.receive(context, peer, msg.item)
             }
             is Msg.HandoffRequest -> {
                 val here = _state.value.here

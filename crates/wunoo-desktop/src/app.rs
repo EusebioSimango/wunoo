@@ -1203,13 +1203,15 @@ impl App {
 
     fn on_handoff_ready(&mut self, peer: String, player: Option<String>, item: Option<Handoff>) {
         let Some(mut item) = item else {
-            let hint = if self.browser.is_none() {
-                "Add the Wunoo extension to your browser to continue this"
+            let (here, there) = if self.browser.is_none() {
+                let there = format!("Add the Wunoo extension to the browser on {} to continue this", self.settings.name);
+                ("Add the Wunoo extension to your browser to continue this", there)
             } else {
-                "This app does not say what it is playing, so it cannot be continued elsewhere"
+                let hint = "This app does not say what it is playing, so it cannot be continued elsewhere";
+                (hint, hint.into())
             };
-            self.toast(hint);
-            self.node.send(peer, Msg::Problem { text: hint.into() });
+            self.toast(here);
+            self.node.send(peer, Msg::Problem { text: there });
             return;
         };
         // It played on while the link was looked up.
@@ -1230,7 +1232,8 @@ impl App {
         if let Some((to, at)) = self.passing.remove(&peer)
             && at.elapsed() < Duration::from_secs(20)
         {
-            return self.pass_on(peer, to, item);
+            let from = self.name_of(&peer);
+            return self.pass_on(peer, to, Handoff { from, ..item });
         }
         let ok = handoff::is_safe_to_open(&item.url);
         let mut detail = String::new();
@@ -1256,7 +1259,7 @@ impl App {
                 }
             }
             let what = if item.title.is_empty() { url } else { item.title.clone() };
-            let name = self.name_of(&peer);
+            let name = if item.from.is_empty() { self.name_of(&peer) } else { item.from };
             self.toast(format!("Continuing {what} from {name}"));
         } else {
             detail = format!("{} refused to open that kind of link", self.settings.name);

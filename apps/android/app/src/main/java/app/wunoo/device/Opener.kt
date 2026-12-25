@@ -28,7 +28,7 @@ object Opener {
         if (MainActivity.visible || Settings.canDrawOverlays(context)) {
             open(context, peer, item)
         } else {
-            Notices.arrival(context, peer, item, Wunoo.nameOf(peer))
+            Notices.arrival(context, peer, item, item.from.ifEmpty { Wunoo.nameOf(peer) })
         }
     }
 

@@ -46,6 +46,8 @@ pub struct Handoff {
     pub duration_ms: Option<u64>,
     /// It was playing when it left, so it should be playing when it arrives.
     pub playing: bool,
+    /// The name of the device it was on, if that is not the one that sends it.
+    pub from: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
