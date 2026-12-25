@@ -3,6 +3,7 @@
 pub mod clipboard;
 pub mod elsewhere;
 pub mod handsfree;
+pub mod hurry;
 pub mod input;
 pub mod media;
 pub mod motion;

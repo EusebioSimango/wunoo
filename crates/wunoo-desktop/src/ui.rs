@@ -113,7 +113,17 @@ impl Handle {
 
     /// A window for the screen of another device, and what fills it.
     pub fn open_screen(&self, id: &str, device: &str, kind: &str, tx: UnboundedSender<Input>) -> Result<std::sync::Arc<dyn Viewer>> {
-        let look = Look { id: id.into(), eyes: Eyes::new()?.into(), latest: Default::default(), used: Default::default(), begun: false.into(), tx: tx.clone() };
+        let look = Look {
+            id: id.into(),
+            eyes: Default::default(),
+            latest: Default::default(),
+            used: Default::default(),
+            begun: false.into(),
+            shapes: Default::default(),
+            pointer: Default::default(),
+            pointed: Default::default(),
+            tx: tx.clone(),
+        };
         let (id, device, kind) = (id.to_string(), SharedString::from(device), SharedString::from(kind));
         self.0.upgrade_in_event_loop(move |w| {
             let win = match ScreenWindow::new() {
@@ -161,7 +171,18 @@ struct Look {
     /// What was shown before, to be written over: a new one takes longer to make than to fill.
     used: std::sync::Arc<parking_lot::Mutex<Vec<SharedPixelBuffer<Rgba8Pixel>>>>,
     begun: std::sync::atomic::AtomicBool,
+    shapes: std::sync::Arc<parking_lot::Mutex<HashMap<u32, Shape>>>,
+    /// Where it is, until the window gets to it.
+    pointer: std::sync::Arc<parking_lot::Mutex<Option<(f32, f32, u32)>>>,
+    /// The last that was heard of it. On a busy link it overtakes its shape.
+    pointed: parking_lot::Mutex<(f32, f32, u32)>,
     tx: UnboundedSender<Input>,
+}
+
+/// What a pointer looks like, and the point in it that points.
+struct Shape {
+    image: SharedPixelBuffer<Rgba8Pixel>,
+    hot: (f32, f32),
 }
 
 impl Viewer for Look {
@@ -171,7 +192,7 @@ impl Viewer for Look {
             used.retain(|b| (b.width(), b.height()) == (w, h));
             used.pop().unwrap_or_else(|| SharedPixelBuffer::new(w, h))
         };
-        let seen = self.eyes.lock().see(p.key, &p.data, last, room, |b| b.make_mut_bytes());
+        let seen = self.eyes.lock().see(&p, last, room, |b| b.make_mut_bytes());
         let Some(picture) = seen else { return false };
         let Some(picture) = picture else { return true };
         if !self.begun.swap(true, std::sync::atomic::Ordering::Relaxed) {
@@ -194,6 +215,43 @@ impl Viewer for Look {
             });
         }
         true
+    }
+
+    fn on_shape(&self, s: wunoo_core::PointerShape) {
+        let Ok(p) = image::load_from_memory(&s.png) else { return };
+        let p = p.to_rgba8();
+        let image = SharedPixelBuffer::clone_from_slice(p.as_raw(), p.width(), p.height());
+        self.shapes.lock().insert(s.id, Shape { image, hot: (s.hot_x.into(), s.hot_y.into()) });
+        let (x, y, shape) = *self.pointed.lock();
+        if shape == s.id {
+            self.on_pointer(x, y, shape);
+        }
+    }
+
+    fn on_pointer(&self, x: f32, y: f32, shape: u32) {
+        *self.pointed.lock() = (x, y, shape);
+        if self.pointer.lock().replace((x, y, shape)).is_some() {
+            return;
+        }
+        let (pointer, shapes, id) = (self.pointer.clone(), self.shapes.clone(), self.id.clone());
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some((x, y, shape)) = pointer.lock().take() else { return };
+            OPEN.with_borrow(|o| {
+                let Some(w) = o.get(&id) else { return };
+                w.set_pointer_on(shape != 0);
+                if shape == 0 {
+                    return;
+                }
+                (w.set_pointer_x(x), w.set_pointer_y(y));
+                if w.get_pointer_shape() != shape as i32
+                    && let Some(s) = shapes.lock().get(&shape)
+                {
+                    w.set_pointer_shape(shape as i32);
+                    w.set_pointer(Image::from_rgba8(s.image.clone()));
+                    (w.set_hot_x(s.hot.0), w.set_hot_y(s.hot.1));
+                }
+            })
+        });
     }
 
     fn on_end(&self) {

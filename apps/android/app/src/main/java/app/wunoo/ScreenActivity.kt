@@ -3,13 +3,9 @@ package app.wunoo
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
-import android.media.MediaCodec
-import android.media.MediaFormat
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
-import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.WindowManager
@@ -22,6 +18,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -50,7 +47,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -58,12 +57,16 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
+import androidx.compose.ui.unit.toIntSize
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import app.wunoo.device.Eyes
+import app.wunoo.device.Hurry
 import app.wunoo.device.Screens
 import app.wunoo.ui.Pill
 import app.wunoo.ui.Round
@@ -73,23 +76,27 @@ import app.wunoo.ui.WunooTheme
 import app.wunoo.ui.kindIcon
 import app.wunoo.ui.palette
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import uniffi.wunoo.DeviceKind
-import uniffi.wunoo.Picture
-import uniffi.wunoo.Viewer
 
 /** The screen of another device, and nothing but that, so that it can be shown in a call. */
 class ScreenActivity : ComponentActivity() {
     private var eyes: Eyes? = null
     private val main = Handler(Looper.getMainLooper())
     private val leave = Runnable { Screens.close() }
+    private val hurry by lazy { Hurry(this) }
 
     override fun onCreate(state: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(state)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        // Each picture waits until the display draws again. The more often it does the better.
+        display?.let { d ->
+            val now = d.mode
+            d.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+                .maxByOrNull { it.refreshRate }?.let { window.attributes.preferredDisplayModeId = it.modeId }
+        }
         begin(intent)
     }
 
@@ -100,7 +107,7 @@ class ScreenActivity : ComponentActivity() {
     }
 
     private fun begin(i: Intent) {
-        val r = Screens.Request(i.getStringExtra("id")!!, i.getStringExtra("peer")!!, i.getBooleanExtra("offered", false))
+        val r = Screens.Request.of(i)
         if (eyes?.id == r.id) return
         // Not for a second time, when Android brings back what was closed.
         if (r.id in used) return finish()
@@ -129,10 +136,12 @@ class ScreenActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         main.removeCallbacks(leave)
+        hurry.begin()
     }
 
     override fun onStop() {
         super.onStop()
+        hurry.end()
         // Back soon, or not at all: nobody should be watched for nothing.
         if (!isFinishing) main.postDelayed(leave, 60_000)
     }
@@ -223,6 +232,18 @@ class ScreenActivity : ComponentActivity() {
                 it.translationX = at.x
                 it.translationY = at.y
             }
+            Canvas(Modifier.fillMaxSize()) {
+                val o = e.pointer ?: return@Canvas
+                // As large as it is there, but never too small to be found.
+                val by = maxOf(scale * zoom, .7.dp.toPx())
+                val tip = center + at + Offset((o.x - .5f) * pw, (o.y - .5f) * ph) * zoom
+                val image = o.shape.image
+                drawImage(
+                    image, dstOffset = (tip - o.shape.tip * by).round(),
+                    dstSize = (Size(image.width.toFloat(), image.height.toFloat()) * by).toIntSize(),
+                    filterQuality = FilterQuality.Medium,
+                )
+            }
             Box(
                 Modifier.fillMaxSize()
                     .pointerInput(size, w, h) {
@@ -254,92 +275,7 @@ class ScreenActivity : ComponentActivity() {
         private const val PATIENCE = 70_000L
         private val used = mutableSetOf<String>()
 
-        fun intent(c: Context, r: Screens.Request): Intent = Intent(c, ScreenActivity::class.java).setAction(r.id)
-            .putExtra("id", r.id).putExtra("peer", r.peer).putExtra("offered", r.offered)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-}
-
-/** Turns the video from another device into pictures on a surface. */
-private class Eyes(val id: String) : Viewer {
-    /** Of what there is to see. Null before the first picture. */
-    val size = MutableStateFlow<Pair<Int, Int>?>(null)
-    private var surface: Surface? = null
-    private var codec: MediaCodec? = null
-    private var shape: Pair<Int, Int>? = null
-
-    /** Where to show it, or nowhere for now. */
-    @Synchronized fun on(s: Surface?) {
-        release()
-        surface = s
-        if (s != null) Wunoo.refreshScreen(id)
-    }
-
-    @Synchronized override fun onPicture(picture: Picture, last: Boolean): Boolean {
-        val now = picture.width.toInt() to picture.height.toInt()
-        if (picture.key) size.value = now
-        // Nobody looks. There will be a new beginning when somebody does.
-        val s = surface?.takeIf { it.isValid } ?: return true
-        if (picture.key && now != shape) release()
-        val c = codec ?: if (!picture.key) return false else runCatching { open(now, s) }.getOrElse {
-            Log.e("wunoo", "no way to see video", it)
-            return true
-        }
-        return runCatching {
-            val i = c.dequeueInputBuffer(WAIT)
-            // It cannot keep up. What is lost here would be missed by all that follows.
-            if (i < 0) return false.also { release() }
-            c.getInputBuffer(i)!!.put(picture.data)
-            c.queueInputBuffer(i, 0, picture.data.size, System.nanoTime() / 1000, 0)
-            true
-        }.getOrElse {
-            Log.w("wunoo", "cannot make sense of a picture", it)
-            release()
-            false
-        }
-    }
-
-    private fun open(size: Pair<Int, Int>, s: Surface): MediaCodec {
-        val c = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-        val f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, size.first, size.second)
-        f.setInteger(MediaFormat.KEY_PRIORITY, 0)
-        if (c.codecInfo.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC).isFeatureSupported(android.media.MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency)) {
-            f.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
-        }
-        try {
-            c.configure(f, s, null, 0)
-            c.start()
-        } catch (e: Exception) {
-            c.release()
-            throw e
-        }
-        codec = c
-        shape = size
-        Thread({
-            val info = MediaCodec.BufferInfo()
-            // Until it is released.
-            runCatching {
-                while (true) {
-                    val i = c.dequeueOutputBuffer(info, 100_000)
-                    if (i >= 0) c.releaseOutputBuffer(i, true)
-                }
-            }
-        }, "pictures").start()
-        return c
-    }
-
-    private fun release() {
-        codec?.let { runCatching { it.stop() }; it.release() }
-        codec = null
-        shape = null
-    }
-
-    override fun onEnd() {
-        synchronized(this) { release() }
-        Screens.gone(id)
-    }
-
-    private companion object {
-        const val WAIT = 200_000L
+        fun intent(c: Context, r: Screens.Request): Intent =
+            r.into(Intent(c, ScreenActivity::class.java)).setAction(r.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 }

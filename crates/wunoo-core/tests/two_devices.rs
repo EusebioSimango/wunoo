@@ -8,7 +8,7 @@ use std::{
 
 use tempfile::TempDir;
 use wunoo_core::{
-    DeviceKind, Event, EventSink, Msg, Node, NodeConfig, PeerStatus, Picture, TransferState,
+    DeviceKind, Event, EventSink, Msg, Node, NodeConfig, PeerStatus, Picture, PointerShape, TransferState,
     TransferUpdate, Viewer, Watched, transfer::sources_from_paths,
 };
 
@@ -513,7 +513,7 @@ fn throughput() {
 }
 
 fn picture(key: bool, data: Vec<u8>) -> Picture {
-    Picture { width: 1920, height: 300, key, data }
+    Picture { width: 1920, height: 300, key, hevc: !key, data }
 }
 
 /// Notes what it sees, as slowly as it is told.
@@ -521,10 +521,17 @@ struct Eyes(parking_lot::Mutex<mpsc::Sender<Option<(bool, Vec<u8>)>>>, Duration)
 impl Viewer for Eyes {
     fn on_picture(&self, p: Picture, _: bool) -> bool {
         std::thread::sleep(self.1);
-        assert_eq!((p.width, p.height), (1920, 300));
+        assert_eq!((p.width, p.height, p.hevc), (1920, 300, !p.key));
         let _ = self.0.lock().send(Some((p.key, p.data)));
         // The second stands for one that cannot be made sense of.
         p.key
+    }
+    fn on_shape(&self, s: PointerShape) {
+        assert_eq!((s.hot_x, s.hot_y), (3, 4));
+        let _ = self.0.lock().send(Some((true, s.id.to_string().into_bytes().into_iter().chain(s.png).collect())));
+    }
+    fn on_pointer(&self, x: f32, y: f32, shape: u32) {
+        let _ = self.0.lock().send(Some((false, format!("{x} {y} {shape}").into())));
     }
     fn on_end(&self) {
         let _ = self.0.lock().send(None);
@@ -567,7 +574,7 @@ fn a_screen_is_seen_live_until_either_side_ends_it() {
     let big = vec![7; 3 << 20];
     assert!(show.send(picture(true, big.clone())));
     assert!(show.send(picture(false, vec![1, 2, 3])));
-    assert!(!show.ready(), "so much takes a while");
+    assert!(show.wait() > 0, "so much takes a while");
     assert_eq!(seen.recv_timeout(WAIT).unwrap(), Some((true, big)));
     assert_eq!(seen.recv_timeout(WAIT).unwrap(), Some((false, vec![1, 2, 3])));
     assert_eq!(told.recv_timeout(WAIT).unwrap(), Seen::KeyWanted);
@@ -578,6 +585,24 @@ fn a_screen_is_seen_live_until_either_side_ends_it() {
     assert_eq!(told.recv_timeout(WAIT).unwrap(), Seen::End);
     assert_eq!(seen.recv_timeout(WAIT).unwrap(), None);
     assert!(!show.send(picture(true, vec![1])));
+}
+
+#[test]
+fn a_pointer_does_not_wait_for_pictures() {
+    let (a, b) = paired();
+    let (eyes, seen) = eyes(0);
+    b.node.watch_screen(a.node.id(), "s1".into(), eyes);
+    let show = a.node.show_screen(b.node.id(), "s1".into(), stage().0).unwrap();
+    let next = || seen.recv_timeout(WAIT).unwrap().unwrap();
+    show.shape(PointerShape { id: 9, hot_x: 3, hot_y: 4, png: b"arrow".to_vec() });
+    assert_eq!(next(), (true, b"9arrow".to_vec()));
+    // More than gets there at once.
+    show.send(picture(true, vec![7; 6 << 20]));
+    show.point(0.5, 0.25, 9);
+    assert_eq!(next(), (false, b"0.5 0.25 9".to_vec()));
+    assert_eq!(next().1.len(), 6 << 20);
+    show.point(0.0, 0.0, 0);
+    assert_eq!(next(), (false, b"0 0 0".to_vec()));
 }
 
 #[test]

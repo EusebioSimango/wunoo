@@ -13,12 +13,20 @@ The code in `crates/wunoo-core/src/proto.rs` is the reference.
   continue; a BLAKE3 hash closes the file. Names are cleaned and can never leave the
   download folder.
 - **Screens:** `screen_ask` with an id, which the other side answers by opening a two-way
-  stream: a header with that id, then H.264 pictures (Annex B), each after its length (`u32`),
-  width and height (`u16`) and a byte of flags, 1 for one that stands alone. The viewer
-  returns a byte 3 for each picture that has arrived, 1 for each it is done with, and 2 to
-  ask for one that stands alone. From how long those take, whoever shows judges how large and
-  how many pictures there can be without a queue, so what is seen stays recent. `screen_offer` invites to ask, which then needs no second yes. `screen_end` refuses
-  or withdraws. Pictures nobody has asked for are refused.
+  stream: a header with that id, then pictures, each after its length (`u32`), width and height
+  (`u16`) and a byte of flags: 1 for one that stands alone, 2 for HEVC, which only those get who
+  say `hevc` when they ask. All others are H.264. Both are in Annex B, with the colours of
+  BT.709 unless the video says otherwise. `screen_offer` invites to ask, which then needs no
+  second yes. `screen_end` refuses or withdraws. Pictures nobody has asked for are refused.
+- **What fits:** the viewer returns a byte 4 for each picture that has arrived, with two `u32`:
+  how many microseconds passed from its first byte to its last, and how many before that since
+  the last one. It returns 1 for each it is done with, and 2 to ask for one that stands alone.
+  (Older versions return 3 instead of 4, and no times.) So whoever shows knows what the link
+  carries, however far away the other side is and however often a radio pauses, and makes
+  pictures that fit it: what one sees is always recent.
+- **The pointer:** those who say `pointer` draw it themselves, so that it never waits for a
+  picture. `screen_pointer` says where it is, in datagrams. Its shapes come between the pictures,
+  with 4 as the flags: their id (`u32`), the point that points (two `u16`) and a PNG.
 
 ## Group
 

@@ -1126,7 +1126,7 @@ impl App {
                 self.passing.remove(&peer);
                 self.toast(text);
             }
-            Msg::ScreenAsk { id } => self.on_screen_ask(peer, id),
+            Msg::ScreenAsk { id, hevc, pointer } => self.on_screen_ask(peer, id, (hevc, pointer)),
             Msg::ScreenOffer { id } => self.on_screen_offer(peer, id),
             Msg::ScreenEnd { id, reason } => self.on_screen_end(&peer, &id, reason),
             m @ (Msg::PointerMove { .. }

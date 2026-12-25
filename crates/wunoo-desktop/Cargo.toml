@@ -28,13 +28,15 @@ rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
 slint = { version = "~1.18", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software", "accessibility", "unstable-winit-030", "unstable-fontique-011"] }
 openh264 = "0.9"
 openh264-sys2 = "0.9"
+yuv = "0.8"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 futures-util = { version = "0.3", default-features = false }
 ksni = { version = "0.3", features = ["tokio"] }
 libc = "0.2"
-x11rb = { version = "0.13", features = ["damage", "randr", "shm", "xfixes", "xtest"] }
+libloading = "0.8"
+x11rb = { version = "0.13", features = ["damage", "dri3", "randr", "shm", "sync", "xfixes", "xinput", "xtest"] }
 zbus = { version = "5", default-features = false, features = ["tokio"] }
 
 [build-dependencies]

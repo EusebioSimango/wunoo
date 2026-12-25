@@ -463,6 +463,12 @@ pub enum Msg {
     /// the answer to that.
     ScreenAsk {
         id: String,
+        /// HEVC can be seen there, which needs far less than H.264.
+        #[serde(default)]
+        hevc: bool,
+        /// It draws the pointer itself, from [`Msg::ScreenPointer`].
+        #[serde(default)]
+        pointer: bool,
     },
     /// "Look at my screen." Answered with `ScreenAsk`.
     ScreenOffer {
@@ -473,6 +479,14 @@ pub enum Msg {
         id: String,
         #[serde(default)]
         reason: String,
+    },
+    /// Where the pointer is on the screen that is being shown, in parts of its width and height.
+    /// The one with the highest `n` counts. Shape 0 is none.
+    ScreenPointer {
+        n: u32,
+        x: f32,
+        y: f32,
+        shape: u32,
     },
 
     // Something the user asked for did not work, in words they can act on.
@@ -526,7 +540,7 @@ pub enum Msg {
 impl Msg {
     /// Losing one of these is invisible, and a late one is worse than none.
     pub fn is_ephemeral(&self) -> bool {
-        matches!(self, Msg::PointerMove { .. } | Msg::Scroll { .. })
+        matches!(self, Msg::PointerMove { .. } | Msg::Scroll { .. } | Msg::ScreenPointer { .. })
     }
 
     /// Allowed before the devices are paired.

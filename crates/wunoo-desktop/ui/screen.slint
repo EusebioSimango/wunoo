@@ -6,6 +6,15 @@ export component ScreenWindow inherits Window {
     in property <string> kind;
     in property <image> picture;
     in property <bool> seen;
+    // Its pointer, which is not in the picture: where it is, in parts of that, and what it
+    // looks like, with the point in it that points.
+    in property <bool> pointer-on;
+    in property <float> pointer-x;
+    in property <float> pointer-y;
+    in property <int> pointer-shape;
+    in property <image> pointer;
+    in property <float> hot-x;
+    in property <float> hot-y;
     in-out property <bool> full;
     callback stop();
     title: seen ? device + "'s screen" : "Waiting for " + device;
@@ -39,6 +48,21 @@ export component ScreenWindow inherits Window {
         image-fit: contain;
         accessible-role: image;
         accessible-label: root.device + "'s screen";
+    }
+    if seen && pointer-on: Rectangle {
+        // How large a pixel of that screen is here, and where the first one is.
+        property <length> one: min(root.width / root.picture.width, root.height / root.picture.height);
+        property <length> left: (root.width - root.picture.width * one) / 2;
+        property <length> top: (root.height - root.picture.height * one) / 2;
+        // Smaller than it is there it would get lost.
+        property <length> px: max(one, 0.75px);
+        Image {
+            x: parent.left + root.pointer-x * root.picture.width * parent.one - root.hot-x * parent.px;
+            y: parent.top + root.pointer-y * root.picture.height * parent.one - root.hot-y * parent.px;
+            width: root.pointer.width * parent.px;
+            height: root.pointer.height * parent.px;
+            source: root.pointer;
+        }
     }
     TouchArea {
         enabled: root.seen;

@@ -949,7 +949,10 @@ impl Inner {
                 && msg.is_ephemeral()
                 && self.is_active(&id)
             {
-                self.emit(Event::Message { peer: id.clone(), msg });
+                match msg {
+                    Msg::ScreenPointer { n, x, y, shape } => self.pointed(&id, n, (x, y), shape),
+                    msg => self.emit(Event::Message { peer: id.clone(), msg }),
+                }
             }
         }
     }

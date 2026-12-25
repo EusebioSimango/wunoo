@@ -21,7 +21,7 @@ systems are where it is going; see [the roadmap](docs/ROADMAP.md).
 | **Messages** | WhatsApp, SMS, Telegram, Signal and any other app whose notifications have a Reply button. Tested with SMS and a stand-in chat app; with a real WhatsApp account, conversations come in and replies go out, but it is early days. |
 | **Calls** | See who is calling, with their photo; answer, silence, mute, hang up, dial, search contacts. Music on the computer pauses. With several phones, choose which one calls. Calls inside WhatsApp, Telegram and other apps are shown and answered the same way. |
 | **Move a call** | Talk on the computer, move to another computer, and go back to the phone, without hanging up. Over Bluetooth; tried with a real WhatsApp call, not yet with a normal one. |
-| **Screens** | See the screen of any device on any other, live, or show yours there. The device that is shown asks first, every time, and says for as long as it lasts who sees it. The window with the other screen has nothing else in it, so that a call can share it. Without sound. |
+| **Screens** | See the screen of any device on any other, live, or show yours there. It stays quick and readable on slow links too: only what changed is sent, as sharp as it can be there in time, and the rest of the sharpness follows. The device that is shown asks first, every time, and says for as long as it lasts who sees it. The window with the other screen has nothing else in it, so that a call can share it. Without sound. |
 | **Slides** | The phone turns the pages of a presentation, by touch or with its volume keys, and shows the time. |
 | **Clipboard, touchpad, keyboard, find my phone** | |
 
@@ -108,6 +108,8 @@ The interface font, Familjen Grotesk, is under the SIL Open Font Licence. Slint,
 the desktop window, is free under the GPL or its royalty-free licence (which asks for
 attribution), or commercial. Decide which before distributing.
 
-The computer makes and reads the video of screens with Cisco's OpenH264, built from source
-(BSD). H.264 is covered by patents: Cisco pays for those only for the binaries it hands out
-itself. Look into that before distributing. Phones use the video chip they come with.
+The computer makes the video of screens with its graphics chip (VA-API) and reads it with the
+libavcodec that is installed. Where one of them is missing it uses Cisco's OpenH264, built from
+source (BSD). H.264 and HEVC are covered by patents: Cisco pays for those of H.264 only for the
+binaries it hands out itself. Look into that before distributing. Phones use the video chip they
+come with.

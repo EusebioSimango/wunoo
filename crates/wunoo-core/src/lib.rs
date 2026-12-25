@@ -9,6 +9,7 @@
 pub mod discovery;
 #[cfg(feature = "ffi")]
 mod ffi;
+mod flow;
 pub mod folders;
 pub mod handoff;
 pub mod identity;
@@ -24,7 +25,7 @@ pub mod transfer;
 
 pub use node::{Event, EventSink, FileSource, Node, NodeConfig, Peer, PeerStatus};
 pub use proto::*;
-pub use screen::{Picture, Show, Viewer, Watched};
+pub use screen::{Picture, PointerShape, Room, Show, Viewer, Watched};
 pub use transfer::{Direction, TransferState, TransferUpdate};
 
 #[cfg(feature = "ffi")]

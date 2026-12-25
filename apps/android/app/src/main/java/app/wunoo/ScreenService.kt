@@ -24,6 +24,8 @@ import android.view.Surface
 import android.view.WindowManager
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import app.wunoo.device.Eyes
+import app.wunoo.device.Hurry
 import app.wunoo.device.Notices
 import app.wunoo.device.Screens
 import java.nio.ByteBuffer
@@ -41,6 +43,7 @@ class ScreenService : Service() {
     private var request: Screens.Request? = null
     private var projection: MediaProjection? = null
     private var video: Video? = null
+    private val hurry by lazy { Hurry(this) }
 
     override fun onCreate() {
         super.onCreate()
@@ -49,7 +52,7 @@ class ScreenService : Service() {
     }
 
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
-        val r = i?.let { Screens.Request(it.getStringExtra("id")!!, it.getStringExtra("peer")!!, it.getBooleanExtra("offered", false)) }
+        val r = i?.let { Screens.Request.of(it) }
         if (r == null) {
             stopSelf()
             return START_NOT_STICKY
@@ -87,6 +90,7 @@ class ScreenService : Service() {
         val p = projection ?: return stopSelf()
         val v = Video(this, handler) { if (video === it) stopSelf() }
         video = v
+        hurry.begin()
         if (!v.start(p, r)) stopSelf()
     }
 
@@ -102,6 +106,7 @@ class ScreenService : Service() {
         projection?.stop()
         projection = null
         Wunoo.shownTo(null)
+        hurry.end()
         handler.post { thread.quitSafely() }
         super.onDestroy()
     }
@@ -113,8 +118,8 @@ class ScreenService : Service() {
         private const val BEGIN = "begin"
         private const val SHOW = "show"
 
-        private fun intent(c: Context, what: String, r: Screens.Request) = Intent(c, ScreenService::class.java)
-            .setAction(what).putExtra("id", r.id).putExtra("peer", r.peer).putExtra("offered", r.offered)
+        private fun intent(c: Context, what: String, r: Screens.Request) =
+            r.into(Intent(c, ScreenService::class.java)).setAction(what)
 
         fun begin(c: Context, r: Screens.Request, yes: Intent) =
             ContextCompat.startForegroundService(c, intent(c, BEGIN, r).putExtra("yes", yes))
@@ -139,6 +144,8 @@ private class Video(val context: Context, val handler: Handler, val over: (Video
     private var size = 0 to 0
     private var head = ByteArray(0)
     private var rate = MOST
+    /** Looks the same with half as much, if both devices know it. */
+    private var hevc = false
     /** Nothing new is made into video until what is on its way has got there. */
     private var resting = false
     private var outputs = 0
@@ -151,6 +158,7 @@ private class Video(val context: Context, val handler: Handler, val over: (Video
         val s = Wunoo.showScreen(r.peer, r.id, this) ?: return false
         show = s
         rate = fitting(s)
+        hevc = r.hevc && Eyes.knows(MediaFormat.MIMETYPE_VIDEO_HEVC, true)
         handler.post {
             attempt {
                 encode()
@@ -199,7 +207,8 @@ private class Video(val context: Context, val handler: Handler, val over: (Video
 
     private fun encode() {
         size = fit()
-        val f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, size.first, size.second).apply {
+        val type = if (hevc) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
+        val f = MediaFormat.createVideoFormat(type, size.first, size.second).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, rate)
             setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
@@ -214,11 +223,11 @@ private class Video(val context: Context, val handler: Handler, val over: (Video
             setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
             setInteger(MediaFormat.KEY_LATENCY, 1)
             setInteger(MediaFormat.KEY_PRIORITY, 0)
-            setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT601_NTSC)
+            setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
             setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
             setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
         }
-        val c = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        val c = MediaCodec.createEncoderByType(type)
         c.setCallback(object : MediaCodec.Callback() {
             override fun onInputBufferAvailable(c: MediaCodec, i: Int) = Unit
             override fun onOutputBufferAvailable(c: MediaCodec, i: Int, info: MediaCodec.BufferInfo) {
@@ -253,7 +262,7 @@ private class Video(val context: Context, val handler: Handler, val over: (Video
         val s = show ?: return
         // Whoever begins here needs to know what kind of video it is.
         val whole = if (key && !starts(data)) head + data else data
-        if (!s.send(Picture(size.first.toUShort(), size.second.toUShort(), key, whole))) return over(this)
+        if (!s.send(Picture(size.first.toUShort(), size.second.toUShort(), key, hevc, whole))) return over(this)
         // Each step makes the encoder think again, so not for every little change.
         val fits = fitting(s)
         if (fits < rate * .92 || fits > rate * 1.12) {
@@ -289,7 +298,7 @@ private class Video(val context: Context, val handler: Handler, val over: (Video
     /** Whether it says itself what kind of video it is. */
     private fun starts(d: ByteArray): Boolean {
         val at = if (d.size > 4 && d[2].toInt() == 1) 3 else 4
-        return d.size > at && d[at].toInt() and 31 == 7
+        return d.size > at && if (hevc) d[at].toInt() shr 1 and 63 == 32 else d[at].toInt() and 31 == 7
     }
 
     private fun more() {

@@ -18,6 +18,7 @@ use rustls::{
 };
 
 use crate::{
+    flow::Flows,
     identity::{DeviceId, Identity, id_of_cert},
     proto::ALPN,
 };
@@ -135,6 +136,10 @@ fn transport(keep_alive: bool) -> Arc<quinn::TransportConfig> {
     // Far more than the files on their way, see `UNCONFIRMED`: a message that finds this
     // full has to wait, whatever its priority.
     t.send_window(32 * 1024 * 1024);
+    t.congestion_controller_factory(Arc::new(Flows));
+    // A guess, for as long as nothing came back: a first packet that gets lost is sent again after
+    // three times this.
+    t.initial_rtt(Duration::from_millis(100));
     t.max_idle_timeout(Some(Duration::from_secs(25).try_into().unwrap()));
     // Only one side needs to keep the link warm, and it is not the one on battery.
     t.keep_alive_interval(keep_alive.then(|| Duration::from_secs(8)));

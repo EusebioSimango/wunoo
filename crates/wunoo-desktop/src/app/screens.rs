@@ -2,7 +2,7 @@
 //! yes, and can see all the time that it is so.
 
 use super::*;
-use crate::linux::screen::Showing;
+use crate::linux::{hurry::Hurry, screen::{Eyes, Showing}};
 
 /// How long a question waits. Whoever asked waits a little longer.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -10,13 +10,18 @@ const PATIENCE: Duration = Duration::from_secs(60);
 struct Asked {
     id: String,
     peer: String,
+    sight: Sight,
 }
+
+/// What the other side can do with: HEVC, and the pointer for itself.
+pub(super) type Sight = (bool, bool);
 
 struct Shown {
     id: String,
     peer: String,
     /// Dropping it ends it.
     _live: Showing,
+    _first: Hurry,
 }
 
 struct Seen {
@@ -24,6 +29,7 @@ struct Seen {
     peer: String,
     /// There was something to see.
     begun: bool,
+    _first: Hurry,
 }
 
 #[derive(Default)]
@@ -59,8 +65,8 @@ impl App {
         let kind = self.peers.iter().find(|p| p.id == peer).map_or("desktop", |p| kind_name(p.kind));
         let viewer = ui.open_screen(&id, &name, kind, self.tx.clone())?;
         self.node.watch_screen(peer.clone(), id.clone(), viewer);
-        self.screens.seen.push(Seen { id: id.clone(), peer: peer.clone(), begun: false });
-        if let Err(e) = self.send(&peer, Msg::ScreenAsk { id: id.clone() }) {
+        self.screens.seen.push(Seen { id: id.clone(), peer: peer.clone(), begun: false, _first: Hurry::begin() });
+        if let Err(e) = self.send(&peer, Msg::ScreenAsk { id: id.clone(), hevc: Eyes::know_hevc(), pointer: true }) {
             self.close_screen(&id);
             return Err(e);
         }
@@ -123,7 +129,7 @@ impl App {
         let id = handoff::new_id();
         self.send(&peer, Msg::ScreenOffer { id: id.clone() })?;
         self.toast(format!("Waiting for {} to open", self.name_of(&peer)));
-        self.screens.offered.push(Asked { id: id.clone(), peer });
+        self.screens.offered.push(Asked { id: id.clone(), peer, sight: (false, false) });
         // Enough to find the other device and tap on it.
         self.remind(id, PATIENCE);
         Ok(())
@@ -135,11 +141,11 @@ impl App {
         }
     }
 
-    pub(super) fn on_screen_ask(&mut self, peer: String, id: String) {
+    pub(super) fn on_screen_ask(&mut self, peer: String, id: String, sight: Sight) {
         if let Some(i) = self.screens.offered.iter().position(|o| o.id == id && o.peer == peer) {
             self.screens.offered.remove(i);
             self.toast = None;
-            self.begin_showing(peer, id);
+            self.begin_showing(peer, id, sight);
             return;
         }
         if self.ui.is_none() {
@@ -158,7 +164,7 @@ impl App {
             urgent: true,
             ..Default::default()
         });
-        self.screens.asked.push(Asked { id: id.clone(), peer });
+        self.screens.asked.push(Asked { id: id.clone(), peer, sight });
         self.remind(id, PATIENCE);
         self.show();
     }
@@ -170,7 +176,7 @@ impl App {
         if yes {
             let a = self.screens.asked.remove(0);
             self.close_popup("screen".into());
-            self.begin_showing(a.peer, a.id);
+            self.begin_showing(a.peer, a.id, a.sight);
         } else {
             let reason = format!("{} does not show its screen now", self.settings.name);
             self.refuse(0, reason);
@@ -184,11 +190,11 @@ impl App {
         self.node.send(a.peer, Msg::ScreenEnd { id: a.id, reason });
     }
 
-    fn begin_showing(&mut self, peer: String, id: String) {
+    fn begin_showing(&mut self, peer: String, id: String, sight: Sight) {
         self.screens.shown.retain(|s| s.peer != peer);
         let (tx, over) = (self.tx.clone(), id.clone());
-        match Showing::start(&self.node, &peer, &id, move || drop(tx.send(Input::ScreenOver(over.clone())))) {
-            Ok(live) => self.screens.shown.push(Shown { id, peer, _live: live }),
+        match Showing::start(&self.node, &peer, &id, sight, move || drop(tx.send(Input::ScreenOver(over.clone())))) {
+            Ok(live) => self.screens.shown.push(Shown { id, peer, _live: live, _first: Hurry::begin() }),
             Err(e) => {
                 let text = format!("{e:#}");
                 tracing::warn!("cannot show this screen: {text}");
