@@ -874,7 +874,7 @@ impl Inner {
             let mut s = self.state.lock();
             let State { store, live, redial, .. } = &mut *s;
             let Some(l) = live.get_mut(id) else { return };
-            new = !store.peers.get(id).is_some_and(|p| p.introduced.is_none());
+            new = store.peers.get(id).is_none_or(|p| p.introduced.is_some());
             l.active = true;
             l.code = None;
             l.awaiting_link = false;

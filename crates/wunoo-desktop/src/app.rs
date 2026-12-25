@@ -540,10 +540,17 @@ impl App {
         self.tabs.iter().chain(self.mpris.iter().filter(move |p| !(hide && media::is_browser(&p.player.id))))
     }
 
+    /// What plays first, then what was heard last: that is the one people mean.
+    fn ordered(&self) -> Vec<&LocalPlayer> {
+        let mut v: Vec<_> = self.players().collect();
+        v.sort_by_key(|p| (!p.player.playing, self.played.get(&p.player.id).map_or(Duration::MAX, |t| t.elapsed())));
+        v
+    }
+
     fn find_player(&self, id: Option<&str>) -> Option<&LocalPlayer> {
         match id {
             Some(id) => self.players().find(|p| p.player.id == id),
-            None => self.players().find(|p| p.player.playing).or_else(|| self.players().next()),
+            None => self.ordered().into_iter().next(),
         }
     }
 
@@ -816,10 +823,8 @@ impl App {
     // Media and handoff
 
     fn shared_players(&self) -> Vec<Player> {
-        let mut v: Vec<_> = self.players().collect();
-        // Of several that are paused, the last one heard is the one meant.
-        v.sort_by_key(|p| (!p.player.playing, self.played.get(&p.player.id).map_or(Duration::MAX, |t| t.elapsed())));
-        v.into_iter()
+        self.ordered()
+            .into_iter()
             .map(|p| {
                 let mut q = p.now();
                 q.art = p.art_url.as_ref().and_then(|u| self.art.get(u)).cloned().flatten().map(|a| a.to_vec());
@@ -1625,7 +1630,8 @@ impl App {
                 .map(|m| media(m, m.player.art.clone().map(Arc::new))),
         };
         let mut here: Vec<Media> = self
-            .players()
+            .ordered()
+            .into_iter()
             .map(|p| media(p, p.art_url.as_ref().and_then(|u| self.art.get(u)).cloned().flatten()))
             .collect();
         here.sort_by_key(|m| !m.playing);
