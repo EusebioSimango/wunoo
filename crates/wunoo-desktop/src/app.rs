@@ -28,6 +28,9 @@ use crate::{
     view::*,
 };
 
+/// In place of a name, when the number is withheld.
+const UNKNOWN: &str = "Unknown number";
+
 #[derive(Debug, Clone)]
 pub struct LocalPlayer {
     pub player: Player,
@@ -121,6 +124,8 @@ pub enum Action {
     ToggleNotifications,
     TogglePauseOnCall,
     ToggleCoverColors,
+    /// Turns the microphone off or on during a call that is talked through here.
+    Mute,
     DismissToast,
     Quit,
 }
@@ -430,14 +435,14 @@ impl App {
             // Bursts (transfer progress, media) become one redraw.
             while let Ok(more) = rx.try_recv() {
                 if matches!(more, Input::Ui(Action::Quit)) {
-                    return self.quit();
+                    return self.quit().await;
                 }
                 self.handle(more).await;
             }
             self.show_elsewhere().await;
             self.render(false);
         }
-        self.quit();
+        self.quit().await;
     }
 
     async fn show_elsewhere(&mut self) {
@@ -471,7 +476,11 @@ impl App {
         self.volume_wanted.send_if_modified(|w| std::mem::replace(w, wanted) != wanted);
     }
 
-    fn quit(&self) {
+    async fn quit(&self) {
+        // A call goes on without this app, and so does the microphone.
+        if self.calls.iter().any(|c| c.1.unmute) {
+            volume::mute_microphone(false).await;
+        }
         if let Some(ui) = &self.ui {
             ui.quit();
         }
@@ -664,9 +673,12 @@ impl App {
                     self.node.send(peer.clone(), Msg::Problem { text: e.clone() });
                     self.toast(e);
                 }
+                let silent = here && !failed && !volume::microphone_on().await;
                 match self.calls.iter_mut().find(|c| c.0 == peer) {
                     Some((_, c)) => {
                         c.moving = false;
+                        // It was off already: show it, and leave it to the user.
+                        c.muted |= silent;
                         c.here = if failed { c.here } else { here };
                         let here = c.here;
                         self.node.broadcast(Msg::CallSound { phone: peer, here });
@@ -972,7 +984,20 @@ impl App {
                 self.close_popup(format!("n:{peer}|{key}"));
                 self.alerts.retain(|(p, n)| !(*p == peer && n.key == key));
             }
-            Msg::Call { phase, number, name } => self.on_call(peer, phase, number, name),
+            Msg::Call { phase, number, name, photo, talking_ms } => {
+                let named = !name.is_empty();
+                let who = [name, number.clone()].into_iter().find(|s| !s.is_empty());
+                let call = Call {
+                    ringing: phase == CallPhase::Ringing,
+                    who: who.unwrap_or(UNKNOWN.into()),
+                    device: self.name_of(&peer),
+                    number: if named { number } else { String::new() },
+                    photo: photo.map(Arc::new),
+                    since: talking_ms.and_then(|ms| Instant::now().checked_sub(Duration::from_millis(ms))),
+                    ..Default::default()
+                };
+                self.on_call(peer, phase, call)
+            }
             Msg::CallTalk { here } => self.talk(&peer, here),
             // Another computer took it over; the phone has already moved the sound.
             Msg::CallSound { phone, here: true } => {
@@ -983,7 +1008,7 @@ impl App {
             Msg::ContactsResult { id, contacts } if id == self.contact_query => {
                 self.contacts = contacts
                     .into_iter()
-                    .map(|c| ContactRow { name: c.name, number: c.number, label: c.label })
+                    .map(|c| ContactRow { name: c.name, number: c.number, label: c.label, photo: c.photo.map(Arc::new) })
                     .collect();
                 if let Some(r) = self.contact_reply.take() {
                     let _ = r.send(Ok(serde_json::to_value(&self.contacts).unwrap()));
@@ -1366,14 +1391,12 @@ impl App {
         self.calls.iter().find(|c| c.1.ringing).or(self.calls.last())
     }
 
-    fn on_call(&mut self, peer: String, phase: CallPhase, number: String, name: String) {
+    fn on_call(&mut self, peer: String, phase: CallPhase, call: Call) {
         self.lost_calls.retain(|p| *p != peer);
         if phase == CallPhase::Idle {
             self.end_call(&peer);
             return;
         }
-        let who = [name, number].into_iter().find(|s| !s.is_empty()).unwrap_or("Unknown number".into());
-        let ringing = phase == CallPhase::Ringing;
         if self.calls.is_empty() && self.settings.pause_on_call {
             self.paused_for_call =
                 self.players().filter(|p| p.player.playing).map(|p| p.player.id.clone()).collect();
@@ -1381,10 +1404,14 @@ impl App {
                 self.control(p, MediaAction::Pause);
             }
         }
-        let device = self.name_of(&peer);
         let before = self.calls.iter().find(|c| c.0 == peer).map(|c| c.1.clone()).unwrap_or_default();
         self.calls.retain(|c| c.0 != peer);
-        self.calls.push((peer, Call { ringing, who, device, here: before.here, moving: before.moving }));
+        let mut now = Call { here: before.here, moving: before.moving, muted: before.muted, unmute: before.unmute, ..call };
+        // A phone whose app was started again during the call no longer knows who it is.
+        if !now.ringing && now.who == UNKNOWN && !before.who.is_empty() {
+            now = Call { who: before.who, number: before.number, photo: before.photo, since: before.since, ..now };
+        }
+        self.calls.push((peer, now));
         self.show_ringing();
     }
 
@@ -1392,6 +1419,9 @@ impl App {
         self.lost_calls.retain(|p| p != peer);
         let Some(i) = self.calls.iter().position(|c| c.0 == peer) else { return };
         let (_, call) = self.calls.remove(i);
+        if call.unmute {
+            tokio::spawn(volume::mute_microphone(false));
+        }
         if call.here || call.moving {
             // Or the next call would ring here without being asked.
             let name = call.device;
@@ -1411,6 +1441,11 @@ impl App {
             return;
         }
         call.moving = true;
+        // What is said on the phone is not for this microphone to stop.
+        call.muted = false;
+        if std::mem::take(&mut call.unmute) {
+            tokio::spawn(volume::mute_microphone(false));
+        }
         let (tx, peer, name) = (self.tx.clone(), peer.to_string(), call.device.clone());
         tokio::spawn(async move {
             let error = handsfree::talk(&name, here).await.err().map(|e| format!("{e:#}"));
@@ -1431,6 +1466,7 @@ impl App {
             tag: "call".into(),
             title: format!("{} is calling", c.who),
             body: c.device.clone(),
+            icon: c.photo.as_ref().map(|p| p.to_vec()),
             actions: vec![
                 ("default".into(), "Open".into()),
                 ("answer".into(), "Answer".into()),
@@ -1590,6 +1626,17 @@ impl App {
                     self.send(&peer, Msg::CallAnswer)?;
                 }
                 self.talk(&peer, here);
+            }
+            Action::Mute => {
+                let peer = self.call().filter(|c| c.1.here).context("The call is not on this computer")?.0.clone();
+                let Some((_, c)) = self.calls.iter_mut().find(|c| c.0 == peer) else { return Ok(()) };
+                let to = !c.muted;
+                let was_on = volume::microphone_on().await;
+                if !volume::mute_microphone(to).await {
+                    bail!("The microphone of this computer could not be {}", if to { "muted" } else { "unmuted" });
+                }
+                c.muted = to;
+                c.unmute = to && was_on;
             }
             Action::Dial { number } => {
                 let number = clean_number(&number)?;
@@ -1910,6 +1957,7 @@ impl App {
                 Request::Answer => Action::Answer,
                 Request::Hangup => Action::Hangup,
                 Request::Talk { back } => Action::Talk { here: !back },
+                Request::Mute => Action::Mute,
                 Request::Ls { path, on } => {
                     let on = self.peer_named(on.as_deref())?;
                     Action::Browse { on, path: path.unwrap_or_default() }

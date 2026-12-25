@@ -1,6 +1,8 @@
 //! What the interface shows. Plain data, so the window, `wunoo status` and tests all
 //! read the same thing.
 
+use std::{sync::Arc, time::Instant};
+
 use serde::Serialize;
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -79,7 +81,7 @@ pub struct FolderEntry {
     pub detail: String,
     /// JPEG.
     #[serde(skip)]
-    pub preview: Option<std::sync::Arc<Vec<u8>>>,
+    pub preview: Option<Arc<Vec<u8>>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -91,7 +93,7 @@ pub struct Photo {
     pub name: String,
     pub taken_ms: u64,
     #[serde(skip)]
-    pub thumb: std::sync::Arc<Vec<u8>>,
+    pub thumb: Arc<Vec<u8>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -115,7 +117,7 @@ pub struct Media {
     pub can_next: bool,
     pub can_previous: bool,
     #[serde(skip)]
-    pub art: Option<std::sync::Arc<Vec<u8>>>,
+    pub art: Option<Arc<Vec<u8>>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -138,7 +140,7 @@ pub struct Chat {
     pub unread: bool,
     pub can_reply: bool,
     #[serde(skip)]
-    pub icon: Option<std::sync::Arc<Vec<u8>>>,
+    pub icon: Option<Arc<Vec<u8>>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -152,7 +154,7 @@ pub struct Alert {
     pub time_ms: u64,
     pub actions: Vec<(String, String)>,
     #[serde(skip)]
-    pub icon: Option<std::sync::Arc<Vec<u8>>>,
+    pub icon: Option<Arc<Vec<u8>>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -177,10 +179,24 @@ pub struct Call {
     pub here: bool,
     /// The sound is on its way.
     pub moving: bool,
+    /// The microphone of this computer is off, as the user asked during this call.
+    pub muted: bool,
+    /// It was on before that, and will be again.
+    #[serde(skip)]
+    pub unmute: bool,
+    /// The number, if `who` is a name.
+    pub number: String,
+    #[serde(skip)]
+    pub photo: Option<Arc<Vec<u8>>>,
+    /// When they began to talk, if known.
+    #[serde(skip)]
+    pub since: Option<Instant>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct ContactRow {
+    #[serde(skip)]
+    pub photo: Option<Arc<Vec<u8>>>,
     pub name: String,
     pub number: String,
     pub label: String,

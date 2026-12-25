@@ -243,6 +243,7 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_look_at_photos, || Action::LookAtPhotos);
     on!(on_fetch_photo, |on, id| Action::FetchPhoto { on: on.into(), id: id.into() });
     on!(on_silence, || Action::Silence);
+    on!(on_mute, || Action::Mute);
     on!(on_talk, |here| Action::Talk { here });
     on!(on_dial, |n| Action::Dial { number: n.into() });
     on!(on_find_contacts, |q| Action::FindContacts { query: q.into() });
@@ -398,9 +399,9 @@ impl Screen {
         Some(img)
     }
 
-    /// The colour of a cover, if the cards are to take it.
+    /// The colour of a picture.
     fn tint(&mut self, bytes: Option<&std::sync::Arc<Vec<u8>>>) -> Option<slint::Color> {
-        let bytes = bytes.filter(|_| self.view.settings.cover_colors)?;
+        let bytes = bytes?;
         if self.tints.len() > 200 {
             self.tints.clear();
         }
@@ -414,7 +415,8 @@ impl Screen {
     fn media(&mut self, m: &view::Media) -> Media {
         let pos = self.position(m);
         let art = self.image(m.art.as_ref());
-        let tint = self.tint(m.art.as_ref());
+        // Only if the cards are to take it.
+        let tint = self.tint(m.art.as_ref().filter(|_| self.view.settings.cover_colors));
         Media {
             id: (&m.id).into(),
             app: (&m.app).into(),
@@ -442,8 +444,11 @@ impl Screen {
         if let Some(m) = self.view.here.first().filter(|m| m.playing).cloned() {
             api.set_here(self.media(&m));
         }
+        if let Some(t) = self.view.call.as_ref().and_then(|c| c.since) {
+            api.set_call_time(clock(t.elapsed().as_millis() as u64));
+        }
         if self.view.devices.iter().any(|d| d.media.as_ref().is_some_and(|m| m.playing)) {
-            self.apply_devices(&api);
+            self.apply_devices(&api, &w.global::<Theme>());
         }
     }
 
@@ -466,10 +471,17 @@ impl Screen {
         }
     }
 
-    fn apply_devices(&mut self, api: &Api) {
+    fn apply_devices(&mut self, api: &Api, theme: &Theme) {
         let list = self.view.devices.clone();
         let rows: Vec<Device> = list.iter().map(|d| self.device(d)).collect();
         api.set_device(rows.first().cloned().unwrap_or_default());
+        // The first that plays, or else is paused, lends its colour to the window.
+        let tinted = |r: &&Device| r.online && r.media.has_tint;
+        let there = rows.iter().filter(tinted).find(|r| r.media.playing).or(rows.iter().find(tinted));
+        theme.set_has_there_tint(there.is_some());
+        if let Some(r) = there {
+            theme.set_there_tint(r.media.tint);
+        }
         let same = self.devices.row_count() == rows.len()
             && self.devices.iter().zip(&rows).all(|(a, b)| a.id == b.id);
         if !same {
@@ -533,7 +545,7 @@ impl Screen {
         api.set_several(v.devices.len() > 1);
         api.set_online(v.devices.iter().filter(|d| d.online).count() as i32);
         if v.devices != old.devices {
-            self.apply_devices(&api);
+            self.apply_devices(&api, &w.global::<Theme>());
         }
         if v.nearby != old.nearby {
             let rows = v.nearby.iter().map(|d| self.device(d)).collect();
@@ -565,8 +577,12 @@ impl Screen {
         }
 
         api.set_has_here(!v.here.is_empty());
-        if let Some(m) = v.here.first() {
-            api.set_here(self.media(m));
+        let here = v.here.first().map(|m| self.media(m));
+        let theme = w.global::<Theme>();
+        theme.set_has_here_tint(here.as_ref().is_some_and(|m| m.has_tint));
+        if let Some(m) = here {
+            theme.set_here_tint(m.tint);
+            api.set_here(m);
         }
 
         if v.chats != old.chats {
@@ -655,7 +671,10 @@ impl Screen {
             api.set_active_transfers(v.transfers.iter().filter(|t| t.state == "active").count() as i32);
         }
         if v.contacts != old.contacts {
-            let rows = v.contacts.iter().map(|c| ContactRow {
+            let photos: Vec<_> = v.contacts.iter().map(|c| self.image(c.photo.as_ref())).collect();
+            let rows = v.contacts.iter().zip(photos).map(|(c, photo)| ContactRow {
+                has_photo: photo.is_some(),
+                photo: photo.unwrap_or_default(),
                 name: (&c.name).into(),
                 number: (&c.number).into(),
                 label: (&c.label).into(),
@@ -670,6 +689,15 @@ impl Screen {
             api.set_caller_device((&c.device).into());
             api.set_call_here(c.here);
             api.set_call_moving(c.moving);
+            api.set_call_muted(c.muted);
+            api.set_caller_number((&c.number).into());
+            api.set_call_time(c.since.map(|t| clock(t.elapsed().as_millis() as u64)).unwrap_or_default());
+            let photo = self.image(c.photo.as_ref());
+            api.set_has_caller_photo(photo.is_some());
+            api.set_caller_photo(photo.unwrap_or_default());
+            let tint = self.tint(c.photo.as_ref());
+            api.set_has_caller_tint(tint.is_some());
+            api.set_caller_tint(tint.unwrap_or_default());
         }
 
         if v.pairing.link != old.pairing.link

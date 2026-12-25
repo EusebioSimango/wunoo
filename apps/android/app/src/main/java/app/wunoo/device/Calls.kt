@@ -5,9 +5,11 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.ContactsContract.PhoneLookup
 import android.telecom.TelecomManager
@@ -84,30 +86,54 @@ object Calls {
 
     /** For a device that connects during a call. */
     fun send(peer: String) {
-        current?.let { Wunoo.send(it, peer) }
+        current?.let { Wunoo.send(timed(it), peer) }
     }
+
+    /** When a call that rang here was answered. */
+    private var answeredAt: Long? = null
+
+    private fun timed(m: Msg.Call) =
+        m.copy(talkingMs = answeredAt?.let { (SystemClock.elapsedRealtime() - it).coerceAtLeast(0).toULong() })
+
+    /** Whose call it is. Looked up once: a picture need not be read again for each change. */
+    private var caller: Triple<String, String, ByteArray?>? = null
 
     /** Main thread. */
     private fun report(c: Context, phase: CallPhase) {
-        val name = nameFor(c, number)
-        val now = Msg.Call(phase, number, name).takeIf { phase != CallPhase.IDLE }
-        if (now == current) return
+        if (caller?.first != number) caller = who(c, number)
+        val (_, name, photo) = caller!!
+        val now = Msg.Call(phase, number, name, photo, null).takeIf { phase != CallPhase.IDLE }
+        val before = current
+        // Two arrays with the same bytes are not equal, but it is the same array.
+        if (now == before) return
+        if (phase != CallPhase.ACTIVE) answeredAt = null
+        else if (before?.phase == CallPhase.RINGING) answeredAt = SystemClock.elapsedRealtime()
         current = now
-        Wunoo.broadcast(now ?: Msg.Call(phase, number, name))
+        Wunoo.broadcast(now?.let(::timed) ?: Msg.Call(phase, number, name, null, null))
         Wunoo.onCall(if (phase == CallPhase.ACTIVE) name.ifEmpty { number } else null)
         if (phase != CallPhase.RINGING) ringerBefore?.let {
             runCatching { c.getSystemService(AudioManager::class.java).ringerMode = it }
             ringerBefore = null
         }
-        if (phase == CallPhase.IDLE) number = ""
+        if (phase == CallPhase.IDLE) {
+            number = ""
+            caller = null
+        }
     }
 
-    private fun nameFor(c: Context, number: String): String {
-        if (number.isEmpty() || !has(c, permission.READ_CONTACTS)) return ""
+    private fun who(c: Context, number: String): Triple<String, String, ByteArray?> {
+        val nobody = Triple(number, "", null)
+        if (number.isEmpty() || !has(c, permission.READ_CONTACTS)) return nobody
         val uri = Uri.withAppendedPath(PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
-        return c.contentResolver.query(uri, arrayOf(PhoneLookup.DISPLAY_NAME), null, null, null)
-            ?.use { if (it.moveToFirst()) it.getString(0) else null }.orEmpty()
+        return c.contentResolver.query(uri, arrayOf(PhoneLookup.DISPLAY_NAME, PhoneLookup.PHOTO_URI), null, null, null)
+            ?.use { if (it.moveToFirst()) Triple(number, it.getString(0).orEmpty(), photo(c, it.getString(1), 480)) else null }
+            ?: nobody
     }
+
+    private fun photo(c: Context, uri: String?, size: Int): ByteArray? = runCatching {
+        c.contentResolver.openInputStream(Uri.parse(uri ?: return null))
+            ?.use { BitmapFactory.decodeStream(it) }?.let { Media.jpeg(it, size) }
+    }.getOrNull()
 
     @Suppress("DEPRECATION") // The replacements are for default phone apps only.
     fun answer(c: Context, peer: String) {
@@ -152,12 +178,15 @@ object Calls {
             return
         }
         val uri = Uri.withAppendedPath(Phone.CONTENT_FILTER_URI, Uri.encode(query))
-        val columns = arrayOf(Phone.DISPLAY_NAME, Phone.NUMBER, Phone.TYPE, Phone.LABEL)
+        val columns = arrayOf(Phone.DISPLAY_NAME, Phone.NUMBER, Phone.TYPE, Phone.LABEL, Phone.PHOTO_THUMBNAIL_URI)
         val found = mutableListOf<Contact>()
+        // Someone with three numbers has one face.
+        val faces = mutableMapOf<String, ByteArray?>()
         c.contentResolver.query(uri, columns, null, null, Phone.DISPLAY_NAME)?.use {
             while (it.moveToNext() && found.size < 30) {
                 val label = Phone.getTypeLabel(c.resources, it.getInt(2), it.getString(3)).toString()
-                found += Contact(it.getString(0).orEmpty(), it.getString(1).orEmpty(), label)
+                val face = it.getString(4)?.let { uri -> faces.getOrPut(uri) { photo(c, uri, 120) } }
+                found += Contact(it.getString(0).orEmpty(), it.getString(1).orEmpty(), label, face)
             }
         }
         // The same number often comes from several accounts.

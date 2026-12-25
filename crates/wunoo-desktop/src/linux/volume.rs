@@ -31,11 +31,21 @@ pub async fn set(percent: u8) {
 pub async fn microphone_problem() -> Option<String> {
     // Without this tool there is no telling.
     run(WPCTL[0], &["get-volume", WPCTL[1]]).await?;
-    match run(WPCTL[0], &["get-volume", "@DEFAULT_AUDIO_SOURCE@"]).await.as_deref().map(from_wpctl) {
-        None => Some("This computer has no microphone, so callers would not hear you".into()),
-        Some(Some(0)) => Some("The microphone of this computer is muted, so callers would not hear you".into()),
-        _ => None,
-    }
+    let Some(s) = run(WPCTL[0], &["get-volume", "@DEFAULT_AUDIO_SOURCE@"]).await else {
+        return Some("This computer has no microphone, so callers would not hear you".into());
+    };
+    // One that is muted can be turned on during the call.
+    (!s.contains("MUTED") && from_wpctl(&s) == Some(0))
+        .then(|| "The microphone of this computer is at 0%, so callers would not hear you".into())
+}
+
+pub async fn microphone_on() -> bool {
+    run(WPCTL[0], &["get-volume", "@DEFAULT_AUDIO_SOURCE@"]).await.is_none_or(|s| !s.contains("MUTED"))
+}
+
+/// Whether it worked.
+pub async fn mute_microphone(on: bool) -> bool {
+    run(WPCTL[0], &["set-mute", "@DEFAULT_AUDIO_SOURCE@", if on { "1" } else { "0" }]).await.is_some()
 }
 
 /// `Volume: 0.39` or `Volume: 0.39 [MUTED]`

@@ -63,6 +63,8 @@ enum Cmd {
     Answer,
     /// Bring the sound of the call to this computer, or give it back to the phone
     Talk { #[arg(long)] back: bool },
+    /// Turn the microphone of this computer off or on during a call
+    Mute,
     /// Get the newest picture from a phone, or the one with this name, and open it
     Photo { name: Option<String> },
     /// Open a folder on another device; `wunoo status` lists what is in it
@@ -151,6 +153,7 @@ fn main() -> Result<()> {
         Cmd::Photo { name } => Request::Photo { name },
         Cmd::Volume { percent, on } => Request::Volume { percent, on },
         Cmd::Talk { back } => Request::Talk { back },
+        Cmd::Mute => Request::Mute,
         Cmd::Contacts { query } => Request::Contacts { query },
         Cmd::Media { action, on } => Request::Media { action, on },
         Cmd::Copy { text, to } => Request::Copy { text, to },

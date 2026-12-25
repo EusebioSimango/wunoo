@@ -13,13 +13,13 @@ systems are where it is going; see [the roadmap](docs/ROADMAP.md).
 | | |
 |---|---|
 | **All devices in one place** | Pair once: a new device joins all the ones you have. Every device shows what every other one plays, as it happens. |
-| **Where you already look** | What plays elsewhere sits in Android's control centre and notifications, and in the sound menu and tray on Linux, with its cover, play and pause, and "Continue here". A home screen widget does the same, with the cover across all of it. Cards are blue for the device you hold and yellow for the others or, if you prefer, take the colours of the cover. Each device's card has its volume; on some phones, Xiaomi's for one, the volume keys set it too while the other device plays. |
+| **Where you already look** | What plays elsewhere sits in Android's control centre and notifications, and in the sound menu and tray on Linux, with its cover, play and pause, and "Continue here". A home screen widget does the same, with the cover across all of it. Cards are blue for the device you hold and yellow for the others or, if you prefer, take the colours of the cover, and the rest of the app blends in. Each device's card has its volume; on some phones, Xiaomi's for one, the volume keys set it too while the other device plays. |
 | **Photos** | The latest photos and screenshots of your phones, on every other device. New ones turn up within seconds; one click gets and opens them. |
 | **Look through your devices** | Open the folders of a phone from another device see what is in photos and videos, find a file by name, and get it or a whole folder. Phones share their files once you allow it; computers share nothing until you choose a folder. |
 | **Continue anywhere** | Moves what is playing, with its position, to or from this device, or between two others. The first device pauses only once the second has opened it. |
 | **Files** | From the app, drag and drop, the file manager, or Share on the phone, where each device has its own button. Resumes after a lost connection, waits for a device that is away, and goes on after a restart of the computer. Files sent from a phone need Wunoo to keep running on it until they arrive. |
 | **Messages** | WhatsApp, SMS, Telegram, Signal and any other app whose notifications have a Reply button. Tested with SMS and a stand-in chat app so far; real WhatsApp accounts are next. |
-| **Calls** | See who is calling, answer, silence, hang up, dial, search contacts. Music on the computer pauses. With several phones, choose which one calls. |
+| **Calls** | See who is calling, with their photo; answer, silence, mute, hang up, dial, search contacts. Music on the computer pauses. With several phones, choose which one calls. |
 | **Move a call** | Talk on the computer, move to another computer, and go back to the phone, without hanging up. Over Bluetooth; so far tested only against a stand-in for Bluetooth, not with a real call. |
 | **Slides** | The phone turns the pages of a presentation, by touch or with its volume keys, and shows the time. |
 | **Clipboard, touchpad, keyboard, find my phone** | |
@@ -78,7 +78,7 @@ The window is not needed; `wunoo --headless` runs without one.
     wunoo continue                   wunoo take
     wunoo open https://example.com   wunoo reply "<chat>" "On my way"
     wunoo call 600111222             wunoo ring
-    wunoo talk                       wunoo talk --back
+    wunoo talk                       wunoo talk --back            wunoo mute
     wunoo photo                      wunoo volume 40 --on "Pixel 9"
     wunoo ls Documents               wunoo get Documents/notes.txt
     wunoo find invoice               wunoo status    # what was found

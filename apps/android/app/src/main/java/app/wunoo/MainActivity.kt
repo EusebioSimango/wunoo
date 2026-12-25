@@ -47,7 +47,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.wunoo.ui.FilesScreen
+import app.wunoo.ui.Ambient
 import app.wunoo.ui.NowScreen
+import app.wunoo.ui.tintsOf
 import app.wunoo.ui.PairScreen
 import app.wunoo.ui.SendSheet
 import app.wunoo.ui.SettingsScreen
@@ -115,7 +117,6 @@ private enum class Tab(val label: String, val icon: Int) {
 @Composable
 private fun App() {
     val s by Wunoo.state.collectAsStateWithLifecycle()
-    val p = palette
     var tab by rememberSaveable { mutableStateOf(Tab.Now) }
     var adding by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
@@ -127,7 +128,9 @@ private fun App() {
     }
     BackHandler(adding || tab != Tab.Now) { if (adding) adding = false else tab = Tab.Now }
 
-    Box(Modifier.fillMaxSize().background(p.ground)) {
+    Ambient(tintsOf(s)) {
+        // Again, for what it changed.
+        val p = palette
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
             if (s.paired.isEmpty() || adding || s.code != null) {
                 PairScreen(s, onCancel = if (adding) ({ adding = false }) else null)

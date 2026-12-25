@@ -146,6 +146,8 @@ pub struct Contact {
     pub name: String,
     pub number: String,
     pub label: String,
+    #[serde(with = "serde_bytes")]
+    pub photo: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -355,6 +357,13 @@ pub enum Msg {
         number: String,
         #[serde(default)]
         name: String,
+        /// The caller's picture in the contacts.
+        #[serde(default, with = "serde_bytes")]
+        photo: Option<Vec<u8>>,
+        /// For how long they have talked. Not known for calls the phone made: it cannot
+        /// tell when the other side picked up.
+        #[serde(default)]
+        talking_ms: Option<u64>,
     },
     CallAnswer,
     CallEnd,

@@ -10,9 +10,20 @@ export global Theme {
     in-out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
     out property <color> ground: dark ? #12152a : #e8ebf4;
     out property <color> surface: dark ? #1c2040 : #ffffff;
+    // The page one is on, in the menu.
+    out property <color> lifted: has-here-tint || has-there-tint ? #ffffff.with-alpha(dark ? 0.13 : 0.75) : surface;
     out property <color> raised: dark ? #272c54 : #f3f5fb;
     out property <color> ink: dark ? #edeffa : #171b33;
-    out property <color> muted: dark ? #a3aacc : #565c7b;
+    // With the colours of the covers, the ground takes a little of them, and what is
+    // written on it stands out more in return.
+    in property <bool> has-here-tint;
+    in property <color> here-tint;
+    in property <bool> has-there-tint;
+    in property <color> there-tint;
+    property <float> plain: dark ? 0.66 : 0.78;
+    out property <color> ground-here: has-here-tint ? ground.mix(here-tint, plain) : ground;
+    out property <color> ground-there: has-there-tint ? ground.mix(there-tint, plain) : ground;
+    out property <color> muted: has-here-tint || has-there-tint ? (dark ? #c3c8e2 : #41465f) : dark ? #a3aacc : #565c7b;
     out property <color> line: dark ? #2f3560 : #d3d8e8;
     out property <color> here: dark ? #4a64f0 : #2b47d9;
     // On a card with the colour of a cover, which is dark.

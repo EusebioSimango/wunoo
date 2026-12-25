@@ -19,7 +19,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -66,7 +66,7 @@ private val Dark = Palette(
     there = Color(0xFFFFBE45), onThere = Color(0xFF2A1C00), danger = Color(0xFFFF7D90),
 )
 
-val LocalPalette = staticCompositionLocalOf { Light }
+val LocalPalette = compositionLocalOf { Light }
 val palette @Composable get() = LocalPalette.current
 
 private val Familjen = FontFamily(

@@ -41,6 +41,7 @@ pub enum Request {
     Share { dir: Option<PathBuf> },
     Volume { percent: u8, on: Option<String> },
     Talk { back: bool },
+    Mute,
     Contacts { query: String },
     Media { action: String, on: Option<String> },
     Copy { text: String, to: Option<String> },
