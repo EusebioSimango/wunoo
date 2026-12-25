@@ -5,6 +5,7 @@ pub mod elsewhere;
 pub mod handsfree;
 pub mod input;
 pub mod media;
+pub mod motion;
 pub mod notify;
 pub mod thumbs;
 pub mod tray;

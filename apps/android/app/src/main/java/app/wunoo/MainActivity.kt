@@ -7,6 +7,19 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -136,8 +149,17 @@ private fun App() {
                 PairScreen(s, onCancel = if (adding) ({ adding = false }) else null)
                 return@Column
             }
-            val fill = Modifier.weight(1f).padding(top = 8.dp)
-            when (tab) {
+            // Pages come from the side they are on in the bar below.
+            AnimatedContent(
+                tab, Modifier.weight(1f).padding(top = 8.dp), label = "page",
+                transitionSpec = {
+                    val side = if (targetState > initialState) 1 else -1
+                    (slideInHorizontally(tween(240)) { it / 10 * side } + fadeIn(tween(200, 40))) togetherWith
+                        (slideOutHorizontally(tween(200)) { -it / 14 * side } + fadeOut(tween(110)))
+                },
+            ) { page -> Column(Modifier.fillMaxSize()) {
+            val fill = Modifier.weight(1f)
+            when (page) {
                 Tab.Now -> {
                     if (missing > 0) Row(
                         Modifier.fillMaxWidth().clickable { tab = Tab.Settings }.padding(horizontal = 20.dp, vertical = 12.dp),
@@ -152,13 +174,23 @@ private fun App() {
                 Tab.Files -> FilesScreen(s, fill)
                 Tab.Settings -> SettingsScreen(s, fill) { adding = true }
             }
+            } }
             // While typing, the room goes to the page.
-            if (!WindowInsets.isImeVisible) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), Arrangement.SpaceBetween) {
+            if (!WindowInsets.isImeVisible) {
+                val at by animateFloatAsState(tab.ordinal.toFloat(), tween(240), label = "tab")
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).drawBehind {
+                        // Under the page one is on. It goes along when that changes.
+                        val w = size.width / Tab.entries.size
+                        val x = if (layoutDirection == LayoutDirection.Rtl) size.width - w * (at + 1) else w * at
+                        drawRoundRect(p.surface, Offset(x, 0f), Size(w, size.height), CornerRadius(18.dp.toPx()))
+                    },
+                    Arrangement.SpaceBetween,
+                ) {
                 for (t in Tab.entries) {
                     val on = t == tab
                     Column(
                         Modifier.weight(1f).clip(RoundedCornerShape(18.dp))
-                            .background(if (on) p.surface else Color.Transparent)
                             .clickable(role = Role.Tab) { tab = t }.padding(vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -166,12 +198,13 @@ private fun App() {
                         Txt(t.label, style = Type.small, color = if (on) p.ink else p.muted, lines = 1)
                     }
                 }
+                }
             }
         }
         SendSheet(s)
         AnimatedVisibility(
             s.toast != null, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(16.dp, 4.dp),
-            enter = fadeIn(), exit = fadeOut(),
+            enter = slideInVertically { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut(),
         ) {
             val text = remember { mutableStateOf("") }
             s.toast?.let { text.value = it }

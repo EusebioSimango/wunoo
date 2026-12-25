@@ -21,7 +21,7 @@ use crate::{
     browser::{FromBrowser, ID_PREFIX},
     ipc::{self, Reply, Request},
     linux::{
-        clipboard::Clipboard, elsewhere::Elsewhere, handsfree, input::Remote, media, notify::{Notifier, Popup}, thumbs, tray, volume,
+        clipboard::Clipboard, elsewhere::Elsewhere, handsfree, input::Remote, media, motion, notify::{Notifier, Popup}, thumbs, tray, volume,
     },
     recent::Recent,
     settings::{Settings, data_dir},
@@ -441,6 +441,13 @@ impl App {
             }
         });
         tokio::spawn(handsfree::stay_near(self.near.subscribe()));
+        if let Some(ui) = self.ui.clone() {
+            tokio::spawn(async move {
+                if let Err(e) = motion::watch(|on| ui.set_moves(on)).await {
+                    tracing::debug!("no word on animations: {e:#}");
+                }
+            });
+        }
         let tx = self.tx.clone();
         tokio::spawn(async move {
             // Without Bluetooth there is nothing to watch, but it may be plugged in later.

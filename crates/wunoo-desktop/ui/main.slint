@@ -4,19 +4,21 @@ export { Theme }
 
 export struct Media {
     id: string, app: string, title: string, artist: string, playing: bool,
-    progress: float, elapsed: string, total: string,
+    total: string,
     can-seek: bool, can-next: bool, can-previous: bool, has-art: bool, art: image,
     // The colour of the cover, if the cards are to take it.
     has-tint: bool, tint: color,
 }
+/* How far it is. Apart from the rest, so that a passing second does not touch everything. */
+export struct Clock { progress: float, elapsed: string }
 export struct Device { id: string, name: string, kind: string, online: bool, status: string, has-media: bool, media: Media, volume: int }
 /* `name` is for asking, with the folders above it. */
 export struct FolderRow { name: string, title: string, within: string, folder: bool, detail: string, seen: bool, preview: image }
 export struct PhotoRow { on: string, device: string, id: string, name: string, thumb: image }
 export struct ChatRow { id: string, app: string, device: string, title: string, preview: string, time: string, unread: bool, can-reply: bool, on-web: bool, has-icon: bool, icon: image }
 /* `first` and `last` of several by the same person, `stamp` where time has passed, `huge` if
-   there is nothing but emoji. */
-export struct Line { mine: bool, sender: string, text: string, stamp: string, first: bool, last: bool, group: bool, huge: bool, tone: color }
+   there is nothing but emoji, `fresh` if it came while one was looking. */
+export struct Line { mine: bool, sender: string, text: string, stamp: string, first: bool, last: bool, group: bool, huge: bool, tone: color, fresh: bool }
 export struct Act { id: string, title: string }
 export struct AlertRow { key: string, device: string, app: string, title: string, text: string, time: string, actions: [Act], has-icon: bool, icon: image }
 export struct TransferRow { id: string, title: string, outgoing: bool, state: string, progress: float, detail: string }
@@ -42,6 +44,9 @@ export global Api {
     in property <[Device]> nearby;
     in property <bool> has-here;
     in property <Media> here;
+    in property <Clock> here-clock;
+    // Of the only device.
+    in property <Clock> device-clock;
     in property <[ChatRow]> chats;
     in property <int> unread;
     in-out property <string> open-chat;
@@ -105,6 +110,16 @@ export global Api {
     in property <bool> cover-colors;
     in property <bool> browser-connected;
     in-out property <Page> page: Page.now;
+    // Pages come from the side they are on in the menu.
+    out property <bool> upwards;
+    public pure function place(p: Page) -> int {
+        return p == Page.now ? 0 : p == Page.messages ? 1 : p == Page.calls ? 2 : p == Page.files ? 3 : p == Page.devices ? 4 : 5;
+    }
+    public function go(to: Page) {
+        upwards = place(to) < place(page);
+        call-big = false;
+        page = to;
+    }
     in-out property <bool> dragging;
     // Follows the window height; set from outside the layout to avoid a loop.
     in-out property <length> art-size: 132px;
@@ -174,6 +189,17 @@ export global Api {
     callback dismiss-toast();
 }
 
+// What was not there a moment ago comes from somewhere.
+component Arrive inherits Rectangle {
+    in property <length> from-y: 14px;
+    property <length> from;
+    property <float> t: 0;
+    init => { from = from-y; t = 1; }
+    animate t { duration: Theme.calm; easing: ease-out; }
+    opacity: t;
+    Rectangle { x: 0; y: root.from * (1 - root.t); width: 100%; height: 100%; @children }
+}
+
 component NavItem inherits Rectangle {
     in property <image> icon;
     in property <string> text;
@@ -182,10 +208,11 @@ component NavItem inherits Rectangle {
     property <bool> current: Api.page == page;
     height: 44px;
     border-radius: 12px;
-    background: current ? Theme.lifted : touch.has-hover ? Theme.lifted.with-alpha(0.08) : transparent;
+    background: touch.has-hover && !current ? Theme.lifted.with-alpha(0.08) : transparent;
+    animate background { duration: Theme.quick; }
     accessible-role: tab;
     accessible-label: text;
-    accessible-action-default => { Api.call-big = false; Api.page = root.page; }
+    accessible-action-default => { Api.go(root.page); }
     HorizontalLayout {
         padding-left: 14px;
         padding-right: 12px;
@@ -208,11 +235,11 @@ component NavItem inherits Rectangle {
     }
     keys := FocusScope {
         key-pressed(e) => {
-            if (e.text == Key.Return || e.text == Key.Space) { Api.call-big = false; Api.page = root.page; return accept; }
+            if (e.text == Key.Return || e.text == Key.Space) { Api.go(root.page); return accept; }
             reject
         }
     }
-    touch := TouchArea { mouse-cursor: pointer; clicked => { Api.call-big = false; Api.page = root.page; } }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { Api.go(root.page); } }
     if keys.has-focus: Rectangle { border-radius: 12px; border-width: 2px; border-color: Theme.here-text; }
 }
 
@@ -280,6 +307,9 @@ component RoundBtn inherits Rectangle {
     height: self.width;
     border-radius: self.width / 2;
     background: solid ? ink.with-alpha(touch.has-hover ? 0.86 : 1) : large ? ink.with-alpha(touch.has-hover ? 0.28 : 0.18) : ink.with-alpha(touch.has-hover && enabled ? 0.14 : filled ? 0.08 : 0);
+    animate background { duration: Theme.quick; }
+    transform-scale: touch.pressed && enabled ? 0.92 : 1;
+    animate transform-scale { duration: Theme.quick; easing: ease-out; }
     opacity: enabled ? 1 : 0.35;
     accessible-role: button;
     accessible-label: label;
@@ -306,12 +336,23 @@ component Cover inherits Rectangle {
     in property <Media> media;
     in property <color> ink;
     in property <length> radius;
+    property <image> under;
+    property <image> over;
+    property <bool> on-top;
+    property <image> art: media.art;
+    init => { under = art; }
+    changed art => {
+        if (on-top) { under = art; } else { over = art; }
+        on-top = !on-top;
+    }
     // Clipped in here: a radius given from outside does not reach the clip.
     Rectangle {
         clip: true;
         border-radius: root.radius;
         background: root.ink.with-alpha(0.14);
-        if root.media.has-art: Image { width: 100%; height: 100%; source: root.media.art; image-fit: cover; }
+        // Each new cover fades in over the last: they take turns on the two.
+        Image { width: 100%; height: 100%; source: root.under; image-fit: cover; }
+        Image { width: 100%; height: 100%; source: root.over; image-fit: cover; opacity: root.on-top ? 1 : 0; animate opacity { duration: Theme.grand; } }
         if !root.media.has-art: Icon { source: @image-url("icons/play.svg"); tint: root.ink; width: parent.width / 3; height: self.width; opacity: 0.7; }
     }
 }
@@ -322,10 +363,11 @@ component Tile inherits Rectangle {
     property <bool> tinted: d.online && d.has-media && d.media.has-tint;
     property <color> ink: tinted ? white : d.online ? Theme.on-there : Theme.muted;
     property <color> fill: tinted ? d.media.tint : d.online ? Theme.there : Theme.surface;
-    animate fill { duration: 300ms; }
+    property <color> low: tinted ? d.media.tint.darker(90%) : d.online ? Theme.there : Theme.surface;
+    animate fill, low { duration: Theme.grand; }
     border-radius: 24px;
     // Colour means it is there. Out of reach, it has none.
-    background: tinted ? @linear-gradient(180deg, fill 0%, fill.darker(90%) 100%) : fill;
+    background: @linear-gradient(180deg, fill 0%, low 100%);
     clip: true;
     accessible-role: groupbox;
     accessible-label: d.name;
@@ -386,13 +428,17 @@ component Others inherits Rectangle {
 
 // "Send to". The devices look the way they do everywhere else.
 component SendSheet inherits Rectangle {
-    background: #12152a.with-alpha(0.55);
-    init => { keys.focus(); }
+    property <float> t: 0;
+    animate t { duration: Theme.calm; easing: ease-out; }
+    background: #12152a.with-alpha(0.55 * t);
+    init => { keys.focus(); t = 1; }
     TouchArea { clicked => { Api.keep-it(); } }
     keys := FocusScope { key-pressed(e) => { if (e.text == Key.Escape) { Api.keep-it(); return accept; } reject } }
     Rectangle {
         width: 440px;
         height: min(root.height - 48px, sheet.preferred-height);
+        y: (parent.height - self.height) / 2 + 28px * (1 - root.t);
+        opacity: root.t;
         border-radius: 28px;
         background: Theme.ground;
         TouchArea { }
@@ -454,6 +500,7 @@ component Slab inherits Rectangle {
     in property <string> status;
     in property <bool> playing-something;
     in property <Media> media;
+    in property <Clock> clock;
     in property <string> empty-title;
     in property <string> empty-hint;
     in property <string> move-label;
@@ -463,7 +510,8 @@ component Slab inherits Rectangle {
     property <bool> tinted: playing-something && media.has-tint;
     out property <color> ink: tinted ? white : !remote ? Theme.on-here : online ? Theme.on-there : Theme.ink;
     property <color> fill: tinted ? media.tint : !remote ? Theme.here : online ? Theme.there : Theme.surface;
-    animate fill { duration: 300ms; }
+    property <color> low: tinted ? media.tint.darker(90%) : !remote ? Theme.here : online ? Theme.there : Theme.surface;
+    animate fill, low { duration: Theme.grand; }
     property <float> flight: 0;
     // Videos have wide pictures, and the sides of those matter.
     property <bool> wide: media.has-art && media.art.width > media.art.height * 1.3;
@@ -474,7 +522,7 @@ component Slab inherits Rectangle {
     property <bool> skips: !media.can-previous && !media.can-next && media.can-seek;
 
     border-radius: 28px;
-    background: tinted ? @linear-gradient(180deg, fill 0%, fill.darker(90%) 100%) : fill;
+    background: @linear-gradient(180deg, fill 0%, low 100%);
     clip: true;
 
     // The thing itself crosses the seam when it is sent.
@@ -494,7 +542,13 @@ component Slab inherits Rectangle {
         }
         Rectangle { vertical-stretch: 1; min-height: 12px; }
 
-        if root.playing-something: VerticalLayout {
+        if root.playing-something: now := VerticalLayout {
+            // It comes from the seam, where the other device is.
+            property <float> t: 0;
+            property <length> behind: (root.remote ? -90px : 90px) * (1 - t);
+            init => { t = 1; }
+            animate t { duration: Theme.grand; easing: ease-out; }
+            opacity: t;
             vertical-stretch: 0;
             spacing: 18px;
             if root.big: VerticalLayout {
@@ -502,12 +556,13 @@ component Slab inherits Rectangle {
                 Rectangle {
                     height: (root.width - 52px) * 9 / 16;
                     Cover {
-                        x: root.flight * (root.remote ? -1 : 1) * root.width;
+                        x: root.flight * (root.remote ? -1 : 1) * root.width + now.behind;
                         opacity: 1 - root.flight * 0.6;
                         radius: 18px;
                         media: root.media;
                         ink: root.ink;
-                        animate x, opacity { duration: root.flight > 0 ? 400ms : 0ms; easing: ease-in; }
+                        animate x { duration: root.flight > 0 && Theme.moves ? 400ms : 0ms; easing: ease-in; }
+                        animate opacity { duration: Theme.grand; }
                     }
                 }
                 Credits { media: root.media; ink: root.ink; }
@@ -520,12 +575,13 @@ component Slab inherits Rectangle {
                         width: root.wide ? min(root.art-size * 16 / 9, root.width * 0.42) : min(root.art-size, root.width * 0.42);
                         height: root.wide ? self.width * 9 / 16 : self.width;
                         Cover {
-                            x: root.flight * (root.remote ? -1 : 1) * root.width;
+                            x: root.flight * (root.remote ? -1 : 1) * root.width + now.behind;
                             opacity: 1 - root.flight * 0.6;
                             radius: 18px;
                             media: root.media;
                             ink: root.ink;
-                            animate x, opacity { duration: root.flight > 0 ? 400ms : 0ms; easing: ease-in; }
+                            animate x { duration: root.flight > 0 && Theme.moves ? 400ms : 0ms; easing: ease-in; }
+                        animate opacity { duration: Theme.grand; }
                         }
                     }
                 }
@@ -537,7 +593,7 @@ component Slab inherits Rectangle {
                 Rectangle {
                     height: 14px;
                     Rectangle { height: 4px; border-radius: 2px; background: root.ink.with-alpha(0.22); }
-                    Rectangle { x: 0; height: 4px; border-radius: 2px; background: root.ink; width: parent.width * max(0, min(1, root.media.progress)); }
+                    Rectangle { x: 0; height: 4px; border-radius: 2px; background: root.ink; width: parent.width * max(0, min(1, root.clock.progress)); }
                     TouchArea {
                         enabled: root.media.can-seek && root.media.total != "";
                         mouse-cursor: self.enabled ? MouseCursor.pointer : MouseCursor.default;
@@ -546,7 +602,7 @@ component Slab inherits Rectangle {
                 }
                 HorizontalLayout {
                     height: 18px;
-                    Txt { text: root.media.elapsed; color: root.ink; font-size: Theme.small; font-weight: 500; }
+                    Txt { text: root.clock.elapsed; color: root.ink; font-size: Theme.small; font-weight: 500; }
                     Rectangle { }
                     Txt { text: root.media.total; color: root.ink; font-size: Theme.small; font-weight: 500; }
                 }
@@ -676,7 +732,7 @@ component TransferItem inherits Rectangle {
                 height: 6px;
                 border-radius: 3px;
                 background: Theme.line;
-                Rectangle { x: 0; height: 6px; border-radius: 3px; width: parent.width * t.progress; background: t.outgoing ? Theme.there : Theme.here; animate width { duration: 120ms; } }
+                Rectangle { x: 0; height: 6px; border-radius: 3px; width: parent.width * t.progress; background: t.outgoing ? Theme.there : Theme.here; animate width { duration: Theme.calm; } }
             }
             Txt { text: t.detail; font-size: Theme.small; color: t.state == "failed" ? Theme.danger : Theme.muted; }
         }
@@ -703,6 +759,7 @@ component NowPage inherits Rectangle {
                     device: Api.name;
                     playing-something: Api.has-here;
                     media: Api.here;
+                    clock: Api.here-clock;
                     empty-title: "Nothing playing here";
                     empty-hint: "Start a video or a song and it can move to " + (Api.several ? "any of your devices." : Api.device.name + ".");
                     move-label: Api.online > 1 ? "Continue on…" : "Continue on " + Api.device.name;
@@ -742,6 +799,7 @@ component NowPage inherits Rectangle {
                     status: Api.device.status;
                     playing-something: Api.device.online && Api.device.has-media;
                     media: Api.device.media;
+                    clock: Api.device-clock;
                     empty-title: Api.device.online ? "Drop files here" : "Waiting for " + Api.device.name;
                     empty-hint: Api.device.online ? "They land on " + Api.device.name + " straight away." : "It connects by itself when both devices are on the same network.";
                     move-label: "Continue here";
@@ -774,13 +832,18 @@ component Bubble inherits Rectangle {
     in property <Line> line;
     property <length> above: (line.stamp == "" ? 0px : 40px) + (line.sender != "" && line.first ? 22px : 0px);
     property <length> margin: line.group && !line.mine ? 40px : 0px;
-    height: above + box.height + (line.last ? 12px : 3px);
+    // A new one makes itself room, and the others move up.
+    property <float> t: line.fresh ? 0 : 1;
+    init => { t = 1; }
+    animate t { duration: Theme.calm; easing: ease-out; }
+    opacity: t;
+    height: (above + box.height + (line.last ? 12px : 3px)) * t;
     if line.stamp != "": Txt { y: 8px; height: 24px; width: 100%; text: line.stamp; font-size: Theme.small; color: Theme.muted; horizontal-alignment: center; }
     if line.sender != "" && line.first: Txt { x: margin + 16px; y: root.above - 22px; height: 20px; width: parent.width - self.x; text: line.sender; font-size: Theme.small; font-weight: 600; color: Theme.muted; }
     // Under the last of theirs, as if they had just said it.
     if line.group && !line.mine && line.last: Avatar { x: 0; y: box.y + box.height - 30px; size: 30px; round: true; letter: line.sender; fill: line.tone; ink: white; }
     box := Rectangle {
-        x: line.mine ? parent.width - self.width : root.margin;
+        x: (line.mine ? parent.width - self.width : root.margin) + (line.mine ? 16px : -16px) * (1 - root.t);
         y: root.above;
         width: min(root.width * 0.72, body.preferred-width + (line.huge ? 6px : 34px));
         height: layout.preferred-height;
@@ -1417,23 +1480,27 @@ component CallSide inherits Rectangle {
 
 // What a call looks like, small or large: a card in the colour of where you talk, like
 // those on the first page.
-component CallCard inherits Rectangle {
-    property <bool> tinted: Api.call-here ? Theme.has-here-tint : Theme.has-there-tint;
+// The colours of a call: those of the device one talks on.
+component CallInk inherits Rectangle {
+    out property <bool> tinted: Api.call-here ? Theme.has-here-tint : Theme.has-there-tint;
     property <color> fill: Api.call-here ? Theme.here-now : Theme.there-now;
     out property <color> card-fill: fill;
     out property <color> ink: Api.call-here ? Theme.on-here : Theme.on-there-now;
     // Red would be lost on a red card.
     out property <color> end: tinted ? white : #b01c38;
     out property <color> on-end: tinted ? #b01c38 : white;
-    animate fill { duration: 250ms; }
-    background: tinted ? @linear-gradient(180deg, fill 0%, fill.darker(90%) 100%) : fill;
+    animate fill { duration: Theme.calm; }
 }
 
-component CallStage inherits CallCard {
+component CallStage inherits CallInk {
     property <bool> can-talk-here: Api.calls-need == "";
-    border-radius: 28px;
+    // The photo has arrived.
+    in property <bool> there;
+    // Where it belongs.
+    out property <length> face-size: slot.face;
+    out property <length> face-y: slot.y + 20px;
     init => { Api.check-calls(); }
-    Timer { interval: 3s; running: Api.has-phone; triggered => { Api.check-calls(); } }
+    Timer { interval: 3s; running: Api.has-phone && root.visible; triggered => { Api.check-calls(); } }
     VerticalLayout {
         padding: 28px;
         padding-top: 20px;
@@ -1446,14 +1513,13 @@ component CallStage inherits CallCard {
             max-height: 216px;
             vertical-stretch: 1000;
             // Rings while the phone does.
-            if Api.ringing: Rectangle {
+            if Api.ringing && root.there: Rectangle {
                 property <float> wave: mod(animation-tick(), 1600ms) / 1600ms;
                 width: slot.face + 40px * wave;
                 height: slot.face + 40px * wave;
                 border-radius: self.height / 2;
                 background: root.ink.with-alpha(0.3 * (1 - wave));
             }
-            Avatar { x: (parent.width - self.width) / 2; y: 20px; size: slot.face; round: true; has-icon: Api.has-caller-photo; icon: Api.caller-photo; letter: Api.caller; fill: root.card-fill.mix(root.ink, 0.84); ink: root.ink; }
         }
         Txt { text: Api.caller; color: root.ink; font-size: Api.caller.character-count > 26 ? 25px : 34px; height: 44px; font-weight: 700; horizontal-alignment: center; }
         Txt {
@@ -1525,15 +1591,13 @@ component CallStage inherits CallCard {
 }
 
 // The same in one line, above whichever page is open. It grows when it is clicked.
-component CallBanner inherits CallCard {
-    height: 76px;
-    border-radius: 38px;
+component CallBanner inherits CallInk {
     TouchArea { mouse-cursor: pointer; clicked => { Api.call-big = true; } }
     HorizontalLayout {
         padding: 12px;
         spacing: 10px;
-        Avatar { size: 52px; round: true; has-icon: Api.has-caller-photo; icon: Api.caller-photo; letter: Api.caller; fill: root.ink.with-alpha(0.16); ink: root.ink; }
-        Rectangle { width: 2px; }
+        // The photo.
+        Rectangle { width: 54px; }
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
@@ -1560,6 +1624,45 @@ component CallBanner inherits CallCard {
     }
 }
 
+// A call is a bar, or fills the page. It is one card that grows, and takes the photo along.
+component CallCard inherits CallInk {
+    in property <float> grown;
+    in property <length> room;
+    height: 76px + (room - 76px) * grown;
+    border-radius: 38px - 10px * grown;
+    clip: true;
+    background: self.tinted ? @linear-gradient(180deg, self.card-fill 0%, self.card-fill.darker(90%) 100%) : self.card-fill;
+    CallBanner { y: 0; height: 76px; visible: root.grown < 0.5; opacity: max(0, 1 - 2.5 * root.grown); }
+    stage := CallStage { y: 0; height: root.room; visible: root.grown > 0; there: root.grown == 1; opacity: max(0, (root.grown - 0.3) / 0.7); }
+    Avatar {
+        x: 12px + ((parent.width - stage.face-size) / 2 - 12px) * root.grown;
+        y: 12px + (stage.face-y - 12px) * root.grown;
+        size: 52px + (stage.face-size - 52px) * root.grown;
+        round: true; has-icon: Api.has-caller-photo; icon: Api.caller-photo; letter: Api.caller; fill: root.card-fill.mix(root.ink, 0.84); ink: root.ink;
+    }
+}
+
+// Says something, and leaves again.
+component Toast inherits Rectangle {
+    in property <string> now: Api.toast;
+    // Still to be read while it leaves.
+    property <string> words;
+    out property <float> t: now != "" ? 1 : 0;
+    animate t { duration: Theme.calm; easing: ease-out; }
+    init => { words = now; }
+    changed now => { if (now != "") { words = now; } }
+    visible: t > 0;
+    opacity: t;
+    out property <length> wants: label.preferred-width + 48px;
+    height: 48px;
+    border-radius: 24px;
+    background: Theme.ink;
+    accessible-role: text;
+    accessible-label: root.now;
+    label := Txt { width: parent.width - 48px; text: root.words; color: Theme.ground; font-weight: 500; horizontal-alignment: center; }
+    TouchArea { enabled: root.now != ""; clicked => { Api.dismiss-toast(); } }
+}
+
 export component MainWindow inherits Window {
     title: "Wunoo";
     icon: @image-url("../../../assets/wunoo.svg");
@@ -1569,7 +1672,7 @@ export component MainWindow inherits Window {
     min-height: 600px;
     property <color> left: Theme.ground-here;
     property <color> right: Theme.ground-there;
-    animate left, right { duration: 400ms; }
+    animate left, right { duration: Theme.grand; }
     background: @linear-gradient(90deg, left 0%, right 100%);
     default-font-family: Theme.font;
     property <Page> page: Api.page;
@@ -1579,45 +1682,62 @@ export component MainWindow inherits Window {
     HorizontalLayout {
         padding: 20px;
         spacing: 22px;
-        VerticalLayout {
+        menu := Rectangle {
             width: 190px;
-            spacing: 4px;
-            NavItem { icon: @image-url("icons/now.svg"); text: "Now"; page: Page.now; }
-            NavItem { icon: @image-url("icons/message.svg"); text: "Messages"; page: Page.messages; badge: Api.unread; }
-            NavItem { icon: @image-url("icons/call.svg"); text: "Calls"; page: Page.calls; }
-            NavItem { icon: @image-url("icons/files.svg"); text: "Files"; page: Page.files; badge: Api.active-transfers; }
-            Rectangle { vertical-stretch: 1; }
-            NavItem { icon: @image-url("icons/devices.svg"); text: "Devices"; page: Page.devices; }
-            NavItem { icon: @image-url("icons/settings.svg"); text: "Settings"; page: Page.settings; }
+            // The page one is on. It goes along when that changes.
+            Rectangle {
+                property <float> at: Api.place(Api.page);
+                animate at { duration: Theme.calm; easing: ease-out; }
+                // Four at the top, two at the bottom, and a gap between them.
+                property <length> low: menu.height - 92px;
+                x: 0;
+                y: at <= 3 ? at * 48px : at <= 4 ? 144px + (at - 3) * (low - 144px) : low + (at - 4) * 48px;
+                height: 44px;
+                border-radius: 12px;
+                background: Theme.lifted;
+            }
+            VerticalLayout {
+                spacing: 4px;
+                NavItem { icon: @image-url("icons/now.svg"); text: "Now"; page: Page.now; }
+                NavItem { icon: @image-url("icons/message.svg"); text: "Messages"; page: Page.messages; badge: Api.unread; }
+                NavItem { icon: @image-url("icons/call.svg"); text: "Calls"; page: Page.calls; }
+                NavItem { icon: @image-url("icons/files.svg"); text: "Files"; page: Page.files; badge: Api.active-transfers; }
+                Rectangle { vertical-stretch: 1; }
+                NavItem { icon: @image-url("icons/devices.svg"); text: "Devices"; page: Page.devices; }
+                NavItem { icon: @image-url("icons/settings.svg"); text: "Settings"; page: Page.settings; }
+            }
         }
-        VerticalLayout {
+        area := Rectangle {
             horizontal-stretch: 1;
-            spacing: 18px;
-            if Api.in-call && !Api.call-big: CallBanner { }
-            if Api.in-call && Api.call-big: CallStage { vertical-stretch: 1; }
-            if !(Api.in-call && Api.call-big) && Api.has-device && Api.page == Page.now: NowPage { vertical-stretch: 1; }
-            if !(Api.in-call && Api.call-big) && Api.has-device && Api.page == Page.messages: MessagesPage { vertical-stretch: 1; }
-            if !(Api.in-call && Api.call-big) && Api.has-device && Api.page == Page.calls: CallsPage { vertical-stretch: 1; }
-            if !(Api.in-call && Api.call-big) && Api.has-device && Api.page == Page.files: FilesPage { vertical-stretch: 1; }
-            if !(Api.in-call && Api.call-big) && Api.has-device && Api.page == Page.devices: DevicesPage { vertical-stretch: 1; }
-            // Until there is a device, every page is the pairing page.
-            if !(Api.in-call && Api.call-big) && !Api.has-device && Api.page != Page.settings: PairPanel { vertical-stretch: 1; }
-            if !(Api.in-call && Api.call-big) && Api.page == Page.settings: SettingsPage { vertical-stretch: 1; }
+            property <length> from: Api.upwards ? -14px : 14px;
+            // The bar of a call comes from above, and the page makes room.
+            property <float> bar: Api.in-call ? 1 : 0;
+            animate bar { duration: Theme.calm; easing: ease-out; }
+            property <float> grown: Api.in-call && Api.call-big ? 1 : 0;
+            animate grown { duration: Theme.grand; easing: ease-in-out; }
+            property <bool> has-page: grown < 1;
+            Rectangle {
+                y: 94px * area.bar;
+                height: parent.height - self.y;
+                opacity: 1 - area.grown;
+                if area.has-page && Api.has-device && Api.page == Page.now: Arrive { from-y: area.from; NowPage { } }
+                if area.has-page && Api.has-device && Api.page == Page.messages: Arrive { from-y: area.from; MessagesPage { } }
+                if area.has-page && Api.has-device && Api.page == Page.calls: Arrive { from-y: area.from; CallsPage { } }
+                if area.has-page && Api.has-device && Api.page == Page.files: Arrive { from-y: area.from; FilesPage { } }
+                if area.has-page && Api.has-device && Api.page == Page.devices: Arrive { from-y: area.from; DevicesPage { } }
+                // Until there is a device, every page is the pairing page.
+                if area.has-page && !Api.has-device && Api.page != Page.settings: Arrive { from-y: area.from; PairPanel { } }
+                if area.has-page && Api.page == Page.settings: Arrive { from-y: area.from; SettingsPage { } }
+            }
+            if area.bar > 0: CallCard { y: 100px * (area.bar - 1); grown: area.grown; room: area.height; }
         }
     }
 
     if Api.sending: SendSheet { }
 
-    if Api.toast != "": Rectangle {
-        // Not over what is being written.
-        y: root.height - self.height - (Api.page == Page.messages ? 120px : 24px);
-        width: min(root.width - 80px, t.preferred-width + 48px);
-        height: 48px;
-        border-radius: 24px;
-        background: Theme.ink;
-        accessible-role: text;
-        accessible-label: Api.toast;
-        t := Txt { width: parent.width - 48px; text: Api.toast; color: Theme.ground; font-weight: 500; horizontal-alignment: center; }
-        TouchArea { clicked => { Api.dismiss-toast(); } }
+    // Not over what is being written.
+    Toast {
+        y: parent.height - self.height - (Api.page == Page.messages ? 120px : 24px) + 20px * (1 - self.t);
+        width: min(parent.width - 80px, self.wants);
     }
 }

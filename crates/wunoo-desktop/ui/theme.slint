@@ -42,6 +42,12 @@ export global Theme {
     out property <color> on-there-now: has-there-tint ? #ffffff : on-there;
     out property <color> danger: dark ? #ff7d90 : #b8243f;
 
+    // How long things take to get where they go. Not at all, for those who turned that off.
+    in property <bool> moves: true;
+    out property <duration> quick: moves ? 110ms : 0ms;
+    out property <duration> calm: moves ? 240ms : 0ms;
+    out property <duration> grand: moves ? 340ms : 0ms;
+
     out property <string> font: "Familjen Grotesk";
     out property <length> display: 30px;
     out property <length> title: 20px;
@@ -76,6 +82,9 @@ export component Btn inherits Rectangle {
     horizontal-stretch: 0;
     border-radius: 12px;
     background: touch.pressed ? fill.darker(12%) : touch.has-hover && enabled ? fill.darker(5%) : fill;
+    animate background { duration: Theme.quick; }
+    transform-scale: touch.pressed && enabled ? 0.97 : 1;
+    animate transform-scale { duration: Theme.quick; easing: ease-out; }
     opacity: enabled ? 1 : 0.45;
     forward-focus: focus;
     accessible-role: button;
@@ -255,13 +264,13 @@ export component Toggle inherits Rectangle {
                 width: 46px; height: 28px;
                 border-radius: 14px;
                 background: root.on ? Theme.here-now : Theme.line;
-                animate background { duration: 120ms; }
+                animate background { duration: Theme.quick; }
                 Rectangle {
                     x: root.on ? 21px : 3px;
                     width: 22px; height: 22px;
                     border-radius: 11px;
                     background: root.on ? #ffffff : Theme.dark ? Theme.muted : #ffffff;
-                    animate x { duration: 120ms; easing: ease-out; }
+                    animate x { duration: Theme.quick; easing: ease-out; }
                 }
                 if keys.has-focus: Rectangle {
                     x: -3px; y: -3px;

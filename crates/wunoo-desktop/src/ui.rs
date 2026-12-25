@@ -43,7 +43,14 @@ struct Screen {
     /// the pointer.
     devices: Rc<VecModel<Device>>,
     folder: Rc<VecModel<FolderRow>>,
+    /// The last cover on each device, and since when what plays there has none.
+    covers: HashMap<String, (std::sync::Arc<Vec<u8>>, Option<Instant>)>,
+    lines: Rc<VecModel<Line>>,
+    /// Whose lines these are.
+    lines_of: String,
 }
+
+const COVER_WAIT: Duration = Duration::from_millis(1200);
 
 thread_local! {
     static SCREEN: RefCell<Screen> = RefCell::default();
@@ -60,6 +67,11 @@ impl Handle {
                 s.apply(&w, &old);
             })
         });
+    }
+
+    /// Whether things move, or are simply there.
+    pub fn set_moves(&self, on: bool) {
+        let _ = self.0.upgrade_in_event_loop(move |w| w.global::<Theme>().set_moves(on));
     }
 
     pub fn show(&self) {
@@ -340,6 +352,28 @@ fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(v))
 }
 
+/// Only what is new in a conversation that was open already comes in with a movement.
+fn update_lines(shown: &VecModel<Line>, now: Vec<Line>, same: bool) {
+    if !same {
+        shown.set_vec(now);
+        return;
+    }
+    while shown.row_count() > now.len() {
+        shown.remove(shown.row_count() - 1);
+    }
+    for (i, mut l) in now.into_iter().enumerate() {
+        match shown.row_data(i) {
+            Some(old) => {
+                l.fresh = old.fresh;
+                if old != l {
+                    shown.set_row_data(i, l);
+                }
+            }
+            None => shown.push(Line { fresh: true, ..l }),
+        }
+    }
+}
+
 fn clock(ms: u64) -> SharedString {
     let s = ms / 1000;
     if s >= 3600 {
@@ -373,6 +407,7 @@ fn lines(c: &view::Chat) -> Vec<Line> {
             group,
             huge: only_emoji(&l.text),
             tone: l.sender.as_deref().and_then(|s| tones.get(s).copied()).unwrap_or_default(),
+            fresh: false,
         }
     };
     c.lines.iter().enumerate().map(one).collect()
@@ -530,22 +565,29 @@ impl Screen {
         tint.map(|c| slint::Color::from_argb_encoded(0xff00_0000 | c))
     }
 
-    fn media(&mut self, m: &view::Media) -> Media {
-        let pos = self.position(m);
-        let art = self.image(m.art.as_ref());
+    /// The cover of something new takes a moment. Until then the last one stays, so that they
+    /// can follow each other.
+    fn cover(&mut self, on: &str, m: &view::Media) -> Option<std::sync::Arc<Vec<u8>>> {
+        if let Some(art) = &m.art {
+            self.covers.insert(on.into(), (art.clone(), None));
+            return Some(art.clone());
+        }
+        let (last, since) = self.covers.get_mut(on)?;
+        (since.get_or_insert_with(Instant::now).elapsed() < COVER_WAIT).then(|| last.clone())
+    }
+
+    /// `on` is empty for this computer.
+    fn media(&mut self, on: &str, m: &view::Media) -> Media {
+        let cover = self.cover(on, m);
+        let art = self.image(cover.as_ref());
         // Only if the cards are to take it.
-        let tint = self.tint(m.art.as_ref().filter(|_| self.view.settings.cover_colors));
+        let tint = self.tint(cover.as_ref().filter(|_| self.view.settings.cover_colors));
         Media {
             id: (&m.id).into(),
             app: (&m.app).into(),
             title: (&m.title).into(),
             artist: (&m.artist).into(),
             playing: m.playing,
-            progress: match (pos, m.duration_ms) {
-                (Some(p), Some(d)) if d > 0 => p as f32 / d as f32,
-                _ => 0.0,
-            },
-            elapsed: pos.map(clock).unwrap_or_default(),
             total: m.duration_ms.map(clock).unwrap_or_default(),
             can_seek: m.can_seek,
             can_next: m.can_next,
@@ -559,18 +601,44 @@ impl Screen {
 
     fn tick(&mut self, w: &MainWindow) {
         let api = w.global::<Api>();
-        if let Some(m) = self.view.here.first().filter(|m| m.playing).cloned() {
-            api.set_here(self.media(&m));
+        // A cover may have been waited for long enough.
+        let waiting = self.covers.values().any(|c| c.1.is_some_and(|t| t.elapsed() < 3 * COVER_WAIT));
+        if let Some(m) = self.view.here.first().filter(|m| m.playing || waiting).cloned() {
+            self.apply_here(&api, &w.global::<Theme>(), &m);
         }
         if let Some(t) = self.view.call.as_ref().and_then(|c| c.since) {
             api.set_call_time(clock(t.elapsed().as_millis() as u64));
         }
-        if self.view.devices.iter().any(|d| d.media.as_ref().is_some_and(|m| m.playing)) {
+        if self.view.devices.iter().any(|d| d.media.as_ref().is_some_and(|m| m.playing || waiting)) {
             self.apply_devices(&api, &w.global::<Theme>());
         }
     }
 
+    fn clock(&self, m: &view::Media) -> Clock {
+        let pos = self.position(m);
+        Clock {
+            progress: match (pos, m.duration_ms) {
+                (Some(p), Some(d)) if d > 0 => p as f32 / d as f32,
+                _ => 0.0,
+            },
+            elapsed: pos.map(clock).unwrap_or_default(),
+        }
+    }
+
+    fn apply_here(&mut self, api: &Api, theme: &Theme, m: &view::Media) {
+        api.set_here_clock(self.clock(m));
+        let m = self.media("", m);
+        theme.set_has_here_tint(m.has_tint);
+        if m.has_tint {
+            theme.set_here_tint(m.tint);
+        }
+        api.set_here(m);
+    }
+
     fn device(&mut self, d: &view::Device) -> Device {
+        if d.media.is_none() {
+            self.covers.remove(&d.id);
+        }
         let status = match d.battery {
             _ if !d.online => "Out of reach".into(),
             Some(b) if d.charging => format!("{b}% charging"),
@@ -584,7 +652,7 @@ impl Screen {
             online: d.online,
             status: status.into(),
             has_media: d.media.is_some(),
-            media: d.media.as_ref().map(|m| self.media(m)).unwrap_or_default(),
+            media: d.media.as_ref().map(|m| self.media(&d.id, m)).unwrap_or_default(),
             volume: d.volume.map_or(-1, i32::from),
         }
     }
@@ -592,6 +660,7 @@ impl Screen {
     fn apply_devices(&mut self, api: &Api, theme: &Theme) {
         let list = self.view.devices.clone();
         let rows: Vec<Device> = list.iter().map(|d| self.device(d)).collect();
+        api.set_device_clock(list.first().and_then(|d| d.media.as_ref()).map(|m| self.clock(m)).unwrap_or_default());
         api.set_device(rows.first().cloned().unwrap_or_default());
         // The first that plays, or else is paused, lends its colour to the window.
         let tinted = |r: &&Device| r.online && r.media.has_tint;
@@ -643,7 +712,12 @@ impl Screen {
         api.set_chat_open(chat.is_some());
         let Some(c) = chat else { return };
         api.set_chat(self.chat_row(&c));
-        api.set_lines(model(lines(&c)));
+        let same = self.lines_of == c.id;
+        update_lines(&self.lines, lines(&c), same);
+        if !same {
+            self.lines_of = c.id.clone();
+            api.set_lines(self.lines.clone().into());
+        }
     }
 
     /// Updates what changed. Replacing unchanged lists would reset scrolling.
@@ -688,12 +762,13 @@ impl Screen {
         }
 
         api.set_has_here(!v.here.is_empty());
-        let here = v.here.first().map(|m| self.media(m));
         let theme = w.global::<Theme>();
-        theme.set_has_here_tint(here.as_ref().is_some_and(|m| m.has_tint));
-        if let Some(m) = here {
-            theme.set_here_tint(m.tint);
-            api.set_here(m);
+        match v.here.first() {
+            Some(m) => self.apply_here(&api, &theme, m),
+            None => {
+                self.covers.remove("");
+                theme.set_has_here_tint(false);
+            }
         }
 
         if v.chats != old.chats {
@@ -866,6 +941,23 @@ fn qr(text: &str) -> Image {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_new_lines_come_in_with_a_movement() {
+        let line = |t: &str| Line { text: t.into(), last: true, ..Default::default() };
+        let shown = VecModel::default();
+        let fresh = |m: &VecModel<Line>| m.iter().map(|l| (l.text.to_string(), l.fresh)).collect::<Vec<_>>();
+        update_lines(&shown, vec![line("a"), line("b")], false);
+        assert_eq!(fresh(&shown), [("a".into(), false), ("b".into(), false)]);
+        update_lines(&shown, vec![line("a"), Line { last: false, ..line("b") }, line("c")], true);
+        assert_eq!(fresh(&shown), [("a".into(), false), ("b".into(), false), ("c".into(), true)]);
+        assert!(!shown.row_data(1).unwrap().last);
+        // One that could not be sent is taken back.
+        update_lines(&shown, vec![line("a"), line("b")], true);
+        assert_eq!(shown.row_count(), 2);
+        update_lines(&shown, vec![line("x")], false);
+        assert_eq!(fresh(&shown), [("x".into(), false)]);
+    }
 
     #[test]
     fn emoji_alone_are_large() {

@@ -1,5 +1,7 @@
 package app.wunoo.ui
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -152,6 +154,8 @@ fun Round(
             .clickable(enabled, onClickLabel = label, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(icon), label, Modifier.size(if (large) 26.dp else 22.dp), ink)
+        Crossfade(icon, animationSpec = tween(140), label = "icon") {
+            Icon(painterResource(it), label, Modifier.size(if (large) 26.dp else 22.dp), ink)
+        }
     }
 }

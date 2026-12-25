@@ -28,10 +28,8 @@
   HyperOS, and an app gives it only the title, the cover, the progress and the buttons. A
   notification of our own would not do either, as since Android 12 they no longer get the full
   area. Look again when Android or HyperOS offers more.
-- Smooth transitions, on the computer and the phone. Motion says what happened: what moves to
-  another device leaves towards it and arrives there, the call bar grows into the large call and
-  back, messages slide into place, a new cover fades in with its colours, pages follow each other.
-  Quick, never in the way of the next click, and off for those who turn animations off.
+- More of the movement: what is sent to one of several devices could fly to its own card, and
+  notifications and transfers could slide in and out of their lists.
 - Sharper covers from Edge, which gives them at only 150x83.
 - Phone volume keys for the volume of other devices work on HyperOS (Android 17), but not on
   Google's Android 14, which wants a media route for that.

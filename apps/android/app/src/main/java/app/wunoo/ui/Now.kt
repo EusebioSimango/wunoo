@@ -15,6 +15,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -207,21 +209,31 @@ private fun Slab(
     val p = palette
     val there = on != null
     // Colour means it is there. Out of reach, it has none.
-    val art = if (player == null || !online) null else rememberArt(player)
+    val cover = held(player?.art, player != null && online)
+    val art = rememberArt(cover)
     // Unless the user would rather have the colour of the cover.
-    val tint = remember(art, tinted) { if (tinted && online) tintOf(player) else null }
+    val tint = remember(art, tinted) { if (tinted && online) tintOf(cover) else null }
     val ink = if (tint != null) Color.White else if (!there) p.onHere else if (online) p.onThere else p.ink
     val fill by animateColorAsState(tint ?: if (!there) p.here else if (online) p.there else p.surface, tween(300))
     val end by animateColorAsState(tint?.let { lerp(it, Color.Black, .48f) } ?: fill, tween(300))
     val flight = remember { Animatable(0f) }
+    // What begins to play comes from where the other device is. Not what was there already.
+    val plays = player != null
+    val played = remember { booleanArrayOf(plays) }
+    // Decided at once, or it would be seen in its place before it moves.
+    val arrival = remember(plays) { Animatable(if (plays && !played[0]) 1f else 0f).also { played[0] = plays } }
+    LaunchedEffect(arrival) { arrival.animateTo(0f, tween(360)) }
     val scope = rememberCoroutineScope()
     val fly = Modifier.graphicsLayer {
         // It leaves towards the other device, which is where it is going.
-        translationY = flight.value * size.height * (if (there) 2f else -2f)
-        alpha = 1f - flight.value * .7f
+        // Arriving, the cover and the title keep together.
+        translationY = (flight.value * 2f * size.height + arrival.value * 56.dp.toPx()) * (if (there) 1f else -1f)
+        alpha = (1f - flight.value * .7f) * (1f - arrival.value)
     }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(if (compact) 24.dp else 28.dp)).background(Brush.verticalGradient(listOf(fill, end)))
+            // The card makes room for what is in it.
+            .animateContentSize(tween(280))
             .padding(20.dp, if (compact) 10.dp else 14.dp, 20.dp, if (!fills && player == null) (if (compact) 10.dp else 14.dp) else if (compact) 14.dp else 20.dp),
     ) {
         Row(Modifier.heightIn(min = 48.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
@@ -298,8 +310,8 @@ private val Bright = Color(0xFF4A64F0)
 private val tints = LruCache<Int, Color>(50)
 
 /** The colour of the cover, if there is one. */
-private fun tintOf(player: Player?): Color? {
-    val art = player?.art ?: return null
+private fun tintOf(art: ByteArray?): Color? {
+    art ?: return null
     val key = art.contentHashCode()
     tints[key]?.let { return it }
     val b = BitmapFactory.decodeByteArray(art, 0, art.size) ?: return null
@@ -317,7 +329,9 @@ fun tintsOf(s: WunooState): Tints {
     val here = s.here.firstOrNull()
     val all = s.online.mapNotNull { d -> s.there[d.id]?.players?.let { p -> p.find { it.playing } ?: p.firstOrNull() } }
     val there = all.find { it.playing && it.art != null } ?: all.find { it.art != null }
-    return remember(here?.art?.contentHashCode(), there?.art?.contentHashCode()) { Tints(tintOf(here), tintOf(there)) }
+    val a = held(here?.art, here != null)
+    val b = held(there?.art, all.isNotEmpty())
+    return remember(a?.contentHashCode(), b?.contentHashCode()) { Tints(tintOf(a), tintOf(b)) }
 }
 
 /** Behind everything: a little of both, from the other devices at the top to this one below. */
@@ -335,16 +349,34 @@ fun Ambient(t: Tints, content: @Composable BoxScope.() -> Unit) {
     }
 }
 
+/**
+ * The cover of something new takes a moment. Until then the last one stays, so that they can
+ * follow each other.
+ */
 @Composable
-private fun rememberArt(player: Player) = remember(player.art?.contentHashCode()) {
-    player.art?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+private fun held(art: ByteArray?, playing: Boolean): ByteArray? {
+    var last by remember { mutableStateOf(art) }
+    LaunchedEffect(art?.contentHashCode(), playing) {
+        if (art == null && playing) delay(1200)
+        last = art
+    }
+    return if (playing) art ?: last else null
+}
+
+@Composable
+private fun rememberArt(art: ByteArray?) = remember(art?.contentHashCode()) {
+    art?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
 }
 
 @Composable
 private fun Art(image: ImageBitmap?, ink: Color, modifier: Modifier, corner: Dp) {
     Box(modifier.clip(RoundedCornerShape(corner)).background(ink.copy(alpha = .14f)), Alignment.Center) {
-        if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Icon(painterResource(R.drawable.ic_play), null, Modifier.size(28.dp), ink)
+        Crossfade(image, animationSpec = tween(340), label = "cover") {
+            Box(Modifier.fillMaxSize(), Alignment.Center) {
+                if (it != null) Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                else Icon(painterResource(R.drawable.ic_play), null, Modifier.size(28.dp), ink)
+            }
+        }
     }
 }
 
