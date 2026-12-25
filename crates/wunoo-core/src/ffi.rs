@@ -77,7 +77,8 @@ fn enable_logging(debug: bool) {
     #[cfg(target_os = "android")]
     {
         use tracing_subscriber::{EnvFilter, prelude::*};
-        let level = if debug { "wunoo_core=debug" } else { "wunoo_core=info" };
+        // How fast screens get there is only known from real devices. Numbers, twice a second.
+        let level = if debug { "wunoo_core=debug" } else { "wunoo_core=info,wunoo_core::screen=debug" };
         if let Ok(layer) = tracing_android::layer("wunoo") {
             let _ = tracing_subscriber::registry().with(EnvFilter::new(level)).with(layer).try_init();
         }
