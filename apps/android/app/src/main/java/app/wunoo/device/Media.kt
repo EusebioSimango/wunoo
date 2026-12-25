@@ -25,6 +25,8 @@ object Media {
     /** When each player's position was read. */
     private var readAt = 0L
     private var arriving: Arrival? = null
+    private val heard = mutableMapOf<String, Long>()
+    private var sounding = emptySet<String>()
 
     private data class Arrival(val item: Handoff, val pkg: String?, val until: Long, val placed: Long? = null)
 
@@ -71,7 +73,17 @@ object Media {
 
     private val publish = Runnable {
         readAt = clock()
-        val players = controllers.values.mapNotNull { (c, _) -> read(c) }.sortedByDescending { it.playing }
+        val found = controllers.values.mapNotNull { (c, _) -> read(c)?.let { it to c } }
+        for ((player, c) in found) {
+            // One that has just paused was heard until now. Of those paused before we looked,
+            // the app knows when that was.
+            if (player.playing || player.id in sounding) heard[player.id] = readAt
+            else heard.getOrPut(player.id) { c.playbackState?.lastPositionUpdateTime ?: 0 }
+        }
+        sounding = found.filter { it.first.playing }.mapTo(mutableSetOf()) { it.first.id }
+        heard.keys.retainAll(found.mapTo(mutableSetOf()) { it.first.id })
+        // What plays, then what was heard last: that is the one people mean.
+        val players = found.map { it.first }.sortedWith(compareByDescending<Player> { it.playing }.thenByDescending { heard[it.id] })
         Wunoo.setHere(players)
         finishArrival()
     }
