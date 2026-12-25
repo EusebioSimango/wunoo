@@ -2,8 +2,8 @@
 //! Everything else (network, desktop services, window) only sends it inputs.
 
 use std::{
-    collections::HashMap,
-    path::PathBuf,
+    collections::{HashMap, HashSet},
+    path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -79,6 +79,8 @@ pub enum Action {
     BrowseUp,
     /// Looks for a name in the folder that is open and below; an empty one ends that.
     FindInFolder { text: String },
+    /// A file of the folder that is open came into view.
+    Preview { name: String },
     /// The whole folder that is open.
     FetchFolder,
     StopBrowsing,
@@ -224,6 +226,8 @@ struct App {
     photos: HashMap<String, Option<Vec<Photo>>>,
     look_at_photos: bool,
     folder: Option<Folder>,
+    /// Files of that folder whose preview is on its way.
+    previews: HashSet<String>,
     calls_need: Option<String>,
     calls_need_sound: bool,
     /// To be fetched once the phones have told what they have.
@@ -314,6 +318,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         photos: HashMap::new(),
         look_at_photos: false,
         folder: None,
+        previews: HashSet::new(),
         calls_need: None,
         calls_need_sound: false,
         photo_wanted: None,
@@ -760,6 +765,9 @@ impl App {
                 // It may have changed, or its answer got lost.
                 if let Some(f) = self.folder.as_ref().filter(|f| f.on == peer) {
                     self.node.send(peer.clone(), Msg::FolderAsk { path: f.path.clone(), find: f.find.clone() });
+                    for name in &self.previews {
+                        self.node.send(peer.clone(), Msg::PreviewAsk { path: f.full(name) });
+                    }
                 }
                 for (phone, _) in self.calls.iter().filter(|c| c.1.here) {
                     self.node.send(peer.clone(), Msg::CallSound { phone: phone.clone(), here: true });
@@ -875,13 +883,38 @@ impl App {
                     (false, true) => Some(format!("Allow \"All files\" in Wunoo's settings on {} first", f.device)),
                     (false, false) => Some(format!("Choose a folder to share in Wunoo's settings on {} first", f.device)),
                 };
-                let row = |e: Entry| FolderEntry {
+                let before = f.entries.take().unwrap_or_default();
+                let mut seen: HashMap<String, _> =
+                    before.into_iter().filter_map(|e| Some((e.name, e.preview?))).collect();
+                let mut row = |e: Entry| FolderEntry {
+                    preview: seen.remove(&e.name),
                     detail: if e.folder { String::new() } else { size(e.size) },
                     folder: e.folder,
                     name: e.name,
                 };
                 f.cut = more;
-                f.entries = Some(entries.into_iter().map(row).collect());
+                f.entries = Some(entries.into_iter().map(&mut row).collect());
+            }
+            Msg::PreviewAsk { path } => {
+                let Some(root) = self.settings.shared_folder.clone() else { return };
+                let node = self.node.clone();
+                tokio::spawn(async move {
+                    // Whoever scrolls through a thousand pictures must not keep this computer busy.
+                    static FEW: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+                    let _turn = FEW.acquire().await;
+                    let p = path.clone();
+                    let image = tokio::task::spawn_blocking(move || preview(&folders::file(&root, &p).ok()?)).await;
+                    node.send(peer, Msg::Preview { path, image: image.ok().flatten().unwrap_or_default() });
+                });
+            }
+            Msg::Preview { path, image } => {
+                let Some(f) = self.folder.as_mut().filter(|f| f.on == peer) else { return };
+                let Some(name) = self.previews.iter().find(|n| f.full(n) == path).cloned() else { return };
+                self.previews.remove(&name);
+                if let Some(e) = f.entries.iter_mut().flatten().find(|e| e.name == name) {
+                    // An empty one stays, so that nobody asks again.
+                    e.preview = Some(Arc::new(image));
+                }
             }
             Msg::Photos { allowed, photos } => {
                 let device = self.name_of(&peer);
@@ -1647,11 +1680,12 @@ impl App {
                 self.send(&on, Msg::FolderAsk { path: path.clone(), find: String::new() })?;
                 let device = self.name_of(&on);
                 self.folder = Some(Folder { on, device, path, ..Default::default() });
+                self.previews.clear();
             }
             Action::BrowseInto { name } => {
                 let f = self.folder.as_ref().context("No folder is open")?;
                 let entry = f.entries.iter().flatten().find(|e| e.name == name).context("It is gone")?;
-                let path = if f.path.is_empty() { name.clone() } else { format!("{}/{name}", f.path) };
+                let path = f.full(&name);
                 let (on, folder) = (f.on.clone(), entry.folder);
                 if folder {
                     return Box::pin(self.act(Action::Browse { on, path })).await;
@@ -1684,6 +1718,14 @@ impl App {
                     self.node.send(on.clone(), Msg::FolderAsk { path: path.clone(), find: find.clone() });
                     let device = self.name_of(&on);
                     self.folder = Some(Folder { on, device, path, find, ..Default::default() });
+                    self.previews.clear();
+                }
+            }
+            Action::Preview { name } => {
+                let Some(f) = &self.folder else { return Ok(()) };
+                let new = f.entries.iter().flatten().any(|e| e.name == name && !e.folder && e.preview.is_none());
+                if new && folders::has_preview(&name) && self.previews.insert(name.clone()) {
+                    self.node.send(f.on.clone(), Msg::PreviewAsk { path: f.full(&name) });
                 }
             }
             Action::FetchFolder => {
@@ -2152,6 +2194,21 @@ fn shrink(bytes: &[u8]) -> Option<Vec<u8>> {
     let small = image::load_from_memory(bytes).ok()?.thumbnail(400, 400).to_rgb8();
     let mut out = std::io::Cursor::new(vec![]);
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 82).encode_image(&small).ok()?;
+    Some(out.into_inner())
+}
+
+/// A picture as a small square, the right way up.
+fn preview(file: &Path) -> Option<Vec<u8>> {
+    use image::ImageDecoder;
+    let mut d = image::ImageReader::open(file).ok()?.with_guessed_format().ok()?.into_decoder().ok()?;
+    let up = d.orientation().ok()?;
+    let all = image::DynamicImage::from_decoder(d).ok()?;
+    let side = all.width().min(all.height());
+    let (x, y) = ((all.width() - side) / 2, (all.height() - side) / 2);
+    let mut small = all.crop_imm(x, y, side, side).thumbnail_exact(144, 144);
+    small.apply_orientation(up);
+    let mut out = std::io::Cursor::new(vec![]);
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 80).encode_image(&small.to_rgb8()).ok()?;
     Some(out.into_inner())
 }
 

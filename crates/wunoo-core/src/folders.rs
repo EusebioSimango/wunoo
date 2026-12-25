@@ -134,6 +134,24 @@ fn list(root: &Path, path: &str) -> Result<Vec<Entry>> {
     Ok(all)
 }
 
+/// Whether it is worth asking for a preview, by name.
+pub fn has_preview(name: &str) -> bool {
+    const KINDS: [&str; 22] = [
+        "jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif", "dng", "mp4", "m4v", "mkv", "webm",
+        "mov", "3gp", "avi", "mp3", "m4a", "flac", "ogg", "opus",
+    ];
+    name.rsplit_once('.').is_some_and(|(_, e)| KINDS.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+/// Where the file at `path` is on this device.
+pub fn file(root: &Path, path: &str) -> Result<PathBuf> {
+    let full = inside(root, path)?;
+    if !full.is_file() {
+        bail!("that is not a file");
+    }
+    Ok(full)
+}
+
 /// The file or folder at `path`, ready to be sent.
 pub fn pick(root: &Path, path: &str) -> Result<Vec<FileSource>> {
     if path.is_empty() {
@@ -208,6 +226,7 @@ mod tests {
         for p in ["..", "../secret", "Trip/../../secret", "way out", "way out/secret", ".private", ".private/key", "/etc", &secret] {
             assert!(list(&root, p).is_err(), "{p} was listed");
             assert!(pick(&root, p).is_err(), "{p} could be taken");
+            assert!(file(&root, p).is_err(), "{p} could be seen");
         }
         assert!(pick(&root, "").is_err());
     }

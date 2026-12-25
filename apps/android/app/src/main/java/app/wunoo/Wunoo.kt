@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import uniffi.wunoo.hasPreview
 import uniffi.wunoo.DeviceKind
 import uniffi.wunoo.Direction
 import uniffi.wunoo.Entry
@@ -101,7 +102,11 @@ data class WunooState(
         val entries: List<Entry>? = null,
         val more: Boolean = false,
         val problem: String? = null,
-    )
+        /** By path. `null` while one is on its way, and empty if there is none. */
+        val previews: Map<String, ByteArray?> = emptyMap(),
+    ) {
+        fun full(e: Entry) = if (path.isEmpty()) e.name else "$path/${e.name}"
+    }
     data class PairCode(val peer: String, val name: String, val code: String, val waiting: Boolean = false)
 
     /** Everything paired, reachable ones first. */
@@ -377,10 +382,19 @@ object Wunoo {
     /** Opens a folder in the one that is open, or gets a file from it. */
     fun browseInto(e: Entry) {
         val f = _state.value.folder ?: return
-        val path = if (f.path.isEmpty()) e.name else "${f.path}/${e.name}"
+        val path = f.full(e)
         if (e.folder) return browse(f.on, path)
         trySend(Msg.FileWant(path), f.on)
         toast("Getting ${e.name.substringAfterLast('/')} from ${nameOf(f.on)}")
+    }
+
+    /** A file of the folder that is open came into view. */
+    fun preview(e: Entry) {
+        val f = _state.value.folder ?: return
+        val path = f.full(e)
+        if (e.folder || path in f.previews || !hasPreview(e.name)) return
+        _state.update { s -> s.copy(folder = s.folder?.let { it.copy(previews = it.previews + (path to null)) }) }
+        send(Msg.PreviewAsk(path), f.on)
     }
 
     fun browseUp() {
@@ -601,7 +615,10 @@ object Wunoo {
                 Calls.send(e.peer)
                 if (looking) send(Msg.PhotosAsk, e.peer)
                 // It may have changed, or its answer got lost.
-                _state.value.folder?.takeIf { it.on == e.peer }?.let { send(Msg.FolderAsk(it.path, it.find), e.peer) }
+                _state.value.folder?.takeIf { it.on == e.peer }?.let { f ->
+                    send(Msg.FolderAsk(f.path, f.find), e.peer)
+                    f.previews.filterValues { it == null }.keys.forEach { send(Msg.PreviewAsk(it), e.peer) }
+                }
                 send(Msg.Volume(Loudness.now(context).toUByte()), e.peer)
                 send(Msg.Media(_state.value.here.map(Media::now)), e.peer)
                 PhoneListener.sendCurrent(e.peer)
@@ -654,6 +671,11 @@ object Wunoo {
             is Msg.MediaCommand -> Media.control(msg.player, msg.action)
             is Msg.Volume -> _state.update { it.copy(volumes = it.volumes + (peer to msg.percent.toInt())) }
             is Msg.FolderAsk -> scope.launch(Dispatchers.IO) { Folders.answer(peer, msg.path, msg.find) }
+            is Msg.PreviewAsk -> scope.launch(Folders.few) { Folders.preview(peer, msg.path) }
+            is Msg.Preview -> _state.update { s ->
+                val f = s.folder?.takeIf { it.on == peer && msg.path in it.previews } ?: return@update s
+                s.copy(folder = f.copy(previews = f.previews + (msg.path to msg.image)))
+            }
             is Msg.FileWant -> scope.launch(Dispatchers.IO) { Folders.send(peer, msg.path) }
             is Msg.Folder -> _state.update { s ->
                 // Only the answer to the last question counts.

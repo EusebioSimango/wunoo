@@ -64,12 +64,22 @@ pub struct Folder {
     pub cut: bool,
 }
 
+impl Folder {
+    /// The path of something in it.
+    pub fn full(&self, name: &str) -> String {
+        if self.path.is_empty() { name.into() } else { format!("{}/{name}", self.path) }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct FolderEntry {
     /// With the folders above it, for what was found.
     pub name: String,
     pub folder: bool,
     pub detail: String,
+    /// JPEG.
+    #[serde(skip)]
+    pub preview: Option<std::sync::Arc<Vec<u8>>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]

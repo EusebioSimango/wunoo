@@ -17,6 +17,17 @@ fn look_in_folder(root: String, path: String, find: String) -> Result<Look, Wuno
     Ok(folders::look(Path::new(&root), &path, &find)?)
 }
 
+/// Where that file is, for a preview of it.
+#[uniffi::export]
+fn file_in_folder(root: String, path: String) -> Result<String, WunooError> {
+    Ok(folders::file(Path::new(&root), &path)?.display().to_string())
+}
+
+#[uniffi::export]
+fn has_preview(name: String) -> bool {
+    folders::has_preview(&name)
+}
+
 #[uniffi::export]
 fn pick_from_folder(root: String, path: String) -> Result<Vec<FileSource>, WunooError> {
     Ok(folders::pick(Path::new(&root), &path)?)

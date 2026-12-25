@@ -3,9 +3,18 @@ package app.wunoo.device
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.graphics.Bitmap
+import android.media.ThumbnailUtils
 import android.os.Environment
 import android.provider.Settings
+import android.util.Size
+import android.webkit.MimeTypeMap
 import app.wunoo.Wunoo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import java.io.ByteArrayOutputStream
+import java.io.File
+import uniffi.wunoo.fileInFolder
 import uniffi.wunoo.Msg
 import uniffi.wunoo.WunooException
 import uniffi.wunoo.lookInFolder
@@ -33,6 +42,30 @@ object Folders {
         }
         Wunoo.send(msg, peer)
     }
+
+    /** Whoever scrolls through a thousand pictures must not keep this phone busy. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val few = Dispatchers.IO.limitedParallelism(2)
+
+    /** A small picture of what is in a photo, a video or the cover of a song. */
+    fun preview(peer: String, path: String) {
+        if (!allowed()) return
+        val image = runCatching {
+            val file = File(fileInFolder(root, path))
+            val size = Size(SIDE * 2, SIDE * 2)
+            val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()).orEmpty()
+            val all = when {
+                type.startsWith("video/") -> ThumbnailUtils.createVideoThumbnail(file, size, null)
+                type.startsWith("audio/") -> ThumbnailUtils.createAudioThumbnail(file, size, null)
+                else -> ThumbnailUtils.createImageThumbnail(file, size, null)
+            }
+            val square = ThumbnailUtils.extractThumbnail(all, SIDE, SIDE)
+            ByteArrayOutputStream().also { square.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+        }
+        Wunoo.send(Msg.Preview(path, image.getOrDefault(ByteArray(0))), peer)
+    }
+
+    private const val SIDE = 144
 
     fun send(peer: String, path: String) {
         if (!allowed()) return

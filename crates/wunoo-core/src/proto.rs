@@ -417,6 +417,16 @@ pub enum Msg {
         #[serde(default)]
         error: Option<String>,
     },
+    /// A small picture of what is in a file, for those of `folders::has_preview`.
+    PreviewAsk {
+        path: String,
+    },
+    Preview {
+        path: String,
+        /// JPEG, square; empty if there is none.
+        #[serde(with = "serde_bytes")]
+        image: Vec<u8>,
+    },
     /// "Send me this file or folder." It comes as a transfer.
     FileWant {
         path: String,

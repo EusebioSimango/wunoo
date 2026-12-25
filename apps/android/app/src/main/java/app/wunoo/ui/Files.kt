@@ -160,13 +160,17 @@ private fun Browser(f: WunooState.Folder, away: Boolean, modifier: Modifier) {
         if (hint != null) Txt(hint, Modifier.padding(12.dp, 20.dp), color = p.muted)
         LazyColumn(Modifier.weight(1f).padding(top = 8.dp)) {
             items(f.entries.orEmpty(), key = { it.name }) { e ->
+                LaunchedEffect(e.name, f.path) { Wunoo.preview(e) }
+                val bytes = f.previews[f.full(e)]
+                val image = remember(bytes) { bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap() }
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                         .clickable(onClickLabel = if (e.folder) "Open" else "Get it", role = Role.Button) { Wunoo.browseInto(e) }.padding(8.dp),
                     Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
                 ) {
                     Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(if (e.folder) p.there else p.surface), Alignment.Center) {
-                        Icon(painterResource(if (e.folder) R.drawable.ic_files else R.drawable.ic_file), null, Modifier.size(20.dp), if (e.folder) p.onThere else p.muted)
+                        if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        else Icon(painterResource(if (e.folder) R.drawable.ic_files else R.drawable.ic_file), null, Modifier.size(20.dp), if (e.folder) p.onThere else p.muted)
                     }
                     Column(Modifier.weight(1f)) {
                         val within = e.name.substringBeforeLast('/', "")

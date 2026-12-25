@@ -39,6 +39,7 @@ struct Screen {
     /// Kept across updates, so that a ticking clock does not rebuild what is under
     /// the pointer.
     devices: Rc<VecModel<Device>>,
+    folder: Rc<VecModel<FolderRow>>,
 }
 
 thread_local! {
@@ -230,6 +231,7 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_browse, |on| Action::Browse { on: on.into(), path: String::new() });
     on!(on_browse_into, |name| Action::BrowseInto { name: name.into() });
     on!(on_find_in_folder, |text| Action::FindInFolder { text: text.into() });
+    on!(on_preview, |name| Action::Preview { name: name.into() });
     on!(on_browse_up, || Action::BrowseUp);
     on!(on_stop_browsing, || Action::StopBrowsing);
     on!(on_fetch_folder, || Action::FetchFolder);
@@ -556,14 +558,28 @@ impl Screen {
         }
         if v.folder != old.folder {
             if let Some(f) = &v.folder {
-                let rows = f.entries.iter().flatten().map(|e| FolderRow {
+                let images: Vec<_> = f.entries.iter().flatten().map(|e| self.image(e.preview.as_ref())).collect();
+                let rows = f.entries.iter().flatten().zip(images).map(|(e, image)| FolderRow {
+                    seen: image.is_some(),
+                    preview: image.unwrap_or_default(),
                     name: (&e.name).into(),
                     title: e.name.rsplit('/').next().unwrap_or_default().into(),
                     within: e.name.rsplit_once('/').map_or("", |(w, _)| w).into(),
                     folder: e.folder,
                     detail: (&e.detail).into(),
                 });
-                api.set_folder(model(rows.collect()));
+                let (rows, shown) = (rows.collect::<Vec<_>>(), &self.folder);
+                if shown.row_count() == rows.len() && shown.iter().zip(&rows).all(|(a, b)| a.name == b.name) {
+                    // Only what is new, or the list would jump back to its top.
+                    for (i, r) in rows.into_iter().enumerate() {
+                        if shown.row_data(i).as_ref() != Some(&r) {
+                            shown.set_row_data(i, r);
+                        }
+                    }
+                } else {
+                    shown.set_vec(rows);
+                    api.set_folder(shown.clone().into());
+                }
                 api.set_folder_on((&f.device).into());
                 api.set_folder_name(f.path.rsplit('/').next().unwrap_or_default().into());
                 api.set_folder_problem(f.problem.clone().unwrap_or_default().into());

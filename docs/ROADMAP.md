@@ -6,6 +6,10 @@
 - Guide people through the extra switches of manufacturers other than Xiaomi.
 - Move real calls between real phones and computers, and see how each manufacturer behaves.
 - Try the messaging apps people use, WhatsApp first, with real accounts.
+- Get past Play Protect: it blocks the APK when it is opened from a browser, chat or file manager,
+  most likely because Wunoo reads notifications. Installing over USB is the way for testing; for
+  everybody else it takes the Play Store, or at least a verified developer account, which Google
+  requires in some countries since September 2026 and plans to require everywhere in 2027.
 - Name, signing keys, more packages (rpm, Flatpak), Play Store listing. Google reviews
   call log and SMS permissions strictly; a store version may have to leave those out.
 - An outside review of pairing and transport.
@@ -18,7 +22,8 @@
 - Windows and macOS: the core and window are portable; media, notifications, clipboard and
   input each need a platform module next to `src/linux`.
 - iOS app: Swift interface over the same core. Share sheet, files, clipboard, handoff.
-- Thumbnails while looking through another device's folders.
+- Previews of videos and documents that are on a computer; pictures have them, and so do
+  photos, videos and songs on a phone.
 - Phone volume keys for the volume of other devices work on HyperOS (Android 17), but not on
   Google's Android 14, which wants a media route for that.
 

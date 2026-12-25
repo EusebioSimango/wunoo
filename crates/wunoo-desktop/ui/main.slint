@@ -9,7 +9,7 @@ export struct Media {
 }
 export struct Device { id: string, name: string, kind: string, online: bool, status: string, has-media: bool, media: Media, volume: int }
 /* `name` is for asking, with the folders above it. */
-export struct FolderRow { name: string, title: string, within: string, folder: bool, detail: string }
+export struct FolderRow { name: string, title: string, within: string, folder: bool, detail: string, seen: bool, preview: image }
 export struct PhotoRow { on: string, device: string, id: string, name: string, thumb: image }
 export struct ChatRow { id: string, app: string, device: string, title: string, preview: string, time: string, unread: bool, can-reply: bool, on-web: bool, has-icon: bool, icon: image }
 export struct Line { mine: bool, sender: string, text: string, time: string }
@@ -107,6 +107,7 @@ export global Api {
     callback look-at-photos();
     callback browse(/* device */ string);
     callback browse-into(string);
+    callback preview(string);
     callback browse-up();
     callback find-in-folder(string);
     callback stop-browsing();
@@ -920,6 +921,10 @@ component Browser inherits Rectangle {
             vertical-stretch: 1;
             for e in Api.folder: Rectangle {
                 height: 52px;
+                // Only for what comes into view.
+                property <string> name: e.name;
+                init => { Api.preview(e.name); }
+                changed name => { Api.preview(self.name); }
                 accessible-role: button;
                 accessible-label: (e.folder ? "Open folder " + e.title : "Get " + e.title) + (e.within != "" ? ", in " + e.within : "");
                 accessible-action-default => { Api.browse-into(e.name); }
@@ -934,7 +939,9 @@ component Browser inherits Rectangle {
                             width: 36px; height: 36px;
                             border-radius: 11px;
                             background: e.folder ? Theme.there : Theme.raised;
-                            Icon { source: e.folder ? @image-url("icons/files.svg") : @image-url("icons/file.svg"); tint: e.folder ? Theme.on-there : Theme.muted; }
+                            clip: true;
+                            if e.seen: Image { width: 100%; height: 100%; source: e.preview; image-fit: cover; }
+                            if !e.seen: Icon { source: e.folder ? @image-url("icons/files.svg") : @image-url("icons/file.svg"); tint: e.folder ? Theme.on-there : Theme.muted; }
                         }
                     }
                     VerticalLayout {
