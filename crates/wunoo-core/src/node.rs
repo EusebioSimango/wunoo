@@ -159,6 +159,13 @@ impl Node {
     }
 }
 
+/// The same at both ends of a connection, and another one for each.
+fn mark(conn: &quinn::Connection) -> [u8; 8] {
+    let mut m = [0; 8];
+    let _ = conn.export_keying_material(&mut m, b"wunoo which", &[]);
+    m
+}
+
 struct Redial {
     attempts: u32,
     next: Instant,
@@ -726,10 +733,13 @@ impl Inner {
             if dialed { conn.open_bi().await } else { conn.accept_bi().await }
         })
         .await??;
-        let (trusted, name) = {
+        let (since, name) = {
             let s = self.state.lock();
-            (s.store.peers.contains_key(&id), s.name.clone())
+            (s.store.peers.get(&id).map(|p| p.since), s.name.clone())
         };
+        let trusted = since.is_some();
+        // Over another connection, while this one began.
+        let paired_since = |s: &State| s.store.peers.get(&id).is_some_and(|p| Some(p.since) != since);
         let hello = Msg::Hello {
             name,
             kind: self.cfg.kind,
@@ -748,7 +758,7 @@ impl Inner {
         };
         let name = display_name(&name);
 
-        let forgotten = trusted && !trusts_you;
+        let forgotten = trusted && !trusts_you && !paired_since(&self.state.lock());
         if forgotten {
             // It was unpaired on the other side while we were away.
             let unmet = self.state.lock().store.peers.get(&id).is_some_and(|p| {
@@ -762,7 +772,7 @@ impl Inner {
         }
         // Then it is like any other that is near: somebody may be about to pair them again.
         let trusted = trusted && !forgotten;
-        let active = trusted;
+        let active;
         tracing::debug!(me = %&self.id[..8], peer = %&id[..8], dialed, trusted, trusts_you, "hello");
 
         let remote = conn.remote_address();
@@ -772,26 +782,31 @@ impl Inner {
         let (tx, mut rx) = mpsc::unbounded_channel::<Msg>();
         let seq = self.seq.fetch_add(1, Relaxed);
         {
+            let mut pairing = (None, false);
             let mut s = self.state.lock();
             if trusted && !s.store.peers.contains_key(&id) {
                 conn.close(0u32.into(), b"unpaired");
                 bail!("removed while it was connecting");
             }
-            if let Some(old) = s.live.get(&id)
+            active = trusted || paired_since(&s);
+            if let Some(old) = s.live.get_mut(&id)
                 && old.conn.close_reason().is_none()
             {
-                let simultaneous = old.dialed != dialed && old.since.elapsed() < SIMULTANEOUS;
-                // Both ends apply the same rule, so they keep the same connection:
-                // the one dialled by the smaller id.
-                if simultaneous && dialed != (self.id < id) {
-                    if active {
-                        // The other side may have used it before it heard of the other one.
-                        tokio::spawn(self.clone().hear_out(id.clone(), conn, send, recv));
-                    } else {
-                        conn.close(0u32.into(), b"duplicate");
-                    }
+                // Both ends apply the same rule, so they keep the same connection: the one
+                // dialled by the smaller id. When one dials twice, it has most likely lost the
+                // first one. But not if somebody pairs it just as it looks for the other by itself.
+                let loses = if old.dialed != dialed {
+                    dialed != (self.id < id)
+                } else {
+                    !active && mark(&conn) < mark(&old.conn)
+                };
+                if loses && old.since.elapsed() < SIMULTANEOUS {
+                    // The other side may have used it before it heard of the other one.
+                    tokio::spawn(self.clone().hear_out(id.clone(), conn, send, recv));
                     return Ok(id);
                 }
+                // They may be in the middle of pairing.
+                pairing = (old.code.take(), old.awaiting_link);
                 // Taking it off the list ends its queue; its reader closes it once both
                 // sides have heard everything. This is for one that no longer answers.
                 let old = old.conn.clone();
@@ -822,8 +837,8 @@ impl Inner {
                     camera,
                     names,
                     battery: None,
-                    code: None,
-                    awaiting_link: false,
+                    code: pairing.0,
+                    awaiting_link: pairing.1,
                 },
             );
         }
@@ -863,7 +878,6 @@ impl Inner {
             }
             while let Ok(f) = read_raw_frame(&mut recv).await {
                 if let Ok(m) = decode::<Msg>(&f)
-                    && !m.is_pairing()
                     && let Some(m) = self.with_pictures(&id, m).await
                 {
                     self.clone().handle(&id, m);

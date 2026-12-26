@@ -83,3 +83,9 @@ connections, without weakening anything: an unpaired connection can still only a
 **Code:** for devices found on the network. Both sides show six digits derived from both keys
 and two random values. The first value is committed to before the second is seen, so someone
 in between cannot search for a matching code: one guess, one in a million.
+
+**Two connections at once:** both devices may dial at the same moment, or one twice, when somebody
+pairs them again just as it looks for the other by itself. Within three seconds of each other both
+ends keep the same one: that dialled by the smaller id, or, if they are not paired and one side
+dialled both, the one with the greater eight bytes of exported keying material (`wunoo which`).
+What is said on the other one still counts.
