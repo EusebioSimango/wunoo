@@ -737,10 +737,12 @@ fn news_does_not_wait_for_pictures() {
     assert_eq!(hears(&b), (true, None));
     a.node.send(b.node.id(), plays(false, &art));
     assert_eq!(hears(&b), (false, None));
-    let (news, half) = (since.elapsed(), Duration::from_millis(1250));
+    let news = since.elapsed();
     // Not a word any more of what it was before.
     assert_eq!(hears(&b), (false, Some(art.clone())));
-    assert!(news < half && since.elapsed() > 2 * half, "{news:?}, {:?}", since.elapsed());
+    // The cover alone takes two and a half seconds.
+    let all = since.elapsed();
+    assert!(news < Duration::from_millis(800) && all > Duration::from_millis(2500), "{news:?}, {all:?}");
 
     let before = gone.load(Relaxed);
     for i in 0..20 {

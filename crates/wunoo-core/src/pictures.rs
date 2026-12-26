@@ -20,6 +20,7 @@ use tokio::{
 };
 
 use crate::{
+    flow::Calm,
     node::{Event, Inner},
     proto::{Msg, read_raw_frame, write_frame, write_raw_frame},
 };
@@ -284,9 +285,10 @@ impl Inner {
     }
 
     /// Somebody got names from here, and wants to see.
-    pub(crate) async fn hand_over(&self, ask: Ask, mut send: quinn::SendStream) {
+    pub(crate) async fn hand_over(&self, conn: &quinn::Connection, ask: Ask, mut send: quinn::SendStream) {
         // The news goes first, and what is on a screen.
         let _ = send.set_priority(-1);
+        let _calm = Calm::on(conn);
         for n in ask.pictures.iter().take(MANY) {
             let p = is_name(n).and_then(|n| self.pictures.kept.lock().get(&n)).unwrap_or_default();
             if write_raw_frame(&mut send, &p).await.is_err() {
@@ -294,6 +296,8 @@ impl Inner {
             }
         }
         let _ = send.finish();
+        // Until all of it is there.
+        let _ = send.stopped().await;
     }
 }
 

@@ -1010,7 +1010,7 @@ impl Inner {
                 tokio::spawn(async move {
                     let Ok(first) = read_raw_frame(&mut recv).await else { return };
                     match decode(&first) {
-                        Ok(ask) => me.hand_over(ask, send).await,
+                        Ok(ask) => me.hand_over(&conn, ask, send).await,
                         Err(_) => me.receive_screen(id, conn, send, recv, &first).await,
                     }
                 });

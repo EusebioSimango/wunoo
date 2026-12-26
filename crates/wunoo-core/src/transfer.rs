@@ -23,6 +23,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
+    flow::Calm,
     handoff::new_id,
     identity::write_private_soon,
     node::{Event, FileSource, Inner},
@@ -571,6 +572,7 @@ impl Inner {
         let (me, id) = (self.clone(), id.to_string());
         tokio::spawn(async move {
             let work = async {
+                let _calm = Calm::on(&conn);
                 let mut on_its_way = VecDeque::new();
                 for (i, (m, h)) in meta.iter().zip(&have).enumerate() {
                     if h.done {
@@ -587,6 +589,9 @@ impl Inner {
                         .await
                         .with_context(|| m.name.clone())?;
                     on_its_way.push_back((m.size, s));
+                }
+                for (_, s) in on_its_way {
+                    let _ = s.stopped().await;
                 }
                 anyhow::Ok(())
             };

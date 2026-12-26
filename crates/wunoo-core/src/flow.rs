@@ -11,7 +11,10 @@
 use std::{
     any::Any,
     collections::VecDeque,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering::Relaxed},
+    },
     time::{Duration, Instant},
 };
 
@@ -20,6 +23,9 @@ use quinn_proto::RttEstimator;
 
 /// As long as nothing is known about the link: a whole picture of a screen, or nearly.
 const START: f64 = 64_000.0;
+/// The same if nobody waits for it. A slow link has enough to do with that for a while, and what
+/// comes after it would be late.
+const GENTLE: f64 = 8_000.0;
 /// So much more than the way takes, for the link always has something to do.
 const QUEUE: Duration = Duration::from_millis(40);
 /// Radios send many packets at once. What gets through in less time says little.
@@ -45,6 +51,26 @@ impl ControllerFactory for Flows {
     }
 }
 
+/// As long as this is there, nobody waits for what is sent, such as a cover or a file.
+pub struct Calm(Arc<AtomicU32>);
+
+impl Calm {
+    pub fn on(conn: &quinn::Connection) -> Option<Self> {
+        conn.congestion_state().into_any().downcast::<Flow>().ok().map(|f| Self::of(&f))
+    }
+
+    fn of(f: &Flow) -> Self {
+        f.calm.fetch_add(1, Relaxed);
+        Self(f.calm.clone())
+    }
+}
+
+impl Drop for Calm {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Relaxed);
+    }
+}
+
 /// What was sent at the same time.
 #[derive(Clone)]
 struct Sent {
@@ -58,6 +84,9 @@ struct Sent {
 struct Flow {
     mtu: f64,
     window: f64,
+    /// How many of `Calm` there are, and whether it has begun gently for them.
+    calm: Arc<AtomicU32>,
+    gently: bool,
     on_way: u64,
     sent: VecDeque<Sent>,
     /// Bytes that got through until then.
@@ -96,6 +125,8 @@ impl Flow {
         Self {
             mtu: mtu.into(),
             window: START,
+            calm: Arc::default(),
+            gently: false,
             on_way: 0,
             sent: VecDeque::new(),
             heard: VecDeque::new(),
@@ -120,7 +151,16 @@ impl Flow {
         }
     }
 
+    fn known(&self, now: Instant) -> bool {
+        self.busy.is_some_and(|t| t + OLD > now)
+    }
+
     fn sent(&mut self, now: Instant, bytes: u64) {
+        let calm = self.calm.load(Relaxed) > 0;
+        if calm && !self.gently && !self.known(now) {
+            self.window = self.window.min(GENTLE);
+        }
+        self.gently = calm;
         if self.sent.back().is_none_or(|s| s.at != now) {
             self.sent.push_back(Sent { at: now, before: self.on_way, there: 0 });
             if self.sent.len() > 8192 {
@@ -229,7 +269,7 @@ impl Flow {
         }
 
         let way = self.way.as_secs_f64();
-        let known = self.busy.is_some_and(|t| t + OLD > now);
+        let known = self.known(now);
         let much = self.least > self.way + QUEUE * 5 / 2;
         match self.light {
             // Until that is over, or it takes too long.
@@ -247,6 +287,7 @@ impl Flow {
         self.window = match known {
             true if self.is_full(self.least) => window.max(4.0 * self.mtu),
             true => window.max(self.window),
+            false if self.gently => window.max(self.window),
             false => window.max(START),
         };
     }
@@ -463,6 +504,19 @@ mod tests {
             let s = w.run(if mbit > 100.0 { 3.0 } else { 12.0 }, None);
             assert!(s.mbit > mbit * used, "{mbit}: {}", s.mbit);
             assert!(s.wait(0.9) < 95 * MS, "{mbit}: {:?}", s.wait(0.9));
+        }
+    }
+
+    #[test]
+    fn what_nobody_waits_for_begins_gently() {
+        for (mbit, far, used) in [(0.3, 10 * MS, 0.8), (2.0, 15 * MS, 0.8), (200.0, MS, 0.7)] {
+            let mut w = World::new(Link::new(mbit, far));
+            // Something was said now and then, but nothing that filled the link.
+            w.run(6.0, Some(100));
+            let _calm = Calm::of(&w.flow);
+            let s = w.run(2.0, None);
+            assert!(s.mbit > mbit * used, "{mbit}: {}", s.mbit);
+            assert!(s.wait(0.999) < 250 * MS, "{mbit}: {:?}", s.wait(0.999));
         }
     }
 
