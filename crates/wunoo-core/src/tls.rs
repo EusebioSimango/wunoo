@@ -127,7 +127,13 @@ impl ClientCertVerifier for KeyVerifier {
     }
 }
 
-fn transport(keep_alive: bool) -> Arc<quinn::TransportConfig> {
+/// Whoever keeps a link warm says something after such a silence. One side is enough, and it is
+/// not the one on battery.
+const WARM: Duration = Duration::from_secs(8);
+/// The other one only asks if it hears nothing of that, as a phone may be asleep.
+const ASKS: Duration = Duration::from_secs(12);
+
+fn transport(warm: bool) -> Arc<quinn::TransportConfig> {
     let mut t = quinn::TransportConfig::default();
     // One file fills a fast Wi-Fi link at realistic latencies. What is on its way counts as
     // sent, so more would only let the progress run ahead.
@@ -141,14 +147,14 @@ fn transport(keep_alive: bool) -> Arc<quinn::TransportConfig> {
     // three times this.
     t.initial_rtt(Duration::from_millis(100));
     t.max_idle_timeout(Some(Duration::from_secs(25).try_into().unwrap()));
-    // Only one side needs to keep the link warm, and it is not the one on battery.
-    t.keep_alive_interval(keep_alive.then(|| Duration::from_secs(8)));
+    t.keep_alive_interval(Some(if warm { WARM } else { ASKS }));
     t.max_concurrent_bidi_streams(4u32.into());
     t.max_concurrent_uni_streams(64u32.into());
     Arc::new(t)
 }
 
-pub fn server_config(me: &Identity, keep_alive: bool) -> Result<quinn::ServerConfig> {
+/// `warm`: this side keeps the links warm.
+pub fn server_config(me: &Identity, warm: bool) -> Result<quinn::ServerConfig> {
     let provider = provider();
     let mut tls = rustls::ServerConfig::builder_with_provider(provider.clone())
         .with_protocol_versions(&[&rustls::version::TLS13])?
@@ -156,14 +162,14 @@ pub fn server_config(me: &Identity, keep_alive: bool) -> Result<quinn::ServerCon
         .with_single_cert(vec![me.cert.clone()], me.private_key())?;
     tls.alpn_protocols = vec![ALPN.to_vec()];
     let mut c = quinn::ServerConfig::with_crypto(Arc::new(QuicServerConfig::try_from(tls)?));
-    c.transport_config(transport(keep_alive));
+    c.transport_config(transport(warm));
     Ok(c)
 }
 
 pub fn client_config(
     me: &Identity,
     expected: Option<DeviceId>,
-    keep_alive: bool,
+    warm: bool,
 ) -> Result<quinn::ClientConfig> {
     let provider = provider();
     let mut tls = rustls::ClientConfig::builder_with_provider(provider.clone())
@@ -173,7 +179,7 @@ pub fn client_config(
         .with_client_auth_cert(vec![me.cert.clone()], me.private_key())?;
     tls.alpn_protocols = vec![ALPN.to_vec()];
     let mut c = quinn::ClientConfig::new(Arc::new(QuicClientConfig::try_from(tls)?));
-    c.transport_config(transport(keep_alive));
+    c.transport_config(transport(warm));
     Ok(c)
 }
 

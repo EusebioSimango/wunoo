@@ -43,6 +43,10 @@ impl Dev {
     }
 
     fn at(name: &str, dir: Arc<TempDir>, port: u16) -> Self {
+        Self::like(name, dir, port, |_| {})
+    }
+
+    fn like(name: &str, dir: Arc<TempDir>, port: u16, change: impl FnOnce(&mut NodeConfig)) -> Self {
         let (tx, events) = mpsc::channel();
         let p = |s: &str| dir.path().join(s).display().to_string();
         // An ephemeral port by default, so that tests can run in parallel.
@@ -51,7 +55,7 @@ impl Dev {
         } else {
             port
         };
-        let cfg = NodeConfig {
+        let mut cfg = NodeConfig {
             data_dir: p("data"),
             download_dir: p("downloads"),
             name: name.into(),
@@ -62,6 +66,7 @@ impl Dev {
             on_battery: false,
             camera: name == "phone",
         };
+        change(&mut cfg);
         let node = Node::start(cfg, Arc::new(Sink(parking_lot::Mutex::new(tx)))).unwrap();
         Self { node, events, dir, name: name.into() }
     }
@@ -330,6 +335,30 @@ fn an_interrupted_transfer_resumes_where_it_stopped() {
     let u = b.wait_transfer(TransferState::Done);
     a.wait_transfer(TransferState::Done);
     assert!(fs::read(&u.saved[0]).unwrap() == data);
+}
+
+/// Phones leave it to computers to keep a link warm. Between two of them, one has to.
+#[test]
+fn two_phones_do_not_lose_each_other_while_nothing_happens() {
+    let phone = |name| {
+        let dir = Arc::new(tempfile::tempdir().unwrap());
+        Dev::like(name, dir, 0, |c| (c.kind, c.on_battery) = (DeviceKind::Phone, true))
+    };
+    let (a, b) = (phone("mine"), phone("the old one"));
+    b.node.pair_with_link(a.link()).unwrap();
+    a.wait_connected();
+    b.wait_connected();
+    // Now they know what the other one is.
+    b.node.network_changed();
+    a.wait_connected();
+    b.wait_connected();
+    for d in [&a, &b] {
+        d.events.try_iter().for_each(drop);
+    }
+    std::thread::sleep(Duration::from_secs(28));
+    for d in [&a, &b] {
+        assert!(!d.events.try_iter().any(|e| matches!(e, Event::Disconnected { .. })), "{} lost the other one", d.name);
+    }
 }
 
 /// Two devices that come back at the same moment call each other. Only one connection

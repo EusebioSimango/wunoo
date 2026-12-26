@@ -52,7 +52,7 @@ pub struct NodeConfig {
     /// 0 picks the default port, or any free one if that is taken.
     pub port: u16,
     pub discovery: bool,
-    /// Retry less and leave keep-alives to the other side.
+    /// Retry less, and leave it to computers to keep a link warm.
     pub on_battery: bool,
     /// It has a camera that the other devices may ask for.
     pub camera: bool,
@@ -675,12 +675,21 @@ impl Inner {
         }
     }
 
+    /// Whether it is up to this side to keep a link to that device warm. Between two phones it
+    /// is the one that dials.
+    fn keeps_warm(&self, id: Option<&str>) -> bool {
+        let s = self.state.lock();
+        let kind = |id| s.nearby.get(id).map(|f| f.kind).or_else(|| s.store.peers.get(id).map(|p| p.kind));
+        !self.cfg.on_battery || !matches!(id.and_then(kind), Some(DeviceKind::Laptop | DeviceKind::Desktop))
+    }
+
     /// Races all addresses; the first to complete a handshake wins.
     async fn dial(self: &Arc<Self>, id: Option<DeviceId>, addrs: Vec<SocketAddr>) -> Result<DeviceId> {
         if addrs.is_empty() {
             bail!("no known address for this device");
         }
-        let config = tls::client_config(&self.identity, id, !self.cfg.on_battery)?;
+        let warm = self.keeps_warm(id.as_deref());
+        let config = tls::client_config(&self.identity, id, warm)?;
         let mut attempts = JoinSet::new();
         for a in addrs {
             let connecting = self.endpoint.connect_with(config.clone(), a, "wunoo")?;

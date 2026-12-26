@@ -2,7 +2,9 @@
 
 The code in `crates/wunoo-core/src/proto.rs` is the reference.
 
-- **Transport:** QUIC over UDP, port 47474 by default, ALPN `wunoo/1`.
+- **Transport:** QUIC over UDP, port 47474 by default, ALPN `wunoo/1`. A link on which nothing
+  was heard for 25 seconds is lost. Computers keep it warm for phones, and between two phones the
+  one that dialled does.
 - **Security:** TLS 1.3 with a certificate on both sides, post-quantum key exchange preferred.
   Certificates are self-signed; what counts is the key. Device id: base32 of the SHA-256 of
   the public key, 52 characters. An unpaired device can only ask to pair.
