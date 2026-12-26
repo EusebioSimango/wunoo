@@ -384,6 +384,30 @@ fn a_device_removed_while_it_connects_stays_removed() {
     }
 }
 
+#[test]
+fn one_that_was_forgotten_while_it_was_away_pairs_again_at_once() {
+    for by_link in [true, false] {
+        let (a, b) = paired();
+        let (id, dir) = (a.node.id(), a.dir.clone());
+        a.node.shutdown();
+        drop(a);
+        b.wait("it to be gone", |e| matches!(e, Event::Disconnected { .. }).then_some(()));
+        b.node.unpair(id);
+        // It still believes that they are paired.
+        let a = Dev::at("laptop", dir, 0);
+        if by_link {
+            a.node.pair_with_link(b.link()).unwrap();
+        } else {
+            b.node.pair_address(a.addr()).unwrap();
+            for d in [&a, &b] {
+                let peer = d.wait("a code", |e| match e { Event::PairCode { peer, .. } => Some(peer), _ => None });
+                d.node.pair_confirm(peer, true);
+            }
+        }
+        assert_eq!((finished(&a), finished(&b)), ((true, String::new()), (true, String::new())), "by link: {by_link}");
+    }
+}
+
 /// Stops a device as if its computer was switched off, and starts it again.
 fn restarted(d: Dev) -> Dev {
     let (name, port, dir) = (d.name.clone(), d.node.port(), d.dir.clone());

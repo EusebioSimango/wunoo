@@ -720,7 +720,8 @@ impl Inner {
         };
         let name = display_name(&name);
 
-        if trusted && !trusts_you {
+        let forgotten = trusted && !trusts_you;
+        if forgotten {
             // It was unpaired on the other side while we were away.
             let unmet = self.state.lock().store.peers.get(&id).is_some_and(|p| {
                 p.introduced.is_some_and(|at| now_ms().saturating_sub(at) < UNMET_LIMIT.as_millis() as u64)
@@ -731,7 +732,9 @@ impl Inner {
             }
             self.forget(&id);
         }
-        let active = trusted && trusts_you;
+        // Then it is like any other that is near: somebody may be about to pair them again.
+        let trusted = trusted && !forgotten;
+        let active = trusted;
         tracing::debug!(me = %&self.id[..8], peer = %&id[..8], dialed, trusted, trusts_you, "hello");
 
         let remote = conn.remote_address();
