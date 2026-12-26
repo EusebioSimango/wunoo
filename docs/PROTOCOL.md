@@ -50,6 +50,12 @@ The code in `crates/wunoo-core/src/proto.rs` is the reference.
   each part comes twice for a while. How long parts wait until they are played is up to whoever
   plays them. The shown device is silent itself as long as somebody hears it: if nothing comes back
   for three seconds, it is heard there again, until something does.
+- **What can be done with a device:** each says so in `abilities`, once it is connected and
+  whenever that changes: an `id`, the `name` for the button, a `sign` for its picture (`lock`,
+  `unlock`, `sleep`, `off`, `light`, `app`; those that do not know one take that of `app`) or a
+  `picture` of its own as PNG, and whether it is `on`. `sure` wants a second yes, `prove` the
+  finger or the code of whoever holds the device that asks. `do` with the `id` does it. If that
+  fails, `problem` says why.
 - **The pointer:** those who say `pointer` draw it themselves, so that it never waits for a
   picture. `screen_pointer` says where it is, in datagrams. Its shapes come between the pictures,
   with 4 as the flags: their id (`u32`), the point that points (two `u16`) and a PNG.

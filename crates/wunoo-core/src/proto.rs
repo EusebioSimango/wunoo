@@ -245,6 +245,30 @@ pub struct Removed {
     pub at: u64,
 }
 
+/// Something that can be done with a device from the others, such as locking it or turning on its
+/// light. That device says what there is and what it is called, so others need not know it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+#[serde(default)]
+pub struct Ability {
+    pub id: String,
+    /// What it says on the button.
+    pub name: String,
+    /// The picture on it: `lock`, `unlock`, `sleep`, `off`, `light` or `app`. There may be more
+    /// one day.
+    pub sign: String,
+    /// It is on, and doing it once more ends that.
+    pub on: bool,
+    /// Nobody wants to do this by mistake, so ask once more.
+    pub sure: bool,
+    /// Only for the owner: whoever wants it shows with a finger or the code of their own device
+    /// that they are. Devices that cannot ask for that do not offer it.
+    pub prove: bool,
+    /// A program's own picture, small, to be shown instead of the `sign`. PNG, or empty.
+    #[serde(with = "serde_bytes", skip_serializing_if = "Vec::is_empty")]
+    pub picture: Vec<u8>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 #[serde(tag = "t", rename_all = "snake_case")]
@@ -459,6 +483,17 @@ pub enum Msg {
     // Find my device
     Ring {
         on: bool,
+    },
+
+    // What else can be done with a device from the others
+    /// With the sender, as soon as it is connected and whenever that changes.
+    Abilities {
+        #[serde(default)]
+        list: Vec<Ability>,
+    },
+    /// "Do this." If it does not work, `Problem` says why.
+    Do {
+        id: String,
     },
 
     /// Whether the app took this reply to a notification. If not, `Problem` says why.
@@ -761,5 +796,15 @@ mod tests {
         }
         let b = encode(&Extended { t: "clipboard", text: "hi", html: "<b>" }).unwrap();
         assert_eq!(decode::<Msg>(&b).unwrap(), Msg::Clipboard { text: "hi".into() });
+
+        // Something that can be done there, but not all is said about it.
+        #[derive(Serialize)]
+        struct Can {
+            t: &'static str,
+            list: Vec<std::collections::BTreeMap<&'static str, &'static str>>,
+        }
+        let b = encode(&Can { t: "abilities", list: vec![[("id", "x"), ("name", "Dance")].into()] }).unwrap();
+        let a = Ability { id: "x".into(), name: "Dance".into(), ..Default::default() };
+        assert_eq!(decode::<Msg>(&b).unwrap(), Msg::Abilities { list: vec![a] });
     }
 }

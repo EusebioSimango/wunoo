@@ -12,7 +12,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use wunoo_core::{
-    CallPhase, DeviceKind, Direction, Entry, Event, EventSink, Handoff, MediaAction, Msg, Node,
+    Ability, CallPhase, DeviceKind, Direction, Entry, Event, EventSink, Handoff, MediaAction, Msg, Node,
     NodeConfig, Notification, Peer, PeerStatus, Player, TransferState, TransferUpdate,
     folders, handoff, transfer::sources_from_paths,
 };
@@ -21,12 +21,12 @@ use crate::{
     browser::{FromBrowser, ID_PREFIX},
     ipc::{self, Reply, Request},
     linux::{
-        clipboard::Clipboard, elsewhere::Elsewhere, handsfree, input::{self, Hands}, media, motion, notify::{Notifier, Popup}, thumbs, tray, volume,
+        clipboard::Clipboard, elsewhere::Elsewhere, handsfree, input::{self, Hands}, media, motion, notify::{Notifier, Popup}, programs, session, thumbs, tray, volume,
     },
     recent::Recent,
-    settings::{Settings, data_dir},
+    settings::{Settings, Start, data_dir},
     ui::{self, Crossing, What},
-    view::*,
+    view::{self, *},
 };
 
 mod camera;
@@ -123,6 +123,8 @@ pub enum Action {
     ConfirmCode { yes: bool },
     Unpair { id: String },
     Ring { peer: Option<String> },
+    /// Something that can be done with another device, as it says itself.
+    Do { on: String, id: String },
     CancelTransfer { id: String },
     OpenTransfer { id: String },
     ClearTransfers,
@@ -132,6 +134,10 @@ pub enum Action {
     ToggleClipboard,
     ToggleNotifications,
     TogglePauseOnCall,
+    ToggleUnlockByPhone,
+    /// Other devices may start it from now on.
+    LetStart(Start),
+    NoLongerStart { id: String },
     TogglePhoneSpeaker,
     ToggleCoverColors,
     /// Turns the microphone off or on during a call that is talked through here.
@@ -203,6 +209,10 @@ pub enum Input {
     NoSound(String, String),
     /// About others who use this computer.
     Hands(input::News),
+    /// What can be done with this computer now.
+    Session(session::State),
+    /// How the programs look that others may start, by their ids.
+    Pictures(HashMap<String, Arc<Vec<u8>>>),
     /// About the camera of a phone for the programs here.
     Camera(camera::News),
 }
@@ -307,6 +317,16 @@ struct App {
     folder: Option<Folder>,
     /// Files of that folder whose preview is on its way.
     previews: HashSet<String>,
+    /// While its screen is seen elsewhere.
+    awake: Option<session::Awake>,
+    /// What can be done with this computer, if it has a screen that somebody uses.
+    session: Option<session::State>,
+    /// The programs that others may start, as they look.
+    pictures: HashMap<String, Arc<Vec<u8>>>,
+    /// What the others know of all that.
+    told: Vec<Ability>,
+    /// What can be done with them.
+    abilities: HashMap<String, Vec<view::Ability>>,
     calls_need: Option<String>,
     calls_need_at: Needs,
     /// Phones on which Bluetooth is off, as they say.
@@ -337,6 +357,9 @@ const PATIENCE_WITH_PHONE: Duration = Duration::from_secs(90);
 const MAX_ALERTS: usize = 60;
 const MAX_PHOTOS: usize = 24;
 const MAX_TRANSFERS: usize = 40;
+const MAX_ABILITIES: usize = 40;
+/// Before the id of a program that others may start.
+const START: &str = "start:";
 
 pub fn run(headless: bool, hidden: bool) -> Result<()> {
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
@@ -411,6 +434,11 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         look_at_photos: false,
         folder: None,
         previews: HashSet::new(),
+        awake: None,
+        session: None,
+        pictures: HashMap::new(),
+        told: vec![],
+        abilities: HashMap::new(),
         calls_need: None,
         calls_need_at: Needs::default(),
         no_bluetooth: HashSet::new(),
@@ -521,6 +549,17 @@ impl App {
                 tokio::time::sleep(Duration::from_secs(30)).await;
             }
         });
+        self.look_at_programs();
+        let tx = self.tx.clone();
+        tokio::spawn(async move {
+            // Nobody may be at the screen yet.
+            loop {
+                if let Err(e) = session::watch(tx.clone()).await {
+                    tracing::debug!("cannot be locked from elsewhere: {e:#}");
+                }
+                tokio::time::sleep(Duration::from_secs(30)).await;
+            }
+        });
         let (tx, mut wanted) = (self.tx.clone(), self.volume_wanted.subscribe());
         tokio::spawn(async move {
             // No sound system says when this changes without a library of its own.
@@ -552,9 +591,20 @@ impl App {
             self.stay_near();
             self.let_hear();
             self.still_asks();
+            self.stay_awake();
             self.render(false);
         }
         self.quit().await;
+    }
+
+    /// Whoever looks at this screen from elsewhere does not move the pointer here.
+    fn stay_awake(&mut self) {
+        let who = self.screen_shown();
+        if who.is_empty() {
+            self.awake = None;
+        } else if self.awake.is_none() {
+            self.awake = Some(session::Awake::begin(format!("Its screen is seen on {}", who.join(", "))));
+        }
     }
 
     /// For calls, the phones that are around are kept within reach.
@@ -872,6 +922,14 @@ impl App {
             Input::ScreenDue(id) => self.screen_due(&id),
             Input::NoSound(id, why) => self.no_sound(&id, why),
             Input::Hands(n) => self.on_hands(n),
+            Input::Session(s) => {
+                self.session = Some(s);
+                self.tell_offered();
+            }
+            Input::Pictures(all) => {
+                self.pictures = all;
+                self.tell_offered();
+            }
             Input::Camera(n) => self.on_camera(n),
             Input::Say(text) => self.toast(text),
             Input::BluetoothNews => {
@@ -982,6 +1040,7 @@ impl App {
                     self.node.send(peer.clone(), Msg::CallSound { phone: phone.clone(), here: true });
                 }
                 self.node.send(peer.clone(), Msg::Media { players: self.shared_players() });
+                self.node.send(peer.clone(), Msg::Abilities { list: self.offered() });
                 self.ask_again(&peer);
                 if self.lost_calls.contains(&peer) {
                     // It says at once if the call still goes on.
@@ -996,6 +1055,7 @@ impl App {
                 self.hands.gone(&peer);
                 self.there.remove(&peer);
                 self.volumes.remove(&peer);
+                self.abilities.remove(&peer);
                 self.photos.remove(&peer);
                 self.passing.remove(&peer);
                 self.no_bluetooth.remove(&peer);
@@ -1058,6 +1118,19 @@ impl App {
                 self.there.insert(peer, v.collect());
             }
             Msg::MediaCommand { player, action } => self.control(&player, action),
+            Msg::Abilities { list } => {
+                // This computer has no way to ask who is in front of it.
+                let list = list.into_iter().filter(|a| !a.prove).take(MAX_ABILITIES).map(|a| view::Ability {
+                    id: a.id,
+                    name: a.name,
+                    sign: a.sign,
+                    on: a.on,
+                    sure: a.sure,
+                    picture: (!a.picture.is_empty()).then(|| Arc::new(a.picture)),
+                });
+                self.abilities.insert(peer, list.collect());
+            }
+            Msg::Do { id } => self.do_here(peer, id),
             Msg::Volume { percent } => {
                 self.volumes.insert(peer, percent.min(100));
             }
@@ -1839,6 +1912,91 @@ impl App {
         });
     }
 
+    // What the other devices can do with this one
+
+    fn offered(&self) -> Vec<Ability> {
+        let can = |id: &str, name: &str| Ability { id: id.into(), name: name.into(), sign: id.into(), ..Default::default() };
+        let mut all = vec![];
+        if let Some(s) = self.session {
+            // Offered also if it is not allowed yet: whoever tries it is told where to allow it.
+            all.push(if s.locked { Ability { prove: true, ..can("unlock", "Unlock") } } else { can("lock", "Lock") });
+            all.extend(s.may_sleep.then(|| Ability { sure: true, ..can("sleep", "Sleep") }));
+            all.extend(s.may_end.then(|| Ability { sure: true, ..can("off", "Turn off") }));
+        }
+        all.extend(self.settings.starts.iter().map(|s| Ability {
+            sign: "app".into(),
+            picture: self.pictures.get(&s.id).map(|p| p.to_vec()).unwrap_or_default(),
+            ..can(&format!("{START}{}", s.id), &s.name)
+        }));
+        all
+    }
+
+    /// Finds how the programs look that others may start.
+    fn look_at_programs(&self) {
+        let ids: HashSet<String> = self.settings.starts.iter().filter(|s| s.command.is_none()).map(|s| s.id.clone()).collect();
+        let tx = self.tx.clone();
+        tokio::spawn(async move {
+            if let Err(e) = programs::learn_theme().await {
+                tracing::debug!("no word on the pictures of programs: {e:#}");
+            }
+            if ids.is_empty() {
+                return;
+            }
+            let look = move || {
+                let of = |p: programs::Program| Some((p.id.clone(), Arc::new(p.picture()?)));
+                programs::all().into_iter().filter(|p| ids.contains(&p.id)).filter_map(of).collect()
+            };
+            if let Ok(all) = tokio::task::spawn_blocking(look).await {
+                let _ = tx.send(Input::Pictures(all));
+            }
+        });
+    }
+
+    /// Whenever that may have changed.
+    fn tell_offered(&mut self) {
+        let list = self.offered();
+        if list != self.told {
+            self.told = list.clone();
+            self.node.broadcast(Msg::Abilities { list });
+        }
+    }
+
+    fn do_here(&self, peer: String, id: String) {
+        let (node, me) = (self.node.clone(), self.settings.name.clone());
+        let phone = self.peers.iter().any(|p| p.id == peer && matches!(p.kind, DeviceKind::Phone | DeviceKind::Tablet));
+        if id == "unlock" && !(self.settings.unlock_by_phone && phone) {
+            node.send(peer, Msg::Problem { text: format!("Turn on \"Unlock with a phone\" in Wunoo's settings on {me} first") });
+            return;
+        }
+        // It may have changed since it was offered.
+        if !self.offered().iter().any(|a| a.id == id) {
+            return;
+        }
+        let program = id.strip_prefix(START).and_then(|id| self.settings.starts.iter().find(|s| s.id == id)).cloned();
+        tokio::spawn(async move {
+            if let Some(s) = program {
+                let name = s.name.clone();
+                let done = tokio::task::spawn_blocking(move || start(&s)).await.unwrap_or_else(|e| Err(e.into()));
+                // Whoever asked may not see it.
+                let text = done.map_or_else(|e| format!("{me} {e:#}"), |()| format!("{name} starts on {me}"));
+                node.send(peer, Msg::Problem { text });
+                return;
+            }
+            let done = match id.as_str() {
+                "lock" => session::lock(true).await,
+                "unlock" => session::lock(false).await,
+                "sleep" => session::sleep().await,
+                _ => session::end().await,
+            };
+            let text = match done {
+                Ok(()) if id == "off" => format!("{me} asks its programs to end and turns off in a minute"),
+                Ok(()) => return,
+                Err(e) => format!("{me} {e:#}"),
+            };
+            node.send(peer, Msg::Problem { text });
+        });
+    }
+
     // Transfers
 
     fn on_transfer(&mut self, u: TransferUpdate) {
@@ -2052,6 +2210,7 @@ impl App {
                 let id = peer.map_or_else(|| self.peer_named(None), Ok)?;
                 self.send(&id, Msg::Ring { on: true })?;
             }
+            Action::Do { on, id } => self.send(&on, Msg::Do { id })?,
             Action::CancelTransfer { id } => self.node.cancel_transfer(id),
             Action::OpenTransfer { id } => {
                 let t = self.transfers.iter().find(|(t, _)| t.id == id).context("It is gone")?;
@@ -2205,6 +2364,16 @@ impl App {
             Action::ToggleClipboard => self.toggle(|s| &mut s.sync_clipboard),
             Action::ToggleNotifications => self.toggle(|s| &mut s.show_notifications),
             Action::TogglePauseOnCall => self.toggle(|s| &mut s.pause_on_call),
+            Action::ToggleUnlockByPhone => self.toggle(|s| &mut s.unlock_by_phone),
+            Action::LetStart(s) => {
+                self.settings.starts.retain(|o| o.id != s.id);
+                self.settings.starts.push(s);
+                self.starts_changed();
+            }
+            Action::NoLongerStart { id } => {
+                self.settings.starts.retain(|o| o.id != id);
+                self.starts_changed();
+            }
             Action::TogglePhoneSpeaker => {
                 self.toggle(|s| &mut s.phone_speaker);
                 self.keep_sound_on_phones();
@@ -2229,6 +2398,12 @@ impl App {
             Action::DismissToast => self.toast = None,
         }
         Ok(())
+    }
+
+    fn starts_changed(&mut self) {
+        self.settings.save(&data_dir());
+        self.tell_offered();
+        self.look_at_programs();
     }
 
     fn toggle(&mut self, f: impl Fn(&mut Settings) -> &mut bool) {
@@ -2315,6 +2490,16 @@ impl App {
                 }
                 Request::Unpair { device } => Action::Unpair { id: self.peer_named(Some(&device))? },
                 Request::Ring { off: false, device } => Action::Ring { peer: Some(self.peer_named(device.as_deref())?) },
+                Request::Do { what, on } => {
+                    let on = self.peer_named(on.as_deref())?;
+                    let can = self.abilities.get(&on).map(Vec::as_slice).unwrap_or_default();
+                    let is = |a: &&view::Ability| a.id == what || a.name.eq_ignore_ascii_case(&what);
+                    let Some(a) = can.iter().find(is) else {
+                        let all: Vec<_> = can.iter().map(|a| a.name.as_str()).collect();
+                        bail!("With {} one can do this: {}", self.name_of(&on), if all.is_empty() { "nothing".into() } else { all.join(", ") });
+                    };
+                    Action::Do { id: a.id.clone(), on }
+                }
                 Request::Show => Action::Show,
                 Request::Continue { player, to } => {
                     let to = to.map(|t| self.peer_named(Some(&t))).transpose()?;
@@ -2358,6 +2543,23 @@ impl App {
                     Action::ShowScreen { to: to.map(|t| self.peer_named(Some(&t))).transpose()? }
                 }
                 Request::Share { dir } => Action::ShareFolder { dir },
+                Request::Allow { name: None, .. } => {
+                    let all = self.settings.starts.iter().map(|s| json!({ "name": s.name, "command": s.command }));
+                    return Ok(all.collect());
+                }
+                Request::Allow { name: Some(name), no: true, .. } => {
+                    let known = self.settings.starts.iter().find(|s| s.name.eq_ignore_ascii_case(&name));
+                    Action::NoLongerStart { id: known.with_context(|| format!("Your devices could not start {name} anyway"))?.id.clone() }
+                }
+                Request::Allow { name: Some(name), command, .. } => Action::LetStart(match command {
+                    Some(c) => Start { id: name.clone(), name, command: Some(c) },
+                    None => {
+                        let all = programs::all();
+                        let p = all.iter().find(|p| p.name.eq_ignore_ascii_case(&name) || p.id == name);
+                        let p = p.with_context(|| format!("There is no program called {name}. Is it a command? Then add --command"))?;
+                        Start { id: p.id.clone(), name: p.name.clone(), command: None }
+                    }
+                }),
                 Request::Photo { name } => Action::GetPhoto { name },
                 Request::Volume { percent, on } => Action::SetVolume { on: self.peer_named(on.as_deref())?, percent },
                 Request::Quit => {
@@ -2405,6 +2607,7 @@ impl App {
             charging: p.charging,
             camera: p.camera,
             volume: self.volumes.get(&p.id).copied(),
+            abilities: self.abilities.get(&p.id).cloned().unwrap_or_default(),
             media: self
                 .there
                 .get(&p.id)
@@ -2498,9 +2701,16 @@ impl App {
                 sync_clipboard: self.settings.sync_clipboard,
                 show_notifications: self.settings.show_notifications,
                 pause_on_call: self.settings.pause_on_call,
+                unlock_by_phone: self.settings.unlock_by_phone,
                 phone_speaker: self.settings.phone_speaker,
                 cover_colors: self.settings.cover_colors,
                 shared_folder: self.settings.shared_folder.as_ref().map(|d| d.display().to_string()),
+                starts: self.settings.starts.iter().map(|s| view::Start {
+                    id: s.id.clone(),
+                    name: s.name.clone(),
+                    command: s.command.clone().unwrap_or_default(),
+                    picture: self.pictures.get(&s.id).cloned(),
+                }).collect(),
                 browser_connected: self.browser.is_some(),
                 camera_ready: self.camera.set_up().0,
                 camera_busy: self.camera.set_up().1,
@@ -2606,6 +2816,13 @@ fn targets<'a>(peers: &'a [Peer], p: &Parcel) -> Vec<&'a Peer> {
         .collect();
     v.sort_by_key(|t| !is_online(t));
     v
+}
+
+fn start(s: &Start) -> Result<()> {
+    match &s.command {
+        Some(line) => programs::command(line).with_context(|| format!("cannot start {}", s.name)),
+        None => programs::find(&s.id).with_context(|| format!("does not have {} any more", s.name))?.start(),
+    }
 }
 
 /// What a device is about: what plays, or else what was there first.

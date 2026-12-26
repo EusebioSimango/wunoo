@@ -13,7 +13,11 @@ export struct Media {
 }
 /* How far it is. Apart from the rest, so that a passing second does not touch everything. */
 export struct Clock { progress: float, elapsed: string }
-export struct Device { id: string, name: string, kind: string, online: bool, status: string, has-media: bool, media: Media, volume: int, camera: bool }
+/* Something that can be done with a device. If one has to be `sure`, it asks once more. */
+export struct Ability { id: string, title: string, sign: string, on: bool, sure: bool, picture: image }
+/* A program of this computer. `on` if other devices may start it. `detail` is the command, if it is one. */
+export struct ProgramRow { id: string, title: string, detail: string, picture: image, on: bool }
+export struct Device { id: string, name: string, kind: string, online: bool, status: string, has-media: bool, media: Media, volume: int, camera: bool, abilities: [Ability] }
 /* `name` is for asking, with the folders above it. */
 export struct FolderRow { name: string, title: string, within: string, folder: bool, detail: string, seen: bool, preview: image }
 export struct PhotoRow { on: string, device: string, id: string, name: string, thumb: image }
@@ -121,6 +125,7 @@ export global Api {
     in property <bool> sync-clipboard;
     in property <bool> show-notifications;
     in property <bool> pause-on-call;
+    in property <bool> unlock-by-phone;
     in property <bool> phone-speaker;
     in property <bool> cover-colors;
     in property <bool> browser-connected;
@@ -197,6 +202,8 @@ export global Api {
     callback use-phone(string);
     callback unpair(string);
     callback ring(string);
+    // What else can be done with a device, and with which.
+    callback do-there(string, string);
     pure callback initial(string) -> string;
     // What was typed and not sent, for each conversation.
     callback draft(string) -> string;
@@ -208,6 +215,16 @@ export global Api {
     callback toggle-clipboard();
     callback toggle-notifications();
     callback toggle-pause-on-call();
+    callback toggle-unlock-by-phone();
+    // What other devices may start here, and all there is.
+    in property <[ProgramRow]> starts;
+    in property <[ProgramRow]> programs;
+    in-out property <bool> picks-programs;
+    callback look-for-programs();
+    callback find-program(string);
+    callback let-start(string, string);
+    callback let-run(string, string);
+    callback no-longer-start(string);
     callback toggle-phone-speaker();
     callback toggle-cover-colors();
     callback dismiss-toast();
@@ -265,6 +282,93 @@ component NavItem inherits Rectangle {
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { Api.go(root.page); } }
     if keys.has-focus: Rectangle { border-radius: 12px; border-width: 2px; border-color: Theme.here-text; }
+}
+
+component MoreRow inherits Rectangle {
+    in property <string> sign;
+    in property <image> picture;
+    in property <string> text;
+    in property <bool> on;
+    callback clicked();
+    height: 44px;
+    border-radius: 14px;
+    background: Theme.ink.with-alpha(touch.pressed ? 0.14 : touch.has-hover ? 0.08 : 0);
+    animate background { duration: Theme.quick; }
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { clicked(); }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 16px;
+        spacing: 12px;
+        if root.picture.width > 0: VerticalLayout { alignment: center; Image { width: 20px; height: 20px; source: root.picture; } }
+        if root.picture.width == 0: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.sign == "lock" ? @image-url("icons/lock.svg") : root.sign == "unlock" ? @image-url("icons/unlock.svg")
+                    : root.sign == "sleep" ? @image-url("icons/sleep.svg") : root.sign == "off" ? @image-url("icons/off.svg")
+                    : root.sign == "light" ? @image-url("icons/light.svg") : root.sign == "ring" ? @image-url("icons/bell.svg")
+                    : root.sign == "camera" ? @image-url("icons/camera.svg") : @image-url("icons/app.svg");
+            }
+        }
+        Txt { text: root.text; font-weight: 600; horizontal-stretch: 1; }
+        if root.on: VerticalLayout { alignment: center; Rectangle { width: 10px; height: 10px; border-radius: 5px; background: Theme.there; } }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// All else that can be done with a device. It says itself what there is.
+component MoreBtn inherits RoundBtn {
+    in property <Device> d;
+    icon: @image-url("icons/more.svg");
+    label: "More for " + d.name;
+    clicked => { list.show(); }
+    list := PopupWindow {
+        // With room for its shadow.
+        property <length> rim: 24px;
+        x: root.width - self.width + rim;
+        y: root.height + 4px - rim;
+        width: 220px + 2 * rim;
+        height: min(rows.preferred-height, 412px) + 2 * rim;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            property <float> t: 0;
+            init => { t = 1; keys.focus(); }
+            animate t { duration: Theme.calm; easing: ease-out; }
+            x: list.rim;
+            y: list.rim - 8px * (1 - t);
+            width: parent.width - 2 * list.rim;
+            height: parent.height - 2 * list.rim;
+            opacity: t;
+            border-radius: 22px;
+            background: Theme.raised;
+            drop-shadow-blur: 20px;
+            drop-shadow-offset-y: 4px;
+            drop-shadow-color: #000000.with-alpha(0.3);
+            keys := FocusScope { key-pressed(e) => { if (e.text == Key.Escape) { list.close(); return accept; } reject } }
+            // With many programs there is more than fits.
+            Flickable {
+                content-height: rows.preferred-height;
+                rows := VerticalLayout {
+                    padding: 8px;
+                    if d.camera: MoreRow { sign: "camera"; text: "See its camera"; clicked => { Api.see-camera(d.id); list.close(); } }
+                    for a in d.abilities: MoreRow {
+                        property <bool> asks;
+                        sign: a.sign;
+                        picture: a.picture;
+                        text: asks ? a.title + " now?" : a.title;
+                        on: a.on;
+                        clicked => {
+                            if (a.sure && !asks) { asks = true; return; }
+                            Api.do-there(d.id, a.id);
+                            list.close();
+                        }
+                    }
+                    MoreRow { sign: "ring"; text: "Ring"; clicked => { Api.ring(d.id); list.close(); } }
+                }
+            }
+        }
+    }
 }
 
 // How loud another device is: a bar one fills, so that nobody takes it for the time.
@@ -362,6 +466,7 @@ component Tile inherits Card {
     animate fill, low { duration: Theme.grand; }
     // What the button does that one points at.
     property <string> hint;
+    property <string> word: root.waits ? "Opening it there" : hint;
     border-radius: 24px;
     // Colour means it is there. Out of reach, it has none.
     background: @linear-gradient(180deg, fill 0%, low 100%);
@@ -376,11 +481,17 @@ component Tile inherits Card {
             spacing: 10px;
             height: 40px;
             VerticalLayout { alignment: center; dock := Dock { id: d.id; kind: d.kind; ink: root.ink; } }
-            Txt { text: d.name; color: root.ink; font-size: 17px; font-weight: 700; horizontal-stretch: 1; }
-            Txt { text: root.waits ? "Opening it there" : root.hint == "" ? d.status : root.hint; color: root.ink; font-size: Theme.small; font-weight: 500; horizontal-stretch: 0; }
-            if d.camera: RoundBtn { icon: @image-url("icons/camera.svg"); label: "See through the camera of " + d.name; ink: root.ink; changed meant => { root.hint = self.meant ? "See its camera" : ""; } clicked => { Api.see-camera(d.id); } }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Txt { text: d.name; color: root.ink; font-size: 17px; font-weight: 700; }
+                if d.status != "": Txt { text: root.word == "" ? d.status : root.word; color: root.ink; font-size: Theme.small; font-weight: 500; }
+            }
+            // Below, the name would have to make room for it first.
+            if d.status == "" && root.word != "": Txt { text: root.word; color: root.ink; font-size: Theme.small; font-weight: 500; horizontal-stretch: 0; }
             if d.online: RoundBtn { icon: @image-url("icons/see.svg"); label: "See the screen of " + d.name; ink: root.ink; changed meant => { root.hint = self.meant ? "See its screen" : ""; } clicked => { Api.see-screen(d.id); } }
             RoundBtn { icon: @image-url("icons/up.svg"); label: "Send files to " + d.name; ink: root.ink; changed meant => { root.hint = self.meant ? "Send files" : ""; } clicked => { Api.pick-files(d.id); } }
+            if d.online: MoreBtn { d: d; ink: root.ink; changed meant => { root.hint = self.meant ? "More" : ""; } }
         }
         // It makes itself room as it comes, and gives it back as it goes.
         if root.has > 0: body := Rectangle {
@@ -553,7 +664,6 @@ component Slab inherits Card {
     in property <string> kind;
     in property <string> device;
     in property <string> status;
-    in property <bool> camera;
     in property <Media> media;
     in property <Clock> clock;
     in property <string> empty-title;
@@ -600,9 +710,9 @@ component Slab inherits Card {
             }
             // Below, the name would have to make room for it first.
             if root.status == "" && root.word != "": Txt { text: root.word; color: root.ink; font-weight: 500; horizontal-stretch: 0; }
-            if root.remote && root.camera: RoundBtn { icon: @image-url("icons/camera.svg"); label: "See through the camera of " + root.device; ink: root.ink; changed meant => { root.hint = self.meant ? "See its camera" : ""; } clicked => { Api.see-camera(root.id); } }
             if root.remote && root.online: RoundBtn { icon: @image-url("icons/see.svg"); label: "See the screen of " + root.device; ink: root.ink; changed meant => { root.hint = self.meant ? "See its screen" : ""; } clicked => { Api.see-screen(root.id); } }
             if root.remote: RoundBtn { icon: @image-url("icons/up.svg"); label: "Send files to " + root.device; ink: root.ink; changed meant => { root.hint = self.meant ? "Send files" : ""; } clicked => { Api.pick-files(root.id); } }
+            if root.remote && root.online: MoreBtn { d: Api.device; ink: root.ink; changed meant => { root.hint = self.meant ? "More" : ""; } }
             if !root.remote && (Api.online > 0 || Api.screen-shown): RoundBtn {
                 icon: Api.screen-shown ? @image-url("icons/close.svg") : @image-url("icons/show.svg");
                 label: Api.screen-shown ? "Stop showing this screen" : Api.online > 1 ? "Show this screen on another device" : "Show this screen on " + Api.device.name;
@@ -931,7 +1041,6 @@ component NowPage inherits Rectangle {
                     height: parent.height;
                     device: Api.device.name;
                     status: Api.device.status;
-                    camera: Api.device.camera;
                     filled: Api.device.online && Api.device.has-media;
                     media: Api.device.media;
                     clock: Api.device-clock;
@@ -1514,6 +1623,102 @@ component DevicesPage inherits Rectangle {
     }
 }
 
+// How a program looks, or the sign for a command.
+component Picture inherits Rectangle {
+    in property <ProgramRow> of;
+    width: 28px;
+    height: 28px;
+    if of.picture.width > 0: Image { width: 100%; height: 100%; source: root.of.picture; }
+    if of.picture.width == 0: Icon { source: @image-url("icons/app.svg"); width: 24px; height: 24px; }
+}
+
+// Which programs other devices may start here.
+component ProgramSheet inherits Rectangle {
+    in property <float> t;
+    // It is not in the menu, but something the user types.
+    property <bool> own;
+    function done() { Api.picks-programs = false; }
+    background: #12152a.with-alpha(0.55 * t);
+    init => { Api.look-for-programs(); }
+    TouchArea { clicked => { root.done(); } }
+    FocusScope {
+        key-pressed(e) => { if (e.text == Key.Escape) { root.done(); return accept; } reject }
+        Rectangle {
+            width: 460px;
+            height: min(root.height - 48px, 620px);
+            y: (parent.height - self.height) / 2 + 28px * (1 - root.t);
+            opacity: root.t;
+            border-radius: 28px;
+            background: Theme.surface;
+            TouchArea { }
+            VerticalLayout {
+                padding: 24px;
+                spacing: 12px;
+                Txt { text: root.own ? "A command of your own" : "What may your devices start?"; font-size: 22px; font-weight: 700; vertical-stretch: 0; }
+                if !root.own: VerticalLayout {
+                    spacing: 12px;
+                    find := Field { placeholder: "Find a program"; init => { self.take-focus(); } edited(t) => { Api.find-program(t); } }
+                    if find.text != "" && Api.programs.length == 0: Txt {
+                        text: "No program here is called that. If it is a command, you can add it below.";
+                        color: Theme.muted;
+                        wrap: word-wrap;
+                    }
+                    ListView {
+                        vertical-stretch: 1;
+                        for p in Api.programs: Rectangle {
+                            height: 48px;
+                            border-radius: 14px;
+                            background: Theme.ink.with-alpha(touch.pressed ? 0.14 : touch.has-hover ? 0.08 : 0);
+                            accessible-role: checkbox;
+                            accessible-label: p.title;
+                            accessible-checkable: true;
+                            accessible-checked: p.on;
+                            accessible-action-default => { touch.it(); }
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 14px;
+                                spacing: 14px;
+                                VerticalLayout { alignment: center; Picture { of: p; } }
+                                Txt { text: p.title; font-weight: 600; horizontal-stretch: 1; }
+                                if p.on: VerticalLayout { alignment: center; Icon { source: @image-url("icons/check.svg"); tint: Theme.here-text; width: 24px; height: 24px; } }
+                            }
+                            touch := TouchArea {
+                                mouse-cursor: pointer;
+                                function it() { if (p.on) { Api.no-longer-start(p.id); } else { Api.let-start(p.id, p.title); } }
+                                clicked => { it(); }
+                            }
+                        }
+                    }
+                }
+                if root.own: VerticalLayout {
+                    spacing: 12px;
+                    alignment: start;
+                    name := Field { placeholder: "What it is called, such as Backup"; init => { self.take-focus(); } accepted => { line.take-focus(); } }
+                    line := Field { placeholder: "The command, as in a terminal"; accepted => { add.it(); } }
+                    HorizontalLayout {
+                        alignment: end;
+                        add := Btn {
+                            function it() { if (self.enabled) { Api.let-run(name.text, line.text); root.done(); } }
+                            text: "Add it";
+                            fill: Theme.here;
+                            ink: Theme.on-here;
+                            enabled: name.text != "" && line.text != "";
+                            clicked => { it(); }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    vertical-stretch: 0;
+                    spacing: 8px;
+                    Btn { text: root.own ? "Back to the programs" : "A command of your own"; clicked => { root.own = !root.own; } }
+                    Rectangle { horizontal-stretch: 1; }
+                    Btn { text: "Done"; clicked => { root.done(); } }
+                }
+            }
+        }
+    }
+}
+
 component SettingsPage inherits Rectangle {
     ScrollView {
         VerticalLayout {
@@ -1543,9 +1748,25 @@ component SettingsPage inherits Rectangle {
                 Btn { text: Api.shared-folder == "" ? "Choose" : "Change"; clicked => { Api.pick-shared-folder(); } }
             }
             Rectangle { height: 14px; }
+            Txt { text: "Programs your devices can start"; font-weight: 600; }
+            HorizontalLayout {
+                spacing: 8px;
+                Txt { text: Api.starts.length == 0 ? "None yet. Choose some, and they can be started from your phone." : "On your other devices they are behind the name of this computer."; color: Theme.muted; horizontal-stretch: 1; }
+                Btn { text: "Add"; clicked => { Api.picks-programs = true; } }
+            }
+            for p in Api.starts: HorizontalLayout {
+                height: 48px;
+                spacing: 14px;
+                VerticalLayout { alignment: center; Picture { of: p; } }
+                Txt { text: p.title; font-weight: 600; horizontal-stretch: 0; }
+                Txt { text: p.detail; color: Theme.muted; horizontal-stretch: 1; }
+                VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/close.svg"); label: "Do not let them start " + p.title; ink: Theme.ink; clicked => { Api.no-longer-start(p.id); } } }
+            }
+            Rectangle { height: 14px; }
             Toggle { label: "Share the clipboard"; hint: "Copy on one device, paste on the others. Passwords from password managers are never sent."; on: Api.sync-clipboard; toggled => { Api.toggle-clipboard(); } }
             Toggle { label: "Show phone notifications"; hint: "Pop up on this computer as they arrive."; on: Api.show-notifications; toggled => { Api.toggle-notifications(); } }
             Toggle { label: "Pause media during calls"; hint: "Playback here stops when the phone rings and picks up afterwards."; on: Api.pause-on-call; toggled => { Api.toggle-pause-on-call(); } }
+            Toggle { label: "Unlock with a phone"; hint: "It asks for your finger or your code first. Your devices can always lock this computer."; on: Api.unlock-by-phone; toggled => { Api.toggle-unlock-by-phone(); } }
             Toggle { label: "Use this computer as the phone's speaker"; hint: "Over Bluetooth, for everything that sounds on it. Calls move here only when you say so, either way."; on: Api.phone-speaker; toggled => { Api.toggle-phone-speaker(); } }
             Toggle { label: "Colors from the cover"; hint: "What plays gives its color to the card, instead of blue for this computer and yellow for other devices."; on: Api.cover-colors; toggled => { Api.toggle-cover-colors(); } }
             Rectangle { height: 14px; }
@@ -1916,11 +2137,13 @@ export component MainWindow inherits Window {
 
     property <float> sends: Api.sending ? 1 : 0;
     property <float> asks: Api.screen-asked != "" ? 1 : 0;
-    animate sends, asks { duration: Theme.calm; easing: ease-out; }
+    property <float> picks: Api.picks-programs ? 1 : 0;
+    animate sends, asks, picks { duration: Theme.calm; easing: ease-out; }
     // Still to be read while it leaves.
     property <string> asked: Api.screen-asked;
     property <string> who;
     changed asked => { if (asked != "") { who = asked; } }
+    if picks > 0: ProgramSheet { t: root.picks; }
     if sends > 0: SendSheet { t: root.sends; }
     if asks > 0: AskSheet { t: root.asks; who: Api.screen-asked != "" ? Api.screen-asked : root.who; }
     if Air.flies: Flyer { }

@@ -76,6 +76,10 @@ enum Cmd {
     Get { path: String, #[arg(long)] on: Option<String> },
     /// Let your devices look through a folder on this computer, or, without one, stop that
     Share { dir: Option<PathBuf> },
+    /// Let your devices start a program of this computer; without a name, lists what they may
+    Allow { name: Option<String>, /// Not a program from the menu, but this, as in a terminal
+        #[arg(long)] command: Option<String>, /// Not any more
+        #[arg(long)] no: bool },
     /// How loud another device is, 0 to 100
     Volume { #[arg(value_parser = clap::value_parser!(u8).range(0..=100))] percent: u8, #[arg(long)] on: Option<String> },
     /// Hang up or decline
@@ -87,6 +91,8 @@ enum Cmd {
         #[arg(long)] on: Option<String> },
     /// Put text on the clipboard of your other devices, or of one
     Copy { text: String, #[arg(long)] to: Option<String> },
+    /// Do something with another device, such as "lock"; `wunoo status` lists what it can do
+    Do { what: String, #[arg(long)] on: Option<String> },
     /// Make a device ring
     Ring { device: Option<String>, #[arg(long)] off: bool },
     /// See the screen of another device here, once someone agrees there
@@ -162,6 +168,7 @@ fn main() -> Result<()> {
         Cmd::Find { name, path, on } => Request::Find { name, path, on },
         Cmd::Get { path, on } => Request::Get { path, on },
         Cmd::Share { dir } => Request::Share { dir: dir.map(std::path::absolute).transpose()? },
+        Cmd::Allow { name, command, no } => Request::Allow { name, command, no },
         Cmd::Photo { name } => Request::Photo { name },
         Cmd::Volume { percent, on } => Request::Volume { percent, on },
         Cmd::Talk { back } => Request::Talk { back },
@@ -170,6 +177,7 @@ fn main() -> Result<()> {
         Cmd::Media { action, on } => Request::Media { action, on },
         Cmd::Copy { text, to } => Request::Copy { text, to },
         Cmd::Ring { device, off } => Request::Ring { device, off },
+        Cmd::Do { what, on } => Request::Do { what, on },
         Cmd::See { device, camera } => Request::See { device, camera },
         Cmd::Camera { off } => Request::Camera { off },
         Cmd::Screen { to, call, stop } => Request::Screen { to, call, stop },

@@ -18,10 +18,11 @@ use slint::{
 use tokio::sync::mpsc::UnboundedSender;
 use wunoo_core::{Hand, MediaAction, MouseButton, Viewer, screen::hand};
 
-use crate::{app::{Action, Input}, linux::screen::{Eyes, Glass, Shot}, view::{self, Needs, View}};
+use crate::{app::{Action, Input}, linux::screen::{Eyes, Glass, Shot}, settings::Start, view::{self, Needs, View}};
 
 mod flights;
 mod keys;
+mod programs;
 
 pub use flights::{Crossing, What};
 
@@ -67,6 +68,10 @@ struct Screen {
     transfers: Rc<VecModel<TransferRow>>,
     /// What was on each device last. It is still to be seen while it leaves.
     last: HashMap<String, Media>,
+    /// What can be done with each device. One list for as long as it stays the same, or its
+    /// card would be taken for a new one.
+    abilities: HashMap<String, (Vec<view::Ability>, ModelRc<Ability>)>,
+    programs: programs::Programs,
     flights: flights::Flights,
 }
 
@@ -649,11 +654,17 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_use_phone, |id| Action::UsePhone { id: id.into() });
     on!(on_unpair, |id| Action::Unpair { id: id.into() });
     on!(on_ring, |id| Action::Ring { peer: Some(id.into()) });
+    on!(on_do_there, |on, id| Action::Do { on: on.into(), id: id.into() });
     on!(on_set_name, |n| Action::SetName { name: n.into() });
     on!(on_pick_download_dir, || Action::PickDownloadDir);
     on!(on_toggle_clipboard, || Action::ToggleClipboard);
     on!(on_toggle_notifications, || Action::ToggleNotifications);
     on!(on_toggle_pause_on_call, || Action::TogglePauseOnCall);
+    on!(on_toggle_unlock_by_phone, || Action::ToggleUnlockByPhone);
+    on!(on_let_start, |id, name| Action::LetStart(Start { id: id.into(), name: name.into(), command: None }));
+    on!(on_let_run, |name, line| Action::LetStart(Start { id: name.clone().into(), name: name.into(), command: Some(line.into()) }));
+    on!(on_no_longer_start, |id| Action::NoLongerStart { id: id.into() });
+    programs::wire(win);
     on!(on_toggle_phone_speaker, || Action::TogglePhoneSpeaker);
     on!(on_toggle_cover_colors, || Action::ToggleCoverColors);
     on!(on_see_screen, |id| Action::SeeScreen { on: id.into() });
@@ -1110,7 +1121,25 @@ impl Screen {
             media: media.or_else(|| self.last.get(&d.id).cloned()).unwrap_or_default(),
             volume: d.volume.map_or(-1, i32::from),
             camera: d.camera,
+            abilities: self.abilities(d),
         }
+    }
+
+    fn abilities(&mut self, d: &view::Device) -> ModelRc<Ability> {
+        if let Some((_, rows)) = self.abilities.get(&d.id).filter(|a| a.0 == d.abilities) {
+            return rows.clone();
+        }
+        let row = |a: &view::Ability| Ability {
+            id: (&a.id).into(),
+            title: (&a.name).into(),
+            sign: (&a.sign).into(),
+            on: a.on,
+            sure: a.sure,
+            picture: self.image(a.picture.as_ref()).unwrap_or_default(),
+        };
+        let rows = model(d.abilities.iter().map(row).collect());
+        self.abilities.insert(d.id.clone(), (d.abilities.clone(), rows.clone()));
+        rows
     }
 
     fn apply_devices(&mut self, api: &Api, theme: &Theme) {
@@ -1393,9 +1422,21 @@ impl Screen {
         api.set_sync_clipboard(s.sync_clipboard);
         api.set_show_notifications(s.show_notifications);
         api.set_pause_on_call(s.pause_on_call);
+        api.set_unlock_by_phone(s.unlock_by_phone);
         api.set_phone_speaker(s.phone_speaker);
         api.set_cover_colors(s.cover_colors);
         api.set_shared_folder(s.shared_folder.clone().unwrap_or_default().into());
+        if first || s.starts != old.settings.starts {
+            let row = |p: &view::Start| ProgramRow {
+                id: (&p.id).into(),
+                title: (&p.name).into(),
+                detail: (&p.command).into(),
+                picture: self.image(p.picture.as_ref()).unwrap_or_default(),
+                on: true,
+            };
+            api.set_starts(model(s.starts.iter().map(row).collect()));
+            self.programs.choose(s.starts.iter().map(|p| p.id.clone()));
+        }
         api.set_browser_connected(s.browser_connected);
         api.set_camera_busy(s.camera_busy);
         if s.camera_ready != old.settings.camera_ready {

@@ -23,6 +23,8 @@ systems are where it is going; see [the roadmap](docs/ROADMAP.md).
 | **Move a call** | Talk on the computer, move to another computer, and go back to the phone, without hanging up. Over Bluetooth; if that is off on the phone, Wunoo leads you to the switch, and the call moves as soon as it is on. Tried with a real WhatsApp call, not yet with a normal one. |
 | **Screens** | See the screen of any device on any other, live, or show yours there. It stays quick and readable on slow links too: only what changed is sent, as sharp as it can be there in time, and the rest of the sharpness follows. The device that is shown asks first, every time, and says for as long as it lasts who sees it. The window with the other screen has nothing else in it, so that a call can share it. Its sound can come along: one tap, and the video on that screen is heard where you look, and there again when you are done. |
 | **Use what you see** | Click, scroll and type in that window, and it is done there. A finger on the picture works too: on a phone it is a finger, on a computer it clicks, drags and scrolls, with a keyboard that has the keys phones lack. Only while the screen is shown, and a phone has to allow it once, in Android's settings for accessibility. Files dropped on the window are sent to that device. |
+| **Lock, sleep, light** | Lock a computer from any other device, send it to sleep or turn it off, also from the phone's quick settings. Unlock it with your finger on the phone, if you allow that on the computer. Lock a phone or turn on its light from the computer. |
+| **Start programs** | Choose programs or commands of a computer in its settings, and start them from your phone. With its screen on the phone you can go right on and use them. |
 | **A phone as camera** | In a call on your computer, choose "Wunoo camera" and say yes on the phone: it sees better than most laptops, and can stand anywhere in the room. Flip it, zoom in or stop on the phone while the call goes on. A phone that gets hot sends fewer and smaller pictures, before its system ends the call and the hotspot with it. It works in any program, and is set up once in Settings. Or just look through it from another device. Without sound. |
 | **Slides** | The phone turns the pages of a presentation, by touch or with its volume keys, and shows the time. |
 | **Clipboard, touchpad, keyboard, find my phone** | |
@@ -91,6 +93,9 @@ The window is not needed; `wunoo --headless` runs without one.
     wunoo see "Pixel 9"              wunoo screen --to "Pixel 9"    wunoo screen --stop
     wunoo screen --call              # to those you talk to in an app on the phone
     wunoo see --camera "Pixel 9"     wunoo camera         # for all programs on this computer
+    wunoo do lock --on "Laptop"      wunoo do light --on "Pixel 9"
+    wunoo allow Firefox              wunoo allow Backup --command "rsync -a ~/docs /mnt"
+    wunoo allow Backup --no          wunoo allow          # what your devices may start here
 
 With several devices, say which: `wunoo send photo.jpg --to "Pixel 9"`,
 `wunoo take --from "Pixel 9"`, `wunoo ring "Pixel 9"`. From one device to another:

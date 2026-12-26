@@ -43,6 +43,7 @@ class Hands : AccessibilityService() {
     override fun onServiceConnected() {
         now = this
         Screens.tellHands()
+        Abilities.tell()
     }
 
     override fun onUnbind(i: Intent?): Boolean {
@@ -60,6 +61,7 @@ class Hands : AccessibilityService() {
         if (now !== this) return
         now = null
         Screens.tellHands()
+        Abilities.tell()
     }
 
     override fun onAccessibilityEvent(e: AccessibilityEvent?) = Unit
@@ -328,6 +330,9 @@ class Hands : AccessibilityService() {
         fun off() {
             now?.disableSelf()
         }
+
+        /** Whoever wants to go on needs the finger, face or code of its owner. */
+        fun lock() = now?.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) == true
 
         /** A piece that only follows, and one that goes as fast as a page should. */
         private const val QUICK = 4L

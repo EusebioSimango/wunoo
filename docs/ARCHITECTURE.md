@@ -57,6 +57,24 @@ Only `folders.rs` turns such a path into a real one. It refuses `..`, absolute p
 hidden and links that lead outside. A phone shares its storage if the user allows "All files";
 a computer shares the one folder its user chose, by default none.
 
+## What can be done with a device from the others
+Each device says what there is (`Abilities`): a computer can be locked, sent to sleep and turned
+off; a phone has its light and, where Wunoo may act on it, can be locked. The others show each
+thing by the name and the sign that came with it, so something new also works from devices that
+have never heard of it. `Do {id}` asks for it.
+
+Before some of it they ask once more (`sure`). Other things are only for the owner (`prove`): a
+phone wants the finger or its code before it asks a computer to unlock. Computers cannot ask for
+that and do not offer it. Even then a computer unlocks only if someone turned that on in its own
+settings; it is off until then.
+
+A computer also offers the programs that its user chose for that, or commands of their own. Only
+the name and the picture of those go over the network, never what is run. `programs.rs` reads the
+menu of the desktop for this.
+
+A computer does not lock itself while its screen is seen elsewhere, as whoever looks from there
+does not move its pointer.
+
 ## The latest photos
 
 A device asks once and is told about new pictures until it disconnects. What travels is a

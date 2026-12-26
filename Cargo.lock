@@ -7023,6 +7023,7 @@ dependencies = [
  "openh264-sys2",
  "parking_lot",
  "qrcode",
+ "resvg",
  "rfd",
  "serde",
  "serde_json",

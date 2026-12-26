@@ -1,5 +1,6 @@
 package app.wunoo.ui
 
+import android.app.Activity
 import android.app.ActivityOptions
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -12,6 +13,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -20,6 +22,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -34,6 +37,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
@@ -41,6 +45,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -112,8 +117,10 @@ import app.wunoo.device.Media
 import app.wunoo.device.Screens
 import app.wunoo.isOnline
 import kotlinx.coroutines.delay
+import uniffi.wunoo.Ability
 import uniffi.wunoo.DeviceKind
 import uniffi.wunoo.MediaAction
+import uniffi.wunoo.Msg
 import uniffi.wunoo.Peer
 import uniffi.wunoo.Player
 import uniffi.wunoo.tintOfCover
@@ -156,6 +163,7 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
             moveLabel = "Continue here",
             canMove = d.isOnline,
             volume = s.volumes[d.id],
+            can = s.abilities[d.id].orEmpty(),
             compact = several && !(fills && alone),
             fills = fills,
             big = big,
@@ -246,6 +254,8 @@ private fun Slab(
     /** How loud it is there, if it says. */
     volume: Int? = null,
     onFiles: (() -> Unit)? = null,
+    /** What else can be done with it. */
+    can: List<Ability> = emptyList(),
     /** Whether another device sees this screen. */
     shown: Boolean = false,
     /** To see the screen there, or show the one here. Told how a page can open out of this card. */
@@ -323,8 +333,11 @@ private fun Slab(
         Animatable(if (front.was.isEmpty) 0f else 1f)
     }
     LaunchedEffect(glide) { glide.animateTo(0f, tween(ROOM)) }
-    // One wants to see something there, and is asked what.
-    var looks by remember { mutableStateOf(false) }
+    // All else that can be done with a device is behind its name.
+    var opens by remember { mutableStateOf(false) }
+    val more = there && online
+    val tray by animateFloatAsState(if (opens && more) 1f else 0f, tween(220), label = "tray")
+    val holds by remember { derivedStateOf { tray > 0f } }
     // Said only if it takes a while: a word that comes and goes at once is but a flicker.
     var slow by remember { mutableStateOf(false) }
     LaunchedEffect(moving) {
@@ -385,41 +398,45 @@ private fun Slab(
             .padding(20.dp, if (compact) 10.dp else 14.dp, 20.dp, if (!fills && player == null) (if (compact) 10.dp else 14.dp) else if (compact) 14.dp else 20.dp),
     ) {
         Row(Modifier.heightIn(min = 48.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            Box(
-                Modifier.size(24.dp).onGloballyPositioned {
-                    air.homes[name] = it.place()
-                    icon.at(it)
-                },
-                Alignment.Center,
+            val press = remember { MutableInteractionSource() }
+            Row(
+                Modifier.weight(1f).heightIn(min = 48.dp).then(
+                    if (more) Modifier.clickable(press, null, onClickLabel = "More for $device", role = Role.Button) { opens = !opens } else Modifier,
+                ),
+                Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
             ) {
-                if (guest != null && !begun) Guest(guest.art, ink)
-                else Icon(painterResource(kind?.let(::kindIcon) ?: R.drawable.ic_phone), null, Modifier.size(24.dp), ink)
-            }
-            Column(Modifier.weight(1f).animateContentSize(tween(ROOM))) {
-                Txt(device, style = Type.title, color = ink, lines = 1)
-                val word = if (guest != null && !begun) "Opening it ${if (there) "there" else "here"}"
-                else if (fills || !online) status else status.ifEmpty { "Nothing playing" }
-                if (word.isNotEmpty()) Txt(word, style = Type.small, color = ink, lines = 1)
+                Box(
+                    Modifier.size(24.dp).onGloballyPositioned {
+                        air.homes[name] = it.place()
+                        icon.at(it)
+                    },
+                    Alignment.Center,
+                ) {
+                    if (guest != null && !begun) Guest(guest.art, ink)
+                    else Icon(painterResource(kind?.let(::kindIcon) ?: R.drawable.ic_phone), null, Modifier.size(24.dp), ink)
+                }
+                Column(Modifier.weight(1f, false).animateContentSize(tween(ROOM))) {
+                    Txt(device, style = Type.title, color = ink, lines = 1)
+                    val word = if (guest != null && !begun) "Opening it ${if (there) "there" else "here"}"
+                    else if (fills || !online) status else status.ifEmpty { "Nothing playing" }
+                    if (word.isNotEmpty()) Txt(word, style = Type.small, color = ink, lines = 1)
+                }
+                if (more) Icon(painterResource(R.drawable.ic_opens), null, Modifier.size(20.dp).graphicsLayer { rotationZ = 180 * tray }, ink)
             }
             // The edge of the buttons reaches to the edge of the card.
             Row(Modifier.offset(x = 8.dp)) {
                 if (onScreen != null) Round(
                     if (there) R.drawable.ic_see else if (shown) R.drawable.ic_close else R.drawable.ic_show,
-                    if (onCamera != null) "See the screen or the camera of $device" else if (there) "See the screen of $device"
-                    else if (shown) "Stop showing this screen" else "Show this screen on another device",
-                    ink, onClick = { if (onCamera != null) looks = !looks else onScreen(opening()) },
+                    if (there) "See the screen of $device" else if (shown) "Stop showing this screen" else "Show this screen on another device",
+                    ink, onClick = { onScreen(opening()) },
                 )
                 if (onFiles != null) Round(R.drawable.ic_up, "Send files to $device", ink, onClick = onFiles)
             }
         }
-        if (looks && onScreen != null && onCamera != null) Row(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
-            for ((word, sign, see) in listOf(
-                Triple("Its screen", R.drawable.ic_see, onScreen), Triple("Its camera", R.drawable.ic_camera, onCamera),
-            )) Pill(word, Modifier.weight(1f), ink.copy(alpha = .12f), ink, sign) {
-                looks = false
-                see(opening())
-            }
-        }
+        if (on != null && (holds || (opens && more))) Tray(
+            on, device, can, ink, fill, onCamera?.let { see -> { see(opening()) } },
+            Modifier.fades(opens && more) { tray },
+        )
         if (shows != null) DisposableEffect(Unit) {
             onDispose {
                 front.forget()
@@ -427,12 +444,7 @@ private fun Slab(
             }
         }
         if (shows != null) On(
-            shows, on, device, readAt, volume, ink, fill, cover, words,
-            // It takes no more room while it fades.
-            Modifier.layout { m, c ->
-                val whole = m.measure(c)
-                layout(whole.width, if (plays) whole.height else 0) { whole.place(0, 0) }
-            }.graphicsLayer { alpha = if (plays) 1f else has },
+            shows, on, device, readAt, volume, ink, fill, cover, words, Modifier.fades(plays) { if (plays) 1f else has },
             Modifier.onGloballyPositioned(below::at).graphicsLayer {
                 alpha = if (stay) 1f else (1f - arrival.value).coerceAtMost(1f)
                 translationY = moved()
@@ -456,6 +468,55 @@ private fun Slab(
             Txt(empty.second, color = ink)
         }
     }
+}
+
+/** Takes no more room once it is not [there], and is still seen for as much as it is [seen]. */
+private fun Modifier.fades(there: Boolean, seen: () -> Float) = layout { m, c ->
+    val whole = m.measure(c)
+    layout(whole.width, if (there) whole.height else 0) { whole.place(0, 0) }
+}.graphicsLayer { alpha = seen() }
+
+/** What else can be done with a device. It says itself what there is. */
+@Composable
+private fun Tray(on: String, device: String, can: List<Ability>, ink: Color, fill: Color, onCamera: (() -> Unit)?, modifier: Modifier) {
+    val activity = LocalContext.current as? Activity
+    // To be asked for once more, by its id.
+    var asks by remember { mutableStateOf("") }
+    LaunchedEffect(asks) {
+        delay(4000)
+        asks = ""
+    }
+    FlowRow(modifier.padding(top = 6.dp, bottom = 10.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+        val soft = ink.copy(alpha = .12f)
+        if (onCamera != null) Pill("Its camera", fill = soft, ink = ink, icon = R.drawable.ic_camera, onClick = onCamera)
+        for (a in can) key(a.id) {
+            val sure = asks == a.id
+            val picture = remember(a.picture) { a.picture.takeIf { it.isNotEmpty() }?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap() }
+            // What is on is filled, like a lamp.
+            Pill(
+                if (sure) "${a.name} now?" else a.name,
+                fill = if (a.on || sure) ink else soft, ink = if (a.on || sure) fill else ink, icon = signOf(a.sign), picture = picture,
+            ) {
+                if (a.sure && !sure) asks = a.id
+                else {
+                    asks = ""
+                    activity?.let { Wunoo.act(it, on, a) }
+                }
+            }
+        }
+        Pill("Ring", fill = soft, ink = ink, icon = R.drawable.ic_bell) {
+            if (!Wunoo.send(Msg.Ring(true), on)) Wunoo.toast("$device is not reachable right now")
+        }
+    }
+}
+
+private fun signOf(name: String) = when (name) {
+    "lock" -> R.drawable.ic_lock
+    "unlock" -> R.drawable.ic_unlock
+    "sleep" -> R.drawable.ic_sleep
+    "off" -> R.drawable.ic_off
+    "light" -> R.drawable.ic_light
+    else -> R.drawable.ic_app
 }
 
 /** What plays on a device, with all it takes to use it. */

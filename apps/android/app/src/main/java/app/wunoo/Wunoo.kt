@@ -1,6 +1,7 @@
 package app.wunoo
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.Application
 import android.content.ClipData
 import android.content.ClipDescription
@@ -11,6 +12,7 @@ import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.os.PersistableBundle
 import android.provider.Settings
+import app.wunoo.device.Abilities
 import app.wunoo.device.Bluetooth
 import app.wunoo.device.Calls
 import app.wunoo.device.Elsewhere
@@ -42,6 +44,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import uniffi.wunoo.Ability
 import uniffi.wunoo.hasPreview
 import uniffi.wunoo.DeviceKind
 import uniffi.wunoo.Direction
@@ -87,6 +90,8 @@ data class WunooState(
     /** Playing on each computer, and when we heard about it. */
     val there: Map<String, Remote> = emptyMap(),
     val volumes: Map<String, Int> = emptyMap(),
+    /** What else can be done with each device, as it says itself. */
+    val abilities: Map<String, List<Ability>> = emptyMap(),
     /** Who this phone is on a call with, and the computer that has its sound, if any. */
     val call: String? = null,
     val callSound: String? = null,
@@ -148,6 +153,12 @@ data class WunooState(
     val computers get() = paired.filter { it.kind == DeviceKind.LAPTOP || it.kind == DeviceKind.DESKTOP }
     val computer: Peer?
         get() = computers.find { it.id == selected && it.isOnline } ?: computers.firstOrNull()
+
+    /** The computer that can be locked from here, or unlocked, and which of the two it is. */
+    val lock: Pair<Peer, Ability>?
+        get() = computers.sortedBy { it.id != selected }.firstNotNullOfOrNull { d ->
+            abilities[d.id]?.find { it.sign == Abilities.LOCK || it.sign == Abilities.UNLOCK }?.let { d to it }
+        }
 
     /** Where [p] could go. Files wait for a device that is away; the rest is about now. */
     fun targets(p: Parcel): List<Peer> = when (p) {
@@ -269,6 +280,7 @@ object Wunoo {
             }
             node = n
             _state.update { it.copy(peers = n.peers()) }
+            launch { Abilities.watch(context) }
             LinkService.update(context)
             launch(Dispatchers.Main) {
                 state.map { listOf(it.there, it.online, it.volumes, it.here, it.callSound) }.distinctUntilChanged()
@@ -705,10 +717,11 @@ object Wunoo {
                 }
                 send(Msg.Volume(Loudness.now(context).toUByte()), e.peer)
                 send(Msg.Media(_state.value.here.map(Media::now)), e.peer)
+                Abilities.send(e.peer)
                 PhoneListener.sendCurrent(e.peer)
             }
             is Event.Disconnected -> {
-                _state.update { it.copy(there = it.there - e.peer, volumes = it.volumes - e.peer, photos = it.photos - e.peer) }
+                _state.update { it.copy(there = it.there - e.peer, volumes = it.volumes - e.peer, abilities = it.abilities - e.peer, photos = it.photos - e.peer) }
                 Photos.gone(context, e.peer)
                 passing.remove(e.peer)
                 Screens.lost(context, e.peer)
@@ -746,6 +759,17 @@ object Wunoo {
             s.copy(transfers = list.take(50))
         }
         Notices.transfer(context, u, nameOf(u.peer))
+    }
+
+    /** Does something with [device]. What is only for its owner, they have to prove on [from] first. */
+    fun act(from: Activity, device: String, a: Ability, over: () -> Unit = {}) {
+        if (a.prove) return Abilities.prove(from, "${a.name} ${nameOf(device)}", { act(device, a) }, over)
+        act(device, a)
+        over()
+    }
+
+    fun act(device: String, a: Ability) {
+        if (!send(Msg.Do(a.id), device)) toast("${nameOf(device)} is not reachable right now")
     }
 
     fun nameOf(peer: String) = _state.value.peers.find { it.id == peer }?.name ?: "the other device"
@@ -827,6 +851,8 @@ object Wunoo {
             Msg.CallEnd -> Calls.end(context, peer)
             Msg.CallSilence -> Calls.silence(context)
             is Msg.ContactsQuery -> scope.launch(Dispatchers.IO) { Calls.contacts(context, peer, msg.id, msg.query) }
+            is Msg.Abilities -> _state.update { it.copy(abilities = it.abilities + (peer to msg.list.take(MAX_ABILITIES))) }
+            is Msg.Do -> Abilities.act(context, peer, msg.id)
             is Msg.Ring -> if (msg.on) Ringer.start(context, peer, nameOf(peer)) else Ringer.stop(context, peer)
             is Msg.ScreenAsk -> Screens.onAsk(context, peer, msg.id, Sees(msg.hevc, msg.halves))
             is Msg.CameraAsk -> Cameras.onAsk(context, Cameras.Request(msg.id, peer, Sees(msg.hevc, msg.halves), msg.app))
@@ -857,6 +883,7 @@ object Wunoo {
     }
 
     private const val MAX_CLIPBOARD = 500_000
+    private const val MAX_ABILITIES = 40
 }
 
 val TransferUpdate.finished

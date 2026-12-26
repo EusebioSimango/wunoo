@@ -31,6 +31,7 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.wunoo.device.Abilities
 import app.wunoo.device.Cameras
 import app.wunoo.device.Media
 import app.wunoo.device.Opener
@@ -40,6 +41,7 @@ import app.wunoo.ui.WunooTheme
 import app.wunoo.ui.kindIcon
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.wunoo.FileSource
@@ -172,6 +174,10 @@ class QuickActivity : AskingActivity() {
                 )
                 Opener.open(this, intent.getStringExtra("peer")!!, item)
             }
+            LOCK -> {
+                val (computer, lock) = Wunoo.state.value.lock ?: return finish()
+                return Wunoo.act(this, computer.id, lock, ::finish)
+            }
             CLIPBOARD -> return // Needs focus, see below.
         }
         finish()
@@ -190,6 +196,7 @@ class QuickActivity : AskingActivity() {
         const val LIKELY = "likely"
         const val FILES = "files"
         const val CLIPBOARD = "clipboard"
+        const val LOCK = "lock"
         private const val OPEN = "open"
 
         fun intent(c: Context, what: String): Intent = Intent(c, QuickActivity::class.java).setAction(what)
@@ -211,11 +218,22 @@ class QuickActivity : AskingActivity() {
 }
 
 abstract class QuickTile(private val action: String) : TileService() {
+    private var looks: Job? = null
+
     protected open fun Tile.describe(s: WunooState) = Unit
 
+    /** For as long as somebody sees it. */
     override fun onStartListening() {
+        looks?.cancel()
+        looks = Wunoo.scope.launch(Dispatchers.Main) { Wunoo.state.collect(::show) }
+    }
+
+    override fun onStopListening() {
+        looks?.cancel()
+    }
+
+    private fun show(s: WunooState) {
         qsTile?.apply {
-            val s = Wunoo.state.value
             state = if (s.online.isNotEmpty()) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
             subtitle = if (s.online.size > 1) "${s.online.size} devices" else s.paired.firstOrNull()?.name
             describe(s)
@@ -250,6 +268,26 @@ class ContinueTile : QuickTile(QuickActivity.LIKELY) {
     }
 }
 
+/** Locks the computer, or unlocks it, if it lets a phone do that. */
+class LockTile : QuickTile(QuickActivity.LOCK) {
+    override fun Tile.describe(s: WunooState) {
+        val (computer, lock) = s.lock ?: (null to null)
+        val locked = lock?.sign == Abilities.UNLOCK
+        // Of which computer stands below it.
+        if (lock != null) label = lock.name
+        icon = Icon.createWithResource(this@LockTile, if (locked) R.drawable.ic_lock else R.drawable.ic_unlock)
+        subtitle = computer?.name
+        // Lit while it is open.
+        state = if (lock == null) Tile.STATE_UNAVAILABLE else if (locked) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
+    }
+
+    override fun onClick() {
+        val (computer, lock) = Wunoo.state.value.lock ?: return
+        // Nobody has to show who they are to lock it.
+        if (lock.prove) super.onClick() else Wunoo.act(computer.id, lock)
+    }
+}
+
 class ClipboardTile : QuickTile(QuickActivity.CLIPBOARD)
 class FilesTile : QuickTile(QuickActivity.FILES)
 
@@ -261,6 +299,7 @@ object Tiles {
         Entry(ContinueTile::class.java, R.string.tile_continue, R.drawable.ic_wunoo),
         Entry(FilesTile::class.java, R.string.tile_files, R.drawable.ic_up),
         Entry(ClipboardTile::class.java, R.string.tile_clipboard, R.drawable.ic_clip),
+        Entry(LockTile::class.java, R.string.tile_lock, R.drawable.ic_lock),
     )
 
     @RequiresApi(33)

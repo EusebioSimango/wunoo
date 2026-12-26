@@ -5,6 +5,7 @@
     <string name="tile_continue">Continue</string>
     <string name="tile_files">Send files</string>
     <string name="tile_clipboard">Send clipboard</string>
+    <string name="tile_lock">Lock computer</string>
     <string name="hands_summary">Use this phone from your other devices</string>
     <string name="hands_description">While another device of yours sees this screen, what you touch and type there is touched and typed here. Wunoo is not told what is on the screen or what you type on this phone, and nothing is stored.\n\nYou decide each time whether this screen is shown.</string>
     <string name="widget_label">What plays on your devices</string>

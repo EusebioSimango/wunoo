@@ -11,6 +11,8 @@ pub struct Settings {
     pub sync_clipboard: bool,
     pub show_notifications: bool,
     pub pause_on_call: bool,
+    /// Someone who shows on a phone that it is theirs may go on here without a password.
+    pub unlock_by_phone: bool,
     /// Whatever sounds on a phone sounds here, as Bluetooth has it. Otherwise it stays there.
     pub phone_speaker: bool,
     /// A device whose screen is seen here is heard here, too, as it was the last time.
@@ -19,6 +21,18 @@ pub struct Settings {
     pub cover_colors: bool,
     /// Your other devices may look through it and take files. Nothing unless chosen.
     pub shared_folder: Option<PathBuf>,
+    /// What your other devices may start here. Nothing unless chosen.
+    pub starts: Vec<Start>,
+}
+
+/// A program of the menu, or a command.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Start {
+    /// The name of its entry in the menu. For a command, its own name.
+    pub id: String,
+    pub name: String,
+    pub command: Option<String>,
 }
 
 impl Default for Settings {
@@ -33,10 +47,12 @@ impl Default for Settings {
             sync_clipboard: true,
             show_notifications: true,
             pause_on_call: true,
+            unlock_by_phone: false,
             phone_speaker: false,
             hear_screens: false,
             cover_colors: false,
             shared_folder: None,
+            starts: vec![],
         }
     }
 }

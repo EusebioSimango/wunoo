@@ -57,6 +57,20 @@ pub struct Device {
     pub media: Option<Media>,
     /// How loud it is, of 100.
     pub volume: Option<u8>,
+    /// What else can be done with it from here.
+    pub abilities: Vec<Ability>,
+}
+
+/// See [`wunoo_core::Ability`].
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct Ability {
+    pub id: String,
+    pub name: String,
+    pub sign: String,
+    pub on: bool,
+    pub sure: bool,
+    #[serde(skip)]
+    pub picture: Option<Arc<Vec<u8>>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -255,6 +269,17 @@ pub struct Pairing {
     pub error: Option<String>,
 }
 
+/// Something that other devices may start here.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct Start {
+    pub id: String,
+    pub name: String,
+    /// Empty if it is a program.
+    pub command: String,
+    #[serde(skip)]
+    pub picture: Option<Arc<Vec<u8>>>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct SettingsView {
     pub name: String,
@@ -263,9 +288,11 @@ pub struct SettingsView {
     pub sync_clipboard: bool,
     pub show_notifications: bool,
     pub pause_on_call: bool,
+    pub unlock_by_phone: bool,
     pub phone_speaker: bool,
     pub cover_colors: bool,
     pub shared_folder: Option<String>,
+    pub starts: Vec<Start>,
     pub browser_connected: bool,
     /// Programs here can choose the camera of a phone.
     pub camera_ready: bool,

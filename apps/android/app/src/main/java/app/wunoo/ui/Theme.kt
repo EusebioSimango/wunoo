@@ -4,6 +4,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -31,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -123,6 +125,8 @@ fun Pill(
     fill: Color = palette.raised,
     ink: Color = palette.ink,
     icon: Int? = null,
+    /** Instead of the icon, and with its own colours. */
+    picture: ImageBitmap? = null,
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
@@ -137,7 +141,8 @@ fun Pill(
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) Icon(painterResource(icon), null, Modifier.size(20.dp), ink)
+        if (picture != null) Image(picture, null, Modifier.size(22.dp))
+        else if (icon != null) Icon(painterResource(icon), null, Modifier.size(20.dp), ink)
         Txt(text, style = Type.strong, color = ink, lines = 1)
     }
 }
