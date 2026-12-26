@@ -13,6 +13,8 @@ pub struct Settings {
     pub pause_on_call: bool,
     /// Whatever sounds on a phone sounds here, as Bluetooth has it. Otherwise it stays there.
     pub phone_speaker: bool,
+    /// A device whose screen is seen here is heard here, too, as it was the last time.
+    pub hear_screens: bool,
     /// Cards take the colour of the cover, not of where it plays.
     pub cover_colors: bool,
     /// Your other devices may look through it and take files. Nothing unless chosen.
@@ -32,6 +34,7 @@ impl Default for Settings {
             show_notifications: true,
             pause_on_call: true,
             phone_speaker: false,
+            hear_screens: false,
             cover_colors: false,
             shared_folder: None,
         }

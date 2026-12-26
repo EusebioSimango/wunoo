@@ -41,6 +41,15 @@ The code in `crates/wunoo-core/src/proto.rs` is the reference.
   what is done there. Places are in parts of the picture. A touch that ends says how fast it was
   (`vx`, `vy`, per second), as that is lost on the way. All of this only counts while that screen
   is shown, and only from the device it is shown to.
+- **Hearing it:** the shown device says with `screen_sound` whether it is heard where it is seen
+  (`on`), and whether it could be without anybody having to allow that there first (`may`).
+  `screen_sound_ask` asks for it, or ends it. Then `sound` comes in datagrams, each with a part of
+  20 ms: Opus, 48 kHz, stereo. Parts are numbered (`n`), and later ones have higher numbers, also
+  those of a new beginning. An empty part begins a silence, in which nothing comes. `before` is
+  the part before that one: on thin links there are two in each packet, and once some got lost,
+  each part comes twice for a while. How long parts wait until they are played is up to whoever
+  plays them. The shown device is silent itself as long as somebody hears it: if nothing comes back
+  for three seconds, it is heard there again, until something does.
 - **The pointer:** those who say `pointer` draw it themselves, so that it never waits for a
   picture. `screen_pointer` says where it is, in datagrams. Its shapes come between the pictures,
   with 4 as the flags: their id (`u32`), the point that points (two `u16`) and a PNG.

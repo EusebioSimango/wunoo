@@ -6,7 +6,6 @@ mod eyes;
 mod glass;
 mod grab;
 mod grain;
-mod load;
 mod plain;
 mod pointer;
 mod va;
@@ -19,7 +18,7 @@ use std::{
 
 use anyhow::{Context, Result};
 use parking_lot::Mutex;
-use wunoo_core::{Node, Picture, Room, Show, Watched};
+use wunoo_core::{Node, Picture, Room, Show, Voice, Watched};
 
 pub use eyes::{Eyes, Planes, Shot};
 pub use glass::Glass;
@@ -138,6 +137,7 @@ impl Watched for Told {
 /// Shows this screen to `peer`, who asked for it as `id`, until it is dropped. `done` is
 /// called when that is over, whoever ended it.
 pub struct Showing {
+    show: Arc<Show>,
     over: Arc<AtomicBool>,
     area: Arc<Mutex<Area>>,
 }
@@ -165,14 +165,19 @@ impl Showing {
             })?;
         }
         let kinds = if hevc { vec![Kind::Hevc, Kind::H264] } else { vec![Kind::H264] };
-        let taking = Taking { show, kinds, key, over: over.clone(), area: area.clone() };
+        let taking = Taking { show: show.clone(), kinds, key, over: over.clone(), area: area.clone() };
         thread::Builder::new().name("screen".into()).spawn(move || {
             if let Err(e) = taking.run(grabber) {
                 tracing::warn!("cannot show this screen: {e:#}");
             }
             taking.show.stop();
         })?;
-        Ok(Self { over, area })
+        Ok(Self { show, over, area })
+    }
+
+    /// For what is heard here.
+    pub fn voice(&self) -> Arc<Voice> {
+        self.show.voice()
     }
 
     /// The part of the display that is shown, as it is at any time.

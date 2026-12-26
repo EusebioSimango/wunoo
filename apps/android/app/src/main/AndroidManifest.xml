@@ -19,6 +19,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Everything below is optional and asked for when the feature is turned on -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- To let what this phone plays be heard where its screen is seen. Nothing uses the microphone. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
@@ -141,6 +143,15 @@
             android:exported="false"
             android:taskAffinity=""
             android:theme="@style/Theme.Wunoo" />
+
+        <!-- Asks for what Android wants before this phone can be heard there -->
+        <activity
+            android:name=".SoundActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Wunoo.Invisible" />
 
         <!-- Asks before another device can see through a camera of this one, and shows what it sees -->
         <activity

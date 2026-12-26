@@ -1,8 +1,10 @@
 package app.wunoo
 
+import android.Manifest
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.hardware.display.DisplayManager
@@ -23,6 +25,7 @@ import app.wunoo.device.Heat
 import app.wunoo.device.Hurry
 import app.wunoo.device.Notices
 import app.wunoo.device.Painter
+import app.wunoo.device.Says
 import app.wunoo.device.Screens
 import app.wunoo.device.Stage
 import app.wunoo.device.Video
@@ -38,6 +41,7 @@ class ScreenService : Service() {
     private var request: Screens.Request? = null
     private var projection: MediaProjection? = null
     private var video: Video? = null
+    private var says: Says? = null
     private val hurry by lazy { Hurry(this) }
     private var awake: PowerManager.WakeLock? = null
     /** Watches how warm this phone gets, see [Heat]. */
@@ -82,6 +86,7 @@ class ScreenService : Service() {
                     return START_NOT_STICKY
                 }
                 // One at a time: a new one takes over.
+                hush()
                 Screens.shown(null)
                 video?.stop()
                 video = null
@@ -101,6 +106,7 @@ class ScreenService : Service() {
                 if (!r.offered) show(r)
             }
             SHOW -> if (r.id == request?.id) show(r) else if (request == null) stopSelf(startId)
+            SOUND -> if (r.id == request?.id) sound(i.getBooleanExtra("on", false)) else if (request == null) stopSelf(startId)
         }
         return START_NOT_STICKY
     }
@@ -121,6 +127,26 @@ class ScreenService : Service() {
             .newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK or PowerManager.ON_AFTER_RELEASE, "wunoo:shown").also { it.acquire(LONGEST) }
     }
 
+    /** What this phone plays is heard there, or no longer. */
+    private fun sound(on: Boolean) {
+        hush()
+        val s = if (on) Says(this, projection ?: return, video?.voice() ?: return) else return Screens.says(false)
+        if (s.begin()) {
+            says = s
+            allowed = true
+            return Screens.says(true)
+        }
+        // It worked without on some versions of Android, so that is not asked for before.
+        allowed = false
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) Screens.askSound(this)
+        else request?.let { Wunoo.send(Msg.Problem("${Wunoo.state.value.name} does not let its sound be heard elsewhere"), it.peer) }.also { Screens.says(false) }
+    }
+
+    private fun hush() {
+        says?.stop()
+        says = null
+    }
+
     /** Turned. */
     override fun onConfigurationChanged(c: Configuration) {
         super.onConfigurationChanged(c)
@@ -129,6 +155,7 @@ class ScreenService : Service() {
 
     override fun onDestroy() {
         watch?.cancel()
+        hush()
         Screens.shown(null)
         awake?.takeIf { it.isHeld }?.release()
         video?.stop()
@@ -150,6 +177,7 @@ class ScreenService : Service() {
         private const val LONGEST = 12 * 3600_000L
         private const val BEGIN = "begin"
         private const val SHOW = "show"
+        private const val SOUND = "sound"
 
         private fun intent(c: Context, what: String, r: Screens.Request) =
             r.into(Intent(c, ScreenService::class.java)).setAction(what)
@@ -171,6 +199,18 @@ class ScreenService : Service() {
         fun show(c: Context, r: Screens.Request) {
             // It runs already, so this is allowed from behind.
             runCatching { c.startService(intent(c, SHOW, r)) }.onFailure { Log.w("wunoo", "cannot show the screen", it) }
+        }
+
+        /** Whether it was so the last time that somebody wanted to hear this phone. */
+        private var allowed: Boolean? = null
+
+        /** As far as is known without trying, nobody has to allow it first. */
+        fun mayBeHeard(c: Context) = allowed == true || c.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+        /** What this phone plays should be heard where its screen is seen, or no longer. */
+        fun sound(c: Context, on: Boolean) {
+            val r = Screens.shown ?: return
+            runCatching { c.startService(intent(c, SOUND, r).putExtra("on", on)) }.onFailure { Log.w("wunoo", "no sound", it) }
         }
 
         fun stop(c: Context) {

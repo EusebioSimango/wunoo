@@ -9,9 +9,9 @@ use std::{
 use anyhow::Result;
 use zbus::Connection;
 
-/// The threads of the network, the one that takes pictures and the one that looks where the
-/// pointer is. The one of the windows is the first of all.
-const THREADS: [&str; 3] = ["wunoo-net", "screen", "pointer"];
+/// The threads of the network, the one that takes pictures, the one that looks where the
+/// pointer is and those for sound. The one of the windows is the first of all.
+const THREADS: [&str; 4] = ["wunoo-net", "screen", "pointer", "sound"];
 /// Those that play sound are as far ahead of the others.
 const AHEAD: i32 = -11;
 /// There are only 25 for all programs of a user, and sound needs some of them. Threads that are

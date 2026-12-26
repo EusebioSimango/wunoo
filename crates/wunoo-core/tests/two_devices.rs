@@ -725,6 +725,49 @@ fn a_pointer_does_not_wait_for_pictures() {
 }
 
 #[test]
+fn what_is_heard_on_one_is_heard_where_its_screen_is_seen() {
+    let (a, b) = paired();
+    b.node.watch_screen(a.node.id(), "s1".into(), eyes(0).0);
+    let show = a.node.show_screen(b.node.id(), "s1".into(), stage().0).unwrap();
+    let (ear, voice) = (b.node.hear(a.node.id()), show.voice());
+    let at = |begin: Instant, ms: usize| std::thread::sleep((begin + Duration::from_millis(ms as u64)).saturating_duration_since(Instant::now()));
+
+    // A tone of 440 Hz for two seconds, as a microphone brings it: a little at a time.
+    let says = std::thread::spawn(move || {
+        let begin = Instant::now();
+        let v = |i: usize| (10_000.0 * (i as f64 * 440.0 * std::f64::consts::TAU / 48_000.0).sin()) as i16;
+        for i in 0..200 {
+            at(begin, i * 10);
+            assert!(voice.say((i * 480..(i + 1) * 480).flat_map(|i| [v(i), 0]).flat_map(i16::to_le_bytes).collect()));
+        }
+        voice
+    });
+    // Pictures do not hold it up.
+    show.send(picture(true, vec![7; 6 << 20]));
+    let (begin, mut heard) = (Instant::now(), vec![]);
+    while heard.len() < 48_000 * 5 / 2 {
+        at(begin, heard.len() / 48);
+        heard.extend(ear.next().chunks_exact(4).map(|b| (i16::from_le_bytes([b[0], b[1]]), i16::from_le_bytes([b[2], b[3]]))));
+    }
+    let voice = says.join().unwrap();
+    println!("{}", ear.about());
+
+    let first = heard.iter().position(|s| s.0.abs() > 1000).expect("something is heard");
+    let last = heard.iter().rposition(|s| s.0.abs() > 1000).unwrap();
+    assert!(first < 48 * 400, "after {} ms", first / 48);
+    assert!((48 * 1800..48 * 2300).contains(&(last - first)), "for {} ms", (last - first) / 48);
+    // Up twice, and down twice, 440 times a second, on the left side only.
+    let tone = &heard[first + 4800..last - 4800];
+    let turns = tone.windows(2).filter(|w| (w[0].0 < 0) != (w[1].0 < 0)).count();
+    let each = turns as f64 / (tone.len() as f64 / 48_000.0);
+    assert!((850.0..910.0).contains(&each), "{each}");
+    assert!(tone.iter().all(|s| s.1.abs() < 1500), "it stays on its side");
+
+    drop(show);
+    assert!(!voice.say(vec![0; 3840]), "nobody hears it any more");
+}
+
+#[test]
 fn whoever_shows_can_stop_and_going_away_ends_it() {
     let (a, b) = paired();
     let (eyes1, seen) = eyes(0);

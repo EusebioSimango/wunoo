@@ -14,7 +14,9 @@
 mod coarse;
 pub mod hand;
 mod pace;
+mod queue;
 mod sight;
+mod sound;
 
 use std::{
     collections::HashMap,
@@ -36,6 +38,8 @@ pub use coarse::Turn;
 use coarse::Coarse;
 pub use hand::Hand;
 use pace::{Arrival, Gaps, Pace};
+pub(crate) use sound::Ears;
+pub use sound::{Ear, Voice};
 
 const MAX_PICTURE: usize = 8 << 20;
 

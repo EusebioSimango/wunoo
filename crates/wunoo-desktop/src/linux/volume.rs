@@ -1,6 +1,6 @@
 //! How loud this computer is, through whichever tool the sound system brings.
 
-use std::time::Duration;
+use std::{fs, path::PathBuf, time::Duration};
 
 use tokio::process::Command;
 
@@ -48,6 +48,52 @@ pub async fn mute_microphone(on: bool) -> bool {
     run(WPCTL[0], &["set-mute", "@DEFAULT_AUDIO_SOURCE@", if on { "1" } else { "0" }]).await.is_some()
 }
 
+/// A loudspeaker that Wunoo has silenced, by its number.
+pub struct Silenced(String);
+
+/// Remembers that, should Wunoo not get to undo it.
+fn mark() -> PathBuf {
+    crate::settings::data_dir().join("silenced")
+}
+
+fn now(args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new(WPCTL[0]).args(args).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Nothing is heard from this computer any more, but others still can hear what it plays. `None`
+/// if it was silent already, or if they could not, as with other sound systems than PipeWire.
+pub fn silence() -> Option<Silenced> {
+    if now(&["get-volume", WPCTL[1]])?.contains("MUTED") {
+        return None;
+    }
+    // Another one may be the default by the time this is undone.
+    let id = number(&now(&["inspect", WPCTL[1]])?)?;
+    let _ = fs::write(mark(), "");
+    now(&["set-mute", &id, "1"])?;
+    Some(Silenced(id))
+}
+
+impl Silenced {
+    pub fn undo(self) {
+        now(&["set-mute", &self.0, "0"]);
+        let _ = fs::remove_file(mark());
+    }
+}
+
+/// If it ended without that last time.
+pub fn undo_silence() {
+    if fs::remove_file(mark()).is_ok() {
+        now(&["set-mute", WPCTL[1], "0"]);
+    }
+}
+
+/// `id 52, type PipeWire:Interface:Node`
+fn number(s: &str) -> Option<String> {
+    let n = s.trim_start().strip_prefix("id ")?.split(',').next()?.trim();
+    n.parse::<u32>().is_ok().then(|| n.into())
+}
+
 /// `Volume: 0.39` or `Volume: 0.39 [MUTED]`
 fn from_wpctl(s: &str) -> Option<u8> {
     let v: f32 = s.split_whitespace().nth(1)?.parse().ok()?;
@@ -71,5 +117,7 @@ mod tests {
         assert_eq!(from_wpctl("Volume: 0.39 [MUTED]"), Some(0));
         assert_eq!(from_pactl("Volume: front-left: 25559 /  39% / -24.55 dB,   front-right: 1 / 40% / 0 dB"), Some(39));
         assert_eq!(from_pactl("nonsense"), None);
+        assert_eq!(number("id 52, type PipeWire:Interface:Node\n    alsa.card = \"0\"\n").as_deref(), Some("52"));
+        assert_eq!(number("Object '@DEFAULT_AUDIO_SINK@' not found"), None);
     }
 }

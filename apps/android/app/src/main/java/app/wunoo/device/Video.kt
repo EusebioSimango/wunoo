@@ -18,6 +18,7 @@ import kotlin.math.max
 import kotlin.math.min
 import uniffi.wunoo.Picture
 import uniffi.wunoo.Show
+import uniffi.wunoo.Voice
 import uniffi.wunoo.Turn
 import uniffi.wunoo.Watched
 
@@ -79,6 +80,9 @@ class Video(private val stage: Stage, private val sees: Sees, private val handle
     private val told = Told()
     @Volatile private var show: Show? = null
     @Volatile private var ended = false
+
+    /** For what is heard here, too. */
+    fun voice(): Voice? = show?.voice()
 
     /** [begin] begins to show it to them. */
     fun start(begin: (Watched) -> Show?): Boolean {

@@ -10,7 +10,8 @@ use std::ffi::{CStr, c_int, c_ulong, c_void};
 use anyhow::{Result, anyhow, bail};
 use glow::HasContext;
 
-use super::{eyes::{Planes, Shot}, load::functions};
+use super::eyes::{Planes, Shot};
+use crate::linux::load::functions;
 
 pub struct Glass {
     gl: glow::Context,
@@ -159,6 +160,10 @@ impl Glass {
                 ] {
                     gl.tex_parameter_i32(glow::TEXTURE_2D, k, v as i32);
                 }
+                // Pictures with two planes leave one empty. For that the driver would make up
+                // one itself, and wait for the display to finish all it has, which can be long.
+                let dot = glow::PixelUnpackData::Slice(Some(&[128; 4]));
+                gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::LUMINANCE as i32, 1, 1, 0, glow::LUMINANCE, glow::UNSIGNED_BYTE, dot);
             }
             was.again(&gl);
             Ok(Self { gl, program, corners, planes, names, shown: None, waits: None, composed: composed() })

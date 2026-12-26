@@ -1,0 +1,599 @@
+//! What is heard on a device whose screen is seen, as it comes out where that is seen.
+//!
+//! It goes in parts of a fiftieth of a second, as Opus, in packets that wait for nothing: not
+//! for a picture, and not for one that got lost. Some take longer than others. So where they are
+//! heard, each waits until it is its turn, see [`queue`](super::queue), and is played a little
+//! faster or slower than it is, so that they never have to wait long.
+
+use std::{
+    collections::HashMap,
+    ptr,
+    sync::{Arc, Weak},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+use parking_lot::Mutex;
+use tokio_util::sync::CancellationToken;
+use unsafe_libopus as opus;
+
+use super::{
+    Show,
+    pace::Pace,
+    queue::{Next, PART_MS, Queue},
+};
+use crate::{
+    node::Node,
+    proto::{Msg, encode},
+};
+
+const HZ: u32 = 48_000;
+/// So many samples are one part.
+const PART: usize = 960;
+
+/// It says so often that silence begins, as some get lost.
+const SILENCE: u32 = 3;
+/// But first it has been silent for so many parts.
+const QUIET: u32 = 10;
+/// So long, each packet also has what was in the one before, once some get lost.
+const TWICE_FOR: Duration = Duration::from_secs(15);
+/// Two of them are to fit into one packet.
+const LARGEST: usize = 480;
+/// If so many bytes have not even left, the next ones would be too old when they arrive.
+const STUCK: usize = 4000;
+/// Every packet is answered at once. If nothing came back for so long, nobody is there.
+const NOBODY: Duration = Duration::from_secs(3);
+/// What goes on somewhere else does so within so many samples.
+const SOFT: usize = 240;
+
+type Sample = [f32; 2];
+
+/// Hears what is heard on another device. See [`Node::hear`].
+#[cfg_attr(feature = "ffi", derive(uniffi::Object))]
+pub struct Ear {
+    queue: Mutex<Queue>,
+    /// Whoever brings something new never waits for this one.
+    form: Mutex<Form>,
+}
+
+impl Ear {
+    /// Samples a second, of which each has a left and a right one.
+    pub const HZ: u32 = HZ;
+}
+
+#[cfg_attr(feature = "ffi", uniffi::export)]
+impl Ear {
+    /// What to play next, for about a fiftieth of a second: 48000 samples a second, left and
+    /// right in turns, 16 bits each, little-endian. To be called when there is room for it: if
+    /// that is too early, something may be missing.
+    pub fn next(&self) -> Vec<u8> {
+        loop {
+            let (next, data, speed) = {
+                let mut q = self.queue.lock();
+                let (next, data) = q.next(Instant::now());
+                (next, data, q.speed())
+            };
+            if let Some(play) = self.form.lock().make(next, &data, speed) {
+                return play;
+            }
+        }
+    }
+
+    /// How long it waits, and what was missing. For logs.
+    pub fn about(&self) -> String {
+        self.queue.lock().about()
+    }
+}
+
+/// Who is heard here.
+#[derive(Default)]
+pub(crate) struct Ears(Mutex<HashMap<String, Weak<Ear>>>);
+
+impl Ears {
+    pub(crate) fn heard(&self, peer: &str, n: u32, data: Vec<u8>, before: Vec<u8>) {
+        if let Some(e) = self.0.lock().get(peer).and_then(Weak::upgrade) {
+            e.queue.lock().heard(Instant::now(), n, data, before);
+        }
+    }
+}
+
+#[cfg_attr(feature = "ffi", uniffi::export)]
+impl Node {
+    /// Hears what `peer` sends of its sound, until nobody has the ear any more. Only the last
+    /// one for each device hears something. To be called before asking for it with
+    /// [`Msg::ScreenSoundAsk`].
+    pub fn hear(&self, peer: String) -> Arc<Ear> {
+        let e = Arc::new(Ear { queue: Mutex::new(Queue::new(Instant::now())), form: Default::default() });
+        let mut ears = self.inner().ears.0.lock();
+        ears.retain(|_, e| e.strong_count() > 0);
+        ears.insert(peer, Arc::downgrade(&e));
+        e
+    }
+}
+
+/// Makes one sound of the parts, without a crack between them.
+#[derive(Default)]
+struct Form {
+    decoder: Decoder,
+    /// The last samples that came in, as each that goes out is between four of them, and how far
+    /// it is from the second one of them to the next that goes out.
+    past: [Sample; 3],
+    at: f64,
+    /// What would have come next if one had not been left out, or if it had not begun again.
+    instead: Vec<Sample>,
+}
+
+impl Form {
+    /// What to play for it. Nothing if the next one follows at once.
+    fn make(&mut self, next: Next, data: &[u8], speed: f64) -> Option<Vec<u8>> {
+        let mut part = match next {
+            Next::Silence => vec![[0.0; 2]; PART],
+            // What is missing becomes something that fits to what was before.
+            Next::Sound | Next::LeftOut => self.decoder.decode(data).unwrap_or_else(|| self.decoder.guess()),
+            Next::Missing | Next::Ending => self.decoder.guess(),
+        };
+        if next == Next::LeftOut {
+            self.instead = part;
+            return None;
+        }
+        if next == Next::Ending {
+            let all = part.len() as f32;
+            for (i, s) in part.iter_mut().enumerate() {
+                *s = s.map(|v| v * (1.0 - i as f32 / all));
+            }
+        }
+        let instead = std::mem::take(&mut self.instead);
+        for (i, (s, from)) in part.iter_mut().zip(instead).take(SOFT).enumerate() {
+            let to = i as f32 / SOFT as f32;
+            *s = [0, 1].map(|c| s[c] * to + from[c] * (1.0 - to));
+        }
+        if matches!(next, Next::Silence | Next::Ending) {
+            self.instead = vec![[0.0; 2]; SOFT];
+        }
+        Some(self.bend(&part, speed))
+    }
+
+    /// Makes it a little shorter or longer.
+    fn bend(&mut self, part: &[Sample], speed: f64) -> Vec<u8> {
+        // Between two samples it would sound a little dull: soon back to one of them.
+        const BACK: f64 = 1.002;
+        let back = speed == 1.0 && self.at != 0.0;
+        let get = |i: usize| if i < 3 { self.past[i] } else { part[i - 3] };
+        let all = part.len() + 3;
+        let mut out = Vec::with_capacity(part.len() * 4 + 64);
+        let mut at = self.at + 1.0;
+        while at as usize + 2 < all {
+            let (i, t) = (at as usize, at.fract() as f32);
+            let s = if t == 0.0 {
+                get(i)
+            } else {
+                let (a, b, c, d) = (get(i - 1), get(i), get(i + 1), get(i + 2));
+                [0, 1].map(|k| {
+                    let (a, b, c, d) = (a[k], b[k], c[k], d[k]);
+                    b + 0.5 * t * (c - a + t * (2.0 * a - 5.0 * b + 4.0 * c - d + t * (3.0 * (b - c) + d - a)))
+                })
+            };
+            for v in s {
+                out.extend_from_slice(&(v.round().clamp(-32768.0, 32767.0) as i16).to_le_bytes());
+            }
+            at = match back {
+                false => at + speed,
+                // There.
+                true if t == 0.0 || at.fract() + BACK - 1.0 >= 1.0 => (at + BACK).floor(),
+                true => at + BACK,
+            };
+        }
+        self.past = [get(all - 3), get(all - 2), get(all - 1)];
+        self.at = at - 1.0 - part.len() as f64;
+        out
+    }
+}
+
+/// What is heard on this device, on its way to one that sees its screen. See [`Show::voice`].
+#[cfg_attr(feature = "ffi", derive(uniffi::Object))]
+pub struct Voice {
+    conn: quinn::Connection,
+    pace: Arc<Mutex<Pace>>,
+    stop: CancellationToken,
+    /// So many bytes could wait to leave when none did.
+    room: usize,
+    speaks: Mutex<Speaks>,
+}
+
+#[derive(Default)]
+struct Speaks {
+    encoder: Encoder,
+    /// Not enough for a part yet.
+    rest: Vec<i16>,
+    /// So many parts were silent.
+    quiet: u32,
+    says: Says,
+    asks: Asks,
+}
+
+/// Whether anybody still answers.
+#[derive(Default)]
+struct Asks {
+    /// So many packets had come by then.
+    came: u64,
+    /// When the first one left that nothing has come back for.
+    since: Option<Instant>,
+}
+
+impl Asks {
+    fn came(&mut self, packets: u64) {
+        if std::mem::replace(&mut self.came, packets) != packets {
+            self.since = None;
+        }
+    }
+
+    fn says(&mut self, now: Instant) {
+        self.since.get_or_insert(now);
+    }
+
+    fn answered(&self, now: Instant) -> bool {
+        self.since.is_none_or(|t| now.saturating_duration_since(t) < NOBODY)
+    }
+}
+
+#[cfg_attr(feature = "ffi", uniffi::export)]
+impl Show {
+    /// Lets whoever sees the screen hear this device, too.
+    pub fn voice(&self) -> Arc<Voice> {
+        Arc::new(Voice {
+            conn: self.conn.clone(),
+            pace: self.pace.clone(),
+            stop: self.stop.clone(),
+            room: self.conn.datagram_send_buffer_space(),
+            speaks: Default::default(),
+        })
+    }
+}
+
+#[cfg_attr(feature = "ffi", uniffi::export)]
+impl Voice {
+    /// What was heard here next, as much of it as there is by now, in the form of
+    /// [`Ear::next`]. False if nobody hears it any more.
+    pub fn say(&self, samples: Vec<u8>) -> bool {
+        let mut s = self.speaks.lock();
+        s.rest.extend(samples.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])));
+        while s.rest.len() >= PART * 2 {
+            let part: Vec<i16> = s.rest.drain(..PART * 2).collect();
+            self.part(&mut s, &part);
+        }
+        !self.stop.is_cancelled() && self.conn.close_reason().is_none()
+    }
+
+    /// False while nobody answers. The link may only be gone for a moment, but until then this
+    /// device had better be heard itself.
+    pub fn is_heard(&self) -> bool {
+        self.speaks.lock().asks.answered(Instant::now())
+    }
+}
+
+impl Voice {
+    fn part(&self, s: &mut Speaks, part: &[i16]) {
+        let now = Instant::now();
+        let link = self.conn.stats();
+        let lost = link.path.lost_packets;
+        s.asks.came(link.udp_rx.datagrams);
+        let worth = Worth::of(self.pace.lock().rate(now));
+        s.quiet = if part.iter().all(|v| v.abs() <= 1) { s.quiet + 1 } else { 0 };
+        let data = if s.quiet > QUIET { vec![] } else { s.encoder.encode(part, worth.rate, s.says.twice(now)) };
+        let Some((n, data, before)) = s.says.say(now, data, lost, worth.pairs) else { return };
+        s.asks.says(now);
+        if self.room.saturating_sub(self.conn.datagram_send_buffer_space()) > STUCK {
+            return;
+        }
+        let packet = |data, before| encode(&Msg::Sound { n, data, before }).unwrap_or_default();
+        let mut b = packet(data.clone(), before);
+        if self.conn.max_datagram_size().is_none_or(|most| b.len() > most) {
+            b = packet(data, vec![]);
+        }
+        let _ = self.conn.send_datagram(b.into());
+    }
+}
+
+/// What it may cost.
+struct Worth {
+    /// Bits a second.
+    rate: i32,
+    /// Two parts in each packet: half of what a small one costs is the packet itself.
+    pairs: bool,
+}
+
+impl Worth {
+    /// On a link that carries so many bits a second.
+    fn of(link: f64) -> Self {
+        let (rate, pairs) = match link {
+            l if l > 3e6 => (128_000, false),
+            l if l > 1.2e6 => (80_000, false),
+            l if l > 5e5 => (40_000, true),
+            _ => (28_000, true),
+        };
+        Self { rate, pairs }
+    }
+}
+
+/// Decides which part goes into which packet.
+struct Says {
+    n: u32,
+    silent: u32,
+    before: Vec<u8>,
+    twice: Option<Instant>,
+    lost: u64,
+}
+
+impl Default for Says {
+    fn default() -> Self {
+        // So that whatever begins later has higher numbers.
+        let ms = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |t| t.as_millis());
+        Self { n: (ms / PART_MS as u128) as u32, silent: 0, before: vec![], twice: None, lost: u64::MAX }
+    }
+}
+
+impl Says {
+    /// The number of the packet for this part, what is in it, and what of the one before. No
+    /// data mean silence, and `lost` counts the packets that did not get there. `None` if there
+    /// is nothing to send for it, or not yet.
+    fn say(&mut self, now: Instant, data: Vec<u8>, lost: u64, pairs: bool) -> Option<(u32, Vec<u8>, Vec<u8>)> {
+        let n = self.n;
+        self.n = n.wrapping_add(1);
+        self.silent = if data.is_empty() { self.silent + 1 } else { 0 };
+        if self.silent > SILENCE {
+            return None;
+        }
+        if lost > self.lost {
+            self.twice = Some(now + TWICE_FOR);
+        }
+        self.lost = lost;
+        let before = std::mem::replace(&mut self.before, data.clone());
+        let twice = self.twice(now);
+        // It goes with the next one.
+        if pairs && !twice && n.is_multiple_of(2) && !data.is_empty() {
+            return None;
+        }
+        Some((n, data, if twice || pairs { before } else { vec![] }))
+    }
+
+    fn twice(&self, now: Instant) -> bool {
+        self.twice.is_some_and(|until| now < until)
+    }
+}
+
+struct Encoder(*mut opus::OpusEncoder);
+
+// Nothing in it belongs to a thread.
+unsafe impl Send for Encoder {}
+
+impl Default for Encoder {
+    fn default() -> Self {
+        let mut e = 0;
+        // Safety: these numbers are ones it knows.
+        let it = unsafe { opus::opus_encoder_create(HZ as i32, 2, opus::OPUS_APPLICATION_AUDIO, &mut e) };
+        assert!(!it.is_null(), "Opus: {e}");
+        let it = Self(it);
+        // It takes half as long as with 10, and nobody hears that.
+        it.set(opus::OPUS_SET_COMPLEXITY_REQUEST, 5);
+        it
+    }
+}
+
+impl Encoder {
+    fn set(&self, what: i32, to: i32) {
+        // Safety: it is there until this is dropped. What it does not know, it refuses.
+        unsafe { opus::opus_encoder_ctl_impl(self.0, what, opus::varargs!(to)) };
+    }
+
+    /// `lossy` if some of them do not arrive: then it builds less on the ones before.
+    fn encode(&mut self, part: &[i16], rate: i32, lossy: bool) -> Vec<u8> {
+        assert_eq!(part.len(), PART * 2);
+        self.set(opus::OPUS_SET_BITRATE_REQUEST, rate);
+        self.set(opus::OPUS_SET_PACKET_LOSS_PERC_REQUEST, if lossy { 10 } else { 0 });
+        let mut out = vec![0; LARGEST];
+        // Safety: both are as long as it is told.
+        let n = unsafe { opus::opus_encode(self.0, part.as_ptr(), PART as i32, out.as_mut_ptr(), LARGEST as i32) };
+        out.truncate(n.max(0) as usize);
+        out
+    }
+}
+
+impl Drop for Encoder {
+    fn drop(&mut self) {
+        // Safety: it is not used after this.
+        unsafe { opus::opus_encoder_destroy(self.0) };
+    }
+}
+
+struct Decoder(*mut opus::OpusDecoder);
+
+// Nothing in it belongs to a thread.
+unsafe impl Send for Decoder {}
+
+impl Default for Decoder {
+    fn default() -> Self {
+        let mut e = 0;
+        // Safety: these numbers are ones it knows.
+        let it = unsafe { opus::opus_decoder_create(HZ as i32, 2, &mut e) };
+        assert!(!it.is_null(), "Opus: {e}");
+        Self(it)
+    }
+}
+
+impl Decoder {
+    /// `None` if it makes no sense.
+    fn decode(&mut self, data: &[u8]) -> Option<Vec<Sample>> {
+        (!data.is_empty()).then(|| self.part(data)).flatten()
+    }
+
+    /// Goes on as it was, but ever softer.
+    fn guess(&mut self) -> Vec<Sample> {
+        self.part(&[]).unwrap_or_else(|| vec![[0.0; 2]; PART])
+    }
+
+    fn part(&mut self, data: &[u8]) -> Option<Vec<Sample>> {
+        let mut out = vec![0i16; PART * 2];
+        let at = if data.is_empty() { ptr::null() } else { data.as_ptr() };
+        // Safety: it reads what is in `data`, and there is room for as much as it may write.
+        let n = unsafe { opus::opus_decode(self.0, at, data.len() as i32, out.as_mut_ptr(), PART as i32, 0) };
+        (n == PART as i32).then(|| out.chunks_exact(2).map(|s| [s[0].into(), s[1].into()]).collect())
+    }
+}
+
+impl Drop for Decoder {
+    fn drop(&mut self) {
+        // Safety: it is not used after this.
+        unsafe { opus::opus_decoder_destroy(self.0) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MS: Duration = Duration::from_millis(1);
+
+    fn tone(from: usize, len: usize) -> Vec<i16> {
+        let v = |i: usize| (10_000.0 * (i as f64 * 440.0 * std::f64::consts::TAU / f64::from(HZ)).sin()) as i16;
+        (from..from + len).flat_map(|i| [v(i), -v(i)]).collect()
+    }
+
+    fn samples(b: &[i16]) -> Vec<Sample> {
+        b.chunks_exact(2).map(|s| [s[0].into(), s[1].into()]).collect()
+    }
+
+    fn bytes(b: &[i16]) -> Vec<u8> {
+        b.iter().flat_map(|v| v.to_le_bytes()).collect()
+    }
+
+    fn left(b: &[u8]) -> Vec<i32> {
+        b.chunks_exact(4).map(|b| i16::from_le_bytes([b[0], b[1]]).into()).collect()
+    }
+
+    /// The largest step from one sample to the next. A tone of 440 Hz moves by 576 at most.
+    fn step(v: &[i32]) -> i32 {
+        v.windows(2).map(|w| (w[1] - w[0]).abs()).max().unwrap()
+    }
+
+    #[test]
+    fn notices_that_nobody_is_there() {
+        let (now, mut a) = (Instant::now(), Asks::default());
+        assert!(a.answered(now + 9 * NOBODY), "it has said nothing that could be answered");
+        a.says(now);
+        a.says(now + NOBODY / 2);
+        assert!(a.answered(now + NOBODY / 2));
+        assert!(!a.answered(now + NOBODY));
+        a.came(7);
+        assert!(a.answered(now + NOBODY));
+        a.says(now + 2 * NOBODY);
+        a.came(7);
+        assert!(!a.answered(now + 3 * NOBODY), "nothing new has come");
+    }
+
+    #[test]
+    fn there_is_no_crack_when_it_goes_faster_or_slower() {
+        let (mut f, mut all) = (Form::default(), vec![]);
+        for (i, speed) in [1.0, 1.0, 1.006, 1.006, 1.0, 1.0, 0.994, 0.994, 1.0, 1.0].into_iter().enumerate() {
+            all.extend(left(&f.bend(&samples(&tone(i * PART, PART)), speed)));
+        }
+        assert!(step(&all) < 590, "{}", step(&all));
+        assert!((all.len() as i64 - 10 * PART as i64).abs() < 20, "{}", all.len());
+        assert_eq!(f.at, 0.0);
+    }
+
+    #[test]
+    fn as_it_is_it_stays_as_it_is() {
+        let mut f = Form::default();
+        let tones = tone(0, 3 * PART);
+        let all: Vec<u8> = tones.chunks(PART * 2).flat_map(|p| f.bend(&samples(p), 1.0)).collect();
+        // Two samples wait, as they may be needed.
+        assert!(all[8..] == bytes(&tones)[..all.len() - 8]);
+    }
+
+    #[test]
+    fn what_is_missing_or_left_out_makes_no_crack() {
+        use Next::*;
+        let (mut f, mut e) = (Form::default(), Encoder::default());
+        let mut all = vec![];
+        let turns = [Sound, Sound, Sound, Missing, Sound, Sound, LeftOut, Sound, Sound, Missing, Missing, Missing, Missing, Ending, Silence, Silence, Sound];
+        for (i, turn) in turns.into_iter().enumerate() {
+            let data = e.encode(&tone(i * PART, PART), 128_000, false);
+            assert!((100..=LARGEST).contains(&data.len()), "{}", data.len());
+            let play = f.make(turn, if matches!(turn, Sound | LeftOut) { &data } else { &[] }, 1.0);
+            assert_eq!(play.is_none(), turn == LeftOut);
+            all.extend(left(&play.unwrap_or_default()));
+        }
+        assert_eq!(all.len(), (turns.len() - 1) * PART);
+        let loud = |i: usize| all[i * PART..][..PART].iter().map(|v| v.abs()).max().unwrap();
+        assert!(step(&all) < 700, "{}", step(&all));
+        // It is as loud as it was, and what is missing is not silent, but the end is.
+        assert!((9_000..11_000).contains(&loud(2)) && loud(3) > 5_000 && loud(4) > 8_000, "{} {} {}", loud(2), loud(3), loud(4));
+        assert_eq!(loud(14), 0);
+    }
+
+    #[test]
+    fn nonsense_is_not_heard() {
+        let mut f = Form::default();
+        for data in [&[][..], &[0xff; 3], &[1, 2, 3, 4, 5, 6, 7, 8], &[0xfc; 400]] {
+            assert!((900..1100).contains(&(f.make(Next::Sound, data, 1.0).unwrap().len() / 4)));
+        }
+    }
+
+    #[test]
+    fn silence_costs_nothing_and_ends_at_once() {
+        let t0 = Instant::now();
+        let (mut v, mut t) = (Says::default(), Queue::new(t0));
+        let (mut sent, mut turns) = (0, vec![]);
+        for i in 0..200u32 {
+            let now = t0 + MS * 20 * i;
+            // Sound, then two seconds of silence, then sound again.
+            let data = if (50..150).contains(&i) { vec![] } else { vec![1, 2, 3] };
+            if let Some((n, data, before)) = v.say(now, data, 0, false) {
+                sent += 1;
+                t.heard(now, n, data, before);
+            }
+            turns.push(t.next(now + MS * 10).0);
+        }
+        assert_eq!(sent, 100 + SILENCE);
+        assert!(!turns.contains(&Next::Missing));
+        let heard: Vec<_> = turns.iter().enumerate().filter(|(_, t)| **t == Next::Sound).map(|(i, _)| i).collect();
+        // It begins one turn after what comes first, and nothing of it is left out.
+        assert_eq!((heard[0], heard.iter().find(|i| **i > 100)), (1, Some(&151)), "{heard:?}");
+        assert_eq!(heard.len(), 99);
+    }
+
+    #[test]
+    fn packets_only_have_two_parts_while_some_get_lost() {
+        let t0 = Instant::now();
+        let mut v = Says::default();
+        let mut say = |s: u64, lost| v.say(t0 + Duration::from_secs(s), vec![7], lost, false).unwrap().2.len();
+        // Those that got lost before it began do not count.
+        assert_eq!([say(0, 8), say(1, 8), say(2, 9), say(3, 9), say(16, 9), say(18, 9), say(19, 10)], [0, 0, 1, 1, 1, 0, 1]);
+    }
+
+    #[test]
+    fn on_a_slow_link_two_parts_share_a_packet() {
+        let t0 = Instant::now();
+        let mut v = Says { n: 10, ..Default::default() };
+        let mut say = |data: &[u8]| v.say(t0, data.to_vec(), 0, true);
+        assert_eq!(say(&[1]), None);
+        assert_eq!(say(&[2]), Some((11, vec![2], vec![1])));
+        assert_eq!(say(&[3]), None);
+        // The last one before a silence does not wait until that is over.
+        assert_eq!(say(&[]), Some((13, vec![], vec![3])));
+    }
+
+    #[test]
+    fn a_new_beginning_is_heard_even_if_the_clock_was_set_back() {
+        let t0 = Instant::now();
+        let mut t = Queue::new(t0);
+        for (begin, from) in [(0, 100_000), (2_000, 3_000), (4_000, 200_000)] {
+            let mut heard = 0;
+            for i in 0..50 {
+                let now = t0 + MS * (begin + 20 * i);
+                t.heard(now, from + i, vec![1], vec![]);
+                heard += usize::from(t.next(now + MS * 10).0 == Next::Sound);
+            }
+            assert!(heard > 45, "{from}: {heard}");
+        }
+    }
+}

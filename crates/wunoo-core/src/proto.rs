@@ -519,6 +519,29 @@ pub enum Msg {
     ScreenHandsAsk {
         id: String,
     },
+    /// Whether what is heard there can be heard here, too: `may` if nobody has to allow that
+    /// there first, and `on` if it is on its way now. From the one that is shown, as soon as it
+    /// is and whenever that changes.
+    ScreenSound {
+        id: String,
+        may: bool,
+        on: bool,
+    },
+    /// "I would like to hear it, too." Or no longer.
+    ScreenSoundAsk {
+        id: String,
+        on: bool,
+    },
+    /// A fiftieth of a second of it, as Opus, see `sound.rs`. Nothing in it means that silence
+    /// begins. `n` counts them.
+    Sound {
+        n: u32,
+        #[serde(with = "serde_bytes")]
+        data: Vec<u8>,
+        /// The one before, if that may have got lost, or did not have a packet of its own.
+        #[serde(default, with = "serde_bytes")]
+        before: Vec<u8>,
+    },
     /// A finger, or a button of the mouse, goes down or up there.
     ScreenTouch {
         id: String,
@@ -623,7 +646,7 @@ pub enum Msg {
 impl Msg {
     /// Losing one of these is invisible, and a late one is worse than none.
     pub fn is_ephemeral(&self) -> bool {
-        matches!(self, Msg::PointerMove { .. } | Msg::Scroll { .. } | Msg::ScreenPointer { .. } | Msg::ScreenMove { .. })
+        matches!(self, Msg::PointerMove { .. } | Msg::Scroll { .. } | Msg::ScreenPointer { .. } | Msg::ScreenMove { .. } | Msg::Sound { .. })
     }
 
     /// The screen on which whoever sees it does something, if this says so.

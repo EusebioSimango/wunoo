@@ -50,7 +50,9 @@ incremental = true
 strip = false
 debug = "line-tables-only"
 
-# Video is too slow without.
+# Video and sound are too slow without.
+[profile.dev.package.unsafe-libopus]
+opt-level = 3
 [profile.dev.package.openh264]
 opt-level = 3
 [profile.dev.package.openh264-sys2]

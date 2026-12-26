@@ -22,6 +22,7 @@ import app.wunoo.device.Ringer
 import app.wunoo.device.Camera
 import app.wunoo.device.Cameras
 import app.wunoo.device.Hands
+import app.wunoo.device.Hush
 import app.wunoo.device.Screens
 import app.wunoo.device.Sees
 import java.io.File
@@ -32,6 +33,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -42,6 +44,7 @@ import kotlinx.coroutines.withContext
 import uniffi.wunoo.hasPreview
 import uniffi.wunoo.DeviceKind
 import uniffi.wunoo.Direction
+import uniffi.wunoo.Ear
 import uniffi.wunoo.Entry
 import uniffi.wunoo.Event
 import uniffi.wunoo.Hand
@@ -180,6 +183,9 @@ object Wunoo {
         private set
     private val _state = MutableStateFlow(WunooState())
     val state: StateFlow<WunooState> = _state
+
+    /** Whoever has just connected, also if its last connection never seemed to end. */
+    val connected = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /** Events are handled one at a time, in order. */
@@ -201,6 +207,7 @@ object Wunoo {
     fun init(app: Context) {
         context = app
         Notices.createChannels(app)
+        Hush.end(app)
         _state.update {
             it.copy(
                 name = prefs.getString("name", null) ?: defaultName(),
@@ -549,6 +556,7 @@ object Wunoo {
     fun watchScreen(peer: String, id: String, viewer: Viewer) = node?.watchScreen(peer, id, viewer)
     fun refreshScreen(id: String) = node?.refreshScreen(id)
     fun useScreen(peer: String, id: String): Hand? = node?.useScreen(peer, id)
+    fun hear(peer: String): Ear? = node?.hear(peer)
     fun stopWatching(id: String) = node?.stopWatching(id)
     fun showScreen(peer: String, id: String, watched: Watched): Show? = node?.showScreen(peer, id, watched)
     fun shownTo(peer: String?) = _state.update { it.copy(shownTo = peer) }
@@ -646,6 +654,7 @@ object Wunoo {
             }
             is Event.Joined -> toast("${e.name} joined your devices, through ${e.through}")
             is Event.Connected -> {
+                connected.tryEmit(e.peer)
                 PhoneState.send(e.peer)
                 Calls.send(e.peer)
                 if (looking) send(Msg.PhotosAsk, e.peer)
@@ -703,6 +712,8 @@ object Wunoo {
         when (msg) {
             is Msg.ScreenHands -> Screens.onHands(peer, msg.id, msg.on)
             is Msg.ScreenHandsAsk -> Screens.onHandsAsk(context, peer, msg.id)
+            is Msg.ScreenSound -> Screens.onSound(context, peer, msg.id, msg.may, msg.on)
+            is Msg.ScreenSoundAsk -> Screens.onSoundAsk(context, peer, msg.id, msg.on)
             is Msg.Clipboard -> if (_state.value.syncClipboard) setClipboard(msg.text)
             is Msg.Media -> _state.update {
                 it.copy(there = it.there + (peer to WunooState.Remote(msg.players, Media.clock())))

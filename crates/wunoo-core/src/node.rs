@@ -182,6 +182,7 @@ pub(crate) struct Inner {
     pub(crate) runtime: tokio::runtime::Handle,
     pub(crate) transfers: Mutex<Transfers>,
     pub(crate) screens: crate::screen::Screens,
+    pub(crate) ears: crate::screen::Ears,
     pub(crate) download_dir: Mutex<PathBuf>,
     wake: Notify,
     seq: AtomicU64,
@@ -442,6 +443,7 @@ impl Node {
             runtime: handle.clone(),
             transfers: Mutex::default(),
             screens: Default::default(),
+            ears: Default::default(),
             download_dir: Mutex::new(PathBuf::from(&cfg.download_dir)),
             wake: Notify::new(),
             seq: AtomicU64::new(0),
@@ -972,6 +974,7 @@ impl Inner {
             {
                 match msg {
                     Msg::ScreenPointer { n, x, y, shape } => self.pointed(&id, n, (x, y), shape),
+                    Msg::Sound { n, data, before } => self.ears.heard(&id, n, data, before),
                     msg => self.emit(Event::Message { peer: id.clone(), msg }),
                 }
             }

@@ -192,11 +192,16 @@ object Notices {
     }
 
     /** For as long as another device sees this screen. */
-    fun shown(c: Context, name: String): Notification =
-        if (Hands.on) seen(c, R.drawable.ic_touch, "$name sees this screen and can use it", "Until you stop", app(c), ActionReceiver.STOP_SHOWING)
-        else seen(c, R.drawable.ic_see, "$name sees this screen", "Everything on it, until you stop", app(c), ActionReceiver.STOP_SHOWING)
+    fun shown(c: Context, name: String): Notification {
+        val title = if (Hands.on) "$name sees this screen and can use it" else "$name sees this screen"
+        val text = if (Screens.says) "What this phone plays is heard there" else if (Hands.on) "Until you stop" else "Everything on it, until you stop"
+        return seen(
+            c, if (Hands.on) R.drawable.ic_touch else R.drawable.ic_see, title, text, app(c), ActionReceiver.STOP_SHOWING,
+            if (Screens.says) "Hear it here" to ActionReceiver.HEAR_HERE else null,
+        )
+    }
 
-    /** Whether it can be used from there has changed. */
+    /** Whether it can be used from there, or is heard there, has changed. */
     fun updateShown(c: Context, name: String) = manager(c).notify(ID_SCREEN, shown(c, name))
 
     /** One that came too late for its service would stay for ever. */
@@ -208,7 +213,12 @@ object Notices {
         PendingIntent.getActivity(c, ID_CAMERA, CameraActivity.intent(c), FLAGS), ActionReceiver.STOP_LENDING,
     )
 
-    private fun seen(c: Context, icon: Int, title: String, text: String, open: PendingIntent, stop: String): Notification = builder(c, SCREEN)
+    private fun act(c: Context, what: String) =
+        PendingIntent.getBroadcast(c, what.hashCode(), Intent(c, ActionReceiver::class.java).setAction(what), FLAGS)
+
+    private fun seen(
+        c: Context, icon: Int, title: String, text: String, open: PendingIntent, stop: String, more: Pair<String, String>? = null,
+    ): Notification = builder(c, SCREEN)
         .setColor(0xFFFFB524.toInt()).setColorized(true)
         .setSmallIcon(icon)
         .setContentTitle(title)
@@ -216,7 +226,8 @@ object Notices {
         .setContentIntent(open)
         .setOngoing(true).setShowWhen(false).setOnlyAlertOnce(true)
         .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-        .addAction(0, "Stop", PendingIntent.getBroadcast(c, stop.hashCode(), Intent(c, ActionReceiver::class.java).setAction(stop), FLAGS))
+        .addAction(0, "Stop", act(c, stop))
+        .apply { more?.let { (name, what) -> addAction(0, name, act(c, what)) } }
         .build()
 
     /** A question or an offer about screens that could not open by itself. */

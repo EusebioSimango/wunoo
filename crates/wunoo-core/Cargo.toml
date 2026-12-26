@@ -47,6 +47,8 @@ subtle = "2"
 thiserror = "2"
 tokio-util = "0.7"
 uniffi = { version = "0.33", optional = true }
+# Opus without a C compiler, so that every device has the same one.
+unsafe-libopus = "0.2"
 ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
 url = "2"
 

@@ -9,6 +9,7 @@ import app.wunoo.R
 import app.wunoo.ScreenActivity
 import app.wunoo.ScreenService
 import app.wunoo.ShowActivity
+import app.wunoo.SoundActivity
 import app.wunoo.Wunoo
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,8 +56,19 @@ object Screens {
     private val _usable = MutableStateFlow<Boolean?>(null)
     val usable: StateFlow<Boolean?> = _usable
 
-    /** Who sees this screen now. */
+    /** Whether the device that is seen is heard here. Null if it cannot be. */
+    private val _heard = MutableStateFlow<Boolean?>(null)
+    val heard: StateFlow<Boolean?> = _heard
+    private var hears: Hears? = null
+    /** Nobody has to allow it there first. */
+    private var mayHear = false
+    /** The user wants to hear it here, also if that has to wait. */
+    private var wants = false
+
+    /** Who sees this screen now, and whether what this phone plays is heard there. */
     @Volatile var shown: Request? = null
+        private set
+    @Volatile var says = false
         private set
 
     /** A question, or an offer, is not open for ever. */
@@ -64,7 +76,8 @@ object Screens {
 
     fun newId(): String = java.util.UUID.randomUUID().toString()
 
-    private fun mayOpen(c: Context) = MainActivity.visible || Settings.canDrawOverlays(c)
+    /** Whether Android lets Wunoo open a page by itself. */
+    fun mayOpen(c: Context) = MainActivity.visible || Settings.canDrawOverlays(c)
 
     // Looking
 
@@ -73,6 +86,7 @@ object Screens {
     private fun look(c: Context, r: Request) {
         close()
         _usable.value = null
+        _heard.value = null
         _seen.value = r
         c.startActivity(ScreenActivity.intent(c, r))
     }
@@ -89,6 +103,8 @@ object Screens {
     fun close(why: String? = null) {
         val r = _seen.value ?: return
         _seen.value = null
+        wants = false
+        mute()
         Wunoo.stopWatching(r.id)
         Wunoo.send(Msg.ScreenEnd(r.id, ""), r.peer)
         why?.let(Wunoo::toast)
@@ -108,7 +124,91 @@ object Screens {
         if (_seen.value?.id == r.id) return
         close()
         _usable.value = null
+        _heard.value = null
         _seen.value = r
+    }
+
+    // Hearing it
+
+    private fun prefs(c: Context) = c.getSharedPreferences("wunoo", Context.MODE_PRIVATE)
+
+    /** It can be heard, too, and maybe it is. [may]: nobody has to allow that there first. */
+    fun onSound(c: Context, peer: String, id: String, may: Boolean, on: Boolean) {
+        if (_seen.value?.let { it.id == id && it.peer == peer } != true) return
+        val first = _heard.value == null
+        mayHear = may
+        if (on) {
+            if (wants && hears == null) play(c, peer)
+        } else {
+            // It was not allowed there, or it stops for a while, as for a call on a computer.
+            if (!may) wants = false
+            mute()
+        }
+        _heard.value = on && hears != null
+        // As it was the last time. But nobody is asked for it unless the user wants that now.
+        if (first && may && prefs(c).getBoolean("hear", false)) hear(c, true)
+    }
+
+    /** The user wants to hear it here, or no longer. */
+    fun wantsSound(c: Context, on: Boolean) {
+        prefs(c).edit().putBoolean("hear", on).apply()
+        if (on && !mayHear) _seen.value?.let { Wunoo.toast("Now allow it on ${Wunoo.nameOf(it.peer)}") }
+        hear(c, on)
+    }
+
+    private fun hear(c: Context, on: Boolean) {
+        val r = _seen.value ?: return
+        mute()
+        wants = on && play(c, r.peer)
+        if (on && !wants) return Wunoo.toast("Something else is heard here now")
+        if (!on) _heard.value = false
+        Wunoo.send(Msg.ScreenSoundAsk(r.id, on), r.peer)
+    }
+
+    @Synchronized
+    private fun play(c: Context, peer: String): Boolean {
+        // It is over once another player begins here.
+        val h = Hears(c, Wunoo.hear(peer) ?: return false) { hear(c, false) }
+        return h.begin().also { if (it) hears = h }
+    }
+
+    @Synchronized
+    private fun mute() {
+        hears?.stop()
+        hears = null
+    }
+
+    // Being heard
+
+    /** Whoever sees this screen wants to hear this phone, or no longer. */
+    fun onSoundAsk(c: Context, peer: String, id: String, on: Boolean) {
+        if (shown?.let { it.id == id && it.peer == peer } == true) ScreenService.sound(c, on)
+    }
+
+    /** Whether it is so now. */
+    fun says(on: Boolean) {
+        val r = shown ?: return
+        says = on
+        Wunoo.send(Msg.ScreenSound(r.id, true, on), r.peer)
+        Notices.updateShown(Wunoo.context, Wunoo.nameOf(r.peer))
+    }
+
+    /** Android wants that whoever holds this phone allows it, once. */
+    fun askSound(c: Context) {
+        val r = shown ?: return
+        val page = SoundActivity.intent(c, r.id, r.peer)
+        if (mayOpen(c)) c.startActivity(page)
+        else Notices.screen(c, "Let ${Wunoo.nameOf(r.peer)} hear this phone?", "Tap to allow it", page, R.drawable.ic_volume)
+    }
+
+    fun soundAnswered(c: Context, id: String?, yes: Boolean) {
+        val r = shown?.takeIf { it.id == id } ?: return
+        if (yes) ScreenService.sound(c, true) else Wunoo.send(Msg.ScreenSound(r.id, false, false), r.peer)
+    }
+
+    /** [app] plays something that no other app may hear. */
+    fun unheard(app: String) {
+        shown?.let { Wunoo.send(Msg.Problem("$app is only heard on ${Wunoo.state.value.name}: it does not let other apps hear it"), it.peer) }
     }
 
     // Using it, see [Hands]
@@ -134,7 +234,11 @@ object Screens {
     fun shown(r: Request?) {
         if (r == null) Hands.letGo()
         shown = r
-        r?.let { Wunoo.send(Msg.ScreenHands(it.id, Hands.on), it.peer) }
+        says = false
+        r?.let {
+            Wunoo.send(Msg.ScreenHands(it.id, Hands.on), it.peer)
+            Wunoo.send(Msg.ScreenSound(it.id, ScreenService.mayBeHeard(Wunoo.context), false), it.peer)
+        }
     }
 
     /** Whoever sees this phone can now use it, too, or no longer can. */
@@ -161,6 +265,8 @@ object Screens {
             offered = null
             return ScreenService.show(c, it.copy(sees = sees))
         }
+        // It was out of reach for a moment, and asks again.
+        if (_asked.value?.let { it.id == id && it.peer == peer } == true) return
         val r = Request(id, peer, false, sees)
         if (mayOpen(c)) question(c, r) else {
             _asked.value = r

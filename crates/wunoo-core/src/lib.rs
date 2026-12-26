@@ -25,7 +25,7 @@ pub mod transfer;
 
 pub use node::{Event, EventSink, FileSource, Node, NodeConfig, Peer, PeerStatus};
 pub use proto::*;
-pub use screen::{Hand, Picture, PointerShape, Room, Show, Turn, Viewer, Watched};
+pub use screen::{Ear, Hand, Picture, PointerShape, Room, Show, Turn, Viewer, Voice, Watched};
 pub use transfer::{Direction, TransferState, TransferUpdate};
 
 #[cfg(feature = "ffi")]

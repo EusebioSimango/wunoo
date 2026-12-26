@@ -10,7 +10,7 @@ use std::{
 
 use anyhow::{Result, bail};
 
-use super::super::load::functions;
+use crate::linux::load::functions;
 
 pub type Display = *mut c_void;
 pub type Id = c_uint;

@@ -27,6 +27,7 @@ slint::include_modules!();
 /// A screen, or a camera, of another device that is to be seen here.
 pub struct Sight {
     pub id: String,
+    pub peer: String,
     pub device: String,
     pub kind: &'static str,
     pub camera: bool,
@@ -91,8 +92,7 @@ impl Handle {
     pub fn show(&self) {
         let _ = self.0.upgrade_in_event_loop(|w| {
             let _ = w.show();
-            w.window().set_minimized(false);
-            w.window().with_winit_window(|w| w.focus_window());
+            front(w.window());
         });
     }
 
@@ -145,10 +145,14 @@ impl Handle {
             win.set_kind(s.kind.into());
             win.set_camera(s.camera);
             win.set_can_offer(!w.global::<Api>().get_camera_ready());
+            let weak = win.as_weak();
+            accept_drops(win.window(), Some(s.peer), tx.clone(), move |on| if let Some(w) = weak.upgrade() { w.set_dragging(on) }, |_| {});
             let act = move |a: Action| drop(tx.send(Input::Ui(a)));
-            let (ask, offer, stop) = (act.clone(), act.clone(), act.clone());
+            let (ask, offer, stop, hear) = (act.clone(), act.clone(), act.clone(), act.clone());
             let id = s.id.clone();
             win.on_ask(move || ask(Action::AskHands { id: id.clone() }));
+            let id = s.id.clone();
+            win.on_hear(move |on| hear(Action::HearScreen { id: id.clone(), on }));
             win.on_offer(move || offer(Action::SetUpCamera { off: false }));
             let id = s.id.clone();
             win.on_stop(move || stop(Action::CloseScreen { id: id.clone() }));
@@ -174,6 +178,26 @@ impl Handle {
                 win.set_may_ask(!on);
                 win.set_usable(on);
             })
+        });
+    }
+
+    /// Whether that device is heard here. It can be, if this is called.
+    pub fn set_sound(&self, id: &str, on: bool) {
+        let id = id.to_string();
+        let _ = slint::invoke_from_event_loop(move || {
+            OPEN.with_borrow(|o| if let Some(Open { win, .. }) = o.get(&id) {
+                win.set_hearable(true);
+                win.set_heard(on);
+                win.set_sound_asked(false);
+            })
+        });
+    }
+
+    /// It is there already, maybe behind others.
+    pub fn raise_screen(&self, id: &str) {
+        let id = id.to_string();
+        let _ = slint::invoke_from_event_loop(move || {
+            OPEN.with_borrow(|o| if let Some(Open { win, .. }) = o.get(&id) { front(win.window()) })
         });
     }
 
@@ -375,7 +399,7 @@ fn draw_now(w: &ScreenWindow) {
 }
 
 /// Says that this screen is seen elsewhere, over everything else.
-fn show_shown(names: &[String], tx: &UnboundedSender<Input>) {
+fn show_shown(names: &[String], heard: bool, tx: &UnboundedSender<Input>) {
     SHOWN.with_borrow_mut(|s| {
         if names.is_empty() {
             if let Some(w) = s.take() {
@@ -383,7 +407,7 @@ fn show_shown(names: &[String], tx: &UnboundedSender<Input>) {
             }
             return;
         }
-        let who = format!("{} can see and use this computer", names.join(" and "));
+        let who = format!("{} can see{} and use this computer", names.join(" and "), if heard { ", hear" } else { "" });
         if let Some(w) = s {
             w.set_who(who.into());
             return;
@@ -421,7 +445,12 @@ impl Window {
         color_emoji();
         wire(&win, tx.clone());
         SCREEN.with_borrow_mut(|s| s.tx = Some(tx.clone()));
-        accept_drops(&win, tx);
+        let (weak, focus) = (win.as_weak(), win.as_weak());
+        accept_drops(
+            win.window(), None, tx,
+            move |on| if let Some(w) = weak.upgrade() { w.global::<Api>().set_dragging(on) },
+            move |e| if let (WindowEvent::Focused(on), Some(w)) = (e, focus.upgrade()) { w.global::<Api>().set_focused(*on) },
+        );
         // Closing the window keeps Wunoo connected; the status icon brings it back.
         win.window().on_close_requested(|| slint::CloseRequestResponse::HideWindow);
 
@@ -624,34 +653,36 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     });
 }
 
+fn front(w: &slint::Window) {
+    w.set_minimized(false);
+    w.with_winit_window(|w| w.focus_window());
+}
+
 /// The window has no "none", only the empty string.
 fn given(s: SharedString) -> Option<String> {
     (!s.is_empty()).then(|| s.into())
 }
 
-/// Files dragged from a file manager. They come one event each, so they are
-/// collected for a moment and sent as one transfer.
-fn accept_drops(win: &MainWindow, tx: UnboundedSender<Input>) {
-    let weak = win.as_weak();
+/// Files dragged from a file manager to this window, for the device `to` or whichever is the
+/// one to send to. They come one event each, so they are collected for a moment and sent as one
+/// transfer. `over` hears whether they are above the window, and `event` everything else.
+fn accept_drops(win: &slint::Window, to: Option<String>, tx: UnboundedSender<Input>, over: impl Fn(bool) + 'static, event: impl Fn(&WindowEvent) + 'static) {
     let dropped: Rc<RefCell<Vec<PathBuf>>> = Rc::default();
     let flush = Rc::new(Timer::default());
-    win.window().on_winit_window_event(move |_, e| {
-        let Some(w) = weak.upgrade() else { return EventResult::Propagate };
-        let api = w.global::<Api>();
+    win.on_winit_window_event(move |_, e| {
         match e {
-            WindowEvent::Focused(on) => api.set_focused(*on),
-            WindowEvent::HoveredFile(_) => api.set_dragging(true),
-            WindowEvent::HoveredFileCancelled => api.set_dragging(false),
+            WindowEvent::HoveredFile(_) => over(true),
+            WindowEvent::HoveredFileCancelled => over(false),
             WindowEvent::DroppedFile(p) => {
-                api.set_dragging(false);
+                over(false);
                 dropped.borrow_mut().push(p.clone());
-                let (dropped, tx) = (dropped.clone(), tx.clone());
+                let (dropped, to, tx) = (dropped.clone(), to.clone(), tx.clone());
                 flush.start(TimerMode::SingleShot, Duration::from_millis(80), move || {
                     let paths = std::mem::take(&mut *dropped.borrow_mut());
-                    let _ = tx.send(Input::Ui(Action::SendPaths { paths, to: None }));
+                    let _ = tx.send(Input::Ui(Action::SendPaths { paths, to: to.clone() }));
                 });
             }
-            _ => {}
+            e => event(e),
         }
         EventResult::Propagate
     });
@@ -1184,10 +1215,10 @@ impl Screen {
         api.set_camera_app(camera.app.into());
         api.set_camera_of(camera.device.into());
         api.set_camera_state(camera.state.into());
-        if v.screen_shown != old.screen_shown
+        if (&v.screen_shown, v.screen_heard) != (&old.screen_shown, old.screen_heard)
             && let Some(tx) = &self.tx
         {
-            show_shown(&v.screen_shown, tx);
+            show_shown(&v.screen_shown, v.screen_heard, tx);
         }
 
         api.set_in_call(v.call.is_some());

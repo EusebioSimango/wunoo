@@ -155,6 +155,8 @@ pub enum Action {
     CloseScreen { id: String },
     /// Whoever holds the device that is seen there should allow that it is used from here.
     AskHands { id: String },
+    /// What is heard on the device that is seen there is heard here, or no longer.
+    HearScreen { id: String, on: bool },
     DismissToast,
     Quit,
 }
@@ -195,6 +197,8 @@ pub enum Input {
     ScreenOver(String),
     /// Whoever was asked should have answered by now.
     ScreenDue(String),
+    /// The sound of the screen with this id does not work here, for this reason.
+    NoSound(String, String),
     /// About others who use this computer.
     Hands(input::News),
     /// About the camera of a phone for the programs here.
@@ -472,6 +476,7 @@ impl App {
             Err(e) => tracing::warn!("clipboard sync is off: {e:#}"),
         }
         self.open_webcam();
+        tokio::task::spawn_blocking(volume::undo_silence);
         match Notifier::start(self.tx.clone()).await {
             Ok(n) => self.notifier = Some(n),
             Err(e) => tracing::warn!("desktop notifications are off: {e:#}"),
@@ -538,6 +543,7 @@ impl App {
             }
             self.show_elsewhere().await;
             self.stay_near();
+            self.let_hear();
             self.render(false);
         }
         self.quit().await;
@@ -586,7 +592,8 @@ impl App {
         self.volume_wanted.send_if_modified(|w| std::mem::replace(w, wanted) != wanted);
     }
 
-    async fn quit(&self) {
+    async fn quit(&mut self) {
+        self.stop_showing();
         // A call goes on without this app, and so does the microphone.
         if self.calls.iter().any(|c| c.1.unmute) {
             volume::mute_microphone(false).await;
@@ -813,6 +820,7 @@ impl App {
             Input::ScreenGone(id) => self.screen_gone(&id),
             Input::ScreenOver(id) => self.screen_over(&id),
             Input::ScreenDue(id) => self.screen_due(&id),
+            Input::NoSound(id, why) => self.no_sound(&id, why),
             Input::Hands(n) => self.on_hands(n),
             Input::Camera(n) => self.on_camera(n),
             Input::Say(text) => self.toast(text),
@@ -913,6 +921,7 @@ impl App {
                     self.node.send(peer.clone(), Msg::CallSound { phone: phone.clone(), here: true });
                 }
                 self.node.send(peer.clone(), Msg::Media { players: self.shared_players() });
+                self.ask_again(&peer);
                 if self.lost_calls.contains(&peer) {
                     // It says at once if the call still goes on.
                     let tx = self.tx.clone();
@@ -1161,6 +1170,8 @@ impl App {
             Msg::ScreenOffer { id } => self.on_screen_offer(peer, id),
             Msg::ScreenEnd { id, reason } => self.on_screen_end(&peer, &id, reason),
             Msg::ScreenHands { id, on } => self.on_screen_hands(&peer, &id, on),
+            Msg::ScreenSound { id, may, on } => self.on_screen_sound(&peer, &id, may, on),
+            Msg::ScreenSoundAsk { id, on } => self.on_sound_ask(&peer, &id, on),
             _ => {}
         }
     }
@@ -2062,6 +2073,11 @@ impl App {
             Action::StopShowing => self.stop_showing(),
             Action::CloseScreen { id } => self.close_screen(&id),
             Action::AskHands { id } => self.ask_hands(id)?,
+            Action::HearScreen { id, on } => {
+                self.settings.hear_screens = on;
+                self.settings.save(&data_dir());
+                self.hear_screen(&id, on)?;
+            }
             Action::DismissToast => self.toast = None,
         }
         Ok(())
@@ -2333,6 +2349,7 @@ impl App {
             toast: self.toast.as_ref().map(|t| t.1.clone()),
             screen_asked: self.screen_asked(),
             screen_shown: self.screen_shown(),
+            screen_heard: self.screen_heard(),
             camera: self.camera_use(),
             settings: SettingsView {
                 name: self.settings.name.clone(),

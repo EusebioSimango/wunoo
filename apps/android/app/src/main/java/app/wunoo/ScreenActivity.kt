@@ -53,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -129,6 +130,10 @@ class ScreenActivity : ComponentActivity() {
             delay(PATIENCE)
             if (e.size.value == null && eyes === e) Screens.close("${Wunoo.nameOf(r.peer)} did not answer")
         }
+        // Whoever was asked has forgotten that if the link was gone in between.
+        lifecycleScope.launch {
+            Wunoo.connected.collect { if (it == r.peer && e.size.value == null && eyes === e) Screens.ask(r) }
+        }
     }
 
     override fun onStart() {
@@ -154,6 +159,7 @@ class ScreenActivity : ComponentActivity() {
     private fun Page(r: Screens.Request, e: Eyes) {
         val size by e.size.collectAsStateWithLifecycle()
         val usable by Screens.usable.collectAsStateWithLifecycle()
+        val heard by Screens.heard.collectAsStateWithLifecycle()
         val quiet by e.quiet.collectAsStateWithLifecycle()
         val peer = Wunoo.state.collectAsStateWithLifecycle().value.peers.find { it.id == r.peer }
         val name = peer?.name ?: "the other device"
@@ -165,6 +171,7 @@ class ScreenActivity : ComponentActivity() {
         var asked by remember { mutableStateOf(false) }
         // On phones a finger does what it always does.
         val hint = remember(hand) { hand != null && !phone && Screens.isNew(this) }
+        val needs = LocalAccessibilityManager.current
         val p = palette
         // A phone has something to go back to, and there is a button here to leave it.
         BackHandler {
@@ -195,7 +202,9 @@ class ScreenActivity : ComponentActivity() {
                 if (size == null || bar) show(WindowInsetsCompat.Type.systemBars()) else hide(WindowInsetsCompat.Type.systemBars())
             }
             if (bar && size != null) {
-                delay(if (call == null && !hint) 3000 else 8000)
+                val time = if (call == null && !hint) 3000L else 8000L
+                // Whoever needs longer for such things has told Android so.
+                delay(needs?.calculateRecommendedTimeoutMillis(time, containsIcons = true, containsControls = true) ?: time)
                 bar = false
             }
         }
@@ -244,6 +253,7 @@ class ScreenActivity : ComponentActivity() {
                             asked = true
                             Screens.askHands()
                         }
+                        if (!two) Sound(heard, p.onThere)
                         if (hand != null && !two) Round(R.drawable.ic_keys, "Type", p.onThere) { typing = true }
                         Round(R.drawable.ic_close, "Stop looking", p.onThere) { Screens.close() }
                     }
@@ -251,6 +261,7 @@ class ScreenActivity : ComponentActivity() {
                         Round(R.drawable.ic_back, "Back", p.onThere) { hand.press(Keys.BACK, 0u) }
                         Round(R.drawable.ic_home, "Home", p.onThere) { hand.press(Keys.HOME, 0u) }
                         Round(R.drawable.ic_apps, "Open apps", p.onThere) { hand.press(Keys.APPS, 0u) }
+                        Sound(heard, p.onThere)
                         Round(R.drawable.ic_keys, "Type", p.onThere) { typing = true }
                     }
                     if (hint) Txt(
@@ -259,6 +270,14 @@ class ScreenActivity : ComponentActivity() {
                     )
                 }
             }
+        }
+    }
+
+    /** Where the other device is heard: here, or there. */
+    @Composable
+    private fun Sound(heard: Boolean?, ink: Color) {
+        if (heard != null) Round(if (heard) R.drawable.ic_volume else R.drawable.ic_mute, if (heard) "Hear it there again" else "Hear it here", ink) {
+            Screens.wantsSound(this, !heard)
         }
     }
 

@@ -17,6 +17,12 @@ api=30
 out=apps/android/app/build/generated/wunoo
 dir=$profile; flags=(); [ "$profile" = release ] && flags=(--release)
 
+# One from an earlier build would no longer fit to the rest.
+for old in "$out"/jniLibs/*/; do
+  old=$(basename "$old")
+  [[ " ${abis[*]} " == *" $old "* ]] || rm -rf "${out:?}/jniLibs/$old"
+done
+
 for abi in "${abis[@]}"; do
   case $abi in
     arm64-v8a)   target=aarch64-linux-android ;;

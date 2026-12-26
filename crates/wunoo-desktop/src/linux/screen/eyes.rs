@@ -16,7 +16,7 @@ use openh264::{decoder::Decoder, formats::YUVSource};
 use parking_lot::Mutex;
 use yuv::{YuvBiPlanarImage, YuvConversionMode, YuvPlanarImage, YuvRange, YuvStandardMatrix};
 
-use super::load::functions;
+use crate::linux::load::functions;
 
 #[derive(Default)]
 pub struct Eyes {

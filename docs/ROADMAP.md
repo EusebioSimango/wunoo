@@ -21,8 +21,9 @@
 ## Now: screens and cameras
 In this order, each useful alone. Nothing starts without a yes on the device that is shown, and it
 says all the time that it is being shown.
-1. Done: see the screen of any device on any other, live, encrypted like the rest. Still to come:
-   its sound, and showing the screen of a computer with Wayland.
+1. Done: see the screen of any device on any other, live, encrypted like the rest, and hear it.
+   Some apps on Android let no other app hear them; they stay audible on the phone. Still to come:
+   showing the screen of a computer with Wayland.
 2. Done: share it in a call. In a call in an app on the phone, the computer's card for it has a
    button that opens its screen there, and from there one gets back into the call to share it. In
    a call in the browser of the computer, the phone's window is what is shared. To be tried in a
@@ -31,8 +32,9 @@ says all the time that it is being shown.
    Zoom. On Linux through v4l2loopback, which needs an administrator once. To be tried with the
    camera of a real phone. Still to come: its microphone, and the same on other systems.
 4. Done: use the shown device with mouse, keyboard and touch. A phone allows that once, in
-   Android's settings for accessibility. To be tried on a real phone. Still to come: more than one
-   finger at a time on a phone, computers with Wayland, and files dropped on the window.
+   Android's settings for accessibility. To be tried on a real phone. Files dropped on its window
+   are sent to it. Still to come: more than one finger at a time on a phone, and computers with
+   Wayland.
 
 The other way around, the camera of the computer inside WhatsApp on the phone, is not something an
 ordinary app can offer: a virtual camera takes permissions of the system. Its picture can be shared
