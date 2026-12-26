@@ -223,19 +223,31 @@ class ScreenService : Service() {
 /** The screen of this phone. */
 private class Mirror(val context: Context, val projection: MediaProjection, val handler: Handler) : Stage {
     private var display: VirtualDisplay? = null
+    private var shape = 0 to 0
+    private var nudged = 0
     private val density get() = context.resources.configuration.densityDpi
 
     override fun size() =
         context.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds.let { it.width() to it.height() }
 
     override fun open(on: Painter, width: Int, height: Int) {
+        shape = width to height
         display = projection.createVirtualDisplay(
             "Wunoo", width, height, density, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, on.surface, null, handler,
         )
     }
 
     override fun resize(width: Int, height: Int) {
+        shape = width to height
         display?.resize(width, height, density)
+    }
+
+    /**
+     * Android 14 draws nothing there until a window opens or closes somewhere. If the display
+     * changes, that will do as well, and how dense it is makes no difference to what it shows.
+     */
+    override fun nudge() {
+        display?.resize(shape.first, shape.second, density + 1 - nudged++ % 2)
     }
 
     override fun close() {

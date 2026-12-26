@@ -41,6 +41,9 @@ interface Stage {
 
     fun resize(width: Int, height: Int)
 
+    /** Nothing was drawn so far, though it should have been. */
+    fun nudge() = Unit
+
     fun close()
 }
 
@@ -63,7 +66,9 @@ class Video(private val stage: Stage, private val sees: Sees, private val handle
     private val most = if (stage.film) FILM else MOST
     private var rate = most
     private var painter: Painter? = null
-    /** The display has drawn something since. When that was. */
+    /** The display has drawn something at all. */
+    private var begun = false
+    /** It has drawn something since. When that was. */
     private var drawn = 0L
     /** When the encoder got the last one, and how long it has to rest after that, in milliseconds. */
     private var last = 0L
@@ -93,6 +98,7 @@ class Video(private val stage: Stage, private val sees: Sees, private val handle
             attempt {
                 val (w, h) = fit()
                 painter = Painter(w, h, handler) {
+                    begun = true
                     if (drawn == 0L) drawn = SystemClock.elapsedRealtime()
                     told.drawn++
                     next()
@@ -100,6 +106,7 @@ class Video(private val stage: Stage, private val sees: Sees, private val handle
                 encode()
                 stage.open(painter!!, size.first, size.second)
                 open = true
+                handler.postDelayed(nudge, SILENT)
             }
         }
         return true
@@ -265,6 +272,15 @@ class Video(private val stage: Stage, private val sees: Sees, private val handle
 
     private val ask = Runnable { next() }
 
+    private val nudge = object : Runnable {
+        override fun run() {
+            if (begun || ended) return
+            Log.i("wunoo", "nothing was drawn yet")
+            stage.nudge()
+            handler.postDelayed(this, SILENT)
+        }
+    }
+
     /** How coarse the next ones are. It takes a while, so only if it is not what it was told last. */
     private fun tell(how: Int) {
         if (!exact || how == coarse) return
@@ -340,6 +356,7 @@ class Video(private val stage: Stage, private val sees: Sees, private val handle
         /** Milliseconds. */
         const val LOST = 250L
         const val SOON = 3L
+        const val SILENT = 600L
 
         /**
          * How encoders of MediaTek are told how coarse each picture is to be. There is no common
