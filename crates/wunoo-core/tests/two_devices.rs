@@ -2,15 +2,15 @@
 
 use std::{
     fs,
-    net::UdpSocket,
-    sync::{Arc, atomic::{AtomicBool, Ordering::Relaxed}, mpsc},
+    net::{SocketAddr, UdpSocket},
+    sync::{Arc, atomic::{AtomicBool, AtomicU64, Ordering::Relaxed}, mpsc},
     time::{Duration, Instant},
 };
 
 use tempfile::TempDir;
 use wunoo_core::{
-    DeviceKind, Event, EventSink, Msg, Node, NodeConfig, PeerStatus, Picture, PointerShape, TransferState,
-    TransferUpdate, Viewer, Watched, transfer::sources_from_paths,
+    DeviceKind, Event, EventSink, Msg, Node, NodeConfig, Notification, PeerStatus, Picture, Player, PointerShape,
+    TransferState, TransferUpdate, Viewer, Watched, transfer::sources_from_paths,
 };
 
 struct Sink(parking_lot::Mutex<mpsc::Sender<Event>>);
@@ -667,15 +667,146 @@ fn way(to: u16) -> (u16, Arc<AtomicBool>) {
     (port, open)
 }
 
-#[test]
-fn whoever_looks_is_told_when_nothing_is_heard_any_more() {
-    let (a, b) = (Dev::new("laptop"), Dev::new("phone"));
-    let (port, open) = way(a.node.port());
+/// Pairs them over the way that begins at this port.
+fn paired_over(port: u16, a: &Dev, b: &Dev) {
     let link = a.node.create_pair_link();
     let link: Vec<_> = link.split('&').filter(|p| !p.starts_with("a=")).collect();
     b.node.pair_with_link(format!("{}&a=127.0.0.1:{port}", link.join("&"))).unwrap();
     a.wait_connected();
     b.wait_connected();
+}
+
+/// A slow way to the device at port `to`, for so many bytes a second in each direction. Counts
+/// what goes over it.
+fn slow_way(to: u16, rate: u64) -> (u16, Arc<AtomicU64>) {
+    let s = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let (port, gone) = (s.local_addr().unwrap().port(), Arc::new(AtomicU64::new(0)));
+    let count = gone.clone();
+    std::thread::spawn(move || {
+        let queue = || {
+            let (tx, rx) = mpsc::sync_channel::<(Vec<u8>, SocketAddr)>(24);
+            let s = s.try_clone().unwrap();
+            std::thread::spawn(move || {
+                for (data, there) in rx {
+                    std::thread::sleep(Duration::from_secs_f64(data.len() as f64 / rate as f64));
+                    let _ = s.send_to(&data, there);
+                }
+            });
+            tx
+        };
+        let (forth, back) = (queue(), queue());
+        let (mut buf, mut other) = (vec![0; 1 << 16], None);
+        while let Ok((n, from)) = s.recv_from(&mut buf) {
+            count.fetch_add(n as u64, Relaxed);
+            // What does not fit in any more is lost.
+            if from.port() != to {
+                other = Some(from);
+                let _ = forth.try_send((buf[..n].to_vec(), ([127, 0, 0, 1], to).into()));
+            } else if let Some(o) = other {
+                let _ = back.try_send((buf[..n].to_vec(), o));
+            }
+        }
+    });
+    (port, gone)
+}
+
+fn cover(size: usize) -> Vec<u8> {
+    (0..size as u64).map(|i| (i.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 56) as u8 | 1).collect()
+}
+
+fn plays(playing: bool, art: &[u8]) -> Msg {
+    Msg::Media { players: vec![Player { title: "Song".into(), playing, art: Some(art.to_vec()), ..Default::default() }] }
+}
+
+/// The next thing it hears about what plays: whether it does, and the cover.
+fn hears(d: &Dev) -> (bool, Option<Vec<u8>>) {
+    d.wait("what plays", |e| match e {
+        Event::Message { msg: Msg::Media { mut players }, .. } => players.pop().map(|p| (p.playing, p.art)),
+        _ => None,
+    })
+}
+
+#[test]
+fn news_does_not_wait_for_pictures() {
+    let (a, b) = (Dev::new("laptop"), Dev::new("phone"));
+    let (port, gone) = slow_way(a.node.port(), 40_000);
+    paired_over(port, &a, &b);
+    let art = cover(100_000);
+    let since = Instant::now();
+    a.node.send(b.node.id(), plays(true, &art));
+    assert_eq!(hears(&b), (true, None));
+    a.node.send(b.node.id(), plays(false, &art));
+    assert_eq!(hears(&b), (false, None));
+    let (news, half) = (since.elapsed(), Duration::from_millis(1250));
+    // Not a word any more of what it was before.
+    assert_eq!(hears(&b), (false, Some(art.clone())));
+    assert!(news < half && since.elapsed() > 2 * half, "{news:?}, {:?}", since.elapsed());
+
+    let before = gone.load(Relaxed);
+    for i in 0..20 {
+        a.node.send(b.node.id(), plays(i % 2 == 0, &art));
+        assert_eq!(hears(&b), (i % 2 == 0, Some(art.clone())));
+    }
+    let much = gone.load(Relaxed) - before;
+    assert!(much < 30_000, "{much} bytes for nothing new to see");
+}
+
+#[test]
+fn a_face_that_comes_late_is_no_new_message() {
+    let (a, b) = (Dev::new("laptop"), Dev::new("phone"));
+    let (port, _) = slow_way(a.node.port(), 40_000);
+    paired_over(port, &a, &b);
+    let (face, other) = (cover(30_000), cover(60_000));
+    let post = |key: &str, icon: &[u8]| {
+        let n = Notification { key: key.into(), icon: Some(icon.to_vec()), ..Default::default() };
+        b.node.send(a.node.id(), Msg::NotificationPosted { n });
+    };
+    let hears = || {
+        a.wait("a message", |e| match e {
+            Event::Message { msg: Msg::NotificationPosted { n }, .. } => Some((n.key, n.icon, n.silent)),
+            _ => None,
+        })
+    };
+    post("1", &face);
+    post("2", &other);
+    post("3", &other);
+    for k in ["1", "2", "3"] {
+        assert_eq!(hears(), (k.into(), None, false));
+    }
+    // Nobody wants to hear of this one any more.
+    b.node.send(a.node.id(), Msg::NotificationRemoved { key: "3".into() });
+    assert_eq!(hears(), ("1".into(), Some(face.clone()), true));
+    assert_eq!(hears(), ("2".into(), Some(other), true));
+    // Now that it is known, it comes with the message.
+    post("4", &face);
+    assert_eq!(hears(), ("4".into(), Some(face), false));
+}
+
+#[test]
+fn pictures_come_again_for_one_that_was_restarted() {
+    let (a, b) = paired();
+    let art = cover(50_000);
+    let sees = |d: &Dev| while hears(d).1.is_none_or(|p| p != art) {};
+    a.node.send(b.node.id(), plays(true, &art));
+    sees(&b);
+    let b = restarted(b);
+    a.wait_connected();
+    b.wait_connected();
+    a.node.send(b.node.id(), plays(true, &art));
+    sees(&b);
+    // One that was restarted itself does not know them either, until it says them again.
+    let a = restarted(a);
+    a.wait_connected();
+    b.wait_connected();
+    a.node.send(b.node.id(), plays(false, &art));
+    assert_eq!(hears(&b), (false, Some(art.clone())));
+}
+
+#[test]
+fn whoever_looks_is_told_when_nothing_is_heard_any_more() {
+    let (a, b) = (Dev::new("laptop"), Dev::new("phone"));
+    let (port, open) = way(a.node.port());
+    paired_over(port, &a, &b);
     let (eyes, seen) = eyes(0);
     b.node.watch_screen(a.node.id(), "s1".into(), eyes);
     let show = a.node.show_screen(b.node.id(), "s1".into(), stage().0).unwrap();

@@ -32,7 +32,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     node::{Inner, Node},
-    proto::{DeviceKind, Msg, encode, read_frame, write_frame},
+    proto::{DeviceKind, Msg, decode, encode, write_frame},
 };
 pub use coarse::Turn;
 use coarse::Coarse;
@@ -455,8 +455,15 @@ impl Inner {
     }
 
     /// Another device has opened a stream for pictures.
-    pub(crate) async fn receive_screen(&self, peer: String, conn: quinn::Connection, mut send: quinn::SendStream, mut recv: quinn::RecvStream) {
-        let Ok(h) = read_frame::<Header>(&mut recv).await else { return };
+    pub(crate) async fn receive_screen(
+        &self,
+        peer: String,
+        conn: quinn::Connection,
+        mut send: quinn::SendStream,
+        mut recv: quinn::RecvStream,
+        first: &[u8],
+    ) {
+        let Ok(h) = decode::<Header>(first) else { return };
         let w = self.screens.0.lock().get(&h.id).filter(|w| w.peer == peer).cloned();
         let Some(w) = w.filter(|w| !w.open.swap(true, Relaxed)) else {
             tracing::warn!("refusing a screen that nobody asked for");

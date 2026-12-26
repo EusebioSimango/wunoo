@@ -11,6 +11,11 @@ The code in `crates/wunoo-core/src/proto.rs` is the reference.
 - **Discovery:** mDNS service `_wunoo._udp.local.`
 - **Messages:** a little-endian `u32` length, then MessagePack with named fields. Unknown
   messages and fields are ignored, so versions can mix.
+- **Pictures in messages:** covers, faces and the signs of programs. A device that says `names` in
+  its `hello` does not get these themselves, if they are larger than 256 bytes, but their names: a
+  zero byte and the first 16 bytes of their BLAKE3 hash. For those it does not know it opens a
+  two-way stream and sends `pictures`, a list of names; they come back in that order, each after
+  its length (`u32`), an empty one if it is not known any more. The news goes first.
 - **Files:** offered in a message, then one stream each. The receiver says from which byte to
   continue; a BLAKE3 hash closes the file. Names are cleaned and can never leave the
   download folder.

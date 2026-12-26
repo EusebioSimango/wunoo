@@ -21,6 +21,7 @@ worth sharing, is shared.
 | `discovery` | mDNS, last known addresses, and addresses in pairing links. |
 | `net`, `node` | One QUIC connection per pair, kept alive and re-established. `Node` is the whole API: calls in, events out. |
 | `pairing` | One-time link, or a six-digit code compared by eye. |
+| `pictures` | Lets each cover, face or sign of a program go over once, however often it is part of a message. |
 | `transfer` | A stream per file, checked with BLAKE3, resumed from what is on disk. The sender keeps its queue in `sending.json` and the receiver notes what arrived under `arriving/`, so either may restart. Files handed over as open descriptors (Android) cannot be opened again and are not kept. |
 | `handoff` | Turns "this player, this title" into a link others can open at a position. |
 
@@ -41,6 +42,13 @@ Each device tells the others what it plays, whenever that changes. On Android a 
 stands for each other device, which is what puts it in the control centre; on Linux an MPRIS
 player does the same for the sound menu. Wunoo skips its own players, and those of KDE
 Connect, when it looks for what plays here, or devices would echo each other.
+
+On a slow link a cover takes seconds, so it does not hold up the news. The message says which
+cover it is, and a device that has not seen it yet asks for it, on a stream that gives way to
+everything else. The app waits a moment for it, which is enough on Wi-Fi. If it takes longer, the
+app hears the news without it, and once more when it is there. The same goes for the pictures in
+notifications, of callers and contacts, and for the latest photos. Nothing of this is written to
+disk: up to 12 MB are kept while Wunoo runs, those that were needed last.
 
 ## A call when the network drops
 The sound of a moved call travels by Bluetooth, everything else over the network. If a phone

@@ -16,6 +16,7 @@ pub mod identity;
 pub mod net;
 pub mod node;
 pub mod pairing;
+mod pictures;
 pub mod proto;
 pub mod screen;
 pub mod store;

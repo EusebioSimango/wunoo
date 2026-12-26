@@ -22,6 +22,7 @@ use crate::{
     identity::{DeviceId, Identity, validate_id},
     net,
     pairing::{CodePairing, OpenLink, PairLink},
+    pictures::Pictures,
     proto::*,
     store::{MAX_ADDRS, Store, TrustedPeer},
     tls,
@@ -144,6 +145,8 @@ struct Live {
     os: String,
     callback: SocketAddr,
     camera: bool,
+    /// It knows pictures by their names.
+    names: bool,
     battery: Option<(u8, bool)>,
     code: Option<CodePairing>,
     /// We sent a link secret and await the verdict.
@@ -183,6 +186,7 @@ pub(crate) struct Inner {
     pub(crate) transfers: Mutex<Transfers>,
     pub(crate) screens: crate::screen::Screens,
     pub(crate) ears: crate::screen::Ears,
+    pub(crate) pictures: Pictures,
     pub(crate) download_dir: Mutex<PathBuf>,
     wake: Notify,
     seq: AtomicU64,
@@ -444,6 +448,7 @@ impl Node {
             transfers: Mutex::default(),
             screens: Default::default(),
             ears: Default::default(),
+            pictures: Default::default(),
             download_dir: Mutex::new(PathBuf::from(&cfg.download_dir)),
             wake: Notify::new(),
             seq: AtomicU64::new(0),
@@ -518,7 +523,10 @@ impl Inner {
         v
     }
 
-    pub(crate) fn send(&self, peer: &str, msg: Msg) -> bool {
+    pub(crate) fn send(&self, peer: &str, mut msg: Msg) -> bool {
+        if self.state.lock().live.get(peer).is_some_and(|l| l.active && l.names) {
+            self.pictures.name_them(&mut msg);
+        }
         let s = self.state.lock();
         let Some(l) = s.live.get(peer).filter(|l| l.active) else { return false };
         if msg.is_ephemeral()
@@ -730,9 +738,10 @@ impl Inner {
             trusts_you: trusted,
             port: self.port,
             camera: self.cfg.camera,
+            names: true,
         };
         write_frame(&mut send, &hello).await?;
-        let Msg::Hello { name, kind, os, trusts_you, port, camera, .. } =
+        let Msg::Hello { name, kind, os, trusts_you, port, camera, names, .. } =
             timeout(HANDSHAKE, read_frame(&mut recv)).await??
         else {
             bail!("peer did not say hello");
@@ -811,6 +820,7 @@ impl Inner {
                     os,
                     callback,
                     camera,
+                    names,
                     battery: None,
                     code: None,
                     awaiting_link: false,
@@ -833,7 +843,7 @@ impl Inner {
         }
         tokio::spawn(self.clone().read_loop(id.clone(), seq, conn.clone(), recv, writer));
         tokio::spawn(self.clone().stream_loop(id.clone(), conn.clone()));
-        tokio::spawn(self.clone().screen_loop(id.clone(), conn.clone()));
+        tokio::spawn(self.clone().pictures_loop(id.clone(), conn.clone()));
         tokio::spawn(self.datagram_loop(id.clone(), conn));
         Ok(id)
     }
@@ -854,6 +864,7 @@ impl Inner {
             while let Ok(f) = read_raw_frame(&mut recv).await {
                 if let Ok(m) = decode::<Msg>(&f)
                     && !m.is_pairing()
+                    && let Some(m) = self.with_pictures(&id, m).await
                 {
                     self.clone().handle(&id, m);
                 }
@@ -916,7 +927,9 @@ impl Inner {
                     break;
                 }
             };
-            self.clone().handle(&id, msg);
+            if let Some(msg) = self.with_pictures(&id, msg).await {
+                self.clone().handle(&id, msg);
+            }
         }
         if !self.is_current(&id, seq) {
             let _ = timeout(LAST_WORDS, writer).await;
@@ -942,6 +955,7 @@ impl Inner {
         if ended && was_active {
             self.pause_transfers(&id);
             self.end_screens_of(&id);
+            self.pictures.forget(&id);
             self.emit(Event::Disconnected { peer: id });
             self.emit_peers();
             self.wake.notify_one();
@@ -957,11 +971,18 @@ impl Inner {
         }
     }
 
-    async fn screen_loop(self: Arc<Self>, id: DeviceId, conn: quinn::Connection) {
-        while let Ok((send, recv)) = conn.accept_bi().await {
+    /// Those of a screen, and questions for others.
+    async fn pictures_loop(self: Arc<Self>, id: DeviceId, conn: quinn::Connection) {
+        while let Ok((send, mut recv)) = conn.accept_bi().await {
             if self.is_active(&id) {
                 let (me, id, conn) = (self.clone(), id.clone(), conn.clone());
-                tokio::spawn(async move { me.receive_screen(id, conn, send, recv).await });
+                tokio::spawn(async move {
+                    let Ok(first) = read_raw_frame(&mut recv).await else { return };
+                    match decode(&first) {
+                        Ok(ask) => me.hand_over(ask, send).await,
+                        Err(_) => me.receive_screen(id, conn, send, recv, &first).await,
+                    }
+                });
             }
         }
     }
@@ -981,7 +1002,7 @@ impl Inner {
         }
     }
 
-    fn is_active(&self, id: &str) -> bool {
+    pub(crate) fn is_active(&self, id: &str) -> bool {
         self.state.lock().live.get(id).is_some_and(|l| l.active)
     }
 
@@ -1205,6 +1226,7 @@ impl Inner {
         }
         self.drop_transfers(id);
         self.end_screens_of(id);
+        self.pictures.forget(id);
         self.emit(Event::Disconnected { peer: id.to_string() });
         self.emit_peers();
     }

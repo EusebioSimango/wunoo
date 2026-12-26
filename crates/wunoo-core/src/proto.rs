@@ -289,6 +289,9 @@ pub enum Msg {
         /// It has a camera, and answers `CameraAsk`.
         #[serde(default)]
         camera: bool,
+        /// It keeps the pictures it has seen, and knows them by name, see `pictures.rs`.
+        #[serde(default)]
+        names: bool,
     },
     Unpair,
     /// Who else belongs to the user. Pairing with one device pairs with all of them.
@@ -704,6 +707,28 @@ impl Msg {
         }
     }
 
+    /// Every picture in it that may well come again with the next one. Where it is left empty,
+    /// there is none.
+    pub(crate) fn each_picture(&mut self, mut f: impl FnMut(&mut Vec<u8>)) {
+        let mut may = |p: &mut Option<Vec<u8>>| {
+            if let Some(v) = p {
+                f(v);
+            }
+            if p.as_ref().is_some_and(Vec::is_empty) {
+                *p = None;
+            }
+        };
+        match self {
+            Msg::Media { players } => players.iter_mut().for_each(|p| may(&mut p.art)),
+            Msg::NotificationPosted { n } => may(&mut n.icon),
+            Msg::Call { photo, .. } => may(photo),
+            Msg::ContactsResult { contacts, .. } => contacts.iter_mut().for_each(|c| may(&mut c.photo)),
+            Msg::Photos { photos, .. } => photos.iter_mut().for_each(|p| f(&mut p.thumb)),
+            Msg::Abilities { list } => list.iter_mut().for_each(|a| f(&mut a.picture)),
+            _ => {}
+        }
+    }
+
     /// Allowed before the devices are paired.
     pub fn is_pairing(&self) -> bool {
         matches!(
@@ -726,13 +751,16 @@ pub fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
 }
 
 pub async fn write_frame<T: Serialize>(s: &mut quinn::SendStream, value: &T) -> Result<()> {
-    let body = encode(value)?;
+    write_raw_frame(s, &encode(value)?).await
+}
+
+pub async fn write_raw_frame(s: &mut quinn::SendStream, body: &[u8]) -> Result<()> {
     if body.len() > MAX_FRAME {
         bail!("message of {} bytes is over the limit", body.len());
     }
     let mut frame = Vec::with_capacity(4 + body.len());
     frame.extend_from_slice(&(body.len() as u32).to_le_bytes());
-    frame.extend_from_slice(&body);
+    frame.extend_from_slice(body);
     s.write_all(&frame).await?;
     Ok(())
 }
