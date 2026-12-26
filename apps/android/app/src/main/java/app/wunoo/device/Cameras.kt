@@ -1,6 +1,8 @@
 package app.wunoo.device
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import app.wunoo.CameraActivity
 import app.wunoo.CameraService
@@ -40,7 +42,14 @@ object Cameras {
 
     private const val PATIENCE = 60_000L
 
+    /** Questions come and go where the page lives that shows them. Otherwise it could close with a new one. */
+    private val main = Handler(Looper.getMainLooper())
+
     fun onAsk(c: Context, r: Request) {
+        main.post { ask(c, r) }
+    }
+
+    private fun ask(c: Context, r: Request) {
         // Whoever has it already may want it for something else, or was out of reach for a moment.
         if (_lent.value?.peer == r.peer) return lend(c, r)
         if (_asked.value?.let { it.peer != r.peer } == true) {
@@ -95,22 +104,23 @@ object Cameras {
 
     // From the other device
 
-    /** Whether it was about a camera. */
-    fun onEnd(c: Context, peer: String, id: String): Boolean {
-        if (_asked.value?.let { it.id == id && it.peer == peer } == true) {
-            _asked.value = null
-            Notices.cancelScreen(c)
-            return true
+    fun onEnd(c: Context, peer: String, id: String) {
+        main.post {
+            if (_asked.value?.let { it.id == id && it.peer == peer } == true) {
+                _asked.value = null
+                Notices.cancelScreen(c)
+            }
+            val r = _lent.value?.takeIf { it.id == id && it.peer == peer } ?: return@post
+            over(r)
+            CameraService.stop()
         }
-        val r = _lent.value?.takeIf { it.id == id && it.peer == peer } ?: return false
-        over(r)
-        CameraService.stop()
-        return true
     }
 
     fun lost(c: Context, peer: String) {
-        if (_asked.value?.peer != peer) return
-        _asked.value = null
-        Notices.cancelScreen(c)
+        main.post {
+            if (_asked.value?.peer != peer) return@post
+            _asked.value = null
+            Notices.cancelScreen(c)
+        }
     }
 }

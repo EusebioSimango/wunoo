@@ -19,12 +19,17 @@ import android.util.Log
 import android.view.WindowManager
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import app.wunoo.device.Heat
 import app.wunoo.device.Hurry
 import app.wunoo.device.Notices
 import app.wunoo.device.Painter
 import app.wunoo.device.Screens
 import app.wunoo.device.Stage
 import app.wunoo.device.Video
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import uniffi.wunoo.Msg
 
 /** While another device sees the screen of this phone. */
 class ScreenService : Service() {
@@ -35,11 +40,27 @@ class ScreenService : Service() {
     private var video: Video? = null
     private val hurry by lazy { Hurry(this) }
     private var awake: PowerManager.WakeLock? = null
+    /** Watches how warm this phone gets, see [Heat]. */
+    private var watch: Job? = null
+    /** Whoever sees this knows that it does less because of that. */
+    private var warned = false
 
     override fun onCreate() {
         super.onCreate()
         thread.start()
         handler = Handler(thread.looper)
+        watch = Wunoo.scope.launch(Dispatchers.Main) {
+            launch { Heat.watch(this@ScreenService) }
+            Heat.level.collect(::warm)
+        }
+    }
+
+    private fun warm(heat: Int) {
+        val r = Screens.shown ?: return
+        video?.calm(heat)
+        if (heat < Heat.HOT || warned) return
+        warned = true
+        Wunoo.send(Msg.Problem("${Wunoo.state.value.name} is hot and sends fewer pictures until it has cooled down"), r.peer)
     }
 
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
@@ -91,6 +112,9 @@ class ScreenService : Service() {
         hurry.begin()
         if (!v.start { Wunoo.showScreen(r.peer, r.id, it) }) return stopSelf()
         Screens.shown(r)
+        warned = false
+        Heat.look(this)
+        warm(Heat.level.value)
         // Nobody needs to touch it here for that. Locked, there would be nothing to see.
         @Suppress("DEPRECATION")
         awake = awake ?: getSystemService(PowerManager::class.java)
@@ -104,6 +128,7 @@ class ScreenService : Service() {
     }
 
     override fun onDestroy() {
+        watch?.cancel()
         Screens.shown(null)
         awake?.takeIf { it.isHeld }?.release()
         video?.stop()

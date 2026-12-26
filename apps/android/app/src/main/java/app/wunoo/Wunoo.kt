@@ -773,7 +773,11 @@ object Wunoo {
             is Msg.ScreenAsk -> Screens.onAsk(context, peer, msg.id, Sees(msg.hevc, msg.halves))
             is Msg.CameraAsk -> Cameras.onAsk(context, Cameras.Request(msg.id, peer, Sees(msg.hevc, msg.halves), msg.app))
             is Msg.ScreenOffer -> Screens.onOffer(context, peer, msg.id)
-            is Msg.ScreenEnd -> if (!Cameras.onEnd(context, peer, msg.id)) Screens.onEnd(context, peer, msg.id, msg.reason)
+            is Msg.ScreenEnd -> {
+                // About either of them.
+                Cameras.onEnd(context, peer, msg.id)
+                Screens.onEnd(context, peer, msg.id, msg.reason)
+            }
             is Msg.Problem -> {
                 passing.remove(peer)
                 toast(msg.text)

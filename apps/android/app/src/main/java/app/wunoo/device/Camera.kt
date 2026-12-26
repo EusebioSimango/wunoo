@@ -45,6 +45,9 @@ class Camera(private val c: Context, private val handler: Handler, front: Boolea
     private var held = 0
     private var zooms = Range(1f, 1f)
     private var zoom = 1f
+    /** See [Heat]. */
+    private var heat = Heat.COOL
+    private var rates = emptyList<Range<Int>>()
 
     private val turning = object : OrientationEventListener(c) {
         override fun onOrientationChanged(degrees: Int) {
@@ -59,7 +62,14 @@ class Camera(private val c: Context, private val handler: Handler, front: Boolea
 
     override val film get() = true
 
-    override fun size() = WIDTH to HEIGHT
+    override fun size() = SIZES[heat]
+
+    override fun calm(heat: Int) {
+        if (heat == this.heat) return
+        this.heat = heat
+        wishes?.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, often() ?: return)
+        look()
+    }
 
     override fun resize(width: Int, height: Int) = Unit
 
@@ -151,7 +161,8 @@ class Camera(private val c: Context, private val handler: Handler, front: Boolea
                             // Meant for what is seen at once.
                             wishes = d.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
                                 addTarget(on.surface)
-                                often(about)?.let { set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
+                                rates = about[CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES].orEmpty().toList()
+                                often()?.let { set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
                                 val sharp = about[CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES] ?: intArrayOf()
                                 if (CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO in sharp)
                                     set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
@@ -189,16 +200,23 @@ class Camera(private val c: Context, private val handler: Handler, front: Boolea
     private fun turned(to: Int) {
         held = to
         val on = painter ?: return
-        val part = part(natural, held, WIDTH to HEIGHT)
+        val part = part(natural, held, SIZES[0])
         // It comes as in a mirror, which only whoever looks at oneself expects.
         on.part = if (front) FloatArray(16).also { Matrix.multiplyMM(it, 0, part, 0, Painter.FLIP, 0) } else part
         on.flipped = front
     }
 
+    /** How many a second, fewer if the phone is warm. In the dark, fewer of them show more. */
+    private fun often(): Range<Int>? {
+        val most = rates.map { it.upper }.filter { it <= RATES[heat] }.maxOrNull() ?: rates.minOfOrNull { it.upper }
+        val all = rates.filter { it.upper == most }
+        return all.filter { it.lower >= 15 }.minByOrNull { it.lower } ?: all.maxByOrNull { it.lower }
+    }
+
     companion object {
-        // What calls have, and all that they pass on.
-        private const val WIDTH = 1280
-        private const val HEIGHT = 720
+        // By [Heat], all in the same shape. The first is what calls have, and all that they pass on.
+        private val SIZES = listOf(1280 to 720, 1280 to 720, 1024 to 576, 768 to 432)
+        private val RATES = listOf(30, 24, 15, 10)
 
         /** Which cameras there are does not change. */
         fun any(c: Context) = c.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)
@@ -214,12 +232,6 @@ class Camera(private val c: Context, private val handler: Handler, front: Boolea
             val near = compareBy<Size> { abs(it.height - 1080) }
             return fast.filter { it.width * 3 == it.height * 4 && it.height in 720..1536 }.minWithOrNull(near)
                 ?: fast.filter { it.width > it.height }.minWithOrNull(near) ?: fast.first()
-        }
-
-        /** How many a second. In the dark, fewer of them show more. */
-        private fun often(about: CameraCharacteristics): Range<Int>? {
-            val all = about[CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES].orEmpty().filter { it.upper == 30 }
-            return all.filter { it.lower >= 15 }.minByOrNull { it.lower } ?: all.maxByOrNull { it.lower }
         }
 
         /**

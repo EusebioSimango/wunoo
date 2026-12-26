@@ -61,6 +61,7 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import app.wunoo.device.Cameras
+import app.wunoo.device.Heat
 import app.wunoo.device.Video
 import app.wunoo.ui.Pill
 import app.wunoo.ui.Round
@@ -74,6 +75,9 @@ import kotlinx.coroutines.launch
 
 /** Lends a camera of this phone if whoever holds it agrees, and shows them what the others see. */
 class CameraActivity : ComponentActivity() {
+    /** There was nothing left to ask or to show. A question that comes after that has a page of its own. */
+    private var over = false
+
     private val may = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (it) Cameras.agree(this) else Wunoo.toast("Allow the camera for Wunoo in the settings of Android")
     }
@@ -89,13 +93,18 @@ class CameraActivity : ComponentActivity() {
         }
         setContent { WunooTheme { Page() } }
         lifecycleScope.launch {
-            combine(Cameras.asked, Cameras.lent) { a, l -> a == null && l == null }.collect { if (it) finish() }
+            combine(Cameras.asked, Cameras.lent) { _, _ -> }.collect {
+                // As it is now, not as it was a moment ago.
+                if (Cameras.asked.value != null || Cameras.lent.value != null) return@collect
+                over = true
+                finish()
+            }
         }
     }
 
     override fun onDestroy() {
         // Swept away without an answer. What was agreed to goes on.
-        if (isFinishing) Cameras.refuse()
+        if (isFinishing && !over) Cameras.refuse()
         super.onDestroy()
     }
 
@@ -171,14 +180,18 @@ class CameraActivity : ComponentActivity() {
         BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding().padding(12.dp)) {
             val wide = maxWidth > maxHeight
             if (wide) Row(Modifier.fillMaxSize(), Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
-                Seen(live, Modifier.weight(1f, fill = false).aspectRatio(16 / 9f, matchHeightConstraintsFirst = true)) { touched++ }
+                Seen(live, dark, Modifier.weight(1f, fill = false).aspectRatio(16 / 9f, matchHeightConstraintsFirst = true)) { touched++ }
                 Column(Modifier.fillMaxHeight(), Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) { Buttons(live) { touched++ } }
             } else Column(Modifier.fillMaxSize(), Arrangement.spacedBy(20.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
                 Who(r)
-                Seen(live, Modifier.fillMaxWidth().aspectRatio(16 / 9f)) { touched++ }
+                Seen(live, dark, Modifier.fillMaxWidth().aspectRatio(16 / 9f)) { touched++ }
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { Buttons(live) { touched++ } }
+                Warm()
             }
-            if (wide) Box(Modifier.align(Alignment.TopStart).padding(12.dp)) { Who(r) }
+            if (wide) Column(Modifier.align(Alignment.TopStart).padding(12.dp), Arrangement.spacedBy(8.dp)) {
+                Who(r)
+                Warm(Modifier.clip(RoundedCornerShape(16.dp)).background(Night.copy(alpha = .8f)).padding(12.dp, 8.dp))
+            }
         }
         // The first tap only brings it back.
         if (dark) Column(
@@ -187,7 +200,18 @@ class CameraActivity : ComponentActivity() {
         ) {
             Who(r)
             Txt("Tap to see it again", style = Type.small, color = Pale)
+            Warm()
         }
+    }
+
+    /** Why the others see less than they could, and what helps. [modifier]: what it takes to read it where it is. */
+    @Composable
+    private fun Warm(modifier: Modifier = Modifier) {
+        val heat by Heat.level.collectAsStateWithLifecycle()
+        if (heat >= Heat.HOT) Txt(
+            if (Heat.plugged) "This phone is hot, so it sends fewer pictures. It cools down faster without the cable." else "This phone is hot, so it sends fewer pictures until it has cooled down.",
+            Modifier.widthIn(max = 320.dp).then(modifier), Type.small.copy(textAlign = TextAlign.Center), Pale,
+        )
     }
 
     @Composable
@@ -215,15 +239,15 @@ class CameraActivity : ComponentActivity() {
         Round(R.drawable.ic_close, "Stop", palette.onThere, large = true, solid = palette.there) { Cameras.stop(this) }
     }
 
-    /** What the others see. */
+    /** What the others see. In the [dark] nobody would see it, so it is not drawn. */
     @Composable
-    private fun Seen(live: Cameras.Live?, modifier: Modifier, onTouch: () -> Unit) {
+    private fun Seen(live: Cameras.Live?, dark: Boolean, modifier: Modifier, onTouch: () -> Unit) {
         var on by remember { mutableStateOf<Surface?>(null) }
         // One that is gone before the page is must not be told anything any more.
         val now = remember { arrayOfNulls<Video>(1) }
-        LaunchedEffect(live, on) {
+        LaunchedEffect(live, on, dark) {
             now[0] = live?.video
-            on?.let { live?.video?.mirrorOn(it) }
+            on?.let { live?.video?.mirrorOn(if (dark) null else it) }
         }
         Box(modifier.clip(RoundedCornerShape(24.dp)).background(Slate)) {
             AndroidView(
@@ -264,7 +288,7 @@ class CameraActivity : ComponentActivity() {
         private val Night = Color(0xFF0D1022)
         private val Slate = Color(0xFF272C54)
         private val Pale = Color(0xFFC3C8E2)
-        private const val DARK_AFTER = 30_000L
+        private const val DARK_AFTER = 15_000L
 
         fun intent(c: Context): Intent = Intent(c, CameraActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }

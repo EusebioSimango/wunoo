@@ -3,6 +3,9 @@
 ## Before a first release
 - Use it daily on real phones. Tested on an emulator and on one Xiaomi (Android 17, HyperOS,
   phone as hotspot): battery use, long sleep and other manufacturers are still open.
+- How warm phones get. On the Xiaomi, three minutes of lending the camera while it charged and was
+  the hotspot were enough for HyperOS to switch the hotspot off. Since then a warm phone does less,
+  see `Heat.kt`; whether that is enough for a call of an hour is still to be tried.
 - Guide people through the extra switches of manufacturers other than Xiaomi.
 - Move real calls between real phones and computers, and see how each manufacturer behaves. A
   WhatsApp call on a Xiaomi works, with sound both ways; a call of the phone itself is still to do.

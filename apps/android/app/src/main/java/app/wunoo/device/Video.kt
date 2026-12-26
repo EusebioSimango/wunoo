@@ -32,6 +32,9 @@ interface Stage {
     /** They are of the world, with grain in them, and not of a screen. */
     val film: Boolean get() = false
 
+    /** Does less while the phone is warm, see [Heat]. Its [size] may be another one then. */
+    fun calm(heat: Int) = Unit
+
     /** Draws there from now on, whenever something changes. */
     fun open(on: Painter, width: Int, height: Int)
 
@@ -61,6 +64,9 @@ class Video(private val stage: Stage, private val sees: Sees, private val handle
     private var painter: Painter? = null
     /** The display has drawn something since. When that was. */
     private var drawn = 0L
+    /** When the encoder got the last one, and how long it has to rest after that, in milliseconds. */
+    private var last = 0L
+    private var apart = 0L
     /** Those that have not come out yet, and whether the last one that did fills only a quarter. */
     private val inside = ArrayDeque<Inside>()
     private var half = false
@@ -93,6 +99,15 @@ class Video(private val stage: Stage, private val sees: Sees, private val handle
             }
         }
         return true
+    }
+
+    /** The phone is so warm, see [Heat]: the warmer, the less is done. */
+    fun calm(heat: Int) {
+        handler.post {
+            apart = (if (stage.film) FILM_APART else APART)[heat]
+            stage.calm(heat)
+        }
+        turned()
     }
 
     /** The stage may have another shape now. */
@@ -138,9 +153,9 @@ class Video(private val stage: Stage, private val sees: Sees, private val handle
         val f = MediaFormat.createVideoFormat(type, size.first, size.second).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, if (exact) MOST else rate)
-            setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
-            // As fast as it can, rather than just in time.
-            setInteger(MediaFormat.KEY_OPERATING_RATE, FPS * 2)
+            setInteger(MediaFormat.KEY_FRAME_RATE, if (stage.film) FILM_FPS else FPS)
+            // As fast as it can, rather than just in time. But a camera may be on for hours.
+            setInteger(MediaFormat.KEY_OPERATING_RATE, if (stage.film) FILM_FPS else FPS * 2)
             // Asked for when needed.
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 3600)
             // All of the same size, if it can do that: whatever is large takes long on its way.
@@ -218,11 +233,13 @@ class Video(private val stage: Stage, private val sees: Sees, private val handle
         }
         val moves = drawn != 0L
         val wait = s.wait(moves)?.toLong() ?: return tell(s.ready())
-        if (wait > 0) {
+        val rest = last + apart - now
+        if (wait > 0 || rest > 0) {
             // What is known about the link changes with each answer.
-            handler.postDelayed(ask, if (moves) min(wait, SOON) else wait)
+            handler.postDelayed(ask, max(if (moves) min(wait, SOON) else wait, rest))
             return
         }
+        last = now
         val turn = s.turn(if (moves) told.looks { painter!!.sight() } else ByteArray(0), painter!!.lines.toUInt())
         if (moves) told.held(now - drawn)
         drawn = 0L
@@ -308,6 +325,10 @@ class Video(private val stage: Stage, private val sees: Sees, private val handle
         /** Nobody sees what a camera would take beyond this. */
         const val FILM = 6_000_000
         const val FPS = 60
+        const val FILM_FPS = 30
+        /** Milliseconds between two pictures, by [Heat]. A little less than there are between those of a camera. */
+        val APART = longArrayOf(0, 0, 32, 64)
+        val FILM_APART = longArrayOf(0, 38, 60, 95)
         const val FINE = 20
         const val COARSEST = 51
         /** More of them in the encoder only wait there. */

@@ -15,9 +15,14 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import app.wunoo.device.Camera
 import app.wunoo.device.Cameras
+import app.wunoo.device.Heat
 import app.wunoo.device.Hurry
 import app.wunoo.device.Notices
 import app.wunoo.device.Video
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import uniffi.wunoo.Msg
 
 /** While another device sees through the camera of this phone. */
 class CameraService : Service() {
@@ -31,6 +36,10 @@ class CameraService : Service() {
         Cameras.away.value = true
         tell(request)
     }
+    /** Watches how warm this phone gets, see [Heat]. */
+    private var watch: Job? = null
+    /** Whoever sees this knows that it does less because of that. */
+    private var warned = false
     /** What the notification says: about whom, and whether they are away. */
     private var said: Pair<String?, Boolean>? = null
 
@@ -38,6 +47,21 @@ class CameraService : Service() {
         super.onCreate()
         thread.start()
         handler = Handler(thread.looper)
+        watch = Wunoo.scope.launch(Dispatchers.Main) {
+            launch { Heat.watch(this@CameraService) }
+            Heat.level.collect(::warm)
+        }
+    }
+
+    private fun warm(heat: Int) {
+        val r = request ?: return
+        val me = Wunoo.state.value.name
+        // Its hotspot would go, too, and whatever else the system ends then.
+        if (heat == Heat.TOO_HOT) return Cameras.stop(this, "$me got too hot to lend its camera. Give it a few minutes")
+        video?.calm(heat)
+        if (heat < Heat.HOT || warned) return
+        warned = true
+        Wunoo.send(Msg.Problem("$me is hot and sends fewer pictures until it has cooled down"), r.peer)
     }
 
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
@@ -78,6 +102,7 @@ class CameraService : Service() {
     private fun show(r: Cameras.Request) {
         end()
         request = r
+        warned = false
         val camera = Camera(this, handler, front(this)) { why -> main.post { if (request === r) Cameras.stop(this, why) } }
         val v = Video(camera, r.sees, handler) { main.post { if (video === it) gone() } }
         video = v
@@ -85,6 +110,8 @@ class CameraService : Service() {
         if (!v.start { Wunoo.showScreen(r.peer, r.id, it) }) return gone()
         Cameras.live.value = Cameras.Live(camera, v)
         tell(r)
+        Heat.look(this)
+        warm(Heat.level.value)
     }
 
     /**
@@ -114,6 +141,7 @@ class CameraService : Service() {
 
     override fun onDestroy() {
         if (now === this) now = null
+        watch?.cancel()
         end()
         hurry.end()
         handler.post { thread.quitSafely() }
