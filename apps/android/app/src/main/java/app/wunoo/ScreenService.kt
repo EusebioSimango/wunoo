@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.Process
 import android.util.Log
 import android.view.WindowManager
@@ -33,6 +34,7 @@ class ScreenService : Service() {
     private var projection: MediaProjection? = null
     private var video: Video? = null
     private val hurry by lazy { Hurry(this) }
+    private var awake: PowerManager.WakeLock? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -59,6 +61,7 @@ class ScreenService : Service() {
                     return START_NOT_STICKY
                 }
                 // One at a time: a new one takes over.
+                Screens.shown(null)
                 video?.stop()
                 video = null
                 val old = projection
@@ -86,7 +89,12 @@ class ScreenService : Service() {
         val v = Video(Mirror(this, p, handler), r.sees, handler) { if (video === it) stopSelf() }
         video = v
         hurry.begin()
-        if (!v.start { Wunoo.showScreen(r.peer, r.id, it) }) stopSelf()
+        if (!v.start { Wunoo.showScreen(r.peer, r.id, it) }) return stopSelf()
+        Screens.shown(r)
+        // Nobody needs to touch it here for that. Locked, there would be nothing to see.
+        @Suppress("DEPRECATION")
+        awake = awake ?: getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK or PowerManager.ON_AFTER_RELEASE, "wunoo:shown").also { it.acquire(LONGEST) }
     }
 
     /** Turned. */
@@ -96,11 +104,14 @@ class ScreenService : Service() {
     }
 
     override fun onDestroy() {
+        Screens.shown(null)
+        awake?.takeIf { it.isHeld }?.release()
         video?.stop()
         video = null
         projection?.stop()
         projection = null
         Wunoo.shownTo(null)
+        Notices.cancelShown(this)
         hurry.end()
         handler.post { thread.quitSafely() }
         super.onDestroy()
@@ -110,6 +121,8 @@ class ScreenService : Service() {
 
     companion object {
         private const val RESULT_OK = -1
+        /** Only Android needs to know such a time. */
+        private const val LONGEST = 12 * 3600_000L
         private const val BEGIN = "begin"
         private const val SHOW = "show"
 

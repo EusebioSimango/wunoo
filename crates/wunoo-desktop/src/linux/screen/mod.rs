@@ -23,7 +23,8 @@ use wunoo_core::{Node, Picture, Room, Show, Watched};
 
 pub use eyes::{Eyes, Planes, Shot};
 pub use glass::Glass;
-use grab::{Area, Grabber, News, Taken};
+pub use grab::Area;
+use grab::{Grabber, News, Taken};
 use grain::{Able, Grain, Look, Rest};
 use plain::Plain;
 use va::{Chip, Kind, Maker, Part, Surface};
@@ -136,7 +137,10 @@ impl Watched for Told {
 
 /// Shows this screen to `peer`, who asked for it as `id`, until it is dropped. `done` is
 /// called when that is over, whoever ended it.
-pub struct Showing(Arc<AtomicBool>);
+pub struct Showing {
+    over: Arc<AtomicBool>,
+    area: Arc<Mutex<Area>>,
+}
 
 impl Showing {
     /// `hevc`, `pointer`: what the other side can do with, see `Msg::ScreenAsk`.
@@ -161,20 +165,25 @@ impl Showing {
             })?;
         }
         let kinds = if hevc { vec![Kind::Hevc, Kind::H264] } else { vec![Kind::H264] };
-        let taking = Taking { show, kinds, key, over: over.clone(), area };
+        let taking = Taking { show, kinds, key, over: over.clone(), area: area.clone() };
         thread::Builder::new().name("screen".into()).spawn(move || {
             if let Err(e) = taking.run(grabber) {
                 tracing::warn!("cannot show this screen: {e:#}");
             }
             taking.show.stop();
         })?;
-        Ok(Self(over))
+        Ok(Self { over, area })
+    }
+
+    /// The part of the display that is shown, as it is at any time.
+    pub fn area(&self) -> Arc<Mutex<Area>> {
+        self.area.clone()
     }
 }
 
 impl Drop for Showing {
     fn drop(&mut self) {
-        self.0.store(true, Relaxed);
+        self.over.store(true, Relaxed);
     }
 }
 

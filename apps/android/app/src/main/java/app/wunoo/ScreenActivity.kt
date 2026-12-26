@@ -6,8 +6,6 @@ import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.view.SurfaceHolder
-import android.view.SurfaceView
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -18,21 +16,27 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -42,24 +46,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.round
-import androidx.compose.ui.unit.toIntSize
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -69,13 +70,17 @@ import app.wunoo.device.AppCalls
 import app.wunoo.device.Eyes
 import app.wunoo.device.Hurry
 import app.wunoo.device.Screens
+import app.wunoo.ui.Keyboard
+import app.wunoo.ui.Keys
 import app.wunoo.ui.Pill
 import app.wunoo.ui.Round
+import app.wunoo.ui.Sight
 import app.wunoo.ui.Txt
 import app.wunoo.ui.Type
 import app.wunoo.ui.WunooTheme
 import app.wunoo.ui.kindIcon
 import app.wunoo.ui.palette
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import uniffi.wunoo.DeviceKind
@@ -121,14 +126,6 @@ class ScreenActivity : ComponentActivity() {
         setContent { WunooTheme { Page(r, e) } }
         lifecycleScope.launch { Screens.seen.collect { if (it?.id != r.id && eyes === e) finish() } }
         lifecycleScope.launch {
-            e.size.collect { s ->
-                s ?: return@collect
-                // The way that screen is held, so that it is as large as can be.
-                requestedOrientation = if (s.first > s.second) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-            }
-        }
-        lifecycleScope.launch {
             delay(PATIENCE)
             if (e.size.value == null && eyes === e) Screens.close("${Wunoo.nameOf(r.peer)} did not answer")
         }
@@ -156,13 +153,40 @@ class ScreenActivity : ComponentActivity() {
     @Composable
     private fun Page(r: Screens.Request, e: Eyes) {
         val size by e.size.collectAsStateWithLifecycle()
+        val usable by Screens.usable.collectAsStateWithLifecycle()
+        val quiet by e.quiet.collectAsStateWithLifecycle()
         val peer = Wunoo.state.collectAsStateWithLifecycle().value.peers.find { it.id == r.peer }
         val name = peer?.name ?: "the other device"
+        val phone = peer?.kind == DeviceKind.PHONE || peer?.kind == DeviceKind.TABLET
         val call by AppCalls.talking.collectAsStateWithLifecycle()
+        val hand = remember(r, usable) { if (usable == true) Wunoo.useScreen(r.peer, r.id) else null }
         var bar by remember { mutableStateOf(true) }
+        var typing by remember { mutableStateOf(false) }
+        var asked by remember { mutableStateOf(false) }
+        // On phones a finger does what it always does.
+        val hint = remember(hand) { hand != null && !phone && Screens.isNew(this) }
         val p = palette
-        BackHandler { Screens.close() }
-        LaunchedEffect(bar, size) {
+        // A phone has something to go back to, and there is a button here to leave it.
+        BackHandler {
+            if (hand != null && phone) {
+                hand.press(Keys.BACK, 0u)
+                bar = true
+            } else Screens.close()
+        }
+        LaunchedEffect(hand) {
+            if (hand == null) typing = false else bar = true
+        }
+        LaunchedEffect(size, typing) {
+            val (wide, high) = size ?: return@LaunchedEffect
+            // The way that screen is held, so that it is as large as can be. Above the keyboard
+            // there is more room for a wide one if this phone is held upright.
+            requestedOrientation = when {
+                wide <= high -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                typing -> ActivityInfo.SCREEN_ORIENTATION_SENSOR
+                else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            }
+        }
+        LaunchedEffect(bar, size, hand, call) {
             WindowCompat.getInsetsController(window, window.decorView).apply {
                 // Light on the dark around the picture, whatever the theme.
                 isAppearanceLightStatusBars = false
@@ -171,12 +195,14 @@ class ScreenActivity : ComponentActivity() {
                 if (size == null || bar) show(WindowInsetsCompat.Type.systemBars()) else hide(WindowInsetsCompat.Type.systemBars())
             }
             if (bar && size != null) {
-                delay(if (call == null) 3000 else 8000)
+                delay(if (call == null && !hint) 3000 else 8000)
                 bar = false
             }
         }
         Box(Modifier.fillMaxSize().background(Night)) {
-            size?.let { Picture(it, e, if (r.camera) "$name's camera" else "$name's screen") { bar = !bar } }
+            size?.let {
+                Sight(it, e, if (r.camera) "$name's camera" else "$name's screen", hand, phone, { bar = false }, { bar = !bar })
+            }
             if (size == null) Column(
                 Modifier.align(Alignment.Center).padding(32.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally,
             ) {
@@ -187,22 +213,73 @@ class ScreenActivity : ComponentActivity() {
                 Txt("Waiting for $name", style = Type.title.copy(textAlign = TextAlign.Center), color = Color.White)
                 if (!r.offered) Txt(if (r.camera) "Agree there to see through its camera." else "Agree there to see its screen here.", style = Type.body.copy(textAlign = TextAlign.Center), color = Color(0xFFC3C8E2))
                 Spacer(Modifier.height(8.dp))
-                Pill("Cancel", fill = Color(0xFF272C54), ink = Color.White) { Screens.close() }
+                Pill("Cancel", fill = Slate, ink = Color.White) { Screens.close() }
             }
-            AnimatedVisibility(
-                size != null && bar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
-                enter = slideInVertically { it / 2 } + fadeIn(), exit = slideOutVertically { it / 2 } + fadeOut(),
-            ) {
-                Row(
-                    Modifier.clip(CircleShape).background(p.there).padding(start = 20.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                    Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+            // What is seen is old, so nothing can be done on it.
+            AnimatedVisibility(quiet && size != null, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
+                Column(
+                    Modifier.fillMaxSize().background(Night.copy(alpha = .72f)).pointerInput(Unit) { detectTapGestures { bar = !bar } }.padding(32.dp),
+                    Arrangement.spacedBy(8.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
                 ) {
-                    Txt(name, Modifier.weight(1f, fill = false), Type.strong, p.onThere, 1)
-                    // Their app shares what this phone shows, and that is this.
-                    call?.let { Pill("Show in $it", fill = p.onThere, ink = p.there, icon = R.drawable.ic_show) { showIn(it) } }
-                    Round(R.drawable.ic_close, "Stop looking", p.onThere) { Screens.close() }
+                    Txt("$name is out of reach", style = Type.title.copy(textAlign = TextAlign.Center), color = Color.White)
+                    Txt("It goes on by itself as soon as the link is back.", style = Type.body.copy(textAlign = TextAlign.Center), color = Color(0xFFC3C8E2))
                 }
             }
+            if (typing && hand != null) Keyboard(hand, phone, Modifier.align(Alignment.BottomCenter)) { typing = false }
+            if (hand != null && !bar) Mark(Modifier.align(Alignment.CenterEnd)) {
+                typing = false
+                bar = true
+            }
+            AnimatedVisibility(
+                size != null && bar && !typing, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
+                enter = slideInVertically { it / 2 } + fadeIn(), exit = slideOutVertically { it / 2 } + fadeOut(),
+            ) {
+                val two = hand != null && phone
+                Column(Modifier.widthIn(max = 460.dp).clip(RoundedCornerShape(28.dp)).background(p.there).padding(4.dp)) {
+                    Row(Modifier.padding(start = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                        Txt(name, Modifier.weight(1f, fill = two || hint), Type.strong, p.onThere, 1)
+                        // Their app shares what this phone shows, and that is this.
+                        call?.let { Pill("Show in $it", fill = p.onThere, ink = p.there, icon = R.drawable.ic_show) { showIn(it) } }
+                        if (usable == false && !asked) Pill("Use it from here", fill = p.onThere.copy(alpha = .12f), ink = p.onThere, icon = R.drawable.ic_touch) {
+                            asked = true
+                            Screens.askHands()
+                        }
+                        if (hand != null && !two) Round(R.drawable.ic_keys, "Type", p.onThere) { typing = true }
+                        Round(R.drawable.ic_close, "Stop looking", p.onThere) { Screens.close() }
+                    }
+                    if (two) Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
+                        Round(R.drawable.ic_back, "Back", p.onThere) { hand.press(Keys.BACK, 0u) }
+                        Round(R.drawable.ic_home, "Home", p.onThere) { hand.press(Keys.HOME, 0u) }
+                        Round(R.drawable.ic_apps, "Open apps", p.onThere) { hand.press(Keys.APPS, 0u) }
+                        Round(R.drawable.ic_keys, "Type", p.onThere) { typing = true }
+                    }
+                    if (hint) Txt(
+                        "Tap to click. Hold first for a right click, or to drag. Two fingers bring it closer.",
+                        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), Type.small, p.onThere,
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Opens the bar, as a tap anywhere else is meant for the other device. It can be moved along
+     * the edge, if it covers something.
+     */
+    @Composable
+    private fun Mark(modifier: Modifier, onClick: () -> Unit) {
+        val high = LocalView.current.height
+        // Not where some phones have their camera, when they are held on their side.
+        var y by rememberSaveable { mutableFloatStateOf(-.18f) }
+        val pull = rememberDraggableState { y = (y + it / high.coerceAtLeast(1)).coerceIn(-.42f, .42f) }
+        Box(
+            modifier.offset { IntOffset(0, (y * high).roundToInt()) }.size(28.dp, 92.dp)
+                .draggable(pull, Orientation.Vertical)
+                .clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Show the buttons", role = Role.Button, onClick = onClick)
+                .semantics { contentDescription = "Buttons" },
+            Alignment.CenterEnd,
+        ) {
+            Box(Modifier.padding(end = 3.dp).size(6.dp, 60.dp).clip(CircleShape).background(palette.there).border(1.dp, Night.copy(alpha = .35f), CircleShape))
         }
     }
 
@@ -211,76 +288,9 @@ class ScreenActivity : ComponentActivity() {
         Wunoo.toast("Share the screen in $app, then come back to Wunoo")
     }
 
-    @Composable
-    private fun Picture(size: Pair<Int, Int>, e: Eyes, label: String, onTap: () -> Unit) {
-        // A computer has more on it than fits a hand: two fingers bring it closer.
-        var zoom by remember(size) { mutableFloatStateOf(1f) }
-        var at by remember(size) { mutableStateOf(Offset.Zero) }
-        BoxWithConstraints(Modifier.fillMaxSize(), Alignment.Center) {
-            val (w, h) = constraints.maxWidth.toFloat() to constraints.maxHeight.toFloat()
-            val scale = minOf(w / size.first, h / size.second)
-            val (pw, ph) = size.first * scale to size.second * scale
-            fun inside(o: Offset, z: Float): Offset {
-                val (x, y) = maxOf(0f, (pw * z - w) / 2) to maxOf(0f, (ph * z - h) / 2)
-                return Offset(o.x.coerceIn(-x, x), o.y.coerceIn(-y, y))
-            }
-            AndroidView(
-                { c ->
-                    SurfaceView(c).apply {
-                        holder.addCallback(object : SurfaceHolder.Callback {
-                            override fun surfaceCreated(h: SurfaceHolder) = e.on(h.surface)
-                            override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, i: Int) = Unit
-                            override fun surfaceDestroyed(h: SurfaceHolder) = e.on(null)
-                        })
-                    }
-                },
-                with(LocalDensity.current) { Modifier.size(pw.toDp(), ph.toDp()) }.semantics { contentDescription = label },
-            ) {
-                it.scaleX = zoom
-                it.scaleY = zoom
-                it.translationX = at.x
-                it.translationY = at.y
-            }
-            Canvas(Modifier.fillMaxSize()) {
-                val o = e.pointer ?: return@Canvas
-                // As large as it is there, but never too small to be found.
-                val by = maxOf(scale * zoom, .7.dp.toPx())
-                val tip = center + at + Offset((o.x - .5f) * pw, (o.y - .5f) * ph) * zoom
-                val image = o.shape.image
-                drawImage(
-                    image, dstOffset = (tip - o.shape.tip * by).round(),
-                    dstSize = (Size(image.width.toFloat(), image.height.toFloat()) * by).toIntSize(),
-                    filterQuality = FilterQuality.Medium,
-                )
-            }
-            Box(
-                Modifier.fillMaxSize()
-                    .pointerInput(size, w, h) {
-                        detectTransformGestures { middle, pan, by, _ ->
-                            val z = (zoom * by).coerceIn(1f, 6f)
-                            // What is between the fingers stays there.
-                            val from = middle - Offset(w / 2, h / 2)
-                            at = inside(from - (from - at) * (z / zoom) + pan, z)
-                            zoom = z
-                        }
-                    }
-                    .pointerInput(size, w, h) {
-                        detectTapGestures(
-                            onDoubleTap = { t ->
-                                val z = if (zoom > 1f) 1f else 2.5f
-                                val from = t - Offset(w / 2, h / 2)
-                                at = if (z == 1f) Offset.Zero else inside(from - from * z, z)
-                                zoom = z
-                            },
-                            onTap = { onTap() },
-                        )
-                    },
-            )
-        }
-    }
-
     companion object {
         private val Night = Color(0xFF0D1022)
+        private val Slate = Color(0xFF272C54)
         private const val PATIENCE = 70_000L
         private val used = mutableSetOf<String>()
 

@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,6 +52,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import app.wunoo.HandsActivity
 import app.wunoo.PhoneListener
 import app.wunoo.R
 import app.wunoo.Tiles
@@ -62,7 +64,10 @@ import com.journeyapps.barcodescanner.DefaultDecoderFactory
 import app.wunoo.HomeWidget
 import app.wunoo.device.Autostart
 import app.wunoo.device.Folders
+import app.wunoo.device.Hands
 import app.wunoo.device.Photos
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import uniffi.wunoo.PeerStatus
 
 /** Pairing: scan, pick a nearby device, or type an address. */
@@ -173,6 +178,8 @@ private class Ability(
     val ask: Ask,
     /** Nice to have: offered in the settings, but nobody is reminded of it. */
     val extra: Boolean = false,
+    /** For what one may want only at times. */
+    val end: (() -> Unit)? = null,
     val exists: (Context) -> Boolean = { true },
 )
 
@@ -210,6 +217,10 @@ private val abilities: List<Ability> = buildList {
     add(Ability("Photos", "See your latest photos and screenshots on your other devices, and open them there.", { Photos.allowed(it) }, Ask.Permissions(*Photos.permissions), extra = true))
     add(Ability("All files", "Look through this phone's files on your other devices, and get them there.", { Folders.allowed() }, Ask.Screen(Folders::askIntent), extra = true))
     add(
+        Ability("Use this phone from other devices", "Touch and type on it from the device that sees its screen. Some banking apps do not open while this is on.",
+            { Hands.on }, Ask.Screen { HandsActivity.intent(it, null) }, extra = true, end = { Hands.off() }),
+    )
+    add(
         Ability("Stay connected", "Keeps the connection while the phone sleeps.",
             { it.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(it.packageName) },
             Ask.Screen { Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${it.packageName}")) }),
@@ -231,6 +242,7 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
     val context = LocalContext.current
     // Most of these are changed in system screens; look again on the way back.
     var visit by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { visit++ }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         visit++
@@ -249,7 +261,12 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
                     Txt(a.title, style = Type.strong)
                     Txt(a.why, style = Type.small, color = p.muted)
                 }
-                if (on) Txt("On", style = Type.strong, color = p.muted)
+                val end = a.end
+                if (on && end != null) Pill("Turn off", fill = p.surface) {
+                    end()
+                    // Android takes a moment for it.
+                    scope.launch { delay(300); visit++ }
+                } else if (on) Txt("On", style = Type.strong, color = p.muted)
                 else Pill("Allow", fill = p.here, ink = p.onHere) {
                     when (val ask = a.ask) {
                         is Ask.Permissions -> request.launch(arrayOf(*ask.names))

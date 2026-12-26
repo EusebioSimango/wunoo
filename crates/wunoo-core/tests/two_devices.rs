@@ -2,7 +2,8 @@
 
 use std::{
     fs,
-    sync::{Arc, mpsc},
+    net::UdpSocket,
+    sync::{Arc, atomic::{AtomicBool, Ordering::Relaxed}, mpsc},
     time::{Duration, Instant},
 };
 
@@ -46,7 +47,7 @@ impl Dev {
         let p = |s: &str| dir.path().join(s).display().to_string();
         // An ephemeral port by default, so that tests can run in parallel.
         let port = if port == 0 {
-            std::net::UdpSocket::bind("[::]:0").unwrap().local_addr().unwrap().port()
+            UdpSocket::bind("[::]:0").unwrap().local_addr().unwrap().port()
         } else {
             port
         };
@@ -558,6 +559,9 @@ impl Viewer for Eyes {
     fn on_pointer(&self, x: f32, y: f32, shape: u32) {
         let _ = self.0.lock().send(Some((false, format!("{x} {y} {shape}").into())));
     }
+    fn on_quiet(&self, quiet: bool) {
+        let _ = self.0.lock().send(Some((quiet, b"quiet".to_vec())));
+    }
     fn on_end(&self) {
         let _ = self.0.lock().send(None);
     }
@@ -610,6 +614,54 @@ fn a_screen_is_seen_live_until_either_side_ends_it() {
     assert_eq!(told.recv_timeout(WAIT).unwrap(), Seen::End);
     assert_eq!(seen.recv_timeout(WAIT).unwrap(), None);
     assert!(!show.send(picture(true, vec![1])));
+}
+
+/// A way to the device at port `to` that can be blocked.
+fn way(to: u16) -> (u16, Arc<AtomicBool>) {
+    let s = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let (port, open) = (s.local_addr().unwrap().port(), Arc::new(AtomicBool::new(true)));
+    let is_open = open.clone();
+    std::thread::spawn(move || {
+        let (mut buf, mut other) = (vec![0; 1 << 16], None);
+        while let Ok((n, from)) = s.recv_from(&mut buf) {
+            let there = if from.port() == to {
+                other
+            } else {
+                other = Some(from);
+                Some(([127, 0, 0, 1], to).into())
+            };
+            if let Some(there) = there.filter(|_| is_open.load(Relaxed)) {
+                let _ = s.send_to(&buf[..n], there);
+            }
+        }
+    });
+    (port, open)
+}
+
+#[test]
+fn whoever_looks_is_told_when_nothing_is_heard_any_more() {
+    let (a, b) = (Dev::new("laptop"), Dev::new("phone"));
+    let (port, open) = way(a.node.port());
+    let link = a.node.create_pair_link();
+    let link: Vec<_> = link.split('&').filter(|p| !p.starts_with("a=")).collect();
+    b.node.pair_with_link(format!("{}&a=127.0.0.1:{port}", link.join("&"))).unwrap();
+    a.wait_connected();
+    b.wait_connected();
+    let (eyes, seen) = eyes(0);
+    b.node.watch_screen(a.node.id(), "s1".into(), eyes);
+    let show = a.node.show_screen(b.node.id(), "s1".into(), stage().0).unwrap();
+    show.send(picture(true, vec![1]));
+    assert_eq!(seen.recv_timeout(WAIT).unwrap(), Some((true, vec![1])));
+    // Nothing new to see is no reason to worry.
+    assert!(seen.recv_timeout(Duration::from_secs(3)).is_err());
+    open.store(false, Relaxed);
+    let since = Instant::now();
+    assert_eq!(seen.recv_timeout(WAIT).unwrap(), Some((true, b"quiet".to_vec())));
+    assert!(since.elapsed() > Duration::from_millis(1500), "{:?}", since.elapsed());
+    open.store(true, Relaxed);
+    assert_eq!(seen.recv_timeout(WAIT).unwrap(), Some((false, b"quiet".to_vec())));
+    show.send(picture(true, vec![2]));
+    assert_eq!(seen.recv_timeout(WAIT).unwrap(), Some((true, vec![2])));
 }
 
 #[test]

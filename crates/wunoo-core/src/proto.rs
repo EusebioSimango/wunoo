@@ -506,6 +506,72 @@ pub enum Msg {
         shape: u32,
     },
 
+    // Using a device whose screen is seen, by the one that sees it and for as long as it does.
+    // `id` is that of the screen, and places are in parts of its width and height. `n` counts
+    // them: one that comes after a later one no longer matters.
+    /// Whether it can be used from there. From the one that is shown, as soon as it is and
+    /// whenever that changes.
+    ScreenHands {
+        id: String,
+        on: bool,
+    },
+    /// "I would like to use it." Whoever holds it is told how to allow that.
+    ScreenHandsAsk {
+        id: String,
+    },
+    /// A finger, or a button of the mouse, goes down or up there.
+    ScreenTouch {
+        id: String,
+        n: u32,
+        x: f32,
+        y: f32,
+        button: MouseButton,
+        down: bool,
+        /// How fast it was when it went up, in parts of the picture per second: what it threw
+        /// has to fly on, however unevenly its way got here.
+        #[serde(default)]
+        vx: f32,
+        #[serde(default)]
+        vy: f32,
+    },
+    /// Where it is now.
+    ScreenMove {
+        id: String,
+        n: u32,
+        x: f32,
+        y: f32,
+    },
+    /// A finger pulls what is there by so much.
+    ScreenPull {
+        id: String,
+        x: f32,
+        y: f32,
+        dx: f32,
+        dy: f32,
+    },
+    /// The wheel of a mouse turns there by so many clicks, or by parts of one. More than 0 is
+    /// up, or to the left.
+    ScreenWheel {
+        id: String,
+        x: f32,
+        y: f32,
+        dx: f32,
+        dy: f32,
+    },
+    ScreenType {
+        id: String,
+        text: String,
+    },
+    /// One stroke of a key that types nothing, or that is pressed with others: 1 for Shift, 2
+    /// for Ctrl, 4 for Alt and 8 for the one with the logo. `key` is the number that X11 has
+    /// for it, also for those of phones.
+    ScreenKey {
+        id: String,
+        key: u32,
+        #[serde(default)]
+        with: u8,
+    },
+
     // Something the user asked for did not work, in words they can act on.
     Problem {
         text: String,
@@ -557,7 +623,20 @@ pub enum Msg {
 impl Msg {
     /// Losing one of these is invisible, and a late one is worse than none.
     pub fn is_ephemeral(&self) -> bool {
-        matches!(self, Msg::PointerMove { .. } | Msg::Scroll { .. } | Msg::ScreenPointer { .. })
+        matches!(self, Msg::PointerMove { .. } | Msg::Scroll { .. } | Msg::ScreenPointer { .. } | Msg::ScreenMove { .. })
+    }
+
+    /// The screen on which whoever sees it does something, if this says so.
+    pub fn used_screen(&self) -> Option<&str> {
+        match self {
+            Msg::ScreenTouch { id, .. }
+            | Msg::ScreenMove { id, .. }
+            | Msg::ScreenPull { id, .. }
+            | Msg::ScreenWheel { id, .. }
+            | Msg::ScreenType { id, .. }
+            | Msg::ScreenKey { id, .. } => Some(id),
+            _ => None,
+        }
     }
 
     /// Allowed before the devices are paired.

@@ -21,6 +21,7 @@ import app.wunoo.device.Photos
 import app.wunoo.device.Ringer
 import app.wunoo.device.Camera
 import app.wunoo.device.Cameras
+import app.wunoo.device.Hands
 import app.wunoo.device.Screens
 import app.wunoo.device.Sees
 import java.io.File
@@ -43,6 +44,7 @@ import uniffi.wunoo.DeviceKind
 import uniffi.wunoo.Direction
 import uniffi.wunoo.Entry
 import uniffi.wunoo.Event
+import uniffi.wunoo.Hand
 import uniffi.wunoo.EventSink
 import uniffi.wunoo.FileSource
 import uniffi.wunoo.Handoff
@@ -235,6 +237,8 @@ object Wunoo {
                     ),
                     object : EventSink {
                         override fun onEvent(event: Event) {
+                            // Whoever uses this phone from another device should not wait for anything here.
+                            if (event is Event.Message && Hands.take(event.peer, event.msg)) return
                             events.trySend(event)
                         }
                     },
@@ -544,6 +548,7 @@ object Wunoo {
 
     fun watchScreen(peer: String, id: String, viewer: Viewer) = node?.watchScreen(peer, id, viewer)
     fun refreshScreen(id: String) = node?.refreshScreen(id)
+    fun useScreen(peer: String, id: String): Hand? = node?.useScreen(peer, id)
     fun stopWatching(id: String) = node?.stopWatching(id)
     fun showScreen(peer: String, id: String, watched: Watched): Show? = node?.showScreen(peer, id, watched)
     fun shownTo(peer: String?) = _state.update { it.copy(shownTo = peer) }
@@ -696,6 +701,8 @@ object Wunoo {
 
     private fun onMessage(peer: String, msg: Msg) {
         when (msg) {
+            is Msg.ScreenHands -> Screens.onHands(peer, msg.id, msg.on)
+            is Msg.ScreenHandsAsk -> Screens.onHandsAsk(context, peer, msg.id)
             is Msg.Clipboard -> if (_state.value.syncClipboard) setClipboard(msg.text)
             is Msg.Media -> _state.update {
                 it.copy(there = it.there + (peer to WunooState.Remote(msg.players, Media.clock())))

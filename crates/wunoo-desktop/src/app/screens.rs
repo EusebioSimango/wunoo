@@ -2,7 +2,7 @@
 //! yes, and can see all the time that it is so.
 
 use super::*;
-use crate::linux::{hurry::Hurry, screen::{Eyes, Showing}};
+use crate::linux::{hurry::Hurry, input::{self, Seat}, screen::{Eyes, Showing}};
 
 /// How long a question waits. Whoever asked waits a little longer.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -22,8 +22,9 @@ struct Shown {
     id: String,
     peer: String,
     call: bool,
-    /// Dropping it ends it.
+    /// Dropping these ends it.
     _live: Showing,
+    _seat: Seat,
     _first: Hurry,
 }
 
@@ -77,9 +78,9 @@ impl App {
         if let Some(old) = self.screens.seen.iter().find(|s| s.peer == peer && s.camera == camera).map(|s| s.id.clone()) {
             self.close_screen(&old);
         }
-        let name = self.name_of(&peer);
         let kind = self.peers.iter().find(|p| p.id == peer).map_or("desktop", |p| kind_name(p.kind));
-        let viewer = ui.open_screen(&id, &name, kind, camera, self.tx.clone())?;
+        let sight = ui::Sight { id: id.clone(), device: self.name_of(&peer), kind, camera };
+        let viewer = ui.open_screen(sight, self.node.use_screen(peer.clone(), id.clone()), self.tx.clone())?;
         self.node.watch_screen(peer.clone(), id.clone(), viewer);
         self.screens.seen.push(Seen { id: id.clone(), peer: peer.clone(), camera, begun: false, _first: Hurry::begin() });
         let (hevc, ask) = (Eyes::know_hevc(), id.clone());
@@ -94,6 +95,29 @@ impl App {
         }
         self.remind(id, PATIENCE + Duration::from_secs(10));
         Ok(())
+    }
+
+    /// Whether what is done in the window is done there.
+    pub(super) fn on_screen_hands(&self, peer: &str, id: &str, on: bool) {
+        if let Some(ui) = &self.ui && self.screens.seen.iter().any(|s| s.id == id && s.peer == peer && !s.camera) {
+            ui.set_usable(id, on);
+        }
+    }
+
+    pub(super) fn ask_hands(&self, id: String) -> Result<()> {
+        let s = self.screens.seen.iter().find(|s| s.id == id).context("That screen is not seen any more")?;
+        self.send(&s.peer, Msg::ScreenHandsAsk { id })
+    }
+
+    pub(super) fn on_hands(&mut self, news: input::News) {
+        match news {
+            input::News::Usable { peer, id } => {
+                if self.screens.shown.iter().any(|s| s.id == id) {
+                    self.node.send(peer, Msg::ScreenHands { id, on: true });
+                }
+            }
+            input::News::Cannot { peer, why } => drop(self.node.send(peer, Msg::Problem { text: why })),
+        }
     }
 
     fn remind(&self, id: String, after: Duration) {
@@ -203,7 +227,7 @@ impl App {
         self.popup(Popup {
             tag: "screen".into(),
             title: format!("Show this screen on {name}?"),
-            body: "Everything on it can be seen there until you stop".into(),
+            body: "This computer can be seen and used there until you stop".into(),
             actions: vec![("show".into(), "Show it".into()), ("refuse".into(), "Not now".into())],
             urgent: true,
             ..Default::default()
@@ -238,7 +262,10 @@ impl App {
         self.screens.shown.retain(|s| s.peer != peer);
         let (tx, over) = (self.tx.clone(), id.clone());
         match Showing::start(&self.node, &peer, &id, sight, move || drop(tx.send(Input::ScreenOver(over.clone())))) {
-            Ok(live) => self.screens.shown.push(Shown { id, peer, call, _live: live, _first: Hurry::begin() }),
+            Ok(live) => {
+                let seat = self.hands.shown(&peer, &id, live.area());
+                self.screens.shown.push(Shown { id, peer, call, _live: live, _seat: seat, _first: Hurry::begin() });
+            }
             Err(e) => {
                 let text = format!("{e:#}");
                 tracing::warn!("cannot show this screen: {text}");

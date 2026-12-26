@@ -27,6 +27,13 @@ class Eyes(val id: String) : Viewer {
     /** Of what there is to see. Null before the first picture. */
     val size = MutableStateFlow<Pair<Int, Int>?>(null)
 
+    /** Nothing is heard from there, and the picture is old. */
+    val quiet = MutableStateFlow(false)
+
+    override fun onQuiet(quiet: Boolean) {
+        this.quiet.value = quiet
+    }
+
     // The pointer. It is drawn here, so that it never has to wait for a picture.
 
     /** What it looks like, and the point in it that points. */

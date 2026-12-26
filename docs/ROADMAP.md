@@ -27,7 +27,9 @@ says all the time that it is being shown.
 3. Done: the camera of the phone as a camera of the computer, for calls in the browser, Meet or
    Zoom. On Linux through v4l2loopback, which needs an administrator once. To be tried with the
    camera of a real phone. Still to come: its microphone, and the same on other systems.
-4. Use the shown device with mouse, keyboard and touch.
+4. Done: use the shown device with mouse, keyboard and touch. A phone allows that once, in
+   Android's settings for accessibility. To be tried on a real phone. Still to come: more than one
+   finger at a time on a phone, computers with Wayland, and files dropped on the window.
 
 The other way around, the camera of the computer inside WhatsApp on the phone, is not something an
 ordinary app can offer: a virtual camera takes permissions of the system. Its picture can be shared

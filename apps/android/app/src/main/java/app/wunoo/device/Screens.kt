@@ -3,7 +3,9 @@ package app.wunoo.device
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import app.wunoo.HandsActivity
 import app.wunoo.MainActivity
+import app.wunoo.R
 import app.wunoo.ScreenActivity
 import app.wunoo.ScreenService
 import app.wunoo.ShowActivity
@@ -49,6 +51,14 @@ object Screens {
     private val _seen = MutableStateFlow<Request?>(null)
     val seen: StateFlow<Request?> = _seen
 
+    /** Whether the device that is seen can be used from here. Null if it has not said so. */
+    private val _usable = MutableStateFlow<Boolean?>(null)
+    val usable: StateFlow<Boolean?> = _usable
+
+    /** Who sees this screen now. */
+    @Volatile var shown: Request? = null
+        private set
+
     /** A question, or an offer, is not open for ever. */
     private const val PATIENCE = 60_000L
 
@@ -62,6 +72,7 @@ object Screens {
 
     private fun look(c: Context, r: Request) {
         close()
+        _usable.value = null
         _seen.value = r
         c.startActivity(ScreenActivity.intent(c, r))
     }
@@ -96,7 +107,49 @@ object Screens {
         Notices.cancelScreen(Wunoo.context)
         if (_seen.value?.id == r.id) return
         close()
+        _usable.value = null
         _seen.value = r
+    }
+
+    // Using it, see [Hands]
+
+    fun onHands(peer: String, id: String, on: Boolean) {
+        if (_seen.value?.let { it.id == id && it.peer == peer && !it.camera } == true) _usable.value = on
+    }
+
+    /** Nobody knows yet how a computer is used by its picture. */
+    fun isNew(c: Context): Boolean {
+        val prefs = c.getSharedPreferences("wunoo", Context.MODE_PRIVATE)
+        val before = prefs.getInt("used", 0)
+        if (before < 3) prefs.edit().putInt("used", before + 1).apply()
+        return before < 3
+    }
+
+    /** Whoever holds the other device should allow it. */
+    fun askHands() {
+        val r = _seen.value ?: return
+        if (Wunoo.send(Msg.ScreenHandsAsk(r.id), r.peer)) Wunoo.toast("Now allow it on ${Wunoo.nameOf(r.peer)}")
+    }
+
+    fun shown(r: Request?) {
+        if (r == null) Hands.letGo()
+        shown = r
+        r?.let { Wunoo.send(Msg.ScreenHands(it.id, Hands.on), it.peer) }
+    }
+
+    /** Whoever sees this phone can now use it, too, or no longer can. */
+    fun tellHands() {
+        val r = shown ?: return
+        Wunoo.send(Msg.ScreenHands(r.id, Hands.on), r.peer)
+        Notices.updateShown(Wunoo.context, Wunoo.nameOf(r.peer))
+    }
+
+    fun onHandsAsk(c: Context, peer: String, id: String) {
+        if (shown?.let { it.id == id && it.peer == peer } != true) return
+        if (Hands.on) return tellHands()
+        val page = HandsActivity.intent(c, peer)
+        if (mayOpen(c)) c.startActivity(page)
+        else Notices.screen(c, "Use this phone from ${Wunoo.nameOf(peer)}?", "Tap to see how to allow it", page, R.drawable.ic_touch)
     }
 
     // Showing

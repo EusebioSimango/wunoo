@@ -193,7 +193,14 @@ object Notices {
 
     /** For as long as another device sees this screen. */
     fun shown(c: Context, name: String): Notification =
-        seen(c, R.drawable.ic_see, "$name sees this screen", "Everything on it, until you stop", app(c), ActionReceiver.STOP_SHOWING)
+        if (Hands.on) seen(c, R.drawable.ic_touch, "$name sees this screen and can use it", "Until you stop", app(c), ActionReceiver.STOP_SHOWING)
+        else seen(c, R.drawable.ic_see, "$name sees this screen", "Everything on it, until you stop", app(c), ActionReceiver.STOP_SHOWING)
+
+    /** Whether it can be used from there has changed. */
+    fun updateShown(c: Context, name: String) = manager(c).notify(ID_SCREEN, shown(c, name))
+
+    /** One that came too late for its service would stay for ever. */
+    fun cancelShown(c: Context) = manager(c).cancel(ID_SCREEN)
 
     /** The same for what a camera of this phone sees. [away]: nobody does right now. */
     fun lent(c: Context, name: String, away: Boolean): Notification = seen(

@@ -77,6 +77,7 @@ import app.wunoo.R
 import app.wunoo.ScreenService
 import app.wunoo.Wunoo
 import app.wunoo.WunooState
+import app.wunoo.device.Hands
 import app.wunoo.device.Media
 import app.wunoo.device.Screens
 import app.wunoo.isOnline
@@ -146,7 +147,7 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
         on = null,
         kind = null,
         device = "This phone",
-        status = s.shownTo?.let { "${Wunoo.nameOf(it)} sees this screen" }.orEmpty(),
+        status = s.shownTo?.let { "${Wunoo.nameOf(it)} sees ${if (Hands.on) "and can use " else ""}this screen" }.orEmpty(),
         online = true,
         player = s.here.firstOrNull(),
         readAt = Media.clock(),

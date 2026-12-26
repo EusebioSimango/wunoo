@@ -104,7 +104,10 @@ fun TouchpadScreen(s: WunooState, modifier: Modifier = Modifier) {
             }
         }
         Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), Arrangement.spacedBy(8.dp)) {
-            Keyboard(Modifier.weight(1f), online)
+            Typing(
+                "Type on the computer", Modifier.weight(1f), online, { Wunoo.toComputer(Msg.TypeText(it)) },
+                { Wunoo.toComputer(Msg.KeyPress(SpecialKey.BACKSPACE)) }, { Wunoo.toComputer(Msg.KeyPress(SpecialKey.ENTER)) },
+            )
             Pill("Esc", enabled = online) { Wunoo.toComputer(Msg.KeyPress(SpecialKey.ESCAPE)) }
             Pill("Tab", enabled = online) { Wunoo.toComputer(Msg.KeyPress(SpecialKey.TAB)) }
         }
@@ -214,11 +217,11 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.gestures
 }
 
 /**
- * Sends each edit as it is typed. The field keeps a guard character so that
- * backspace is noticed even when nothing was typed here.
+ * Says each edit as it is typed: new letters, or that the last one goes. The field keeps a guard
+ * character so that backspace is noticed even when nothing was typed here.
  */
 @Composable
-private fun Keyboard(modifier: Modifier, enabled: Boolean) {
+fun Typing(hint: String, modifier: Modifier, enabled: Boolean, write: (String) -> Unit, back: () -> Unit, enter: () -> Unit) {
     val p = palette
     val guard = "\u200B"
     val empty = TextFieldValue(guard, TextRange(1))
@@ -228,9 +231,9 @@ private fun Keyboard(modifier: Modifier, enabled: Boolean) {
         onValueChange = { new ->
             val old = value.text
             val same = old.commonPrefixWith(new.text).length
-            repeat(old.length - same) { Wunoo.toComputer(Msg.KeyPress(SpecialKey.BACKSPACE)) }
+            repeat(old.length - same) { back() }
             val added = new.text.substring(same).replace(guard, "")
-            if (added.isNotEmpty()) Wunoo.toComputer(Msg.TypeText(added))
+            if (added.isNotEmpty()) write(added)
             value = if (new.text.isEmpty() || new.text.length > 200) empty else new
         },
         enabled = enabled,
@@ -243,7 +246,7 @@ private fun Keyboard(modifier: Modifier, enabled: Boolean) {
             autoCorrectEnabled = false, keyboardType = KeyboardType.Text, imeAction = ImeAction.Send,
         ),
         keyboardActions = KeyboardActions(onSend = {
-            Wunoo.toComputer(Msg.KeyPress(SpecialKey.ENTER))
+            enter()
             value = empty
         }),
         decorationBox = { field ->
@@ -251,7 +254,7 @@ private fun Keyboard(modifier: Modifier, enabled: Boolean) {
                 Modifier.clip(RoundedCornerShape(24.dp)).background(p.surface).padding(horizontal = 18.dp, vertical = 13.dp),
                 Alignment.CenterStart,
             ) {
-                if (value.text == guard) Txt("Type on the computer", color = p.muted, lines = 1)
+                if (value.text == guard) Txt(hint, color = p.muted, lines = 1)
                 field()
             }
         },

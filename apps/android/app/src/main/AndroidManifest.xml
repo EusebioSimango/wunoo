@@ -116,11 +116,13 @@
         <!-- The screen of another device -->
         <activity
             android:name=".ScreenActivity"
+            android:autoRemoveFromRecents="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density|uiMode"
             android:exported="false"
             android:launchMode="singleTask"
             android:taskAffinity="app.wunoo.screen"
-            android:theme="@style/Theme.Wunoo" />
+            android:theme="@style/Theme.Wunoo"
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- Asks before this one can be seen there -->
         <activity
@@ -131,9 +133,19 @@
             android:taskAffinity=""
             android:theme="@style/Theme.Wunoo.Invisible" />
 
+        <!-- How to allow that this phone is used from the device that sees it -->
+        <activity
+            android:name=".HandsActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Wunoo" />
+
         <!-- Asks before another device can see through a camera of this one, and shows what it sees -->
         <activity
             android:name=".CameraActivity"
+            android:autoRemoveFromRecents="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density|uiMode"
             android:exported="false"
             android:launchMode="singleTask"
@@ -167,6 +179,18 @@
             android:name=".CameraService"
             android:exported="false"
             android:foregroundServiceType="camera" />
+
+        <!-- Lets a device that sees this screen also use it, if that is allowed in the settings of Android -->
+        <service
+            android:name=".device.Hands"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/hands" />
+        </service>
 
         <service
             android:name=".PhoneListener"

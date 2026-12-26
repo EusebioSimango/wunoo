@@ -1,0 +1,328 @@
+//! Using a device by its screen: what a mouse or a finger does on the picture is done there.
+
+use std::{
+    collections::VecDeque,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use parking_lot::Mutex;
+use tokio::runtime::Handle;
+
+use crate::proto::{MouseButton, Msg};
+
+/// A mouse may say more often where it is than anyone can see.
+const EVERY: Duration = Duration::from_millis(16);
+/// The same while it pulls or draws something.
+const EVERY_IF_HELD: Duration = Duration::from_millis(8);
+/// The last place is said twice, as it may have got lost.
+const AGAIN: Duration = Duration::from_millis(60);
+/// How fast it is counts over so long, and only if it has not rested since.
+const LATELY: Duration = Duration::from_millis(60);
+const RESTS: Duration = Duration::from_millis(40);
+
+/// Keys that phones have, by the numbers of X11.
+pub const BACK: u32 = 0x1008_ff26;
+pub const HOME: u32 = 0x1008_ff18;
+pub const APPS: u32 = 0x1008_ff7f;
+
+/// What is done here on the picture of a screen, for the device it belongs to. Places are in
+/// parts of the picture. See [`Node::use_screen`](crate::Node::use_screen).
+#[cfg_attr(feature = "ffi", derive(uniffi::Object))]
+pub struct Hand(Arc<Inner>);
+
+struct Inner {
+    id: String,
+    /// It is made for fingers, and has no pointer.
+    fingers: bool,
+    send: Box<dyn Fn(Msg) + Send + Sync>,
+    runtime: Handle,
+    now: Mutex<Now>,
+}
+
+struct Now {
+    n: u32,
+    at: (f32, f32),
+    // What happened since it was said last.
+    moved: bool,
+    pulled: (f32, f32),
+    turned: (f32, f32),
+    held: Vec<MouseButton>,
+    /// Where it was lately.
+    way: VecDeque<(Instant, (f32, f32))>,
+    said: Instant,
+    /// It will be said in a moment.
+    due: bool,
+}
+
+impl Hand {
+    pub(crate) fn new(id: String, fingers: bool, runtime: Handle, send: impl Fn(Msg) + Send + Sync + 'static) -> Self {
+        let now = Now {
+            n: 0,
+            at: (0.5, 0.5),
+            moved: false,
+            pulled: (0.0, 0.0),
+            turned: (0.0, 0.0),
+            held: vec![],
+            way: VecDeque::new(),
+            // Long ago.
+            said: Instant::now().checked_sub(EVERY).unwrap_or_else(Instant::now),
+            due: false,
+        };
+        Self(Arc::new(Inner { id, fingers, send: Box::new(send), runtime, now: Mutex::new(now) }))
+    }
+}
+
+#[cfg_attr(feature = "ffi", uniffi::export)]
+impl Hand {
+    /// The mouse, or the finger, is there now.
+    pub fn go(&self, x: f32, y: f32) {
+        self.0.soon(|now, fingers| {
+            now.go((x, y));
+            // A finger that is not down is nowhere.
+            now.moved |= !fingers || !now.held.is_empty();
+        });
+    }
+
+    /// A button of the mouse goes down or up there. The left one is the finger.
+    pub fn touch(&self, x: f32, y: f32, button: MouseButton, down: bool) {
+        if self.0.fingers && button != MouseButton::Left {
+            // Phones have no such buttons, but keys for what is needed most.
+            if down {
+                self.press(if button == MouseButton::Right { BACK } else { HOME }, 0);
+            }
+            return;
+        }
+        self.0.touch((x, y), button, down, None);
+    }
+
+    /// The finger goes up there while it moves so fast, in parts of the picture per second. For
+    /// those who know it better than what [`Hand::go`] saw.
+    pub fn fling(&self, x: f32, y: f32, vx: f32, vy: f32) {
+        self.0.touch((x, y), MouseButton::Left, false, Some((vx, vy)));
+    }
+
+    /// Nothing is held any more, whatever else has been said of it. Nothing flies on, either.
+    pub fn let_go(&self) {
+        let (at, held) = { let now = self.0.now.lock(); (now.at, now.held.clone()) };
+        held.into_iter().for_each(|b| self.0.touch(at, b, false, Some((0.0, 0.0))));
+    }
+
+    /// A finger pulls what is there by so much.
+    pub fn pull(&self, x: f32, y: f32, dx: f32, dy: f32) {
+        self.0.soon(|now, _| {
+            now.at = (x, y);
+            now.pulled = (now.pulled.0 + dx, now.pulled.1 + dy);
+        });
+    }
+
+    /// The wheel turns by so many clicks, up or to the left if they are more than 0.
+    pub fn turn(&self, x: f32, y: f32, dx: f32, dy: f32) {
+        self.0.soon(|now, _| {
+            now.at = (x, y);
+            now.turned = (now.turned.0 + dx, now.turned.1 + dy);
+        });
+    }
+
+    pub fn write(&self, text: String) {
+        (self.0.send)(Msg::ScreenType { id: self.0.id.clone(), text });
+    }
+
+    /// One stroke of a key, see [`Msg::ScreenKey`].
+    pub fn press(&self, key: u32, with: u8) {
+        (self.0.send)(Msg::ScreenKey { id: self.0.id.clone(), key, with });
+    }
+}
+
+impl Now {
+    fn go(&mut self, to: (f32, f32)) {
+        let t = Instant::now();
+        self.at = to;
+        self.way.push_back((t, to));
+        while self.way.front().is_some_and(|(then, _)| t - *then > LATELY) {
+            self.way.pop_front();
+        }
+    }
+
+    /// In parts of the picture per second.
+    fn speed(&self) -> (f32, f32) {
+        let (Some((t0, from)), Some((t1, to))) = (self.way.front(), self.way.back()) else { return (0.0, 0.0) };
+        let took = (*t1 - *t0).as_secs_f32();
+        if took < 0.004 || t1.elapsed() > RESTS {
+            return (0.0, 0.0);
+        }
+        ((to.0 - from.0) / took, (to.1 - from.1) / took)
+    }
+}
+
+impl Inner {
+    /// `speed`: how fast it goes when it goes up. Without one, it is as fast as it was lately.
+    fn touch(self: &Arc<Self>, at: (f32, f32), button: MouseButton, down: bool, speed: Option<(f32, f32)>) {
+        let mut now = self.now.lock();
+        now.moved = false;
+        self.say(&mut now);
+        now.held.retain(|b| *b != button);
+        if down {
+            now.held.push(button);
+            now.way.clear();
+            now.at = at;
+        } else if now.at != at {
+            now.go(at);
+        }
+        let (vx, vy) = if down { (0.0, 0.0) } else { speed.unwrap_or_else(|| now.speed()) };
+        now.n = now.n.wrapping_add(1);
+        (self.send)(Msg::ScreenTouch { id: self.id.clone(), n: now.n, x: at.0, y: at.1, button, down, vx, vy });
+    }
+
+    /// Remembers what happened, and says it as soon as it is worth it.
+    fn soon(self: &Arc<Self>, what: impl FnOnce(&mut Now, bool)) {
+        let mut now = self.now.lock();
+        what(&mut now, self.fingers);
+        if now.due || !(now.moved || now.pulled != (0.0, 0.0) || now.turned != (0.0, 0.0)) {
+            return;
+        }
+        let every = if now.held.is_empty() { EVERY } else { EVERY_IF_HELD };
+        let wait = every.saturating_sub(now.said.elapsed());
+        if wait.is_zero() {
+            return self.say(&mut now);
+        }
+        now.due = true;
+        let me = self.clone();
+        self.runtime.spawn(async move {
+            tokio::time::sleep(wait).await;
+            let mut now = me.now.lock();
+            // Unless something else could not wait for that.
+            if now.due {
+                me.say(&mut now);
+            }
+        });
+    }
+
+    fn say(self: &Arc<Self>, now: &mut Now) {
+        (now.due, now.said) = (false, Instant::now());
+        let ((x, y), id) = (now.at, || self.id.clone());
+        let (dx, dy) = std::mem::take(&mut now.pulled);
+        if (dx, dy) != (0.0, 0.0) {
+            (self.send)(Msg::ScreenPull { id: id(), x, y, dx, dy });
+        }
+        let (dx, dy) = std::mem::take(&mut now.turned);
+        if (dx, dy) != (0.0, 0.0) {
+            (self.send)(Msg::ScreenWheel { id: id(), x, y, dx, dy });
+        }
+        if !std::mem::take(&mut now.moved) {
+            return;
+        }
+        self.place(now);
+        let (me, n) = (self.clone(), now.n);
+        self.runtime.spawn(async move {
+            tokio::time::sleep(AGAIN).await;
+            let mut now = me.now.lock();
+            if now.n == n {
+                me.place(&mut now);
+            }
+        });
+    }
+
+    fn place(&self, now: &mut Now) {
+        now.n = now.n.wrapping_add(1);
+        (self.send)(Msg::ScreenMove { id: self.id.clone(), n: now.n, x: now.at.0, y: now.at.1 });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type Said = Arc<Mutex<Vec<Msg>>>;
+
+    fn hand(fingers: bool) -> (Hand, Said) {
+        let said = Said::default();
+        let to = said.clone();
+        (Hand::new("s".into(), fingers, Handle::current(), move |m| to.lock().push(m)), said)
+    }
+
+    async fn after(ms: u64, said: &Said) -> Vec<Msg> {
+        tokio::time::sleep(Duration::from_millis(ms)).await;
+        std::mem::take(&mut *said.lock())
+    }
+
+    fn at(n: u32, x: f32) -> Msg {
+        Msg::ScreenMove { id: "s".into(), n, x, y: 0.5 }
+    }
+
+    #[tokio::test]
+    async fn places_are_not_said_more_often_than_they_are_seen() {
+        let (h, said) = hand(false);
+        h.go(0.1, 0.5);
+        // The first one does not wait.
+        assert_eq!(after(0, &said).await, [at(1, 0.1)]);
+        (2..50).for_each(|i| h.go(i as f32 / 100.0, 0.5));
+        // Then only the last one counts, and it is said twice.
+        assert_eq!(after(150, &said).await, [at(2, 0.49), at(3, 0.49)]);
+    }
+
+    #[tokio::test]
+    async fn a_click_waits_for_nothing_and_keeps_its_order() {
+        let (h, said) = hand(false);
+        h.pull(0.1, 0.5, 0.0, 0.1);
+        h.pull(0.1, 0.5, 0.0, 0.2);
+        h.go(0.2, 0.5);
+        h.touch(0.3, 0.5, MouseButton::Left, true);
+        let all = after(100, &said).await;
+        let touch = Msg::ScreenTouch { id: "s".into(), n: 1, x: 0.3, y: 0.5, button: MouseButton::Left, down: true, vx: 0.0, vy: 0.0 };
+        assert!(matches!(all[..2], [Msg::ScreenPull { dy: 0.1, .. }, Msg::ScreenPull { dy: 0.2, .. }]), "{all:?}");
+        assert_eq!(all[2..], [touch]);
+        // Whatever becomes of the window.
+        h.let_go();
+        h.let_go();
+        assert!(matches!(after(0, &said).await[..], [Msg::ScreenTouch { n: 2, down: false, .. }]));
+    }
+
+    #[tokio::test]
+    async fn what_is_thrown_has_a_speed_and_what_rested_has_none() {
+        let speed = |rest: u64| async move {
+            let (h, said) = hand(true);
+            h.touch(0.5, 0.9, MouseButton::Left, true);
+            for i in 0..8 {
+                h.go(0.5, 0.8 - i as f32 / 20.0);
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            std::thread::sleep(Duration::from_millis(rest));
+            h.touch(0.5, 0.45, MouseButton::Left, false);
+            match after(0, &said).await.last() {
+                Some(&Msg::ScreenTouch { down: false, vx, vy, .. }) => (vx, vy),
+                other => panic!("{other:?}"),
+            }
+        };
+        // A twentieth of the picture in 10 ms, or a little more on a busy computer.
+        let (vx, vy) = speed(0).await;
+        assert!(vx == 0.0 && (-5.1..-1.0).contains(&vy), "{vy}");
+        assert_eq!(speed(60).await, (0.0, 0.0));
+        // Android knows it better, and what is taken away from a finger does not fly.
+        let (h, said) = hand(true);
+        h.touch(0.5, 0.9, MouseButton::Left, true);
+        h.go(0.5, 0.5);
+        h.fling(0.5, 0.4, 0.0, -3.0);
+        h.touch(0.5, 0.9, MouseButton::Left, true);
+        h.go(0.5, 0.5);
+        h.let_go();
+        let ends = after(0, &said).await.into_iter().filter_map(|m| match m {
+            Msg::ScreenTouch { down: false, y, vy, .. } => Some((y, vy)),
+            _ => None,
+        });
+        assert_eq!(ends.collect::<Vec<_>>(), [(0.4, -3.0), (0.5, 0.0)]);
+    }
+
+    #[tokio::test]
+    async fn a_phone_has_no_pointer_and_no_right_button() {
+        let (h, said) = hand(true);
+        h.go(0.1, 0.5);
+        assert_eq!(after(30, &said).await, []);
+        h.touch(0.1, 0.5, MouseButton::Right, true);
+        h.touch(0.1, 0.5, MouseButton::Right, false);
+        assert_eq!(after(30, &said).await, [Msg::ScreenKey { id: "s".into(), key: BACK, with: 0 }]);
+        h.touch(0.1, 0.5, MouseButton::Left, true);
+        h.go(0.2, 0.5);
+        assert_eq!(after(30, &said).await.len(), 2);
+    }
+}

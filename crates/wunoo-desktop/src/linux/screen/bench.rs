@@ -220,6 +220,7 @@ impl Viewer for Seen {
     }
     fn on_shape(&self, _: PointerShape) {}
     fn on_pointer(&self, _: f32, _: f32, _: u32) {}
+    fn on_quiet(&self, _: bool) {}
     fn on_end(&self) {}
 }
 

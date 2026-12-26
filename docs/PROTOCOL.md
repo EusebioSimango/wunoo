@@ -33,6 +33,12 @@ The code in `crates/wunoo-core/src/proto.rs` is the reference.
   however often a radio pauses, and makes pictures that fit it: what one sees is always recent.
   A viewer that has had nothing to say for 40 ms returns 6. Otherwise its radio would fall
   asleep, and get what comes next a fifth of a second late.
+- **Using what is seen:** the shown device says with `screen_hands` whether it can be used by the
+  one that sees it, and `screen_hands_ask` asks its owner to allow that. Then `screen_touch`,
+  `screen_move` (in datagrams), `screen_pull`, `screen_wheel`, `screen_type` and `screen_key` say
+  what is done there. Places are in parts of the picture. A touch that ends says how fast it was
+  (`vx`, `vy`, per second), as that is lost on the way. All of this only counts while that screen
+  is shown, and only from the device it is shown to.
 - **The pointer:** those who say `pointer` draw it themselves, so that it never waits for a
   picture. `screen_pointer` says where it is, in datagrams. Its shapes come between the pictures,
   with 4 as the flags: their id (`u32`), the point that points (two `u16`) and a PNG.

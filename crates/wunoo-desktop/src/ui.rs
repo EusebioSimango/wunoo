@@ -16,11 +16,21 @@ use slint::{
     LogicalSize, winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent},
 };
 use tokio::sync::mpsc::UnboundedSender;
-use wunoo_core::{MediaAction, Viewer};
+use wunoo_core::{Hand, MediaAction, MouseButton, Viewer, screen::hand};
 
 use crate::{app::{Action, Input}, linux::screen::{Eyes, Glass, Shot}, view::{self, View}};
 
+mod keys;
+
 slint::include_modules!();
+
+/// A screen, or a camera, of another device that is to be seen here.
+pub struct Sight {
+    pub id: String,
+    pub device: String,
+    pub kind: &'static str,
+    pub camera: bool,
+}
 
 #[derive(Clone)]
 pub struct Handle(Weak<MainWindow>);
@@ -112,9 +122,10 @@ impl Handle {
     }
 
     /// A window for the screen of another device, or for its camera, and what fills it.
-    pub fn open_screen(&self, id: &str, device: &str, kind: &str, camera: bool, tx: UnboundedSender<Input>) -> Result<std::sync::Arc<dyn Viewer>> {
+    /// `hand` does there what is done in it.
+    pub fn open_screen(&self, s: Sight, hand: std::sync::Arc<Hand>, tx: UnboundedSender<Input>) -> Result<std::sync::Arc<dyn Viewer>> {
         let look = Look {
-            id: id.into(),
+            id: s.id.clone(),
             eyes: Default::default(),
             latest: Default::default(),
             begun: false.into(),
@@ -123,7 +134,6 @@ impl Handle {
             pointed: Default::default(),
             tx: tx.clone(),
         };
-        let (id, device, kind) = (id.to_string(), SharedString::from(device), SharedString::from(kind));
         let latest = look.latest.clone();
         self.0.upgrade_in_event_loop(move |w| {
             let win = match ScreenWindow::new() {
@@ -131,25 +141,40 @@ impl Handle {
                 Err(e) => return tracing::warn!("no window for a screen: {e}"),
             };
             win.global::<Theme>().set_moves(w.global::<Theme>().get_moves());
-            win.set_device(device);
-            win.set_kind(kind);
-            win.set_camera(camera);
+            win.set_device(s.device.into());
+            win.set_kind(s.kind.into());
+            win.set_camera(s.camera);
             win.set_can_offer(!w.global::<Api>().get_camera_ready());
-            let (tx2, id2) = (tx.clone(), id.clone());
-            let tx3 = tx.clone();
-            win.on_offer(move || drop(tx3.send(Input::Ui(Action::SetUpCamera { off: false }))));
-            win.on_stop(move || drop(tx.send(Input::Ui(Action::CloseScreen { id: id.clone() }))));
-            let closed = id2.clone();
+            let act = move |a: Action| drop(tx.send(Input::Ui(a)));
+            let (ask, offer, stop) = (act.clone(), act.clone(), act.clone());
+            let id = s.id.clone();
+            win.on_ask(move || ask(Action::AskHands { id: id.clone() }));
+            win.on_offer(move || offer(Action::SetUpCamera { off: false }));
+            let id = s.id.clone();
+            win.on_stop(move || stop(Action::CloseScreen { id: id.clone() }));
+            let id = s.id.clone();
             win.window().on_close_requested(move || {
-                let _ = tx2.send(Input::Ui(Action::CloseScreen { id: closed.clone() }));
+                act(Action::CloseScreen { id: id.clone() });
                 slint::CloseRequestResponse::HideWindow
             });
+            use_from(&win, &hand);
             let glass = Rc::new(Cell::new(false));
             draw_below(&win, latest, glass.clone());
             let _ = win.show();
-            OPEN.with_borrow_mut(|o| o.insert(id2, Open { win, glass }));
+            OPEN.with_borrow_mut(|o| o.insert(s.id, Open { win, glass }));
         })?;
         Ok(std::sync::Arc::new(look))
+    }
+
+    /// Whether what is done in the window `id` is done on that device.
+    pub fn set_usable(&self, id: &str, on: bool) {
+        let id = id.to_string();
+        let _ = slint::invoke_from_event_loop(move || {
+            OPEN.with_borrow(|o| if let Some(Open { win, .. }) = o.get(&id) {
+                win.set_may_ask(!on);
+                win.set_usable(on);
+            })
+        });
     }
 
     pub fn close_screen(&self, id: &str) {
@@ -173,6 +198,27 @@ struct Open {
     win: ScreenWindow,
     /// It can draw them itself.
     glass: Rc<Cell<bool>>,
+}
+
+/// Does what is done in the window on the device that it shows. It goes straight there, because
+/// whoever does it sees each moment that it takes.
+fn use_from(win: &ScreenWindow, by: &std::sync::Arc<Hand>) {
+    macro_rules! on {
+        ($hook:ident, |$h:ident $(, $p:ident)*| $do:expr) => {{
+            let $h = by.clone();
+            win.$hook(move |$($p),*| $do);
+        }};
+    }
+    on!(on_go, |h, x, y| h.go(x, y));
+    on!(on_touch, |h, x, y, button, down| {
+        h.touch(x, y, [MouseButton::Left, MouseButton::Right, MouseButton::Middle][button.clamp(0, 2) as usize], down)
+    });
+    on!(on_turn, |h, x, y, dx, dy| h.turn(x, y, dx, dy));
+    on!(on_let_go, |h| h.let_go());
+    on!(on_key, |h, text, with| keys::press(&h, &text, with as u8));
+    on!(on_back, |h| h.press(hand::BACK, 0));
+    on!(on_home, |h| h.press(hand::HOME, 0));
+    on!(on_apps, |h| h.press(hand::APPS, 0));
 }
 
 /// The newest picture, until the window gets to it.
@@ -279,6 +325,13 @@ impl Viewer for Look {
         });
     }
 
+    fn on_quiet(&self, quiet: bool) {
+        let id = self.id.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            OPEN.with_borrow(|o| if let Some(o) = o.get(&id) { o.win.set_quiet(quiet) })
+        });
+    }
+
     fn on_end(&self) {
         let _ = self.tx.send(Input::ScreenGone(self.id.clone()));
     }
@@ -330,7 +383,7 @@ fn show_shown(names: &[String], tx: &UnboundedSender<Input>) {
             }
             return;
         }
-        let who = format!("{} {} this screen", names.join(" and "), if names.len() > 1 { "see" } else { "sees" });
+        let who = format!("{} can see and use this computer", names.join(" and "));
         if let Some(w) = s {
             w.set_who(who.into());
             return;

@@ -949,8 +949,8 @@ impl Inner {
     async fn screen_loop(self: Arc<Self>, id: DeviceId, conn: quinn::Connection) {
         while let Ok((send, recv)) = conn.accept_bi().await {
             if self.is_active(&id) {
-                let (me, id) = (self.clone(), id.clone());
-                tokio::spawn(async move { me.receive_screen(id, send, recv).await });
+                let (me, id, conn) = (self.clone(), id.clone(), conn.clone());
+                tokio::spawn(async move { me.receive_screen(id, conn, send, recv).await });
             }
         }
     }

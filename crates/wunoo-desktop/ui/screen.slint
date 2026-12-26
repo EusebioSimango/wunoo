@@ -8,10 +8,17 @@ export component ScreenWindow inherits Window {
     in property <bool> camera;
     // Programs here cannot choose that camera yet.
     in property <bool> can-offer;
+    // What is done here is done there. Or: it would be, if that was allowed there.
+    in property <bool> usable;
+    in property <bool> may-ask;
+    property <bool> asked;
+    property <bool> for-fingers: kind == "phone" || kind == "tablet";
     out property <string> what: device + (camera ? "'s camera" : "'s screen");
     // Unless they are drawn right below all of this.
     in property <image> picture;
     in property <bool> seen;
+    // Nothing is heard from there, and what is seen is old. So nothing can be done on it.
+    in property <bool> quiet;
     // How large they are, in pixels.
     in property <int> wide: 1;
     in property <int> high: 1;
@@ -27,6 +34,17 @@ export component ScreenWindow inherits Window {
     in-out property <bool> full;
     callback stop();
     callback offer();
+    callback ask();
+    // Done there. Places are in parts of the picture; buttons are 0, 1 and 2 for the left, the
+    // right and the middle one; `with` is 1 for Shift, 2 for Ctrl, 4 for Alt, 8 for the logo.
+    callback go(float, float);
+    callback touch(float, float, int, bool);
+    callback turn(float, float, float, float);
+    callback let-go();
+    callback key(string, int);
+    callback back();
+    callback home();
+    callback apps();
     title: seen ? what : "Waiting for " + device;
     icon: @image-url("../../../assets/wunoo.svg");
     preferred-width: 420px;
@@ -37,17 +55,40 @@ export component ScreenWindow inherits Window {
     default-font-family: Theme.font;
     full-screen: full;
 
+    // How large a pixel of that screen is here, and where the first one is.
+    property <length> one: min(root.width / root.wide, root.height / root.high);
+    property <length> left: (root.width - root.wide * root.one) / 2;
+    property <length> top: (root.height - root.high * root.one) / 2;
+    pure function part-x(x: length) -> float { return max(0, min(1, (x - root.left) / (root.wide * root.one))); }
+    pure function part-y(y: length) -> float { return max(0, min(1, (y - root.top) / (root.high * root.one))); }
+
+    // The mouse moved a moment ago, and: there is more to see than the mark.
     property <bool> bar;
-    away := Timer { interval: 2200ms; running: root.bar; triggered => { root.bar = false; } }
+    property <bool> open;
+    away := Timer { interval: 2200ms; running: root.bar; triggered => { root.bar = false; if (!over.has-hover) { root.open = false; } } }
+    function near() {
+        root.bar = true;
+        away.restart();
+        // Then a mark could not cover anything that is needed.
+        if (!root.usable) { root.open = true; }
+    }
+    // Shows where everything is, and folds away.
+    changed usable => { if (root.usable) { near(); root.open = true; } }
 
     forward-focus: keys;
     keys := FocusScope {
+        changed has-focus => { if (!self.has-focus) { root.let-go(); } }
         key-pressed(e) => {
+            if (e.text == Key.F11) { root.full = !root.full; return accept; }
+            if (root.seen && root.usable && root.quiet) { return accept; }
+            if (root.seen && root.usable) {
+                root.key(e.text, (e.modifiers.shift ? 1 : 0) + (e.modifiers.control ? 2 : 0) + (e.modifiers.alt ? 4 : 0) + (e.modifiers.meta ? 8 : 0));
+                return accept;
+            }
             if (e.text == Key.Escape) {
                 if (root.full) { root.full = false; } else if (!root.seen) { root.stop(); }
                 return accept;
             }
-            if (e.text == Key.F11) { root.full = !root.full; return accept; }
             reject
         }
     }
@@ -59,29 +100,61 @@ export component ScreenWindow inherits Window {
         accessible-role: image;
         accessible-label: root.what;
     }
-    if seen && pointer-on: Rectangle {
-        // How large a pixel of that screen is here, and where the first one is.
-        property <length> one: min(root.width / root.wide, root.height / root.high);
-        property <length> left: (root.width - root.wide * one) / 2;
-        property <length> top: (root.height - root.high * one) / 2;
+    // The pointer is where the mouse is here. That it is there too is seen a little later.
+    property <bool> mine: usable && !for-fingers && pointer-shape != 0 && area.has-hover && keys.has-focus;
+    if seen && (pointer-on || mine): Image {
         // Smaller than it is there it would get lost.
-        property <length> px: max(one, 0.75px);
-        Image {
-            x: parent.left + root.pointer-x * root.wide * parent.one - root.hot-x * parent.px;
-            y: parent.top + root.pointer-y * root.high * parent.one - root.hot-y * parent.px;
-            width: root.pointer.width * parent.px;
-            height: root.pointer.height * parent.px;
-            source: root.pointer;
+        property <length> px: max(root.one, 0.75px);
+        x: (root.mine ? area.mouse-x : root.left + root.pointer-x * root.wide * root.one) - root.hot-x * self.px;
+        y: (root.mine ? area.mouse-y : root.top + root.pointer-y * root.high * root.one) - root.hot-y * self.px;
+        width: root.pointer.width * self.px;
+        height: root.pointer.height * self.px;
+        source: root.pointer;
+    }
+    area := TouchArea {
+        enabled: root.seen;
+        mouse-cursor: root.mine ? MouseCursor.none : root.bar || root.usable || !root.seen ? MouseCursor.default : MouseCursor.none;
+        changed has-hover => { if (self.has-hover) { root.near(); } }
+        double-clicked => { if (!root.usable) { root.full = !root.full; } }
+        pointer-event(e) => {
+            root.near();
+            if (root.usable) {
+                if (e.kind == PointerEventKind.move) {
+                    // Only passing over it means nothing there.
+                    if (keys.has-focus) { root.go(root.part-x(self.mouse-x), root.part-y(self.mouse-y)); }
+                } else if (e.kind == PointerEventKind.cancel) {
+                    root.let-go();
+                } else if (e.button == PointerEventButton.left || e.button == PointerEventButton.right || e.button == PointerEventButton.middle) {
+                    keys.focus();
+                    root.touch(root.part-x(self.mouse-x), root.part-y(self.mouse-y),
+                        e.button == PointerEventButton.left ? 0 : e.button == PointerEventButton.right ? 1 : 2, e.kind == PointerEventKind.down);
+                }
+            }
+        }
+        scroll-event(e) => {
+            if (!root.usable) { return reject; }
+            // A click of the wheel is that much.
+            root.turn(root.part-x(self.mouse-x), root.part-y(self.mouse-y), e.delta-x / 60px, e.delta-y / 60px);
+            accept
         }
     }
-    TouchArea {
-        enabled: root.seen;
-        mouse-cursor: root.bar || !root.seen ? MouseCursor.default : MouseCursor.none;
-        moved => { show(); }
-        changed has-hover => { if (self.has-hover) { show(); } }
-        double-clicked => { root.full = !root.full; }
-        pointer-event(e) => { if (e.kind == PointerEventKind.move) { show(); } }
-        function show() { root.bar = true; away.restart(); }
+    if seen: TouchArea {
+        visible: old.opacity > 0;
+        enabled: root.quiet;
+        changed has-hover => { if (self.has-hover) { root.near(); } }
+        moved => { root.near(); }
+        old := Rectangle {
+            background: #0d1022.with-alpha(0.72);
+            opacity: root.quiet ? 1 : 0;
+            animate opacity { duration: Theme.calm; }
+            VerticalLayout {
+                alignment: center;
+                padding: 24px;
+                spacing: 8px;
+                Txt { text: root.device + " is out of reach"; color: white; font-size: 22px; font-weight: 700; horizontal-alignment: center; wrap: word-wrap; }
+                Txt { text: "It goes on by itself as soon as the link is back."; color: #c3c8e2; horizontal-alignment: center; wrap: word-wrap; }
+            }
+        }
     }
     if !seen: VerticalLayout {
         alignment: center;
@@ -104,28 +177,53 @@ export component ScreenWindow inherits Window {
         Rectangle { height: 8px; }
         HorizontalLayout { alignment: center; Btn { text: "Cancel"; fill: #272c54; ink: white; clicked => { root.stop(); } } }
     }
-    if seen: Rectangle {
-        y: parent.height - self.height - 16px + (root.bar ? 0px : 12px);
-        animate y { duration: Theme.calm; easing: ease-out; }
-        opacity: root.bar ? 1 : 0;
-        visible: self.opacity > 0;
-        animate opacity { duration: Theme.calm; }
-        width: min(parent.width - 24px, tools.preferred-width);
-        height: 56px;
-        border-radius: 28px;
-        background: Theme.there;
-        TouchArea { }
-        tools := HorizontalLayout {
-            padding: 8px;
-            padding-left: 18px;
-            spacing: 8px;
-            Txt { text: root.device; color: Theme.on-there; font-weight: 700; min-width: 0px; }
-            if root.camera && root.can-offer: HorizontalLayout {
-                padding-left: 6px;
-                Btn { border-radius: 20px; text: "Use in calls"; fill: Theme.on-there.with-alpha(0.12); ink: Theme.on-there; clicked => { root.offer(); } }
+    // A mark at the top that unfolds into the buttons. Phones have nothing in that place, and
+    // computers little.
+    over := TouchArea {
+        visible: root.seen;
+        y: 0px;
+        width: root.open ? mark.width + 24px : 88px;
+        height: root.open ? 80px : 16px;
+        changed has-hover => {
+            if (self.has-hover) { root.open = true; root.bar = true; }
+            away.restart();
+        }
+        mark := Rectangle {
+            y: root.open ? 12px : 5px;
+            width: root.open ? min(root.width - 24px, tools.preferred-width) : 64px;
+            height: root.open ? 56px : 6px;
+            border-radius: self.height / 2;
+            background: Theme.there;
+            clip: true;
+            opacity: root.open || root.bar ? 1 : 0;
+            animate y, width, height, opacity { duration: Theme.calm; easing: ease-out; }
+            tools := HorizontalLayout {
+                // As it will be, also while it unfolds.
+                width: max(self.preferred-width, parent.width);
+                height: 56px;
+                y: (parent.height - self.height) / 2;
+                visible: mark.height > 20px;
+                opacity: root.open ? 1 : 0;
+                animate opacity { duration: Theme.quick; }
+                padding: 8px;
+                padding-left: 18px;
+                spacing: 8px;
+                Txt { text: root.device; color: Theme.on-there; font-weight: 700; min-width: 0px; }
+                if root.camera && root.can-offer: HorizontalLayout {
+                    padding-left: 6px;
+                    Btn { border-radius: 20px; text: "Use in calls"; fill: Theme.on-there.with-alpha(0.12); ink: Theme.on-there; clicked => { root.offer(); } }
+                }
+                if root.may-ask && !root.usable && !root.asked: HorizontalLayout {
+                    padding-left: 6px;
+                    Btn { border-radius: 20px; text: "Use it from here"; icon: @image-url("icons/touch.svg"); fill: Theme.on-there.with-alpha(0.12); ink: Theme.on-there; clicked => { root.asked = true; root.ask(); } }
+                }
+                if root.may-ask && !root.usable && root.asked: Txt { text: "Now allow it there"; color: Theme.on-there; }
+                if root.usable && root.for-fingers: RoundBtn { icon: @image-url("icons/back.svg"); label: "Back"; ink: Theme.on-there; clicked => { root.back(); } }
+                if root.usable && root.for-fingers: RoundBtn { icon: @image-url("icons/home.svg"); label: "Home"; ink: Theme.on-there; clicked => { root.home(); } }
+                if root.usable && root.for-fingers: RoundBtn { icon: @image-url("icons/apps.svg"); label: "Open apps"; ink: Theme.on-there; clicked => { root.apps(); } }
+                RoundBtn { icon: root.full ? @image-url("icons/collapse.svg") : @image-url("icons/full.svg"); label: root.full ? "Leave full screen" : "Full screen"; ink: Theme.on-there; clicked => { root.full = !root.full; } }
+                RoundBtn { icon: @image-url("icons/close.svg"); label: "Stop looking"; ink: Theme.on-there; filled: true; clicked => { root.stop(); } }
             }
-            RoundBtn { icon: root.full ? @image-url("icons/collapse.svg") : @image-url("icons/full.svg"); label: root.full ? "Leave full screen" : "Full screen"; ink: Theme.on-there; clicked => { root.full = !root.full; } }
-            RoundBtn { icon: @image-url("icons/close.svg"); label: "Stop looking"; ink: Theme.on-there; filled: true; clicked => { root.stop(); } }
         }
     }
 }

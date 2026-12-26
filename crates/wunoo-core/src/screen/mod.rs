@@ -12,6 +12,7 @@
 //! where it is, in packets of its own.
 
 mod coarse;
+pub mod hand;
 mod pace;
 mod sight;
 
@@ -29,10 +30,11 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     node::{Inner, Node},
-    proto::{Msg, encode, read_frame, write_frame},
+    proto::{DeviceKind, Msg, encode, read_frame, write_frame},
 };
 pub use coarse::Turn;
 use coarse::Coarse;
+pub use hand::Hand;
 use pace::{Arrival, Gaps, Pace};
 
 const MAX_PICTURE: usize = 8 << 20;
@@ -64,6 +66,9 @@ const HERE: u8 = 6;
 const AWAKE: Duration = Duration::from_millis(40);
 /// Once in a while that is not worth the power.
 const AWAKE_FOR: Duration = Duration::from_secs(30);
+/// The other side confirms that. If it did not for so many times that long, the link is broken.
+const BEAT: Duration = Duration::from_millis(250);
+const MISSED: u32 = 8;
 
 #[derive(Serialize, Deserialize)]
 struct Header {
@@ -138,6 +143,9 @@ pub trait Viewer: Send + Sync {
     /// Where the pointer is, in parts of the width and height of the pictures, and its shape. 0
     /// is none: it is hidden, or somewhere else.
     fn on_pointer(&self, x: f32, y: f32, shape: u32);
+    /// Nothing is heard from there, although it should be. So what is seen is old, and nothing
+    /// should be done on it. False when all is well again.
+    fn on_quiet(&self, quiet: bool);
     /// No more will come. Called once.
     fn on_end(&self);
 }
@@ -318,6 +326,17 @@ impl Node {
         self.inner().end_watching(&id);
     }
 
+    /// To use `peer` by its screen, which is seen here as `id`. It says with
+    /// [`Msg::ScreenHands`] whether it can be used.
+    pub fn use_screen(&self, peer: String, id: String) -> Arc<Hand> {
+        let fingers = self.peers().iter().any(|p| p.id == peer && matches!(p.kind, DeviceKind::Phone | DeviceKind::Tablet));
+        let inner = self.inner().clone();
+        let runtime = inner.runtime.clone();
+        Arc::new(Hand::new(id, fingers, runtime, move |m| {
+            inner.send(&peer, m);
+        }))
+    }
+
     /// Lets `peer` see pictures of this screen. The user must have agreed. `None` if it is not
     /// connected.
     pub fn show_screen(&self, peer: String, id: String, watched: Arc<dyn Watched>) -> Option<Arc<Show>> {
@@ -432,7 +451,7 @@ impl Inner {
     }
 
     /// Another device has opened a stream for pictures.
-    pub(crate) async fn receive_screen(&self, peer: String, mut send: quinn::SendStream, mut recv: quinn::RecvStream) {
+    pub(crate) async fn receive_screen(&self, peer: String, conn: quinn::Connection, mut send: quinn::SendStream, mut recv: quinn::RecvStream) {
         let Ok(h) = read_frame::<Header>(&mut recv).await else { return };
         let w = self.screens.0.lock().get(&h.id).filter(|w| w.peer == peer).cloned();
         let Some(w) = w.filter(|w| !w.open.swap(true, Relaxed)) else {
@@ -440,7 +459,7 @@ impl Inner {
             return;
         };
         let r = tokio::select! {
-            r = receive_pictures(&w, &h, &mut send, &mut recv) => r,
+            r = receive_pictures(&w, &h, &conn, &mut send, &mut recv) => r,
             _ = w.stop.cancelled() => Ok(()),
         };
         if let Err(e) = r {
@@ -470,6 +489,7 @@ impl Answers<'_> {
 async fn receive_pictures(
     w: &Watching,
     wants: &Header,
+    conn: &quinn::Connection,
     send: &mut quinn::SendStream,
     recv: &mut quinn::RecvStream,
 ) -> Result<()> {
@@ -490,6 +510,21 @@ async fn receive_pictures(
                 news.notified().await;
             } else if *answers.last.lock() == last {
                 answers.say(&[HERE]).await?;
+            }
+        }
+    };
+    let listening = async {
+        let (mut heard, mut missed, mut quiet) = (0, 0, false);
+        loop {
+            tokio::time::sleep(BEAT).await;
+            let now = conn.stats().udp_rx.datagrams;
+            // Who says nothing gets no answer.
+            let asks = answers.last.lock().elapsed() < BEAT;
+            missed = if asks && now == heard { missed + 1 } else { 0 };
+            heard = now;
+            if quiet != (missed >= MISSED) {
+                quiet = !quiet;
+                w.viewer.on_quiet(quiet);
             }
         }
     };
@@ -558,5 +593,5 @@ async fn receive_pictures(
         }
         anyhow::Ok(())
     };
-    tokio::select! { r = arriving => r, r = looking => r, r = wishes => r, r = awake => r }
+    tokio::select! { r = arriving => r, r = looking => r, r = wishes => r, r = awake => r, () = listening => Ok(()) }
 }

@@ -21,7 +21,7 @@ use crate::{
     browser::{FromBrowser, ID_PREFIX},
     ipc::{self, Reply, Request},
     linux::{
-        clipboard::Clipboard, elsewhere::Elsewhere, handsfree, input::Remote, media, motion, notify::{Notifier, Popup}, thumbs, tray, volume,
+        clipboard::Clipboard, elsewhere::Elsewhere, handsfree, input::{self, Hands}, media, motion, notify::{Notifier, Popup}, thumbs, tray, volume,
     },
     recent::Recent,
     settings::{Settings, data_dir},
@@ -153,6 +153,8 @@ pub enum Action {
     StopShowing,
     /// Stops looking.
     CloseScreen { id: String },
+    /// Whoever holds the device that is seen there should allow that it is used from here.
+    AskHands { id: String },
     DismissToast,
     Quit,
 }
@@ -193,14 +195,19 @@ pub enum Input {
     ScreenOver(String),
     /// Whoever was asked should have answered by now.
     ScreenDue(String),
+    /// About others who use this computer.
+    Hands(input::News),
     /// About the camera of a phone for the programs here.
     Camera(camera::News),
 }
 
-struct Sink(UnboundedSender<Input>);
+struct Sink(UnboundedSender<Input>, Hands);
 impl EventSink for Sink {
     fn on_event(&self, e: Event) {
-        let _ = self.0.send(Input::Node(e));
+        match &e {
+            Event::Message { peer, msg } if self.1.take(peer, msg) => {}
+            _ => drop(self.0.send(Input::Node(e))),
+        }
     }
 }
 
@@ -306,7 +313,7 @@ struct App {
     /// Who asked for the page in front of the user.
     page_wanted_by: Option<String>,
     clipboard: Option<Clipboard>,
-    remote: Option<Remote>,
+    hands: Hands,
     notifier: Option<Arc<Notifier>>,
     tray: Option<ksni::Handle<tray::Icon>>,
     in_tray: Vec<tray::Playing>,
@@ -334,6 +341,8 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
 
     let dir = data_dir();
     let settings = Settings::load(&dir);
+    let news = tx.clone();
+    let hands = Hands::new(move |n| drop(news.send(Input::Hands(n))))?;
     let node = Node::start(
         NodeConfig {
             data_dir: dir.display().to_string(),
@@ -346,7 +355,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
             on_battery: false,
             camera: false,
         },
-        Arc::new(Sink(tx.clone())),
+        Arc::new(Sink(tx.clone(), hands.clone())),
     )?;
 
     let window = if headless { None } else { Some(ui::Window::new(tx.clone())?) };
@@ -400,7 +409,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         seek: None,
         page_wanted_by: None,
         clipboard: None,
-        remote: None,
+        hands,
         notifier: None,
         tray: None,
         in_tray: vec![],
@@ -804,6 +813,7 @@ impl App {
             Input::ScreenGone(id) => self.screen_gone(&id),
             Input::ScreenOver(id) => self.screen_over(&id),
             Input::ScreenDue(id) => self.screen_due(&id),
+            Input::Hands(n) => self.on_hands(n),
             Input::Camera(n) => self.on_camera(n),
             Input::Say(text) => self.toast(text),
             Input::BluetoothNews => self.keep_sound_on_phones(),
@@ -913,6 +923,7 @@ impl App {
                 }
             }
             Event::Disconnected { peer } => {
+                self.hands.gone(&peer);
                 self.there.remove(&peer);
                 self.volumes.remove(&peer);
                 self.photos.remove(&peer);
@@ -927,7 +938,6 @@ impl App {
                 } else {
                     self.end_call(&peer);
                 }
-                self.remote = None;
             }
             Event::PairCode { peer, name, code } => {
                 self.code_peer = Some(peer);
@@ -1150,28 +1160,7 @@ impl App {
             Msg::ScreenAsk { id, hevc, pointer, .. } => self.on_screen_ask(peer, id, (hevc, pointer)),
             Msg::ScreenOffer { id } => self.on_screen_offer(peer, id),
             Msg::ScreenEnd { id, reason } => self.on_screen_end(&peer, &id, reason),
-            m @ (Msg::PointerMove { .. }
-            | Msg::PointerButton { .. }
-            | Msg::Scroll { .. }
-            | Msg::TypeText { .. }
-            | Msg::KeyPress { .. }) => {
-                if self.remote.is_none() {
-                    match Remote::new() {
-                        Ok(r) => self.remote = Some(r),
-                        Err(e) => {
-                            // Once per gesture, not once per pixel.
-                            if !matches!(m, Msg::PointerMove { .. } | Msg::Scroll { .. }) {
-                                self.node.send(peer, Msg::Problem { text: format!("{e:#}") });
-                            }
-                            return;
-                        }
-                    }
-                }
-                if let Some(r) = &mut self.remote && let Err(e) = r.apply(&m) {
-                    tracing::warn!("remote input failed: {e:#}");
-                    self.remote = None;
-                }
-            }
+            Msg::ScreenHands { id, on } => self.on_screen_hands(&peer, &id, on),
             _ => {}
         }
     }
@@ -2072,6 +2061,7 @@ impl App {
             Action::AnswerScreen { yes } => self.answer_screen(yes)?,
             Action::StopShowing => self.stop_showing(),
             Action::CloseScreen { id } => self.close_screen(&id),
+            Action::AskHands { id } => self.ask_hands(id)?,
             Action::DismissToast => self.toast = None,
         }
         Ok(())
