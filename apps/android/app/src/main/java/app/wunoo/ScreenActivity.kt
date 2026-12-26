@@ -65,6 +65,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import app.wunoo.device.AppCalls
 import app.wunoo.device.Eyes
 import app.wunoo.device.Hurry
 import app.wunoo.device.Screens
@@ -157,6 +158,7 @@ class ScreenActivity : ComponentActivity() {
         val size by e.size.collectAsStateWithLifecycle()
         val peer = Wunoo.state.collectAsStateWithLifecycle().value.peers.find { it.id == r.peer }
         val name = peer?.name ?: "the other device"
+        val call by AppCalls.talking.collectAsStateWithLifecycle()
         var bar by remember { mutableStateOf(true) }
         val p = palette
         BackHandler { Screens.close() }
@@ -169,7 +171,7 @@ class ScreenActivity : ComponentActivity() {
                 if (size == null || bar) show(WindowInsetsCompat.Type.systemBars()) else hide(WindowInsetsCompat.Type.systemBars())
             }
             if (bar && size != null) {
-                delay(3000)
+                delay(if (call == null) 3000 else 8000)
                 bar = false
             }
         }
@@ -196,10 +198,17 @@ class ScreenActivity : ComponentActivity() {
                     Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
                 ) {
                     Txt(name, Modifier.weight(1f, fill = false), Type.strong, p.onThere, 1)
+                    // Their app shares what this phone shows, and that is this.
+                    call?.let { Pill("Show in $it", fill = p.onThere, ink = p.there, icon = R.drawable.ic_show) { showIn(it) } }
                     Round(R.drawable.ic_close, "Stop looking", p.onThere) { Screens.close() }
                 }
             }
         }
+    }
+
+    private fun showIn(app: String) {
+        AppCalls.open(this)
+        Wunoo.toast("Share the screen in $app, then come back to Wunoo")
     }
 
     @Composable

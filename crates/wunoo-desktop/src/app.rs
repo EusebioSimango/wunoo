@@ -138,6 +138,8 @@ pub enum Action {
     SeeScreen { on: String },
     /// Shows this one there.
     ShowScreen { to: Option<String> },
+    /// Shows it to those one talks to in an app on the phone.
+    ShowInCall,
     AnswerScreen { yes: bool },
     StopShowing,
     /// Stops looking.
@@ -635,7 +637,7 @@ impl App {
                 self.send_paths(to, paths)?;
             }
             Parcel::Page { url, title } => self.send_link(to, url, title),
-            Parcel::Screen => self.show_screen(to)?,
+            Parcel::Screen => self.show_screen(to, false)?,
             Parcel::Media { from: None, player } => self.give(to, player),
             Parcel::Media { from: Some(from), player } => {
                 if !self.online().any(|p| p.id == to) {
@@ -1583,6 +1585,7 @@ impl App {
         self.lost_calls.retain(|p| p != peer);
         let Some(i) = self.calls.iter().position(|c| c.0 == peer) else { return };
         let (_, call) = self.calls.remove(i);
+        self.call_over(peer);
         if call.unmute {
             tokio::spawn(volume::mute_microphone(false));
         }
@@ -2043,6 +2046,7 @@ impl App {
             Action::ToggleCoverColors => self.toggle(|s| &mut s.cover_colors),
             Action::SeeScreen { on } => self.see_screen(on)?,
             Action::ShowScreen { to } => self.offer(Parcel::Screen, to)?,
+            Action::ShowInCall => self.show_in_call()?,
             Action::AnswerScreen { yes } => self.answer_screen(yes)?,
             Action::StopShowing => self.stop_showing(),
             Action::CloseScreen { id } => self.close_screen(&id),
@@ -2167,6 +2171,7 @@ impl App {
                 }
                 Request::See { device } => Action::SeeScreen { on: self.peer_named(device.as_deref())? },
                 Request::Screen { stop: true, .. } => Action::StopShowing,
+                Request::Screen { call: true, .. } => Action::ShowInCall,
                 Request::Screen { to, .. } => {
                     Action::ShowScreen { to: to.map(|t| self.peer_named(Some(&t))).transpose()? }
                 }

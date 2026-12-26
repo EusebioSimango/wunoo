@@ -47,7 +47,7 @@ pub enum Request {
     Copy { text: String, to: Option<String> },
     Ring { device: Option<String>, off: bool },
     See { device: Option<String> },
-    Screen { to: Option<String>, stop: bool },
+    Screen { to: Option<String>, call: bool, stop: bool },
     Quit,
 }
 

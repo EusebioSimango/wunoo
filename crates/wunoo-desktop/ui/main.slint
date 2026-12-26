@@ -134,6 +134,8 @@ export global Api {
     callback deliver(string);
     callback see-screen(/* device */ string);
     callback show-screen();
+    // To those one talks to.
+    callback show-in-call();
     callback stop-showing();
     callback answer-screen(bool);
     callback keep-it();
@@ -1591,6 +1593,14 @@ component CallStage inherits CallInk {
                 ink: Api.call-muted ? root.card-fill : root.ink;
                 clicked => { Api.mute(); }
             }
+            if !Api.ringing && Api.call-app != "": CallBtn {
+                icon: Api.screen-shown ? @image-url("icons/close.svg") : @image-url("icons/show.svg");
+                label: Api.screen-shown ? "Stop showing" : "Show screen";
+                label-ink: root.ink;
+                fill: Api.screen-shown ? root.ink : root.ink.with-alpha(0.18);
+                ink: Api.screen-shown ? root.card-fill : root.ink;
+                clicked => { if (Api.screen-shown) { Api.stop-showing(); } else { Api.show-in-call(); } }
+            }
             if !Api.ringing: CallBtn { icon: @image-url("icons/hangup.svg"); label: "Hang up"; label-ink: root.ink; fill: root.end; ink: root.on-end; clicked => { Api.hangup(); } }
         }
         Rectangle { vertical-stretch: 1; }
@@ -1616,6 +1626,18 @@ component CallBanner inherits CallInk {
         VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/expand.svg"); label: "Make it large"; ink: root.ink; clicked => { Api.call-big = true; } } }
         if Api.ringing: VerticalLayout { alignment: center; RoundBtn { large: true; icon: @image-url("icons/silence.svg"); label: "Silence"; ink: root.ink; clicked => { Api.silence(); } } }
         if !Api.ringing && Api.call-here: VerticalLayout { alignment: center; RoundBtn { large: true; solid: Api.call-muted; on-ink: root.card-fill; icon: Api.call-muted ? @image-url("icons/muted.svg") : @image-url("icons/mic.svg"); label: Api.call-muted ? "Unmute" : "Mute"; ink: root.ink; clicked => { Api.mute(); } } }
+        if !Api.ringing && Api.call-app != "": VerticalLayout {
+            alignment: center;
+            RoundBtn {
+                large: true;
+                solid: Api.screen-shown;
+                on-ink: root.card-fill;
+                icon: Api.screen-shown ? @image-url("icons/close.svg") : @image-url("icons/show.svg");
+                label: Api.screen-shown ? "Stop showing this screen" : "Show this screen in the call";
+                ink: root.ink;
+                clicked => { if (Api.screen-shown) { Api.stop-showing(); } else { Api.show-in-call(); } }
+            }
+        }
         if Api.ringing: VerticalLayout { alignment: center; Btn { height: 52px; border-radius: 26px; text: "Answer on phone"; icon: @image-url("icons/call.svg"); fill: #0b6b3f; ink: white; clicked => { Api.answer(); } } }
         VerticalLayout {
             alignment: center;

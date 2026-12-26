@@ -11,6 +11,8 @@ struct Asked {
     id: String,
     peer: String,
     sight: Sight,
+    /// To be shown in a call there, and for no longer than that.
+    call: bool,
 }
 
 /// What the other side can do with: HEVC, and the pointer for itself.
@@ -19,6 +21,7 @@ pub(super) type Sight = (bool, bool);
 struct Shown {
     id: String,
     peer: String,
+    call: bool,
     /// Dropping it ends it.
     _live: Showing,
     _first: Hurry,
@@ -125,11 +128,23 @@ impl App {
         self.close_screen(id);
     }
 
-    pub(super) fn show_screen(&mut self, peer: String) -> Result<()> {
+    /// Shows it on the phone on which they talk. The app they talk in can share what that shows.
+    pub(super) fn show_in_call(&mut self) -> Result<()> {
+        let (peer, _) = self.call().filter(|(_, c)| c.in_app()).context("There is no call that could show it")?;
+        self.show_screen(peer.clone(), true)
+    }
+
+    /// It was only there for the call.
+    pub(super) fn call_over(&mut self, peer: &str) {
+        self.screens.offered.retain(|o| !o.call || o.peer != peer);
+        self.screens.shown.retain(|s| !s.call || s.peer != peer);
+    }
+
+    pub(super) fn show_screen(&mut self, peer: String, call: bool) -> Result<()> {
         let id = handoff::new_id();
         self.send(&peer, Msg::ScreenOffer { id: id.clone() })?;
         self.toast(format!("Waiting for {} to open", self.name_of(&peer)));
-        self.screens.offered.push(Asked { id: id.clone(), peer, sight: (false, false) });
+        self.screens.offered.push(Asked { id: id.clone(), peer, sight: (false, false), call });
         // Enough to find the other device and tap on it.
         self.remind(id, PATIENCE);
         Ok(())
@@ -143,9 +158,9 @@ impl App {
 
     pub(super) fn on_screen_ask(&mut self, peer: String, id: String, sight: Sight) {
         if let Some(i) = self.screens.offered.iter().position(|o| o.id == id && o.peer == peer) {
-            self.screens.offered.remove(i);
+            let o = self.screens.offered.remove(i);
             self.toast = None;
-            self.begin_showing(peer, id, sight);
+            self.begin_showing(Asked { sight, ..o });
             return;
         }
         if self.ui.is_none() {
@@ -164,7 +179,7 @@ impl App {
             urgent: true,
             ..Default::default()
         });
-        self.screens.asked.push(Asked { id: id.clone(), peer, sight });
+        self.screens.asked.push(Asked { id: id.clone(), peer, sight, call: false });
         self.remind(id, PATIENCE);
         self.show();
     }
@@ -176,7 +191,7 @@ impl App {
         if yes {
             let a = self.screens.asked.remove(0);
             self.close_popup("screen".into());
-            self.begin_showing(a.peer, a.id, a.sight);
+            self.begin_showing(a);
         } else {
             let reason = format!("{} does not show its screen now", self.settings.name);
             self.refuse(0, reason);
@@ -190,11 +205,11 @@ impl App {
         self.node.send(a.peer, Msg::ScreenEnd { id: a.id, reason });
     }
 
-    fn begin_showing(&mut self, peer: String, id: String, sight: Sight) {
+    fn begin_showing(&mut self, Asked { id, peer, sight, call }: Asked) {
         self.screens.shown.retain(|s| s.peer != peer);
         let (tx, over) = (self.tx.clone(), id.clone());
         match Showing::start(&self.node, &peer, &id, sight, move || drop(tx.send(Input::ScreenOver(over.clone())))) {
-            Ok(live) => self.screens.shown.push(Shown { id, peer, _live: live, _first: Hurry::begin() }),
+            Ok(live) => self.screens.shown.push(Shown { id, peer, call, _live: live, _first: Hurry::begin() }),
             Err(e) => {
                 let text = format!("{e:#}");
                 tracing::warn!("cannot show this screen: {text}");

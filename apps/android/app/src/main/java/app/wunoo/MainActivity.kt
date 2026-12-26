@@ -59,6 +59,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.wunoo.device.AppCalls
+import app.wunoo.device.Screens
 import app.wunoo.ui.FilesScreen
 import app.wunoo.ui.Ambient
 import app.wunoo.ui.NowScreen
@@ -96,6 +98,8 @@ class MainActivity : ComponentActivity() {
         visible = true
         Wunoo.reconnect()
         LinkService.update(this)
+        // In a call they are to see that screen, and whoever comes back wants to show it.
+        if (AppCalls.talking.value != null) Screens.seen.value?.let { startActivity(ScreenActivity.intent(this, it)) }
     }
 
     override fun onStop() {

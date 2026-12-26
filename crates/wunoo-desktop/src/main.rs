@@ -92,7 +92,8 @@ enum Cmd {
     /// See the screen of another device here, once someone agrees there
     See { device: Option<String> },
     /// Show the screen of this computer on another device
-    Screen { #[arg(long)] to: Option<String>, /// No longer show it
+    Screen { #[arg(long)] to: Option<String>, /// Show it on the phone where you talk in an app, to be shared there
+        #[arg(long)] call: bool, /// No longer show it
         #[arg(long)] stop: bool },
     /// Add Wunoo to the application menu, the file manager and browsers
     Install,
@@ -165,7 +166,7 @@ fn main() -> Result<()> {
         Cmd::Copy { text, to } => Request::Copy { text, to },
         Cmd::Ring { device, off } => Request::Ring { device, off },
         Cmd::See { device } => Request::See { device },
-        Cmd::Screen { to, stop } => Request::Screen { to, stop },
+        Cmd::Screen { to, call, stop } => Request::Screen { to, call, stop },
         Cmd::Quit => Request::Quit,
     };
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;

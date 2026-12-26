@@ -21,6 +21,8 @@ import androidx.core.graphics.drawable.toBitmap
 import app.wunoo.AnswerActivity
 import app.wunoo.PhoneListener
 import app.wunoo.Wunoo
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import uniffi.wunoo.CallPhase
 import uniffi.wunoo.Msg
 
@@ -39,10 +41,21 @@ object AppCalls {
         val end: PendingIntent?,
         /** If it was already told how, while it rang. */
         val hangUp: PendingIntent?,
+        /** Opens the page of the call. */
+        val open: PendingIntent?,
         val answeredAt: Long?,
     )
 
     private var live: Live? = null
+        set(l) {
+            field = l
+            _talking.value = l?.takeIf { it.msg.phase == CallPhase.ACTIVE }?.msg?.app
+        }
+
+    /** The app in which they talk right now. */
+    private val _talking = MutableStateFlow<String?>(null)
+    val talking: StateFlow<String?> = _talking
+
     private var calls = 0
 
     /** Its notification is, and another may be on its way. */
@@ -94,6 +107,7 @@ object AppCalls {
             answer = if (ringing) x.parcel<PendingIntent>("android.answerIntent") ?: yes?.actionIntent else null,
             end = x.parcel<PendingIntent>(if (ringing) "android.declineIntent" else "android.hangUpIntent") ?: no?.actionIntent,
             hangUp = x.parcel<PendingIntent>("android.hangUpIntent"),
+            open = n.contentIntent ?: n.fullScreenIntent,
             answeredAt,
         )
         live = now
@@ -114,7 +128,7 @@ object AppCalls {
             if (mode != AudioManager.MODE_IN_COMMUNICATION || l == null || l.msg.phase != CallPhase.RINGING) return@addOnModeChangedListener
             // How to hang up comes with the notification, which Android may be slow to pass on.
             for (ms in listOf(300L, 1000L, 3000L, 8000L)) main.postDelayed({ PhoneListener.look(l.key) }, ms)
-            live = Live(l.id, l.key, l.msg.copy(phase = CallPhase.ACTIVE), null, l.hangUp, l.hangUp, SystemClock.elapsedRealtime())
+            live = Live(l.id, l.key, l.msg.copy(phase = CallPhase.ACTIVE), null, l.hangUp, l.hangUp, l.open, SystemClock.elapsedRealtime())
             tell()
         }
     }
@@ -191,6 +205,9 @@ object AppCalls {
         if (!press(c, l.end)) Wunoo.send(Msg.Problem("${l.msg.app} has to be hung up on the phone this time"), peer)
         return true
     }
+
+    /** Back to the page of the call. */
+    fun open(c: Context) = press(c, live?.open)
 
     private fun press(c: Context, button: PendingIntent?): Boolean {
         // Answering often opens the app, which Android has to be asked for.

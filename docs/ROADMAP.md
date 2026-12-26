@@ -20,8 +20,10 @@ In this order, each useful alone. Nothing starts without a yes on the device tha
 says all the time that it is being shown.
 1. Done: see the screen of any device on any other, live, encrypted like the rest. Still to come:
    its sound, and showing the screen of a computer with Wayland.
-2. Share it in a call. In a call on the phone, the other screen is open in Wunoo and the calling
-   app shares that. In a call in the browser of the computer, the phone's window is what is shared.
+2. Done: share it in a call. In a call in an app on the phone, the computer's card for it has a
+   button that opens its screen there, and from there one gets back into the call to share it. In
+   a call in the browser of the computer, the phone's window is what is shared. To be tried in a
+   real call of WhatsApp.
 3. The camera of the phone as a camera of the computer, for calls in the browser, Meet or Zoom.
    On Linux through v4l2loopback, which needs an administrator once.
 4. Use the shown device with mouse, keyboard and touch.

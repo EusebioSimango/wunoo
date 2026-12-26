@@ -548,6 +548,7 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_toggle_cover_colors, || Action::ToggleCoverColors);
     on!(on_see_screen, |id| Action::SeeScreen { on: id.into() });
     on!(on_show_screen, || Action::ShowScreen { to: None });
+    on!(on_show_in_call, || Action::ShowInCall);
     on!(on_stop_showing, || Action::StopShowing);
     on!(on_answer_screen, |yes| Action::AnswerScreen { yes });
     on!(on_dismiss_toast, || Action::DismissToast);

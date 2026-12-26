@@ -199,6 +199,13 @@ pub struct Call {
     pub since: Option<Instant>,
 }
 
+impl Call {
+    /// They talk in an app, which can also show something.
+    pub fn in_app(&self) -> bool {
+        !self.ringing && !self.app.is_empty()
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct ContactRow {
     #[serde(skip)]

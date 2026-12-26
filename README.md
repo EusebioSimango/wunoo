@@ -87,6 +87,7 @@ The window is not needed; `wunoo --headless` runs without one.
     wunoo find invoice               wunoo status    # what was found
     wunoo share ~/Public             wunoo share          # stop sharing
     wunoo see "Pixel 9"              wunoo screen --to "Pixel 9"    wunoo screen --stop
+    wunoo screen --call              # to those you talk to in an app on the phone
 
 With several devices, say which: `wunoo send photo.jpg --to "Pixel 9"`,
 `wunoo take --from "Pixel 9"`, `wunoo ring "Pixel 9"`. From one device to another:
