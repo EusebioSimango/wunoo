@@ -2,6 +2,7 @@ package app.wunoo.device
 
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import android.provider.Settings
 import app.wunoo.HandsActivity
 import app.wunoo.MainActivity
@@ -81,14 +82,15 @@ object Screens {
 
     // Looking
 
-    fun see(c: Context, peer: String, camera: Boolean = false) = look(c, Request(newId(), peer, false, camera = camera))
+    /** [from]: how its page opens. */
+    fun see(c: Context, peer: String, camera: Boolean = false, from: Bundle? = null) = look(c, Request(newId(), peer, false, camera = camera), from)
 
-    private fun look(c: Context, r: Request) {
+    private fun look(c: Context, r: Request, from: Bundle? = null) {
         close()
         _usable.value = null
         _heard.value = null
         _seen.value = r
-        c.startActivity(ScreenActivity.intent(c, r))
+        c.startActivity(ScreenActivity.intent(c, r), from)
     }
 
     /** Whether [r] can be asked for: the window for it is there. */

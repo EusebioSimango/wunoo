@@ -1,5 +1,6 @@
 package app.wunoo
 
+import android.app.ActivityOptions
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -41,6 +42,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -53,16 +57,23 @@ import androidx.compose.ui.draw.clip
 import android.view.KeyEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import app.wunoo.device.AppCalls
+import app.wunoo.device.Opener
 import app.wunoo.device.Screens
 import app.wunoo.ui.FilesScreen
+import app.wunoo.ui.Air
 import app.wunoo.ui.Ambient
+import app.wunoo.ui.Flights
+import app.wunoo.ui.LocalAir
 import app.wunoo.ui.NowScreen
 import app.wunoo.ui.tintsOf
 import app.wunoo.ui.PairScreen
@@ -145,7 +156,21 @@ private fun App() {
     }
     BackHandler(adding || tab != Tab.Now) { if (adding) adding = false else tab = Tab.Now }
 
-    Ambient(tintsOf(s)) {
+    val air = remember { Air() }
+    val life = LocalLifecycleOwner.current
+    LaunchedEffect(air, life) {
+        // What nobody saw is not shown later.
+        life.repeatOnLifecycle(Lifecycle.State.STARTED) { Wunoo.crossings.collect(air::begin) }
+    }
+    val view = LocalView.current
+    DisposableEffect(air, view) {
+        Opener.opening = { peer ->
+            air.coming(peer)?.let { ActivityOptions.makeScaleUpAnimation(view, it.left.toInt(), it.top.toInt(), it.width.toInt(), it.height.toInt()).toBundle() }
+        }
+        onDispose { Opener.opening = null }
+    }
+
+    CompositionLocalProvider(LocalAir provides air) { Ambient(tintsOf(s)) {
         // Again, for what it changed.
         val p = palette
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
@@ -206,6 +231,7 @@ private fun App() {
             }
         }
         SendSheet(s)
+        Flights(air)
         AnimatedVisibility(
             s.toast != null, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(16.dp, 4.dp),
             enter = slideInVertically { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut(),
@@ -218,5 +244,5 @@ private fun App() {
                 color = p.ground,
             )
         }
-    }
+    } }
 }

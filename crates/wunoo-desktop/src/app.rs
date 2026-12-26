@@ -25,7 +25,7 @@ use crate::{
     },
     recent::Recent,
     settings::{Settings, data_dir},
-    ui,
+    ui::{self, Crossing, What},
     view::*,
 };
 
@@ -551,6 +551,7 @@ impl App {
             self.show_elsewhere().await;
             self.stay_near();
             self.let_hear();
+            self.still_asks();
             self.render(false);
         }
         self.quit().await;
@@ -680,13 +681,17 @@ impl App {
                 self.send_paths(to, paths)?;
             }
             Parcel::Page { url, title } => self.send_link(to, url, title),
-            Parcel::Screen => self.show_screen(to, false)?,
+            Parcel::Screen => {
+                self.show_screen(to.clone(), false)?;
+                self.cross(What::Screen, "", &to);
+            }
             Parcel::Media { from: None, player } => self.give(to, player),
             Parcel::Media { from: Some(from), player } => {
                 if !self.online().any(|p| p.id == to) {
                     bail!("{} is not reachable right now", self.name_of(&to));
                 }
                 self.send(&from, Msg::HandoffRequest { player })?;
+                self.cross(What::Plays, &from, &to);
                 self.passing.insert(from, (to, Instant::now()));
             }
         }
@@ -703,6 +708,22 @@ impl App {
             let detail = format!("{} is not reachable right now", self.name_of(&to));
             self.toast(detail.clone());
             self.node.send(from, Msg::HandoffResult { id, ok: false, detail });
+        }
+    }
+
+    /// Shows that something leaves one device for another. No name is this computer.
+    fn cross(&self, what: What, from: &str, to: &str) {
+        self.show_crossing(what, from, to, false);
+    }
+
+    /// Nothing came of it: what went `from` one device `to` another comes back.
+    fn cross_back(&self, from: &str, to: &str) {
+        self.show_crossing(What::Plays, to, from, true);
+    }
+
+    fn show_crossing(&self, what: What, from: &str, to: &str, back: bool) {
+        if let Some(ui) = &self.ui {
+            ui.cross(Crossing { what, from: from.into(), to: to.into(), back });
         }
     }
 
@@ -749,6 +770,23 @@ impl App {
         match id {
             Some(id) => self.players().find(|p| p.player.id == id),
             None => self.ordered().into_iter().next(),
+        }
+    }
+
+    /// `player` on another device or on this one, or what plays there instead.
+    fn plays_on(&self, device: Option<&str>, player: Option<&str>) -> Option<&LocalPlayer> {
+        match device {
+            None => self.find_player(player),
+            Some(d) => self.there.get(d).and_then(|v| v.iter().find(|p| Some(p.player.id.as_str()) == player).or(best(v))),
+        }
+    }
+
+    /// Nobody has to say any more where something goes on that has ended.
+    fn still_asks(&mut self) {
+        if let Some(Parcel::Media { from, player }) = &self.sending
+            && self.plays_on(from.as_deref(), player.as_deref()).is_none()
+        {
+            self.sending = None;
         }
     }
 
@@ -1121,6 +1159,9 @@ impl App {
                     (false, true, _) => format!("{name} could not open it"),
                     (false, false, _) => detail.clone(),
                 });
+                if !ok {
+                    self.cross_back(&from, &peer);
+                }
                 // Lets the first device pause.
                 self.node.send(from, Msg::HandoffResult { id, ok, detail });
             }
@@ -1136,6 +1177,7 @@ impl App {
                 } else {
                     let name = self.name_of(&peer);
                     self.toast(if detail.is_empty() { format!("{name} could not open it") } else { detail });
+                    self.cross_back("", &peer);
                 }
             }
             Msg::NotificationPosted { n } => self.on_notification(peer, n),
@@ -1188,7 +1230,9 @@ impl App {
                 }
             }
             Msg::Problem { text } => {
-                self.passing.remove(&peer);
+                // Something was to come from there, and does not.
+                let to = self.passing.remove(&peer).map(|p| p.0).unwrap_or_default();
+                self.cross_back(&peer, &to);
                 self.toast(text);
             }
             Msg::ScreenAsk { id, hevc, pointer, .. } => self.on_screen_ask(peer, id, (hevc, pointer)),
@@ -1267,6 +1311,7 @@ impl App {
     fn give(&mut self, peer: String, player: Option<String>) {
         if let Some(p) = self.find_player(player.as_deref()) {
             let (id, now) = (p.player.id.clone(), p.now());
+            self.cross(What::Plays, "", &peer);
             let tx = self.tx.clone();
             tokio::task::spawn_blocking(move || {
                 let item = handoff::from_player(&now);
@@ -1296,9 +1341,11 @@ impl App {
                 (hint, hint.into())
             };
             self.toast(here);
+            self.cross_back("", &peer);
             self.node.send(peer, Msg::Problem { text: there });
             return;
         };
+        let plays = player.is_some();
         // It played on while the link was looked up.
         if let Some(now) = player.as_deref().and_then(|id| self.find_player(Some(id))).map(|p| p.now())
             && now.title == item.title
@@ -1310,6 +1357,9 @@ impl App {
             self.leaving.remove(&item.id);
             let name = self.name_of(&peer);
             self.toast(format!("{name} is not reachable right now"));
+            self.cross_back("", &peer);
+        } else if !plays {
+            self.cross(What::Page, "", &peer);
         }
     }
 
@@ -1350,6 +1400,12 @@ impl App {
             detail = format!("{} refused to open that kind of link", self.settings.name);
         }
         let ok = ok && detail.is_empty();
+        if ok {
+            let plays = item.playing || item.position_ms.is_some();
+            self.cross(if plays { What::Plays } else { What::Page }, &peer, "");
+        } else {
+            self.cross_back(&peer, "");
+        }
         self.node.send(peer, Msg::HandoffResult { id: item.id, ok, detail });
     }
 
@@ -1805,7 +1861,12 @@ impl App {
         }
         match self.transfers.iter_mut().find(|(t, _)| t.id == u.id) {
             Some(t) => *t = (u, Instant::now()),
-            None => self.transfers.insert(0, (u, Instant::now())),
+            None => {
+                if u.direction == Direction::Incoming && u.state == TransferState::Active {
+                    self.cross(What::Files, &u.peer, "");
+                }
+                self.transfers.insert(0, (u, Instant::now()));
+            }
         }
         let finished = |s| matches!(s, TransferState::Done | TransferState::Failed | TransferState::Cancelled);
         let mut kept = 0;
@@ -1825,7 +1886,12 @@ impl App {
 
     fn send_paths(&mut self, peer: String, paths: Vec<PathBuf>) -> Result<String> {
         let files = sources_from_paths(&paths)?;
-        Ok(self.node.send_files(peer, files)?)
+        let id = self.node.send_files(peer.clone(), files)?;
+        // Otherwise they wait here until it can be reached.
+        if self.online().any(|p| p.id == peer) {
+            self.cross(What::Files, "", &peer);
+        }
+        Ok(id)
     }
 
     // Commands
@@ -1862,6 +1928,7 @@ impl App {
             Action::ContinueHere { from, player } => {
                 self.passing.remove(&from);
                 self.send(&from, Msg::HandoffRequest { player })?;
+                self.cross(What::Plays, &from, "");
             }
             Action::Pass { from, player, to } => self.offer(Parcel::Media { from: Some(from), player }, to)?,
             Action::Deliver { to } => {
@@ -2388,18 +2455,10 @@ impl App {
                     Parcel::Page { title, .. } if !title.is_empty() => format!("Open {title} on"),
                     Parcel::Page { .. } => "Open the page on".into(),
                     Parcel::Screen => "Show this screen on".into(),
-                    Parcel::Media { from, player } => {
-                        let p = match from {
-                            None => self.find_player(player.as_deref()),
-                            Some(f) => self.there.get(f).and_then(|v| {
-                                v.iter().find(|p| Some(&p.player.id) == player.as_ref()).or(best(v))
-                            }),
-                        };
-                        match p {
-                            Some(p) if !p.player.title.is_empty() => format!("Continue {} on", p.player.title),
-                            _ => "Continue on".into(),
-                        }
-                    }
+                    Parcel::Media { from, player } => match self.plays_on(from.as_deref(), player.as_deref()) {
+                        Some(p) if !p.player.title.is_empty() => format!("Continue {} on", p.player.title),
+                        _ => "Continue on".into(),
+                    },
                 },
                 to: targets(&self.peers, p).iter().map(|t| t.id.clone()).collect(),
             }),

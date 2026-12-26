@@ -53,8 +53,6 @@ as a screen instead, as in 2.
   HyperOS, and an app gives it only the title, the cover, the progress and the buttons. A
   notification of our own would not do either, as since Android 12 they no longer get the full
   area. Look again when Android or HyperOS offers more.
-- More of the movement: what is sent to one of several devices could fly to its own card, and
-  notifications and transfers could slide in and out of their lists.
 - Sharper covers from Edge, which gives them at only 150x83.
 - Phone volume keys for the volume of other devices work on HyperOS (Android 17), but not on
   Google's Android 14, which wants a media route for that.

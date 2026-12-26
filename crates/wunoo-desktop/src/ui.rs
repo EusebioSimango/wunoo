@@ -20,7 +20,10 @@ use wunoo_core::{Hand, MediaAction, MouseButton, Viewer, screen::hand};
 
 use crate::{app::{Action, Input}, linux::screen::{Eyes, Glass, Shot}, view::{self, Needs, View}};
 
+mod flights;
 mod keys;
+
+pub use flights::{Crossing, What};
 
 slint::include_modules!();
 
@@ -60,6 +63,11 @@ struct Screen {
     lines: Rc<VecModel<Line>>,
     /// Whose lines these are.
     lines_of: String,
+    alerts: Rc<VecModel<AlertRow>>,
+    transfers: Rc<VecModel<TransferRow>>,
+    /// What was on each device last. It is still to be seen while it leaves.
+    last: HashMap<String, Media>,
+    flights: flights::Flights,
 }
 
 const COVER_WAIT: Duration = Duration::from_millis(1200);
@@ -82,6 +90,11 @@ impl Handle {
                 s.apply(&w, &old);
             })
         });
+    }
+
+    /// Shows that something leaves one device for another.
+    pub fn cross(&self, c: Crossing) {
+        let _ = self.0.upgrade_in_event_loop(move |w| SCREEN.with_borrow_mut(|s| s.cross(&w, c)));
     }
 
     /// Whether things move, or are simply there.
@@ -444,7 +457,18 @@ impl Window {
         let win = MainWindow::new()?;
         color_emoji();
         wire(&win, tx.clone());
-        SCREEN.with_borrow_mut(|s| s.tx = Some(tx.clone()));
+        SCREEN.with_borrow_mut(|s| {
+            s.tx = Some(tx.clone());
+            let api = win.global::<Api>();
+            api.set_alerts(s.alerts.clone().into());
+            api.set_transfers(s.transfers.clone().into());
+        });
+        let weak = win.as_weak();
+        win.global::<Air>().on_landed(move || {
+            if let Some(w) = weak.upgrade() {
+                SCREEN.with_borrow_mut(|s| s.landed(&w));
+            }
+        });
         let (weak, focus) = (win.as_weak(), win.as_weak());
         accept_drops(
             win.window(), None, tx,
@@ -690,6 +714,78 @@ fn accept_drops(win: &slint::Window, to: Option<String>, tx: UnboundedSender<Inp
 
 fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(v))
+}
+
+/// A row that comes and goes with a movement.
+trait Row: Clone + PartialEq + 'static {
+    fn name(&self) -> &SharedString;
+    /// Whether it is new, and whether it is about to go.
+    fn ways(&mut self) -> (&mut bool, &mut bool);
+}
+
+macro_rules! row {
+    ($row:ident, $name:ident) => {
+        impl Row for $row {
+            fn name(&self) -> &SharedString {
+                &self.$name
+            }
+            fn ways(&mut self) -> (&mut bool, &mut bool) {
+                (&mut self.fresh, &mut self.leaves)
+            }
+        }
+    };
+}
+
+row!(AlertRow, key);
+row!(TransferRow, id);
+
+/// Makes `now` of the rows that are shown. Those that stay are not built anew, or a click on
+/// one could get lost. The others come and go with a movement, and `tidy` ends that.
+fn update_rows<T: Row>(shown: &VecModel<T>, now: Vec<T>) {
+    let stays = |i: usize| shown.row_data(i).filter(|r| !*r.clone().ways().1);
+    let leave = |i: usize| if let Some(mut r) = stays(i) {
+        *r.ways().1 = true;
+        shown.set_row_data(i, r);
+    };
+    let mut at = 0;
+    for i in 0..now.len() {
+        let mut r = now[i].clone();
+        let was = (at..shown.row_count()).find(|j| stays(*j).is_some_and(|o| o.name() == r.name()));
+        // It was further down, and others that stay were before it.
+        let moved = was.is_some_and(|j| (at..j).filter_map(stays).any(|o| now[i..].iter().any(|n| n.name() == o.name())));
+        match was {
+            Some(j) if !moved => {
+                (at..j).for_each(leave);
+                let mut old = shown.row_data(j).unwrap();
+                *r.ways().0 = *old.ways().0;
+                if old != r {
+                    shown.set_row_data(j, r);
+                }
+                at = j + 1;
+            }
+            _ => {
+                was.into_iter().for_each(leave);
+                *r.ways().0 = true;
+                shown.insert(at, r);
+                at += 1;
+            }
+        }
+    }
+    (at..shown.row_count()).for_each(leave);
+}
+
+fn tidy<T: Row>(shown: &VecModel<T>) {
+    for i in (0..shown.row_count()).rev() {
+        let mut r = shown.row_data(i).unwrap();
+        match r.ways() {
+            (_, true) => drop(shown.remove(i)),
+            (fresh @ true, _) => {
+                *fresh = false;
+                shown.set_row_data(i, r);
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Only what is new in a conversation that was open already comes in with a movement.
@@ -939,7 +1035,23 @@ impl Screen {
         }
     }
 
+    /// Once what comes and goes has done so.
+    fn tidy_later(&self, theme: &Theme) {
+        if !theme.get_moves() {
+            tidy(&self.alerts);
+            tidy(&self.transfers);
+            return;
+        }
+        Timer::single_shot(Duration::from_millis(260), || {
+            SCREEN.with_borrow(|s| {
+                tidy(&s.alerts);
+                tidy(&s.transfers);
+            })
+        });
+    }
+
     fn tick(&mut self, w: &MainWindow) {
+        self.look_after_guest(w);
         let api = w.global::<Api>();
         // A cover may have been waited for long enough.
         let waiting = self.covers.values().any(|c| c.1.is_some_and(|t| t.elapsed() < 3 * COVER_WAIT));
@@ -976,7 +1088,10 @@ impl Screen {
     }
 
     fn device(&mut self, d: &view::Device) -> Device {
-        if d.media.is_none() {
+        let media = d.media.as_ref().map(|m| self.media(&d.id, m));
+        if let Some(m) = &media {
+            self.last.insert(d.id.clone(), m.clone());
+        } else {
             self.covers.remove(&d.id);
         }
         let status = match d.battery {
@@ -992,7 +1107,7 @@ impl Screen {
             online: d.online,
             status: status.into(),
             has_media: d.media.is_some(),
-            media: d.media.as_ref().map(|m| self.media(&d.id, m)).unwrap_or_default(),
+            media: media.or_else(|| self.last.get(&d.id).cloned()).unwrap_or_default(),
             volume: d.volume.map_or(-1, i32::from),
             camera: d.camera,
         }
@@ -1001,10 +1116,13 @@ impl Screen {
     fn apply_devices(&mut self, api: &Api, theme: &Theme) {
         let list = self.view.devices.clone();
         let rows: Vec<Device> = list.iter().map(|d| self.device(d)).collect();
-        api.set_device_clock(list.first().and_then(|d| d.media.as_ref()).map(|m| self.clock(m)).unwrap_or_default());
+        // It stays as it was while what has ended leaves.
+        if let Some(m) = list.first().and_then(|d| d.media.as_ref()) {
+            api.set_device_clock(self.clock(m));
+        }
         api.set_device(rows.first().cloned().unwrap_or_default());
         // The first that plays, or else is paused, lends its colour to the window.
-        let tinted = |r: &&Device| r.online && r.media.has_tint;
+        let tinted = |r: &&Device| r.online && r.has_media && r.media.has_tint;
         let there = rows.iter().filter(tinted).find(|r| r.media.playing).or(rows.iter().find(tinted));
         theme.set_has_there_tint(there.is_some());
         if let Some(r) = there {
@@ -1133,10 +1251,12 @@ impl Screen {
                     ),
                     has_icon: icon.is_some(),
                     icon: icon.unwrap_or_default(),
+                    ..Default::default()
                 }
             });
             let rows = rows.collect();
-            api.set_alerts(model(rows));
+            update_rows(&self.alerts, rows);
+            self.tidy_later(&w.global::<Theme>());
         }
         if v.photos != old.photos {
             let rows = v.photos.iter().map(|p| PhotoRow {
@@ -1194,8 +1314,10 @@ impl Screen {
                 state: (&t.state).into(),
                 progress: t.progress,
                 detail: (&t.detail).into(),
+                ..Default::default()
             });
-            api.set_transfers(model(rows.collect()));
+            update_rows(&self.transfers, rows.collect());
+            self.tidy_later(&w.global::<Theme>());
             api.set_active_transfers(v.transfers.iter().filter(|t| t.state == "active").count() as i32);
         }
         if v.contacts != old.contacts {
@@ -1213,8 +1335,11 @@ impl Screen {
         api.set_screen_asked(v.screen_asked.clone().unwrap_or_default().into());
         api.set_screen_shown(!v.screen_shown.is_empty());
         let camera = v.camera.clone().unwrap_or_default();
-        api.set_camera_app(camera.app.into());
-        api.set_camera_of(camera.device.into());
+        // The words stay while its row leaves.
+        if !camera.state.is_empty() {
+            api.set_camera_app(camera.app.into());
+            api.set_camera_of(camera.device.into());
+        }
         api.set_camera_state(camera.state.into());
         if (&v.screen_shown, v.screen_heard) != (&old.screen_shown, old.screen_heard)
             && let Some(tx) = &self.tx
@@ -1259,6 +1384,7 @@ impl Screen {
             api.set_page(Page::Devices);
         }
 
+        self.look_after_guest(w);
         api.set_toast(v.toast.clone().unwrap_or_default().into());
         let s = &v.settings;
         api.set_name((&s.name).into());
@@ -1316,6 +1442,38 @@ mod tests {
         assert_eq!(shown.row_count(), 2);
         update_lines(&shown, vec![line("x")], false);
         assert_eq!(fresh(&shown), [("x".into(), false)]);
+    }
+
+    #[test]
+    fn rows_come_and_go_with_a_movement() {
+        let rows = |s: &str| s.chars().map(|c| AlertRow { key: c.to_string().into(), ..Default::default() }).collect::<Vec<_>>();
+        // + is new, - is about to go.
+        let look = |m: &VecModel<AlertRow>| {
+            m.iter().map(|r| format!("{}{}{}", if r.fresh { "+" } else { "" }, if r.leaves { "-" } else { "" }, r.key)).collect::<String>()
+        };
+        let shown = VecModel::default();
+        for (now, then, after) in [
+            ("abc", "+a+b+c", "abc"),
+            ("abc", "abc", "abc"),
+            ("xabc", "+xabc", "xabc"),
+            ("xc", "x-a-bc", "xc"),
+            // One that is said again goes to the top.
+            ("cx", "+cx-c", "cx"),
+            ("", "-c-x", ""),
+            ("pq", "+p+q", "pq"),
+            ("rs", "+r+s-p-q", "rs"),
+        ] {
+            update_rows(&shown, rows(now));
+            assert_eq!(look(&shown), then, "{now}");
+            tidy(&shown);
+            assert_eq!(look(&shown), after);
+        }
+        // It comes back while it leaves.
+        update_rows(&shown, rows("s"));
+        update_rows(&shown, rows("rs"));
+        assert_eq!(look(&shown), "+r-rs");
+        tidy(&shown);
+        assert_eq!(look(&shown), "rs");
     }
 
     #[test]

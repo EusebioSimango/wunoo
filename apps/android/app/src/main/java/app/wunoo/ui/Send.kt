@@ -25,7 +25,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,14 +70,26 @@ private fun question(p: Parcel) = when (p) {
 /** "Send to". The devices look the way they do everywhere else. */
 @Composable
 fun SendSheet(s: WunooState) {
-    val parcel = s.sending ?: return
-    val p = palette
+    // Still to be seen while it leaves.
+    var last by remember { mutableStateOf(s.sending) }
+    if (s.sending != null) last = s.sending
+    val open = s.sending != null
     val rise = remember { Animatable(1f) }
-    LaunchedEffect(Unit) { rise.animateTo(0f, tween(220)) }
-    BackHandler { Wunoo.keepIt() }
+    LaunchedEffect(open) {
+        rise.animateTo(if (open) 0f else 1f, tween(220))
+        if (!open) last = null
+    }
+    // Nobody has to say any more where something goes on that has ended.
+    val ended = (s.sending as? Parcel.Playing)?.let { w ->
+        (if (w.from == null) s.here else s.there[w.from]?.players.orEmpty()).none { it.id == w.player.id }
+    } == true
+    LaunchedEffect(ended) { if (ended) Wunoo.keepIt() }
+    val parcel = last ?: return
+    val p = palette
+    BackHandler(open) { Wunoo.keepIt() }
     Box(
         Modifier.fillMaxSize().background(Color(0xFF12152A).copy(alpha = .55f * (1 - rise.value)))
-            .pointerInput(Unit) { detectTapGestures { Wunoo.keepIt() } },
+            .then(if (open) Modifier.pointerInput(Unit) { detectTapGestures { Wunoo.keepIt() } } else Modifier),
         Alignment.BottomCenter,
     ) {
         Column(
@@ -94,7 +109,7 @@ fun SendSheet(s: WunooState) {
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
                         .background(if (d.isOnline) p.there else p.surface)
-                        .clickable(role = Role.Button) { Wunoo.chosen(d.id) }
+                        .clickable(open, role = Role.Button) { Wunoo.chosen(d.id) }
                         .heightIn(min = 64.dp).padding(horizontal = 20.dp, vertical = 12.dp),
                     Arrangement.spacedBy(14.dp),
                     Alignment.CenterVertically,

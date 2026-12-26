@@ -174,6 +174,15 @@ sealed interface Parcel {
     }
 }
 
+/** What is seen to go from one device to another. */
+enum class Goods { Plays, Files, Page, Text }
+
+/**
+ * Something leaves one device for another. Without [what], nothing came of it, and it comes back
+ * from there. No device is this phone.
+ */
+data class Crossing(val what: Goods?, val from: String?, val to: String?, val title: String = "")
+
 /**
  * The phone's side of Wunoo. Lives as long as the process; [LinkService] keeps the
  * process alive while something is paired.
@@ -187,6 +196,9 @@ object Wunoo {
 
     /** Whoever has just connected, also if its last connection never seemed to end. */
     val connected = MutableSharedFlow<String>(extraBufferCapacity = 16)
+
+    /** For whoever wants to see it. */
+    val crossings = MutableSharedFlow<Crossing>(extraBufferCapacity = 16)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /** Events are handled one at a time, in order. */
@@ -287,6 +299,15 @@ object Wunoo {
         if (!send(msg, to)) toast(unreachable(to))
     }
 
+    private fun cross(what: Goods, from: String?, to: String?, title: String = "") {
+        crossings.tryEmit(Crossing(what, from, to, title))
+    }
+
+    /** What went [from] one device [to] another did not get anywhere. */
+    private fun crossBack(from: String?, to: String?) {
+        crossings.tryEmit(Crossing(null, to, from))
+    }
+
     private fun unreachable(id: String) = "${nameOf(id)} is not reachable right now"
 
     // What, then where
@@ -336,15 +357,17 @@ object Wunoo {
     private fun deliver(p: Parcel, to: String) {
         when (p) {
             is Parcel.Files -> sendFiles(p, to)
-            is Parcel.Link -> hand(p.item, p.player, to)
+            is Parcel.Link -> if (hand(p.item, p.player, to)) cross(goodsOf(p.item), null, to, p.item.title)
             Parcel.Screen -> Screens.offer(context, to)
             is Parcel.Text ->
-                if (send(Msg.Clipboard(p.text.take(MAX_CLIPBOARD)), to)) toast("Sent to ${nameOf(to)}'s clipboard")
-                else toast(unreachable(to))
+                if (send(Msg.Clipboard(p.text.take(MAX_CLIPBOARD)), to)) {
+                    toast("Sent to ${nameOf(to)}'s clipboard")
+                    cross(Goods.Text, null, to)
+                } else toast(unreachable(to))
             is Parcel.Playing -> {
                 if (p.from == null) return give(Media.now(p.player), to)
                 passing[p.from] = to to Media.clock()
-                if (send(Msg.HandoffRequest(p.player.id), p.from)) return
+                if (send(Msg.HandoffRequest(p.player.id), p.from)) return cross(Goods.Plays, p.from, to, p.player.title)
                 passing.remove(p.from)
                 toast(unreachable(p.from))
             }
@@ -359,11 +382,14 @@ object Wunoo {
         node?.networkChanged()
     }
 
+    private fun goodsOf(item: Handoff) = if (item.playing || item.positionMs != null) Goods.Plays else Goods.Page
+
     private fun sendFiles(p: Parcel.Files, to: String) {
         try {
             node?.sendFiles(to, p.files)
-            if (_state.value.online.none { it.id == to }) toast("Will be sent when ${nameOf(to)} is back")
-            else if (!MainActivity.visible) toast("Sending to ${nameOf(to)}")
+            if (_state.value.online.none { it.id == to }) return toast("Will be sent when ${nameOf(to)} is back")
+            if (!MainActivity.visible) toast("Sending to ${nameOf(to)}")
+            cross(Goods.Files, null, to)
         } catch (e: WunooException) {
             toast(e.message ?: "Could not send")
         }
@@ -481,12 +507,14 @@ object Wunoo {
     private fun give(player: Player, to: String) {
         if (_state.value.online.none { it.id == to }) return toast(unreachable(to))
         _state.update { it.copy(moving = player.id) }
+        cross(Goods.Plays, null, to, player.title)
         scope.launch {
             val item = withContext(Dispatchers.IO) { handoffFromPlayer(player) }
             if (item == null) {
                 _state.update { it.copy(moving = null) }
                 val text = "${player.app} does not say what it is playing. Use Share inside the app instead."
                 toast(text)
+                crossBack(null, to)
                 send(Msg.Problem(text), to)
             } else {
                 // It played on while the link was looked up.
@@ -522,18 +550,27 @@ object Wunoo {
         return offer(link, to)
     }
 
-    private fun hand(item: Handoff, player: String?, to: String) {
+    private fun hand(item: Handoff, player: String?, to: String): Boolean {
         synchronized(leaving) { leaving[item.id] = player }
-        if (!send(Msg.Handoff(item), to)) {
-            synchronized(leaving) { leaving.remove(item.id) }
-            toast(unreachable(to))
-        }
+        if (send(Msg.Handoff(item), to)) return true
+        synchronized(leaving) { leaving.remove(item.id) }
+        toast(unreachable(to))
+        crossBack(null, to)
+        return false
+    }
+
+    /** What [peer] handed over was opened here, or not. */
+    fun opened(peer: String, item: Handoff, ok: Boolean, detail: String = "") {
+        if (ok) cross(goodsOf(item), peer, null, item.title) else crossBack(peer, null)
+        send(Msg.HandoffResult(item.id, ok, detail), peer)
     }
 
     /** Brings what plays on another device to this phone. */
     fun continueHere(from: String, playerId: String?) {
         passing.remove(from)
-        trySend(Msg.HandoffRequest(playerId), from)
+        if (!send(Msg.HandoffRequest(playerId), from)) return toast(unreachable(from))
+        val there = _state.value.there[from]?.players.orEmpty()
+        cross(Goods.Plays, from, null, there.find { it.id == playerId }?.title.orEmpty())
     }
 
     /** [on] is another device, or this phone. */
@@ -701,6 +738,8 @@ object Wunoo {
     }
 
     private fun onTransfer(u: TransferUpdate) {
+        val new = _state.value.transfers.none { it.id == u.id }
+        if (new && !u.outgoing && u.state == TransferState.ACTIVE) cross(Goods.Files, u.peer, null)
         _state.update { s ->
             val i = s.transfers.indexOfFirst { it.id == u.id }
             val list = if (i < 0) listOf(u) + s.transfers else s.transfers.toMutableList().also { it[i] = u }
@@ -767,6 +806,7 @@ object Wunoo {
                         if (msg.ok) "Continuing ${via.title} on ${nameOf(peer)}".replace("  ", " ")
                         else msg.detail.ifEmpty { "${nameOf(peer)} could not open it" },
                     )
+                    if (!msg.ok) crossBack(via.from, via.to)
                     // Lets the first device pause.
                     send(msg, via.from)
                     return
@@ -774,7 +814,10 @@ object Wunoo {
                 val player = synchronized(leaving) { leaving.remove(msg.id) }
                 _state.update { it.copy(moving = null) }
                 if (msg.ok) player?.let { Media.control(it, MediaAction.Pause) }
-                else toast(msg.detail.ifEmpty { "${nameOf(peer)} could not open it" })
+                else {
+                    toast(msg.detail.ifEmpty { "${nameOf(peer)} could not open it" })
+                    crossBack(null, peer)
+                }
             }
             is Msg.NotificationAct -> PhoneListener.act(context, peer, msg.key, msg.action, msg.text)
             is Msg.NotificationDismiss -> PhoneListener.dismiss(msg.key)
@@ -794,7 +837,8 @@ object Wunoo {
                 Screens.onEnd(context, peer, msg.id, msg.reason)
             }
             is Msg.Problem -> {
-                passing.remove(peer)
+                // Something was to come from there, and does not.
+                crossBack(peer, passing.remove(peer)?.first)
                 toast(msg.text)
             }
             else -> {}

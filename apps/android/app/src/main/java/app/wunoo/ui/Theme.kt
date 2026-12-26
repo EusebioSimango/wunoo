@@ -1,7 +1,9 @@
 package app.wunoo.ui
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -22,13 +24,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -144,6 +153,43 @@ fun Round(
     solid: Color? = null,
     enabled: Boolean = true,
     onClick: () -> Unit,
+) = Round(label, ink, modifier, large, solid, enabled, onClick) {
+    Crossfade(icon, animationSpec = tween(140), label = "icon") {
+        Icon(painterResource(it), label, Modifier.size(if (large) 26.dp else 22.dp), ink)
+    }
+}
+
+/** Play and pause, and all that is in between: the two halves of the one are the bars of the other. */
+@Composable
+fun PlayPause(playing: Boolean, ink: Color, fill: Color, large: Boolean, onClick: () -> Unit) {
+    val word = if (playing) "Pause" else "Play"
+    Round(word, fill, large = large, solid = ink, onClick = onClick) {
+        val t by animateFloatAsState(if (playing) 1f else 0f, tween(240), label = "play")
+        val path = remember { Path() }
+        Canvas(Modifier.size(if (large) 26.dp else 22.dp).semantics { contentDescription = word }) {
+            val k = size.width / 24
+            fun at(play: Float, pause: Float) = (play + (pause - play) * t) * k
+            path.rewind()
+            path.moveTo(at(9f, 7f), 6 * k)
+            path.lineTo(at(14f, 9.5f), at(9f, 6f))
+            path.lineTo(at(14f, 9.5f), at(15f, 18f))
+            path.lineTo(at(9f, 7f), 18 * k)
+            path.close()
+            path.moveTo(at(14f, 14.5f), at(9f, 6f))
+            path.lineTo(at(19f, 17f), at(12f, 6f))
+            path.lineTo(at(19f, 17f), at(12f, 18f))
+            path.lineTo(at(14f, 14.5f), at(15f, 18f))
+            path.close()
+            drawPath(path, fill)
+            drawPath(path, fill, style = Stroke(2 * k, join = StrokeJoin.Round))
+        }
+    }
+}
+
+@Composable
+private fun Round(
+    label: String, ink: Color, modifier: Modifier = Modifier, large: Boolean = false, solid: Color? = null,
+    enabled: Boolean = true, onClick: () -> Unit, content: @Composable () -> Unit,
 ) {
     Box(
         modifier
@@ -153,9 +199,5 @@ fun Round(
             .background(solid ?: if (large) ink.copy(alpha = .18f) else Color.Transparent)
             .clickable(enabled, onClickLabel = label, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) {
-        Crossfade(icon, animationSpec = tween(140), label = "icon") {
-            Icon(painterResource(it), label, Modifier.size(if (large) 26.dp else 22.dp), ink)
-        }
-    }
+    ) { content() }
 }

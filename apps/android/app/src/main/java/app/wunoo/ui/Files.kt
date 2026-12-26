@@ -118,7 +118,7 @@ fun FilesScreen(s: WunooState, modifier: Modifier = Modifier) {
                     if (s.transfers.any { it.finished }) Pill("Clear finished") { Wunoo.clearTransfers() }
                 }
             }
-            items(s.transfers, key = { it.id }) { Transfer(it) }
+            items(s.transfers, key = { it.id }) { Box(Modifier.animateItem()) { Transfer(it) } }
         }
     }
 }

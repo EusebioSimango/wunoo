@@ -47,6 +47,8 @@ export global Theme {
     out property <duration> quick: moves ? 110ms : 0ms;
     out property <duration> calm: moves ? 240ms : 0ms;
     out property <duration> grand: moves ? 340ms : 0ms;
+    // From one device to another.
+    out property <duration> flight: moves ? 520ms : 0ms;
 
     out property <string> font: "Familjen Grotesk";
     out property <length> display: 30px;
@@ -326,6 +328,42 @@ export component RoundBtn inherits Rectangle {
     }
     touch := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
     if keys.has-focus: Rectangle { x: -4px; y: -4px; width: parent.width + 8px; height: self.width; border-radius: self.width / 2; border-width: 2px; border-color: root.ink; }
+}
+
+// Play and pause, and all that is in between: the two halves of the one are the bars of the other.
+component PlayIcon inherits Rectangle {
+    in property <bool> playing;
+    in property <color> tint;
+    property <float> t: playing ? 1 : 0;
+    animate t { duration: Theme.calm; easing: ease-in-out; }
+    pure function at(play: float, pause: float) -> float { return play + (pause - play) * t; }
+    Path {
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fill: root.tint;
+        stroke: root.tint;
+        stroke-width: root.width / 12;
+        stroke-line-join: round;
+        MoveTo { x: at(9, 7); y: 6; }
+        LineTo { x: at(14, 9.5); y: at(9, 6); }
+        LineTo { x: at(14, 9.5); y: at(15, 18); }
+        LineTo { x: at(9, 7); y: 18; }
+        Close { }
+        MoveTo { x: at(14, 14.5); y: at(9, 6); }
+        LineTo { x: at(19, 17); y: at(12, 6); }
+        LineTo { x: at(19, 17); y: at(12, 18); }
+        LineTo { x: at(14, 14.5); y: at(15, 18); }
+        Close { }
+    }
+}
+
+export component PlayBtn inherits RoundBtn {
+    in property <bool> playing;
+    // Where, if that is not plain to see.
+    in property <string> place;
+    label: (playing ? "Pause" : "Play") + place;
+    solid: true;
+    PlayIcon { playing: root.playing; tint: root.on-ink; width: root.large ? 24px : 20px; height: self.width; }
 }
 
 export component KindIcon inherits Icon {

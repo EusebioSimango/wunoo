@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.provider.Settings
 import app.wunoo.MainActivity
 import app.wunoo.Wunoo
@@ -22,7 +23,7 @@ object Opener {
      */
     fun receive(context: Context, peer: String, item: Handoff) {
         if (!isSafeToOpen(item.url)) {
-            Wunoo.send(Msg.HandoffResult(item.id, false, "${Wunoo.state.value.name} refused to open that kind of link"), peer)
+            Wunoo.opened(peer, item, false, "${Wunoo.state.value.name} refused to open that kind of link")
             return
         }
         if (MainActivity.visible || Settings.canDrawOverlays(context)) {
@@ -32,17 +33,21 @@ object Opener {
         }
     }
 
+    /** Out of what an app opens for what came from a device, if one can see it. Told by the page that shows it. */
+    @Volatile var opening: ((peer: String) -> Bundle?)? = null
+
     fun open(context: Context, peer: String, item: Handoff) {
         val url = linkAtPosition(item)
         val pkg = appFor(url)?.takeIf { installed(context, it) }
         val view = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val ok = start(context, Intent(view).setPackage(pkg)) || (pkg != null && start(context, view))
+        val from = if (MainActivity.visible) opening?.invoke(peer) else null
+        val ok = start(context, Intent(view).setPackage(pkg), from) || (pkg != null && start(context, view, from))
         if (ok && !linkCarriesPosition(url) && (item.positionMs != null || item.playing)) Media.expect(item, pkg)
-        Wunoo.send(Msg.HandoffResult(item.id, ok, if (ok) "" else "${Wunoo.state.value.name} has no app for this link"), peer)
+        Wunoo.opened(peer, item, ok, if (ok) "" else "${Wunoo.state.value.name} has no app for this link")
     }
 
-    private fun start(context: Context, i: Intent) = try {
-        context.startActivity(i)
+    private fun start(context: Context, i: Intent, from: Bundle?) = try {
+        context.startActivity(i, from)
         true
     } catch (_: ActivityNotFoundException) {
         false

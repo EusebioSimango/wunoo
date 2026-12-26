@@ -96,6 +96,16 @@ before those two have found each other.
 The search sends the title of what is playing to YouTube, only when you press Continue and
 only if the app gave no link. Nothing else leaves the local network.
 
+### What one sees of it
+
+What goes from one device to another is seen to go there: the cover, or a tile for files, leaves its
+card, flies to the card of the other device and lands beside its name. There it waits, in the
+place of the device's icon, until that device says that it plays; then the card's cover grows out
+of it. If nothing comes of it, it flies back, from halfway too. An app that a phone opens for it
+opens out of the cover. The movement never holds anything up: it is told of each step
+(`Crossing`) and shows it, on the phone in `Flight.kt`, on the computer in `flights.rs` and
+`air.slint`. Those who turned animations off get none.
+
 ## Messages, including WhatsApp
 
 Messages come from the phone's notifications. A reply is handed back to the app's own

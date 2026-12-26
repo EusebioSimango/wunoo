@@ -1,19 +1,33 @@
 package app.wunoo.ui
 
+import android.app.ActivityOptions
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Bundle
 import android.util.LruCache
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import kotlin.math.abs
+import kotlin.math.min
 import kotlin.math.roundToInt
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.Crossfade
@@ -28,6 +42,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,32 +60,47 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import app.wunoo.Files
 import app.wunoo.Parcel
 import app.wunoo.R
@@ -82,7 +112,6 @@ import app.wunoo.device.Media
 import app.wunoo.device.Screens
 import app.wunoo.isOnline
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import uniffi.wunoo.DeviceKind
 import uniffi.wunoo.MediaAction
 import uniffi.wunoo.Peer
@@ -136,8 +165,8 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
                 filesFor = d.id
                 pick.launch(arrayOf("*/*"))
             },
-            onScreen = if (d.isOnline) ({ Screens.see(context, d.id) }) else null,
-            onCamera = if (d.camera) ({ Screens.see(context, d.id, camera = true) }) else null,
+            onScreen = if (d.isOnline) ({ Screens.see(context, d.id, from = it) }) else null,
+            onCamera = if (d.camera) ({ Screens.see(context, d.id, camera = true, from = it) }) else null,
             onPass = if (s.online.size > 1) ({ p -> Wunoo.offer(Parcel.Playing(p, d.id)) }) else null,
         ) { Wunoo.continueHere(d.id, it.id) }
     }
@@ -155,7 +184,7 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
             "Whatever you play on this phone can move to ${if (several) "any of your devices" else others[0].name}. " +
             "You can also share a link or a file to Wunoo from any app.",
         moveLabel = if (s.online.size > 1) "Continue on…" else "Continue on ${(s.online.firstOrNull() ?: others[0]).name}",
-        canMove = s.online.isNotEmpty() && s.moving == null,
+        canMove = s.online.isNotEmpty(),
         compact = several && !(fills && alone),
         moving = s.moving != null,
         fills = fills,
@@ -167,6 +196,10 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
             if (s.shownTo != null) ScreenService.stop(context) else Wunoo.offer(Parcel.Screen)
         }),
     ) { Wunoo.continueThere(it.id) }
+
+    // It stays the same card, wherever it is on the page, and grows from a line to all it has.
+    val here by rememberUpdatedState<@Composable (Boolean, Boolean) -> Unit> { fills, big -> Here(fills, big) }
+    val card = remember { movableContentOf { fills: Boolean, big: Boolean -> here(fills, big) } }
 
     // Room goes to what plays. With nothing on it, this phone needs but a line.
     val hereFills = busy == 0 || s.here.isNotEmpty()
@@ -181,9 +214,9 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
                 Arrangement.spacedBy(6.dp),
             ) {
                 for (d in others) key(d.id) { Other(d, d in plays || (busy == 0 && !several), big) }
-                if (hereFills) Here(true, big) else if (!stays) Here(false, false)
+                if (hereFills) card(true, big) else if (!stays) card(false, false)
             }
-            if (!hereFills && stays) Here(false, false)
+            if (!hereFills && stays) card(false, false)
         }
     }
 }
@@ -215,50 +248,157 @@ private fun Slab(
     onFiles: (() -> Unit)? = null,
     /** Whether another device sees this screen. */
     shown: Boolean = false,
-    /** To see the screen there, or show the one here. */
-    onScreen: (() -> Unit)? = null,
+    /** To see the screen there, or show the one here. Told how a page can open out of this card. */
+    onScreen: ((Bundle?) -> Unit)? = null,
     /** To see through the camera there, if it has one. */
-    onCamera: (() -> Unit)? = null,
+    onCamera: ((Bundle?) -> Unit)? = null,
     onPass: ((Player) -> Unit)? = null,
     onMove: (Player) -> Unit,
 ) {
     val p = palette
     val there = on != null
+    val plays = player != null && online
     // Colour means it is there. Out of reach, it has none.
-    val cover = held(player?.art, player != null && online)
-    val art = rememberArt(cover)
+    val picture = held(player?.art, plays)
+    val art = rememberArt(picture)
     // Unless the user would rather have the colour of the cover.
-    val tint = remember(art, tinted) { if (tinted && online) tintOf(cover) else null }
+    val tint = remember(art, tinted) { if (tinted && online) tintOf(picture) else null }
     val ink = if (tint != null) Color.White else if (!there) p.onHere else if (online) p.onThere else p.ink
     val fill by animateColorAsState(tint ?: if (!there) p.here else if (online) p.there else p.surface, tween(300))
     val end by animateColorAsState(tint?.let { lerp(it, Color.Black, .48f) } ?: fill, tween(300))
-    val flight = remember { Animatable(0f) }
-    // What begins to play comes from where the other device is. Not what was there already.
-    val plays = player != null
-    val played = remember { booleanArrayOf(plays) }
+    val name = Air.name(on)
+    val air = LocalAir.current
+    DisposableEffect(name) { onDispose { air.forget(name) } }
+    SideEffect {
+        air.arts[name] = art
+        air.players[name] = player
+    }
+    // What was there is still seen while it goes.
+    val kept = remember { arrayOfNulls<Shown>(1) }
+    if (plays) kept[0] = Shown(player, art, big, compact)
+    val has by animateFloatAsState(if (plays) 1f else 0f, if (plays) snap() else tween(200), label = "has")
+    val stays by remember { derivedStateOf { has > 0f } }
+    val shows = kept[0].takeIf { plays || stays }
+    // Its cover is on the way to another device, or was, and is back.
+    val flies = air.aloft.find { it.plays && it.from == name }
+    val left = flies?.home == false
+    val gone by animateFloatAsState(if (left) 1f else 0f, if (flies?.home == true) snap() else tween(if (left) 60 else 340), label = "gone")
+    // Something came over and does not play yet.
+    val guest = air.guests[name]
+    // What was there matters less until then.
+    val dim by animateFloatAsState(if (left || (guest != null && player?.playing != true)) .35f else 1f, tween(240), label = "dim")
+    val begun = guest?.begun(player) == true
+    LaunchedEffect(guest, begun) {
+        if (guest == null) return@LaunchedEffect
+        // It may never do so, and not say why.
+        if (!begun) delay(9000)
+        if (air.guests[name] === guest) air.guests.remove(name)
+    }
+    val landings = air.landings[name] ?: 0
+    val seen = remember { landings }
+    val glow = remember { Animatable(0f) }
+    LaunchedEffect(landings) {
+        if (landings == seen) return@LaunchedEffect
+        glow.snapTo(1f)
+        glow.animateTo(0f, tween(520))
+    }
+    // What begins to play comes out of the device. Not what was there already.
+    val came = remember { arrayOfNulls<Air.Flight>(1) }
+    if (begun) came[0] = guest
+    val first = remember { booleanArrayOf(true) }
+    val card = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val icon = remember { Spot(card) }
+    val front = remember { Spot(card) }
+    val below = remember { Spot(card) }
     // Decided at once, or it would be seen in its place before it moves.
-    val arrival = remember(plays) { Animatable(if (plays && !played[0]) 1f else 0f).also { played[0] = plays } }
-    LaunchedEffect(arrival) { arrival.animateTo(0f, tween(360)) }
-    val scope = rememberCoroutineScope()
+    val arrival = remember(plays, came[0]) { Animatable(if (plays && !first[0]) 1f else 0f).also { first[0] = false } }
+    // The controls are there already if something else played before.
+    val stay = remember(arrival) { front.known }
+    // It swings a little beyond, and settles.
+    LaunchedEffect(arrival) { arrival.animateTo(0f, spring(.78f, 260f)) }
+    // When the card gets another form, its parts go from where they were to where they are.
+    val glide = remember(shows?.big, shows?.compact) {
+        front.leave()
+        below.leave()
+        Animatable(if (front.was.isEmpty) 0f else 1f)
+    }
+    LaunchedEffect(glide) { glide.animateTo(0f, tween(ROOM)) }
     // One wants to see something there, and is asked what.
     var looks by remember { mutableStateOf(false) }
-    val fly = Modifier.graphicsLayer {
-        // It leaves towards the other device, which is where it is going.
-        // Arriving, the cover and the title keep together.
-        translationY = (flight.value * 2f * size.height + arrival.value * 56.dp.toPx()) * (if (there) 1f else -1f)
-        alpha = (1f - flight.value * .7f) * (1f - arrival.value)
+    // Said only if it takes a while: a word that comes and goes at once is but a flicker.
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(moving) {
+        if (moving) delay(600)
+        slow = moving
     }
+    val moved = { if (below.was.isEmpty) 0f else (below.was.top - below.now.top) * glide.value }
+    val words = Modifier.graphicsLayer {
+        translationY = arrival.value * 24.dp.toPx() + moved()
+        // They would be in the way of the cover until then.
+        alpha = dim * (1f - arrival.value).coerceAtMost(1f) * (1f - 2.5f * glide.value).coerceIn(0f, 1f)
+    }
+    // It comes forward when it plays.
+    val forward by animateFloatAsState(if (player?.playing != false) 1f else Air.BACK, tween(300), label = "forward")
+    val cover = Modifier
+        .onGloballyPositioned {
+            air.covers[name] = it.place()
+            front.at(it)
+        }
+        .graphicsLayer {
+            val comes = arrival.value != 0f
+            val from = if (comes) icon.now else front.was
+            if (from.isEmpty) return@graphicsLayer
+            val far = if (comes) arrival.value else glide.value
+            translationX = (from.left - front.now.left) * far
+            // It drops out of the icon and then grows, as the name is right beside that.
+            translationY = (from.top - front.now.top) * if (comes) far * abs(far) else far
+        }
+        // Its size and not a scale, so that wide pictures can come out of a square place.
+        .layout { m, c ->
+            val comes = arrival.value != 0f
+            val from = if (comes) icon.now else front.was
+            val far = if (from.isEmpty) 0f else if (comes) arrival.value else glide.value
+            fun between(a: Int, b: Float) = lerp(a.toFloat(), b, far).roundToInt().coerceAtLeast(0)
+            val whole = m.measure(Constraints.fixed(between(c.maxWidth, from.width), between(c.maxHeight, from.height)))
+            layout(c.maxWidth, c.maxHeight) { whole.place(0, 0) }
+        }
+        // Not further out, where it is cut off at the edges of its place.
+        .graphicsLayer {
+            alpha = (1f - gone) * dim
+            scaleX = forward
+            scaleY = forward
+        }
+    val view = LocalView.current
+    var edge by remember { mutableStateOf(Rect.Zero) }
+    fun opening() = ActivityOptions.makeClipRevealAnimation(view, edge.left.toInt(), edge.top.toInt(), edge.width.toInt(), edge.height.toInt()).toBundle()
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(if (compact) 24.dp else 28.dp)).background(Brush.verticalGradient(listOf(fill, end)))
+        Modifier.fillMaxWidth()
+            .onGloballyPositioned {
+                card[0] = it
+                edge = it.place()
+            }
+            .graphicsLayer { (1 + .015f * glow.value).let { scaleX = it; scaleY = it } }
+            .clip(RoundedCornerShape(if (compact) 24.dp else 28.dp)).background(Brush.verticalGradient(listOf(fill, end)))
+            .drawBehind { if (glow.value > 0) drawRect(Color.White, alpha = .3f * glow.value) }
             // The card makes room for what is in it.
-            .animateContentSize(tween(280))
+            .animateContentSize(tween(ROOM))
             .padding(20.dp, if (compact) 10.dp else 14.dp, 20.dp, if (!fills && player == null) (if (compact) 10.dp else 14.dp) else if (compact) 14.dp else 20.dp),
     ) {
         Row(Modifier.heightIn(min = 48.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            Icon(painterResource(kind?.let(::kindIcon) ?: R.drawable.ic_phone), null, Modifier.size(24.dp), ink)
-            Column(Modifier.weight(1f)) {
+            Box(
+                Modifier.size(24.dp).onGloballyPositioned {
+                    air.homes[name] = it.place()
+                    icon.at(it)
+                },
+                Alignment.Center,
+            ) {
+                if (guest != null && !begun) Guest(guest.art, ink)
+                else Icon(painterResource(kind?.let(::kindIcon) ?: R.drawable.ic_phone), null, Modifier.size(24.dp), ink)
+            }
+            Column(Modifier.weight(1f).animateContentSize(tween(ROOM))) {
                 Txt(device, style = Type.title, color = ink, lines = 1)
-                val word = if (fills || !online) status else status.ifEmpty { "Nothing playing" }
+                val word = if (guest != null && !begun) "Opening it ${if (there) "there" else "here"}"
+                else if (fills || !online) status else status.ifEmpty { "Nothing playing" }
                 if (word.isNotEmpty()) Txt(word, style = Type.small, color = ink, lines = 1)
             }
             // The edge of the buttons reaches to the edge of the card.
@@ -267,79 +407,150 @@ private fun Slab(
                     if (there) R.drawable.ic_see else if (shown) R.drawable.ic_close else R.drawable.ic_show,
                     if (onCamera != null) "See the screen or the camera of $device" else if (there) "See the screen of $device"
                     else if (shown) "Stop showing this screen" else "Show this screen on another device",
-                    ink, onClick = { if (onCamera != null) looks = !looks else onScreen() },
+                    ink, onClick = { if (onCamera != null) looks = !looks else onScreen(opening()) },
                 )
                 if (onFiles != null) Round(R.drawable.ic_up, "Send files to $device", ink, onClick = onFiles)
             }
         }
         if (looks && onScreen != null && onCamera != null) Row(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
-            for ((word, icon, see) in listOf(
+            for ((word, sign, see) in listOf(
                 Triple("Its screen", R.drawable.ic_see, onScreen), Triple("Its camera", R.drawable.ic_camera, onCamera),
-            )) Pill(word, Modifier.weight(1f), ink.copy(alpha = .12f), ink, icon) {
+            )) Pill(word, Modifier.weight(1f), ink.copy(alpha = .12f), ink, sign) {
                 looks = false
-                see()
+                see(opening())
             }
         }
-        if (player == null || !online) {
-            if (empty == null || !fills) return@Column
+        if (shows != null) DisposableEffect(Unit) {
+            onDispose {
+                front.forget()
+                below.forget()
+            }
+        }
+        if (shows != null) On(
+            shows, on, device, readAt, volume, ink, fill, cover, words,
+            // It takes no more room while it fades.
+            Modifier.layout { m, c ->
+                val whole = m.measure(c)
+                layout(whole.width, if (plays) whole.height else 0) { whole.place(0, 0) }
+            }.graphicsLayer { alpha = if (plays) 1f else has },
+            Modifier.onGloballyPositioned(below::at).graphicsLayer {
+                alpha = if (stay) 1f else (1f - arrival.value).coerceAtMost(1f)
+                translationY = moved()
+            },
+            Modifier.graphicsLayer { alpha = dim },
+        ) {
+            if (onPass != null) Pill("Send to…", fill = ink.copy(alpha = .12f), ink = ink) { onPass(shows.player) }
+            Pill(
+                if (slow) "Moving it over" else moveLabel,
+                Modifier.weight(1f),
+                // Painted in the colour of where it goes.
+                fill = to ?: if (!there) p.there else if (tint != null) Bright else p.here,
+                ink = if (to != null) Color.White else if (there) p.onHere else p.onThere,
+                enabled = canMove && !slow,
+            ) { if (!moving) onMove(shows.player) }
+        }
+        if (!plays && empty != null && fills) Column(Modifier.graphicsLayer { alpha = (1f - 3 * has).coerceAtLeast(0f) }) {
             Spacer(Modifier.height(8.dp))
             Txt(empty.first, style = Type.title, color = ink)
             Spacer(Modifier.height(4.dp))
             Txt(empty.second, color = ink)
-            return@Column
         }
-        // Not a local function: Compose takes references to one for equal, whatever player they
-        // hold, and would go on telling the last player what is meant for this one.
-        val act: (MediaAction) -> Unit = { Wunoo.control(on, player.id, it) }
-        // Videos have wide pictures, and the sides of those matter.
-        val wide = art != null && art.width > art.height * 1.3f
-        val credit = listOf(player.artist, player.app).filter { it.isNotEmpty() }.joinToString()
-        Spacer(Modifier.height(6.dp))
-        if (big) {
-            Art(art, ink, fly.fillMaxWidth(if (wide) 1f else .6f).aspectRatio(if (wide) 16 / 9f else 1f), 20.dp)
-            Spacer(Modifier.height(14.dp))
-            Txt(player.title, fly, Type.title, ink, 2)
-            Txt(credit, fly, Type.small, ink, 1)
-        } else Row(fly, Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-            val side = if (compact) 56.dp else 76.dp
-            Art(art, ink, Modifier.size(if (wide && !compact) side * 16 / 9 else side, side), side / 5)
-            Column(Modifier.weight(1f)) {
-                Txt(player.title, style = if (compact) Type.strong else Type.title, color = ink, lines = if (compact) 1 else 2)
-                Txt(credit, style = Type.small, color = ink, lines = 1)
-            }
-            if (compact) PlayPause(player, ink, fill, large = false) { act(MediaAction.PlayPause) }
+    }
+}
+
+/** What plays on a device, with all it takes to use it. */
+@Composable
+private fun On(
+    s: Shown, on: String?, device: String, readAt: Long, volume: Int?, ink: Color, fill: Color,
+    cover: Modifier, words: Modifier, all: Modifier, below: Modifier, controls: Modifier,
+    buttons: @Composable RowScope.() -> Unit,
+) = Column(all) {
+    val (player, art, big, compact) = s
+    // Not a local function: Compose takes references to one for equal, whatever player they
+    // hold, and would go on telling the last player what is meant for this one.
+    val act: (MediaAction) -> Unit = { Wunoo.control(on, player.id, it) }
+    // Videos have wide pictures, and the sides of those matter.
+    val wide = art != null && art.width > art.height * 1.3f
+    val credit = listOf(player.artist, player.app).filter { it.isNotEmpty() }.joinToString()
+    Spacer(Modifier.height(6.dp))
+    if (big) {
+        Art(art, ink, Modifier.fillMaxWidth(if (wide) 1f else .6f).aspectRatio(if (wide) 16 / 9f else 1f).then(cover))
+        Spacer(Modifier.height(14.dp))
+        Txt(player.title, words, Type.title, ink, 2)
+        Txt(credit, words, Type.small, ink, 1)
+    } else Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        val side = if (compact) 56.dp else 76.dp
+        Art(art, ink, Modifier.size(if (wide && !compact) side * 16 / 9 else side, side).then(cover))
+        Column(Modifier.weight(1f).then(words)) {
+            Txt(player.title, style = if (compact) Type.strong else Type.title, color = ink, lines = if (compact) 1 else 2)
+            Txt(credit, style = Type.small, color = ink, lines = 1)
         }
+        if (compact) Box(words) { PlayPause(player.playing, ink, fill, large = false) { act(MediaAction.PlayPause) } }
+    }
+    Column(below) {
         Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
         if (compact) {
-            if (on != null && volume != null) Volume(on, device, volume, ink, Modifier.fillMaxWidth().height(40.dp))
-        } else {
+            if (on != null && volume != null) Volume(on, device, volume, ink, controls.fillMaxWidth().height(40.dp))
+        } else Column(controls) {
             // Where a finger put it, until the player has followed.
             val held = remember(player.id, player.title) { mutableStateOf<Long?>(null) }
-            val running = position(player, if (there) readAt else null)
+            val running = position(player, if (on != null) readAt else null)
             val position = held.value ?: running
             Timeline(player, position, held, ink, act)
             Transport(player, position, held, ink, fill, on, device, volume, act)
         }
         Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (onPass != null) Pill("Send to…", fill = ink.copy(alpha = .12f), ink = ink) { onPass(player) }
-            Pill(
-                if (moving) "Moving it over" else moveLabel,
-                Modifier.weight(1f),
-                // Painted in the colour of where it goes.
-                fill = to ?: if (!there) p.there else if (tint != null) Bright else p.here,
-                ink = if (to != null) Color.White else if (there) p.onHere else p.onThere,
-                enabled = canMove,
-            ) {
-                onMove(player)
-                // Not when it asks where to first: nothing has left yet.
-                if (Wunoo.state.value.sending == null) scope.launch {
-                    flight.animateTo(1f, tween(320))
-                    flight.snapTo(0f)
-                }
-            }
-        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), content = buttons)
     }
+}
+
+/** How long a card takes to get another size. */
+private const val ROOM = 280
+
+/** What is on a card, and in which of its forms. */
+private data class Shown(val player: Player, val art: ImageBitmap?, val big: Boolean, val compact: Boolean)
+
+/** Where something is on its [card], and where it was before the card got another form. */
+private class Spot(private val card: Array<LayoutCoordinates?>) {
+    var now by mutableStateOf(Rect.Zero)
+        private set
+    var was = Rect.Zero
+        private set
+    // The same as [now], for those who do not want to hear when it changes.
+    private var last = Rect.Zero
+
+    fun at(c: LayoutCoordinates) {
+        last = card[0]?.takeIf { it.isAttached && c.isAttached }?.localBoundingBoxOf(c, false) ?: Rect.Zero
+        now = last
+    }
+
+    val known get() = !last.isEmpty
+
+    fun leave() {
+        was = last
+    }
+
+    fun forget() {
+        last = Rect.Zero
+        was = Rect.Zero
+    }
+}
+
+/** Those of a cover, also while it grows. */
+private object Corners : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density) =
+        Outline.Rounded(RoundRect(size.toRect(), CornerRadius(min(size.minDimension / 5, with(density) { ROUND.toPx() }))))
+}
+
+/** What waits to be played on a device, in the place of its icon. */
+@Composable
+private fun Guest(art: ImageBitmap?, ink: Color) {
+    val breath by rememberInfiniteTransition(label = "waits").animateFloat(1f, .72f, infiniteRepeatable(tween(640), RepeatMode.Reverse), label = "waits")
+    Art(art, ink, Modifier.fillMaxSize().graphicsLayer {
+        alpha = breath
+        scaleX = 1.12f - (1 - breath) / 3
+        scaleY = scaleX
+    })
 }
 
 /** The blue of this phone on a card with the colour of a cover, which is dark. */
@@ -407,8 +618,8 @@ private fun rememberArt(art: ByteArray?) = remember(art?.contentHashCode()) {
 }
 
 @Composable
-private fun Art(image: ImageBitmap?, ink: Color, modifier: Modifier, corner: Dp) {
-    Box(modifier.clip(RoundedCornerShape(corner)).background(ink.copy(alpha = .14f)), Alignment.Center) {
+private fun Art(image: ImageBitmap?, ink: Color, modifier: Modifier) {
+    Box(modifier.clip(Corners).background(ink.copy(alpha = .14f)), Alignment.Center) {
         Crossfade(image, animationSpec = tween(340), label = "cover") {
             Box(Modifier.fillMaxSize(), Alignment.Center) {
                 if (it != null) Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -483,12 +694,6 @@ private fun Timeline(player: Player, position: Long, hold: MutableState<Long?>, 
 }
 
 @Composable
-private fun PlayPause(player: Player, ink: Color, fill: Color, large: Boolean, onClick: () -> Unit) = Round(
-    if (player.playing) R.drawable.ic_pause else R.drawable.ic_play, if (player.playing) "Pause" else "Play",
-    fill, large = large, solid = ink, onClick = onClick,
-)
-
-@Composable
 private fun Transport(
     player: Player, position: Long, held: MutableState<Long?>, ink: Color, fill: Color,
     on: String?, device: String, volume: Int?, act: (MediaAction) -> Unit,
@@ -507,7 +712,7 @@ private fun Transport(
     ) {
         if (skips) Round(R.drawable.ic_back10, "Back 10 seconds", ink) { skip(-10_000) }
         else Round(R.drawable.ic_previous, "Previous", ink, enabled = player.canPrevious) { act(MediaAction.Previous) }
-        PlayPause(player, ink, fill, large = true) { act(MediaAction.PlayPause) }
+        PlayPause(player.playing, ink, fill, large = true) { act(MediaAction.PlayPause) }
         if (skips) Round(R.drawable.ic_ahead10, "Ahead 10 seconds", ink) { skip(10_000) }
         else Round(R.drawable.ic_next, "Next", ink, enabled = player.canNext) { act(MediaAction.Next) }
         if (loud) Volume(on!!, device, volume!!, ink, Modifier.weight(1f).padding(start = 8.dp).height(48.dp))

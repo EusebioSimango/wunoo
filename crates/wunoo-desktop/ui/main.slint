@@ -1,7 +1,8 @@
 import { ScrollView, ListView } from "std-widgets.slint";
-import { Theme, Txt, Icon, Btn, Field, Writer, Toggle, RoundBtn, KindIcon } from "theme.slint";
+import { Theme, Txt, Icon, Btn, Field, Writer, Toggle, RoundBtn, PlayBtn, KindIcon } from "theme.slint";
 import { ScreenWindow, ShownWindow } from "screen.slint";
-export { Theme, ScreenWindow, ShownWindow }
+import { Air, Flyer, Dock, Card, Row } from "air.slint";
+export { Theme, ScreenWindow, ShownWindow, Air }
 
 export struct Media {
     id: string, app: string, title: string, artist: string, playing: bool,
@@ -21,8 +22,9 @@ export struct ChatRow { id: string, app: string, device: string, title: string, 
    there is nothing but emoji, `fresh` if it came while one was looking. */
 export struct Line { mine: bool, sender: string, text: string, stamp: string, first: bool, last: bool, group: bool, huge: bool, tone: color, fresh: bool }
 export struct Act { id: string, title: string }
-export struct AlertRow { key: string, device: string, app: string, title: string, text: string, time: string, actions: [Act], has-icon: bool, icon: image }
-export struct TransferRow { id: string, title: string, outgoing: bool, state: string, progress: float, detail: string }
+/* `fresh` and `leaves`: it comes or goes right now. */
+export struct AlertRow { key: string, device: string, app: string, title: string, text: string, time: string, actions: [Act], has-icon: bool, icon: image, fresh: bool, leaves: bool }
+export struct TransferRow { id: string, title: string, outgoing: bool, state: string, progress: float, detail: string, fresh: bool, leaves: bool }
 export struct ContactRow { name: string, number: string, label: string, has-photo: bool, photo: image }
 
 export enum Page { now, messages, calls, files, devices, settings }
@@ -321,6 +323,9 @@ component Cover inherits Rectangle {
     property <image> over;
     property <bool> on-top;
     property <image> art: media.art;
+    // It comes forward when it plays.
+    transform-scale: media.playing ? 1 : 0.94;
+    animate transform-scale { duration: Theme.grand; easing: ease-out; }
     init => { under = art; }
     changed art => {
         if (on-top) { under = art; } else { over = art; }
@@ -339,9 +344,18 @@ component Cover inherits Rectangle {
 }
 
 // One of several other devices: the same as a slab, in less room.
-component Tile inherits Rectangle {
+component Tile inherits Card {
     in property <Device> d;
-    property <bool> tinted: d.online && d.has-media && d.media.has-tint;
+    // As much as it could take, if nothing else played.
+    in property <length> room;
+    id: d.id;
+    filled: d.online && d.has-media;
+    runs: d.media.playing;
+    // Those that are there share the room.
+    property <float> there: d.online ? 1 : 0;
+    animate there { duration: Theme.grand; easing: ease-out; }
+    vertical-stretch: there;
+    property <bool> tinted: root.filled && d.media.has-tint;
     property <color> ink: tinted ? white : d.online ? Theme.on-there : Theme.muted;
     property <color> fill: tinted ? d.media.tint : d.online ? Theme.there : Theme.surface;
     property <color> low: tinted ? d.media.tint.darker(90%) : d.online ? Theme.there : Theme.surface;
@@ -358,37 +372,61 @@ component Tile inherits Rectangle {
         padding: 18px;
         padding-top: 14px;
         padding-bottom: 16px;
-        spacing: 12px;
         HorizontalLayout {
             spacing: 10px;
             height: 40px;
-            VerticalLayout { alignment: center; KindIcon { kind: d.kind; tint: root.ink; width: 22px; height: 22px; } }
+            VerticalLayout { alignment: center; dock := Dock { id: d.id; kind: d.kind; ink: root.ink; } }
             Txt { text: d.name; color: root.ink; font-size: 17px; font-weight: 700; horizontal-stretch: 1; }
-            Txt { text: root.hint == "" ? d.status : root.hint; color: root.ink; font-size: Theme.small; font-weight: 500; horizontal-stretch: 0; }
+            Txt { text: root.waits ? "Opening it there" : root.hint == "" ? d.status : root.hint; color: root.ink; font-size: Theme.small; font-weight: 500; horizontal-stretch: 0; }
             if d.camera: RoundBtn { icon: @image-url("icons/camera.svg"); label: "See through the camera of " + d.name; ink: root.ink; changed meant => { root.hint = self.meant ? "See its camera" : ""; } clicked => { Api.see-camera(d.id); } }
             if d.online: RoundBtn { icon: @image-url("icons/see.svg"); label: "See the screen of " + d.name; ink: root.ink; changed meant => { root.hint = self.meant ? "See its screen" : ""; } clicked => { Api.see-screen(d.id); } }
             RoundBtn { icon: @image-url("icons/up.svg"); label: "Send files to " + d.name; ink: root.ink; changed meant => { root.hint = self.meant ? "Send files" : ""; } clicked => { Api.pick-files(d.id); } }
         }
-        if d.online && d.has-media: Rectangle { vertical-stretch: 1; }
-        if d.online && d.has-media: HorizontalLayout {
-            spacing: 14px;
-            height: 52px;
-            Cover { width: 52px; radius: 12px; media: d.media; ink: root.ink; }
-            VerticalLayout {
-                alignment: center;
-                horizontal-stretch: 1;
-                Txt { text: d.media.title; color: root.ink; font-weight: 700; }
-                Txt { text: d.media.artist == "" ? d.media.app : d.media.app + ", " + d.media.artist; color: root.ink; font-size: Theme.small; }
+        // It makes itself room as it comes, and gives it back as it goes.
+        if root.has > 0: body := Rectangle {
+            property <float> here: root.has * root.near;
+            init => { root.come(); }
+            vertical-stretch: 1;
+            min-height: 116px * here;
+            max-height: max(116px, root.room) * here;
+            HorizontalLayout {
+                y: parent.height - 104px;
+                height: 52px;
+                spacing: 14px;
+                place := Rectangle {
+                    width: 52px;
+                    property <bool> left: root.left;
+                    changed left => { if (left) { root.leave({ x: self.absolute-position.x, y: self.absolute-position.y, width: self.width, height: self.height }); } }
+                    Cover {
+                        x: root.far != 0 ? (dock.absolute-position.x - place.absolute-position.x) * root.far : 0px;
+                        y: root.far != 0 ? (dock.absolute-position.y - place.absolute-position.y) * root.far : 0px;
+                        width: 52px + (dock.width - 52px) * root.far;
+                        height: self.width;
+                        opacity: root.back * root.has * root.dim;
+                        radius: 12px - 6px * root.far;
+                        media: d.media;
+                        ink: root.ink;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    opacity: root.has * min(1, 1 - root.far) * root.dim;
+                    Txt { text: d.media.title; color: root.ink; font-weight: 700; }
+                    Txt { text: d.media.artist == "" ? d.media.app : d.media.app + ", " + d.media.artist; color: root.ink; font-size: Theme.small; }
+                }
             }
-        }
-        if d.online && d.has-media: HorizontalLayout {
-            spacing: 6px;
-            height: 40px;
-            RoundBtn { icon: d.media.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg"); label: (d.media.playing ? "Pause on " : "Play on ") + d.name; ink: root.ink; solid: true; on-ink: root.fill; clicked => { Api.media(d.id, d.media.id, "play_pause"); } }
-            if d.volume >= 0: Loudness { d: d; ink: root.ink; }
-            Rectangle { horizontal-stretch: 1; min-width: 0px; }
-            if Api.online > 1: Btn { border-radius: 20px; text: "Send to…"; fill: root.ink.with-alpha(0.12); ink: root.ink; clicked => { Api.pass(d.id, d.media.id); } }
-            Btn { border-radius: 20px; text: "Continue here"; fill: Theme.has-here-tint ? Theme.here-tint : root.tinted ? Theme.here-bright : Theme.here; ink: Theme.on-here; clicked => { Api.continue-here(d.id, d.media.id); } }
+            HorizontalLayout {
+                y: parent.height - self.height;
+                spacing: 6px;
+                height: 40px;
+                opacity: body.here * root.dim;
+                PlayBtn { playing: d.media.playing; place: " on " + d.name; ink: root.ink; on-ink: root.fill; clicked => { Api.media(d.id, d.media.id, "play_pause"); } }
+                if d.volume >= 0: Loudness { d: d; ink: root.ink; }
+                Rectangle { horizontal-stretch: 1; min-width: 0px; }
+                if Api.online > 1: Btn { border-radius: 20px; text: "Send to…"; fill: root.ink.with-alpha(0.12); ink: root.ink; clicked => { Api.pass(d.id, d.media.id); } }
+                Btn { border-radius: 20px; text: "Continue here"; fill: Theme.has-here-tint ? Theme.here-tint : root.tinted ? Theme.here-bright : Theme.here; ink: Theme.on-here; clicked => { Api.continue-here(d.id, d.media.id); } }
+            }
         }
     }
 }
@@ -400,7 +438,7 @@ component Others inherits Rectangle {
         content-height: max(self.height, col.preferred-height);
         col := VerticalLayout {
             spacing: 6px;
-            for d in Api.devices: Tile { d: d; vertical-stretch: d.online ? 1 : 0; }
+            for d in Api.devices: Tile { d: d; room: flick.height; }
         }
     }
     // Scrolled content ends at the corners of the slab beside it.
@@ -413,11 +451,10 @@ component Others inherits Rectangle {
 
 // "Send to". The devices look the way they do everywhere else.
 component SendSheet inherits Rectangle {
-    property <float> t: 0;
-    animate t { duration: Theme.calm; easing: ease-out; }
+    in property <float> t;
     background: #12152a.with-alpha(0.55 * t);
-    init => { keys.focus(); t = 1; }
-    TouchArea { clicked => { Api.keep-it(); } }
+    init => { keys.focus(); }
+    TouchArea { clicked => { if (Api.sending) { Api.keep-it(); } } }
     keys := FocusScope { key-pressed(e) => { if (e.text == Key.Escape) { Api.keep-it(); return accept; } reject } }
     Rectangle {
         width: 440px;
@@ -425,7 +462,7 @@ component SendSheet inherits Rectangle {
         y: (parent.height - self.height) / 2 + 28px * (1 - root.t);
         opacity: root.t;
         border-radius: 28px;
-        background: Theme.ground;
+        background: Theme.surface;
         TouchArea { }
         sheet := VerticalLayout {
             padding: 24px;
@@ -436,10 +473,10 @@ component SendSheet inherits Rectangle {
                 property <color> ink: d.online ? Theme.on-there : Theme.ink;
                 height: 60px;
                 border-radius: 20px;
-                background: d.online ? (touch.has-hover ? Theme.there.darker(6%) : Theme.there) : Theme.surface;
+                background: d.online ? (touch.has-hover ? Theme.there.darker(6%) : Theme.there) : Theme.raised;
                 accessible-role: button;
                 accessible-label: d.name;
-                accessible-action-default => { Api.deliver(d.id); }
+                accessible-action-default => { pick.it(); }
                 HorizontalLayout {
                     padding-left: 18px;
                     padding-right: 18px;
@@ -449,13 +486,15 @@ component SendSheet inherits Rectangle {
                     Txt { text: d.online ? d.status : "When it is back"; color: ink; horizontal-stretch: 0; }
                 }
                 pick := FocusScope {
+                    // Not while the sheet leaves.
+                    function it() { if (Api.sending) { Api.deliver(d.id); } }
                     key-pressed(e) => {
-                        if (e.text == Key.Return || e.text == Key.Space) { Api.deliver(d.id); return accept; }
+                        if (e.text == Key.Return || e.text == Key.Space) { it(); return accept; }
                         if (e.text == Key.Escape) { Api.keep-it(); return accept; }
                         reject
                     }
                 }
-                touch := TouchArea { mouse-cursor: pointer; clicked => { Api.deliver(d.id); } }
+                touch := TouchArea { mouse-cursor: pointer; clicked => { pick.it(); } }
                 if pick.has-focus: Rectangle { border-radius: 20px; border-width: 3px; border-color: Theme.here-text; }
             }
             Rectangle { height: 6px; }
@@ -466,10 +505,10 @@ component SendSheet inherits Rectangle {
 
 // Nobody sees this screen without a yes here.
 component AskSheet inherits Rectangle {
-    property <float> t: 0;
-    animate t { duration: Theme.calm; easing: ease-out; }
+    in property <float> t;
+    in property <string> who;
     background: #12152a.with-alpha(0.55 * t);
-    init => { keys.focus(); t = 1; }
+    init => { keys.focus(); }
     TouchArea { }
     keys := FocusScope { key-pressed(e) => { if (e.text == Key.Escape) { Api.answer-screen(false); return accept; } reject } }
     Rectangle {
@@ -478,13 +517,13 @@ component AskSheet inherits Rectangle {
         y: (parent.height - self.height) / 2 + 28px * (1 - root.t);
         opacity: root.t;
         border-radius: 28px;
-        background: Theme.ground;
+        background: Theme.surface;
         sheet := VerticalLayout {
             padding: 24px;
             spacing: 8px;
             HorizontalLayout { alignment: start; Rectangle { width: 56px; height: 56px; border-radius: 18px; background: Theme.there; Icon { source: @image-url("icons/see.svg"); tint: Theme.on-there; width: 28px; height: 28px; } } }
             Rectangle { height: 4px; }
-            Txt { text: "Show this screen on " + Api.screen-asked + "?"; font-size: 22px; font-weight: 700; wrap: word-wrap; }
+            Txt { text: "Show this screen on " + root.who + "?"; font-size: 22px; font-weight: 700; wrap: word-wrap; }
             Txt { text: "Everything on it can be seen and used there, messages too, until you stop."; color: Theme.muted; wrap: word-wrap; overflow: clip; }
             Rectangle { height: 8px; }
             HorizontalLayout {
@@ -508,15 +547,13 @@ component Credits inherits VerticalLayout {
 }
 
 // One device on the stage. What it is playing, and the button that moves it across.
-component Slab inherits Rectangle {
+component Slab inherits Card {
     in property <bool> remote;
     in property <bool> online: true;
-    in property <string> id;
     in property <string> kind;
     in property <string> device;
     in property <string> status;
     in property <bool> camera;
-    in property <bool> playing-something;
     in property <Media> media;
     in property <Clock> clock;
     in property <string> empty-title;
@@ -525,12 +562,12 @@ component Slab inherits Rectangle {
     in property <bool> can-move;
     in property <bool> drop-target;
     callback move();
-    property <bool> tinted: playing-something && media.has-tint;
+    runs: media.playing;
+    property <bool> tinted: root.filled && media.has-tint;
     out property <color> ink: tinted ? white : !remote ? Theme.on-here : online ? Theme.on-there : Theme.ink;
     property <color> fill: tinted ? media.tint : !remote ? Theme.here : online ? Theme.there : Theme.surface;
     property <color> low: tinted ? media.tint.darker(90%) : !remote ? Theme.here : online ? Theme.there : Theme.surface;
     animate fill, low { duration: Theme.grand; }
-    property <float> flight: 0;
     // Videos have wide pictures, and the sides of those matter.
     property <bool> wide: media.has-art && media.art.width > media.art.height * 1.3;
     property <length> art-size: Api.art-size;
@@ -545,8 +582,7 @@ component Slab inherits Rectangle {
 
     // What the button does that one points at.
     property <string> hint;
-    // The thing itself crosses the seam when it is sent.
-    timer := Timer { interval: 420ms; running: false; triggered => { self.running = false; root.flight = 0; } }
+    property <string> word: root.waits ? (remote ? "Opening it there" : "Opening it here") : hint;
 
     VerticalLayout {
         padding: 26px;
@@ -555,15 +591,15 @@ component Slab inherits Rectangle {
         HorizontalLayout {
             spacing: 12px;
             height: 40px;
-            VerticalLayout { alignment: center; KindIcon { kind: root.kind; tint: root.ink; width: 24px; height: 24px; } }
+            VerticalLayout { alignment: center; dock := Dock { id: root.id; kind: root.kind; ink: root.ink; } }
             VerticalLayout {
                 alignment: center;
                 horizontal-stretch: 1;
                 Txt { text: root.device; color: root.ink; font-size: Theme.title; font-weight: 700; }
-                if root.status != "": Txt { text: root.hint == "" ? root.status : root.hint; color: root.ink; font-size: Theme.small; font-weight: 500; }
+                if root.status != "": Txt { text: root.word == "" ? root.status : root.word; color: root.ink; font-size: Theme.small; font-weight: 500; }
             }
             // Below, the name would have to make room for it first.
-            if root.status == "" && root.hint != "": Txt { text: root.hint; color: root.ink; font-weight: 500; horizontal-stretch: 0; }
+            if root.status == "" && root.word != "": Txt { text: root.word; color: root.ink; font-weight: 500; horizontal-stretch: 0; }
             if root.remote && root.camera: RoundBtn { icon: @image-url("icons/camera.svg"); label: "See through the camera of " + root.device; ink: root.ink; changed meant => { root.hint = self.meant ? "See its camera" : ""; } clicked => { Api.see-camera(root.id); } }
             if root.remote && root.online: RoundBtn { icon: @image-url("icons/see.svg"); label: "See the screen of " + root.device; ink: root.ink; changed meant => { root.hint = self.meant ? "See its screen" : ""; } clicked => { Api.see-screen(root.id); } }
             if root.remote: RoundBtn { icon: @image-url("icons/up.svg"); label: "Send files to " + root.device; ink: root.ink; changed meant => { root.hint = self.meant ? "Send files" : ""; } clicked => { Api.pick-files(root.id); } }
@@ -578,54 +614,55 @@ component Slab inherits Rectangle {
         }
         Rectangle { vertical-stretch: 1; min-height: 12px; }
 
-        if root.playing-something: now := VerticalLayout {
-            // It comes from the seam, where the other device is.
-            property <float> t: 0;
-            property <length> behind: (root.remote ? -90px : 90px) * (1 - t);
-            init => { t = 1; }
-            animate t { duration: Theme.grand; easing: ease-out; }
-            opacity: t;
+        if root.has > 0: now := VerticalLayout {
+            property <float> here: root.has * root.near;
+            init => { root.come(); }
             vertical-stretch: 0;
             spacing: 18px;
-            if root.big: VerticalLayout {
-                spacing: 14px;
-                Rectangle {
-                    height: (root.width - 52px) * 9 / 16;
-                    Cover {
-                        x: root.flight * (root.remote ? -1 : 1) * root.width + now.behind;
-                        opacity: 1 - root.flight * 0.6;
-                        radius: 18px;
-                        media: root.media;
-                        ink: root.ink;
-                        animate x { duration: root.flight > 0 && Theme.moves ? 400ms : 0ms; easing: ease-in; }
-                        animate opacity { duration: Theme.grand; }
-                    }
+            // The cover and what it is called: beside each other, or one above the other where
+            // there is room for the whole picture.
+            both := Rectangle {
+                property <float> k: root.big ? 1 : 0;
+                property <float> w: root.wide ? 1 : 0;
+                animate k, w { duration: Theme.grand; easing: ease-in-out; }
+                property <length> square: min(root.art-size, root.width * 0.42);
+                property <length> video: min(root.art-size * 16 / 9, root.width * 0.42);
+                property <length> small-width: square + (video - square) * w;
+                property <length> small-height: square + (video * 9 / 16 - square) * w;
+                property <length> beside: max(small-height, credits.preferred-height);
+                height: beside + (self.width * 9 / 16 + 14px + credits.preferred-height - beside) * k;
+                place := Rectangle {
+                    x: 0;
+                    y: (both.beside - both.small-height) / 2 * (1 - both.k);
+                    width: both.small-width + (both.width - both.small-width) * both.k;
+                    height: both.small-height + (both.width * 9 / 16 - both.small-height) * both.k;
+                    property <bool> left: root.left;
+                    changed left => { if (left) { root.leave({ x: self.absolute-position.x, y: self.absolute-position.y, width: self.width, height: self.height }); } }
                 }
-                Credits { media: root.media; ink: root.ink; }
-            }
-            if !root.big: HorizontalLayout {
-                spacing: 20px;
-                VerticalLayout {
-                    alignment: center;
-                    Rectangle {
-                        width: root.wide ? min(root.art-size * 16 / 9, root.width * 0.42) : min(root.art-size, root.width * 0.42);
-                        height: root.wide ? self.width * 9 / 16 : self.width;
-                        Cover {
-                            x: root.flight * (root.remote ? -1 : 1) * root.width + now.behind;
-                            opacity: 1 - root.flight * 0.6;
-                            radius: 18px;
-                            media: root.media;
-                            ink: root.ink;
-                            animate x { duration: root.flight > 0 && Theme.moves ? 400ms : 0ms; easing: ease-in; }
-                        animate opacity { duration: Theme.grand; }
-                        }
-                    }
+                credits := Credits {
+                    x: (both.small-width + 20px) * (1 - both.k);
+                    y: (both.beside - self.height) / 2 * (1 - both.k) + (place.height + 14px) * both.k + 16px * root.far;
+                    width: parent.width - self.x;
+                    height: self.preferred-height;
+                    opacity: root.has * min(1, 1 - root.far) * root.dim;
+                    media: root.media;
+                    ink: root.ink;
                 }
-                Credits { media: root.media; ink: root.ink; horizontal-stretch: 1; }
+                Cover {
+                    x: root.far != 0 ? (dock.absolute-position.x - both.absolute-position.x) * root.far : 0px;
+                    y: root.far != 0 ? place.y + (dock.absolute-position.y - both.absolute-position.y - place.y) * root.far : place.y;
+                    width: place.width + (dock.width - place.width) * root.far;
+                    height: place.height + (dock.height - place.height) * root.far;
+                    opacity: root.back * root.has * root.dim;
+                    radius: 18px - 12px * root.far;
+                    media: root.media;
+                    ink: root.ink;
+                }
             }
             VerticalLayout {
                 spacing: 4px;
                 vertical-stretch: 0;
+                opacity: now.here * root.dim;
                 Rectangle {
                     height: 14px;
                     Rectangle { height: 4px; border-radius: 2px; background: root.ink.with-alpha(0.22); }
@@ -646,8 +683,9 @@ component Slab inherits Rectangle {
             HorizontalLayout {
                 spacing: 6px;
                 height: 52px;
+                opacity: now.here * root.dim;
                 VerticalLayout { alignment: center; RoundBtn { icon: root.skips ? @image-url("icons/back10.svg") : @image-url("icons/previous.svg"); label: root.skips ? "Back 10 seconds" : "Previous"; ink: root.ink; enabled: root.skips || root.media.can-previous; clicked => { Api.media(root.id, root.media.id, root.skips ? "back" : "previous"); } } }
-                RoundBtn { large: true; icon: root.media.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg"); label: root.media.playing ? "Pause" : "Play"; ink: root.ink; solid: true; on-ink: root.fill; clicked => { Api.media(root.id, root.media.id, "play_pause"); } }
+                PlayBtn { large: true; playing: root.media.playing; ink: root.ink; on-ink: root.fill; clicked => { Api.media(root.id, root.media.id, "play_pause"); } }
                 VerticalLayout { alignment: center; RoundBtn { icon: root.skips ? @image-url("icons/ahead10.svg") : @image-url("icons/next.svg"); label: root.skips ? "Ahead 10 seconds" : "Next"; ink: root.ink; enabled: root.skips || root.media.can-next; clicked => { Api.media(root.id, root.media.id, root.skips ? "ahead" : "next"); } } }
                 if root.remote && Api.device.volume >= 0: VerticalLayout { alignment: center; horizontal-stretch: 1; Loudness { d: Api.device; ink: root.ink; } }
                 if !root.remote || Api.device.volume < 0: Rectangle { horizontal-stretch: 1; }
@@ -655,6 +693,7 @@ component Slab inherits Rectangle {
             Btn {
                 height: 48px;
                 border-radius: 24px;
+                opacity: now.here * (root.can-move ? 1 : 0.45);
                 text: root.move-label;
                 // Painted in the colour of where it goes.
                 // Or of what plays there, if the cards have that.
@@ -662,14 +701,14 @@ component Slab inherits Rectangle {
                     : Theme.has-there-tint && Api.online == 1 ? Theme.there-tint : Theme.there;
                 ink: root.remote ? Theme.on-here : Theme.has-there-tint && Api.online == 1 ? white : Theme.on-there;
                 enabled: root.can-move;
-                clicked => {
-                    // With several devices, where it goes is asked first.
-                    if (root.remote || Api.online == 1) { root.flight = 1; timer.running = true; }
-                    root.move();
-                }
+                clicked => { root.move(); }
             }
         }
-        if !root.playing-something: VerticalLayout {
+        if root.has == 0: VerticalLayout {
+            property <float> t: 0;
+            init => { t = 1; }
+            animate t { duration: Theme.calm; easing: ease-out; }
+            opacity: t;
             spacing: 6px;
             Txt { text: root.empty-title; color: root.ink; font-size: 22px; font-weight: 700; wrap: word-wrap; }
             Txt { text: root.empty-hint; color: root.ink; wrap: word-wrap; overflow: clip; }
@@ -712,9 +751,11 @@ component Avatar inherits Rectangle {
     if root.round && root.has-icon: Rectangle { border-radius: root.size / 2; border-width: 1px; border-color: Theme.ink.with-alpha(0.12); }
 }
 
-component AlertItem inherits Rectangle {
+component AlertItem inherits Row {
     in property <AlertRow> a;
-    height: a.actions.length > 0 ? 106px : 66px;
+    tall: a.actions.length > 0 ? 106px : 66px;
+    fresh: a.fresh;
+    leaves: a.leaves;
     VerticalLayout {
         padding-top: 12px;
         spacing: 8px;
@@ -743,10 +784,12 @@ component AlertItem inherits Rectangle {
     }
 }
 
-component TransferItem inherits Rectangle {
+component TransferItem inherits Row {
     in property <TransferRow> t;
     property <bool> busy: t.state == "active" || t.state == "paused" || t.state == "waiting";
-    height: 68px;
+    tall: 68px;
+    fresh: t.fresh;
+    leaves: t.leaves;
     HorizontalLayout {
         spacing: 14px;
         VerticalLayout {
@@ -782,9 +825,20 @@ component TransferItem inherits Rectangle {
 
 // A program here sees through the camera of a phone, or would like to.
 component CameraItem inherits Rectangle {
-    property <bool> on: Api.camera-state == "on";
-    height: 68px;
-    HorizontalLayout {
+    // What it says is still to be read while it leaves.
+    property <string> state;
+    property <string> now: Api.camera-state;
+    init => { state = now; }
+    changed now => { if (now != "") { state = now; } }
+    property <bool> on: state == "on";
+    property <float> shown: Api.camera-state != "" ? 1 : 0;
+    animate shown { duration: Theme.calm; easing: ease-out; }
+    height: 68px * shown;
+    opacity: shown;
+    clip: true;
+    if shown > 0: HorizontalLayout {
+        y: 0;
+        height: 68px;
         spacing: 14px;
         VerticalLayout {
             alignment: center;
@@ -802,8 +856,8 @@ component CameraItem inherits Rectangle {
             Txt { text: Api.camera-app + (root.on ? " sees through the camera of " + Api.camera-of : " wants a camera"); font-weight: 600; }
             Txt {
                 text: root.on ? "Until it is done, or you stop it here or there."
-                    : Api.camera-state == "asks" ? "Say yes on " + Api.camera-of + "."
-                    : Api.camera-state == "over" ? "The one of " + Api.camera-of + " is off."
+                    : root.state == "asks" ? "Say yes on " + Api.camera-of + "."
+                    : root.state == "over" ? "The one of " + Api.camera-of + " is off."
                     : Api.camera-of == "" ? "No phone is within reach. Open Wunoo on the one whose camera you want here."
                     : Api.camera-of + " is out of reach. It goes on when it is back.";
                 font-size: Theme.small;
@@ -812,15 +866,19 @@ component CameraItem inherits Rectangle {
         }
         VerticalLayout {
             alignment: center;
-            if Api.camera-state != "away": Btn {
-                text: root.on ? "Stop" : Api.camera-state == "asks" ? "Cancel" : "Turn it on";
-                clicked => { Api.turn-camera(Api.camera-state == "over"); }
+            if root.state != "away": Btn {
+                text: root.on ? "Stop" : root.state == "asks" ? "Cancel" : "Turn it on";
+                clicked => { Api.turn-camera(root.state == "over"); }
             }
         }
     }
 }
 
 component NowPage inherits Rectangle {
+    property <bool> had-alerts;
+    property <bool> has-alerts: Api.alerts.length > 0;
+    init => { had-alerts = has-alerts; }
+    changed has-alerts => { if (!has-alerts) { had-alerts = false; } }
     VerticalLayout {
         spacing: 14px;
         // The seam between the slabs is the subject of the page.
@@ -833,7 +891,7 @@ component NowPage inherits Rectangle {
                     height: parent.height;
                     kind: Api.kind;
                     device: Api.name;
-                    playing-something: Api.has-here;
+                    filled: Api.has-here;
                     media: Api.here;
                     clock: Api.here-clock;
                     empty-title: "Nothing playing here";
@@ -874,7 +932,7 @@ component NowPage inherits Rectangle {
                     device: Api.device.name;
                     status: Api.device.status;
                     camera: Api.device.camera;
-                    playing-something: Api.device.online && Api.device.has-media;
+                    filled: Api.device.online && Api.device.has-media;
                     media: Api.device.media;
                     clock: Api.device-clock;
                     empty-title: Api.device.online ? "Drop files here" : "Waiting for " + Api.device.name;
@@ -888,18 +946,27 @@ component NowPage inherits Rectangle {
         // In a layout of their own, or each hidden row would still take its spacing.
         VerticalLayout {
             vertical-stretch: 0;
-            if Api.camera-state != "": CameraItem { }
+            CameraItem { }
             for t[i] in Api.transfers: Rectangle {
-                property <bool> shown: i < 2 && (t.state == "active" || t.state == "paused" || t.state == "waiting");
-                visible: shown;
-                height: shown ? 68px : 0px;
-                if shown: TransferItem { width: 100%; t: t; }
+                property <float> shown: i < 2 && !t.leaves && (t.state == "active" || t.state == "paused" || t.state == "waiting") ? 1 : 0;
+                property <float> came: t.fresh ? 0 : 1;
+                init => { came = 1; }
+                animate shown, came { duration: Theme.calm; easing: ease-out; }
+                height: 68px * shown * came;
+                opacity: shown * came;
+                clip: true;
+                // The cards make room for it, so it does not do that itself.
+                if shown > 0: TransferItem { y: 0; width: 100%; t: t; fresh: false; leaves: false; }
             }
         }
         if Api.alerts.length == 0: Txt { text: "No notifications"; color: Theme.muted; height: 24px; }
+        // The cards above make room for the first one, and take it back after the last.
         if Api.alerts.length > 0: VerticalLayout {
-            vertical-stretch: 2;
-            min-height: 120px;
+            property <float> t: root.had-alerts ? 1 : 0;
+            init => { t = 1; root.had-alerts = true; }
+            animate t { duration: Theme.grand; easing: ease-out; }
+            vertical-stretch: 2 * t;
+            min-height: 24px + 96px * t;
             Txt { text: "Notifications"; font-size: Theme.title; font-weight: 700; vertical-stretch: 0; }
             ListView { for a in Api.alerts: AlertItem { width: parent.visible-width; a: a; } }
         }
@@ -1847,8 +1914,16 @@ export component MainWindow inherits Window {
         }
     }
 
-    if Api.sending: SendSheet { }
-    if Api.screen-asked != "": AskSheet { }
+    property <float> sends: Api.sending ? 1 : 0;
+    property <float> asks: Api.screen-asked != "" ? 1 : 0;
+    animate sends, asks { duration: Theme.calm; easing: ease-out; }
+    // Still to be read while it leaves.
+    property <string> asked: Api.screen-asked;
+    property <string> who;
+    changed asked => { if (asked != "") { who = asked; } }
+    if sends > 0: SendSheet { t: root.sends; }
+    if asks > 0: AskSheet { t: root.asks; who: Api.screen-asked != "" ? Api.screen-asked : root.who; }
+    if Air.flies: Flyer { }
 
     // Not over what is being written.
     Toast {
