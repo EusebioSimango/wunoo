@@ -20,6 +20,11 @@ The code in `crates/wunoo-core/src/proto.rs` is the reference.
   as wide and half as high: on thin links, for those who say `halves`. `screen_offer` invites to
   ask, which then needs no second yes. `screen_end` refuses or withdraws. Pictures nobody has
   asked for are refused.
+- **Cameras:** a device that has one it can lend says `camera` in its `hello`. `camera_ask` is
+  answered like `screen_ask`, with pictures or with `screen_end`. Its `app` is the program that
+  wants to use the camera there, for the question; it is empty if somebody looks. If the link is
+  lost while a camera is lent, whoever had it asks again when it is back, and within a minute
+  that takes no second yes.
 - **What fits:** the viewer returns a byte 4 for each picture that has arrived, with two `u32`:
   how many microseconds passed from its first byte to its last, and how many before that since
   the last one. It returns 5 for each it is done with, with how many it took (`u32`), and 2 to

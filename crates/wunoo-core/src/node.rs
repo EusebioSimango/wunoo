@@ -54,6 +54,8 @@ pub struct NodeConfig {
     pub discovery: bool,
     /// Retry less and leave keep-alives to the other side.
     pub on_battery: bool,
+    /// It has a camera that the other devices may ask for.
+    pub camera: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,6 +79,8 @@ pub struct Peer {
     pub status: PeerStatus,
     pub battery: Option<u8>,
     pub charging: bool,
+    /// It is connected, and its camera can be asked for.
+    pub camera: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -139,6 +143,7 @@ struct Live {
     kind: DeviceKind,
     os: String,
     callback: SocketAddr,
+    camera: bool,
     battery: Option<(u8, bool)>,
     code: Option<CodePairing>,
     /// We sent a link secret and await the verdict.
@@ -488,6 +493,7 @@ impl Inner {
                     status: if live.is_some() { PeerStatus::Connected } else { PeerStatus::Offline },
                     battery: live.and_then(|l| l.battery).map(|b| b.0),
                     charging: live.and_then(|l| l.battery).is_some_and(|b| b.1),
+                    camera: live.is_some_and(|l| l.camera),
                 }
             })
             .collect();
@@ -499,6 +505,7 @@ impl Inner {
             status: PeerStatus::Nearby,
             battery: None,
             charging: false,
+            camera: false,
         }));
         let rank = |p: &Peer| match p.status {
             PeerStatus::Connected => 0,
@@ -711,9 +718,10 @@ impl Inner {
             version: PROTOCOL_VERSION,
             trusts_you: trusted,
             port: self.port,
+            camera: self.cfg.camera,
         };
         write_frame(&mut send, &hello).await?;
-        let Msg::Hello { name, kind, os, trusts_you, port, .. } =
+        let Msg::Hello { name, kind, os, trusts_you, port, camera, .. } =
             timeout(HANDSHAKE, read_frame(&mut recv)).await??
         else {
             bail!("peer did not say hello");
@@ -791,6 +799,7 @@ impl Inner {
                     kind,
                     os,
                     callback,
+                    camera,
                     battery: None,
                     code: None,
                     awaiting_link: false,

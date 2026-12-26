@@ -26,6 +26,8 @@ const FINE: i32 = 20;
 const MOVING: i32 = 24;
 const PASSING: i32 = 27;
 const COARSEST: i32 = 51;
+/// What a camera sees has grain in it that takes more than all the rest, and nobody misses it.
+const GRAIN: i32 = 28;
 /// Coarser than this, a picture shows less than one of half the size that takes as much.
 const WHOLE: i32 = 46;
 /// But only on a thin link: if a whole one on which all is new takes longer than this however
@@ -157,6 +159,8 @@ pub struct Coarse {
     exact: bool,
     /// Whoever looks can do with halves.
     halves: bool,
+    /// Nothing has to be finer than this.
+    fine: i32,
     /// Bytes that a whole picture takes at 28 if all of it is new.
     page: f64,
     /// What share they take more than was expected of them, or less.
@@ -197,10 +201,12 @@ pub struct Coarse {
 }
 
 impl Coarse {
-    pub fn new(width: u32, height: u32, exact: bool, halves: bool) -> Self {
+    /// `film`: a camera makes the pictures.
+    pub fn new(width: u32, height: u32, exact: bool, halves: bool, film: bool) -> Self {
         Self {
             exact,
             halves,
+            fine: if film { GRAIN } else { FINE },
             page: f64::from(width * height) * USUAL,
             extra: 0.0,
             twice: TWICE,
@@ -214,7 +220,7 @@ impl Coarse {
             takes: LOST / LATE,
             told: COARSEST,
             changed: None,
-            began: MOVING,
+            began: MOVING.max(if film { GRAIN } else { FINE }),
             there: COARSEST,
             part: 1.0,
             inside: VecDeque::new(),
@@ -283,7 +289,7 @@ impl Coarse {
             (true, true) => pace.wait_behind(now, self.last, &coming, self.ahead).max(EVENLY.saturating_sub(since(self.last))),
             (true, false) => pace.wait_behind(now, self.last, &coming, AHEAD_OF_RATE).max(EVENLY.saturating_sub(since(self.last))),
             (false, true) if !self.inside.is_empty() => SOON,
-            (false, true) if self.there <= FINE && !self.half => return None,
+            (false, true) if self.there <= self.fine && !self.half => return None,
             (false, true) => pace.wait_behind(now, self.last, &coming, STILL).max(quiet),
             (false, false) if !self.half && (self.again >= AGAIN || self.calm >= CALM) => return None,
             (false, false) => pace.wait_behind(now, self.last, &coming, AHEAD_OF_RATE).max(quiet).max(APART.saturating_sub(since(self.last))),
@@ -341,7 +347,7 @@ impl Coarse {
                 }
             }
             // At least a little better, or it would never end.
-            None => self.first(room.of(BETTER), |c| self.better(c)).min(self.there - 1).max(FINE),
+            None => self.first(room.of(BETTER), |c| self.better(c)).min(self.there - 1).max(self.fine),
             Some(m) if self.new_on(m, half) >= MOST => self.first(fits, |c| self.share(m, c) * self.page(c, half)).max(PASSING),
             Some(m) => {
                 let takes = |c| 1.25 * (self.share(m, c) * self.page(c, half) + self.better(c));
@@ -408,7 +414,7 @@ impl Coarse {
 
     /// The finest with which it takes no more than so many bytes.
     fn first(&self, bytes: usize, takes: impl Fn(i32) -> f64) -> i32 {
-        (FINE..COARSEST).find(|c| EMPTY + takes(*c) <= bytes as f64).unwrap_or(COARSEST)
+        (self.fine..COARSEST).find(|c| EMPTY + takes(*c) <= bytes as f64).unwrap_or(COARSEST)
     }
 
     /// The picture with this number takes so many bytes. Those before it that are not known by
@@ -442,7 +448,7 @@ impl Coarse {
             return;
         }
         // So much of it is new, and as coarse as that. The rest is as it was, or better.
-        let lacks = |c: i32| (self.page(FINE, i.half) - self.page(c, i.half)).max(0.0);
+        let lacks = |c: i32| (self.page(self.fine, i.half) - self.page(c, i.half)).max(0.0);
         let share = (took / page).min(1.0);
         let old = self.part * (1.0 - share) * lacks(self.there.min(i.coarse));
         self.part = ((old + share * lacks(i.coarse)) / lacks(i.coarse).max(1.0)).min(1.0);
@@ -577,11 +583,14 @@ mod tests {
         play_in(World::new(mbit, ms(3)), to, leaves, eyes, what)
     }
 
-    fn play_in(mut world: World, to: u64, leaves: u32, eyes: fn(usize) -> Duration, what: impl Fn(Duration) -> Now) -> Vec<Seen> {
+    fn play_in(world: World, to: u64, leaves: u32, eyes: fn(usize) -> Duration, what: impl Fn(Duration) -> Now) -> Vec<Seen> {
+        play_with(Coarse::new(720, 1600, true, true, false), world, to, leaves, eyes, what)
+    }
+
+    fn play_with(mut coarse: Coarse, mut world: World, to: u64, leaves: u32, eyes: fn(usize) -> Duration, what: impl Fn(Duration) -> Now) -> Vec<Seen> {
         const TICK: Duration = Duration::from_micros(250);
         let start = Instant::now();
         let mut pace = Pace::new(start);
-        let mut coarse = Coarse::new(720, 1600, true, true);
         let mut chip = Chip { shows: (-9999, 0), half: false, by: 0, there: COARSEST, letter: COARSEST };
         // What is being made: until when, its number, and what will be seen.
         let mut inside: VecDeque<(Duration, u32, Seen)> = VecDeque::new();
@@ -758,6 +767,20 @@ mod tests {
     }
 
     #[test]
+    fn a_camera_does_not_send_its_grain() {
+        // Nothing moves, but a little of it is different each time.
+        let last = |film| {
+            let coarse = Coarse::new(720, 1600, true, true, film);
+            let seen = play_with(coarse, World::new(60.0, ms(3)), 3, u32::MAX, quick, |t| (0, (secs(t) * 30.0) as u32));
+            (seen.last().unwrap().worst, seen.iter().map(|s| s.bytes).sum::<usize>())
+        };
+        let ((screen, much), (camera, less)) = (last(false), last(true));
+        println!("a screen: {screen}, {much} bytes; a camera: {camera}, {less}");
+        assert!(screen <= MOVING && camera == GRAIN, "{screen}, {camera}");
+        assert!(less * 3 < much * 2, "{less} of {much}");
+    }
+
+    #[test]
     fn one_that_is_never_made_confuses_nothing() {
         let seen = play(5.0, 8, 9, quick, flings);
         let (n, stop, age) = motion(&seen, 2.0);
@@ -769,7 +792,7 @@ mod tests {
     fn an_encoder_that_cannot_be_told_shares_out_what_fits() {
         let start = Instant::now();
         let pace = Pace::new(start);
-        let mut c = Coarse::new(720, 1600, false, true);
+        let mut c = Coarse::new(720, 1600, false, true, false);
         assert_eq!(c.wait(start, true, &pace), Some(Duration::ZERO));
         let t = c.turn(start, Some(Moved::ALL), &pace);
         assert!(t.half && t.rate > 1_000_000 && t.often < 60.0, "{t:?}");

@@ -136,6 +136,7 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
                 pick.launch(arrayOf("*/*"))
             },
             onScreen = if (d.isOnline) ({ Screens.see(context, d.id) }) else null,
+            onCamera = if (d.camera) ({ Screens.see(context, d.id, camera = true) }) else null,
             onPass = if (s.online.size > 1) ({ p -> Wunoo.offer(Parcel.Playing(p, d.id)) }) else null,
         ) { Wunoo.continueHere(d.id, it.id) }
     }
@@ -215,6 +216,8 @@ private fun Slab(
     shown: Boolean = false,
     /** To see the screen there, or show the one here. */
     onScreen: (() -> Unit)? = null,
+    /** To see through the camera there, if it has one. */
+    onCamera: (() -> Unit)? = null,
     onPass: ((Player) -> Unit)? = null,
     onMove: (Player) -> Unit,
 ) {
@@ -236,6 +239,8 @@ private fun Slab(
     val arrival = remember(plays) { Animatable(if (plays && !played[0]) 1f else 0f).also { played[0] = plays } }
     LaunchedEffect(arrival) { arrival.animateTo(0f, tween(360)) }
     val scope = rememberCoroutineScope()
+    // One wants to see something there, and is asked what.
+    var looks by remember { mutableStateOf(false) }
     val fly = Modifier.graphicsLayer {
         // It leaves towards the other device, which is where it is going.
         // Arriving, the cover and the title keep together.
@@ -259,10 +264,19 @@ private fun Slab(
             Row(Modifier.offset(x = 8.dp)) {
                 if (onScreen != null) Round(
                     if (there) R.drawable.ic_see else if (shown) R.drawable.ic_close else R.drawable.ic_show,
-                    if (there) "See the screen of $device" else if (shown) "Stop showing this screen" else "Show this screen on another device",
-                    ink, onClick = onScreen,
+                    if (onCamera != null) "See the screen or the camera of $device" else if (there) "See the screen of $device"
+                    else if (shown) "Stop showing this screen" else "Show this screen on another device",
+                    ink, onClick = { if (onCamera != null) looks = !looks else onScreen() },
                 )
                 if (onFiles != null) Round(R.drawable.ic_up, "Send files to $device", ink, onClick = onFiles)
+            }
+        }
+        if (looks && onScreen != null && onCamera != null) Row(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
+            for ((word, icon, see) in listOf(
+                Triple("Its screen", R.drawable.ic_see, onScreen), Triple("Its camera", R.drawable.ic_camera, onCamera),
+            )) Pill(word, Modifier.weight(1f), ink.copy(alpha = .12f), ink, icon) {
+                looks = false
+                see()
             }
         }
         if (player == null || !online) {

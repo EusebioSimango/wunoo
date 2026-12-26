@@ -15,6 +15,7 @@ import android.os.Looper
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import app.wunoo.ActionReceiver
+import app.wunoo.CameraActivity
 import app.wunoo.MainActivity
 import app.wunoo.QuickActivity
 import app.wunoo.R
@@ -35,6 +36,7 @@ object Notices {
     private const val ID_ARRIVAL = 4
     const val ID_SCREEN = 5
     private const val ID_ASKED = 6
+    const val ID_CAMERA = 7
     private const val LINK = "status"
     private const val ELSEWHERE = "elsewhere"
     private const val ARRIVAL = "arrival"
@@ -190,24 +192,30 @@ object Notices {
     }
 
     /** For as long as another device sees this screen. */
-    fun shown(c: Context, name: String): Notification = builder(c, SCREEN)
+    fun shown(c: Context, name: String): Notification =
+        seen(c, R.drawable.ic_see, "$name sees this screen", "Everything on it, until you stop", app(c), ActionReceiver.STOP_SHOWING)
+
+    /** The same for what a camera of this phone sees. [away]: nobody does right now. */
+    fun lent(c: Context, name: String, away: Boolean): Notification = seen(
+        c, R.drawable.ic_camera, if (away) "Waiting for $name" else "$name sees through this camera", if (away) "The camera is off until it is back" else "Until you stop",
+        PendingIntent.getActivity(c, ID_CAMERA, CameraActivity.intent(c), FLAGS), ActionReceiver.STOP_LENDING,
+    )
+
+    private fun seen(c: Context, icon: Int, title: String, text: String, open: PendingIntent, stop: String): Notification = builder(c, SCREEN)
         .setColor(0xFFFFB524.toInt()).setColorized(true)
-        .setSmallIcon(R.drawable.ic_see)
-        .setContentTitle("$name sees this screen")
-        .setContentText("Everything on it, until you stop")
-        .setContentIntent(app(c))
+        .setSmallIcon(icon)
+        .setContentTitle(title)
+        .setContentText(text)
+        .setContentIntent(open)
         .setOngoing(true).setShowWhen(false).setOnlyAlertOnce(true)
         .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-        .addAction(
-            0, "Stop",
-            PendingIntent.getBroadcast(c, ID_SCREEN, Intent(c, ActionReceiver::class.java).setAction(ActionReceiver.STOP_SHOWING), FLAGS),
-        )
+        .addAction(0, "Stop", PendingIntent.getBroadcast(c, stop.hashCode(), Intent(c, ActionReceiver::class.java).setAction(stop), FLAGS))
         .build()
 
     /** A question or an offer about screens that could not open by itself. */
-    fun screen(c: Context, title: String, text: String, open: Intent) = manager(c).notify(
+    fun screen(c: Context, title: String, text: String, open: Intent, icon: Int = R.drawable.ic_see) = manager(c).notify(
         ID_ASKED,
-        builder(c, ARRIVAL).setContentTitle(title).setContentText(text).setSmallIcon(R.drawable.ic_see)
+        builder(c, ARRIVAL).setContentTitle(title).setContentText(text).setSmallIcon(icon)
             .setContentIntent(PendingIntent.getActivity(c, ID_ASKED, open, FLAGS)).setAutoCancel(true).setTimeoutAfter(60_000).build(),
     )
 

@@ -12,14 +12,15 @@ import android.media.projection.MediaProjectionManager
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.Looper
 import android.os.Process
 import android.util.Log
-import android.view.Surface
 import android.view.WindowManager
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import app.wunoo.device.Hurry
 import app.wunoo.device.Notices
+import app.wunoo.device.Painter
 import app.wunoo.device.Screens
 import app.wunoo.device.Stage
 import app.wunoo.device.Video
@@ -51,6 +52,12 @@ class ScreenService : Service() {
                     this, Notices.ID_SCREEN, Notices.shown(this, Wunoo.nameOf(r.peer)),
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION,
                 )
+                due = false
+                if (never) {
+                    never = false
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 // One at a time: a new one takes over.
                 video?.stop()
                 video = null
@@ -69,7 +76,7 @@ class ScreenService : Service() {
                 Wunoo.shownTo(r.peer)
                 if (!r.offered) show(r)
             }
-            SHOW -> if (r.id == request?.id) show(r)
+            SHOW -> if (r.id == request?.id) show(r) else if (request == null) stopSelf(startId)
         }
         return START_NOT_STICKY
     }
@@ -109,8 +116,18 @@ class ScreenService : Service() {
         private fun intent(c: Context, what: String, r: Screens.Request) =
             r.into(Intent(c, ScreenService::class.java)).setAction(what)
 
-        fun begin(c: Context, r: Screens.Request, yes: Intent) =
-            ContextCompat.startForegroundService(c, intent(c, BEGIN, r).putExtra("yes", yes))
+        private val main = Handler(Looper.getMainLooper())
+
+        /** Android was asked for it, but it has not begun yet. And: by now nobody wants it any more. */
+        private var due = false
+        private var never = false
+
+        /** To be called where activities live. */
+        fun begin(c: Context, r: Screens.Request, yes: Intent) {
+            never = false
+            due = runCatching { ContextCompat.startForegroundService(c, intent(c, BEGIN, r).putExtra("yes", yes)) }
+                .onFailure { Log.w("wunoo", "cannot show the screen", it) }.isSuccess
+        }
 
         /** The other device looks now. */
         fun show(c: Context, r: Screens.Request) {
@@ -119,7 +136,8 @@ class ScreenService : Service() {
         }
 
         fun stop(c: Context) {
-            c.stopService(Intent(c, ScreenService::class.java))
+            // Android does not forgive one that is stopped before it has begun.
+            main.post { if (due) never = true else c.stopService(Intent(c, ScreenService::class.java)) }
         }
     }
 }
@@ -132,9 +150,9 @@ private class Mirror(val context: Context, val projection: MediaProjection, val 
     override fun size() =
         context.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds.let { it.width() to it.height() }
 
-    override fun open(on: Surface, width: Int, height: Int) {
+    override fun open(on: Painter, width: Int, height: Int) {
         display = projection.createVirtualDisplay(
-            "Wunoo", width, height, density, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, on, null, handler,
+            "Wunoo", width, height, density, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, on.surface, null, handler,
         )
     }
 

@@ -21,7 +21,7 @@ use anyhow::{Context, Result};
 use parking_lot::Mutex;
 use wunoo_core::{Node, Picture, Room, Show, Watched};
 
-pub use eyes::{Eyes, Shot};
+pub use eyes::{Eyes, Planes, Shot};
 pub use glass::Glass;
 use grab::{Area, Grabber, News, Taken};
 use grain::{Able, Grain, Look, Rest};

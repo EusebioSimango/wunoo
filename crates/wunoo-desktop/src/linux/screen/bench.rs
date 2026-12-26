@@ -242,6 +242,7 @@ fn node(name: &str, dir: &std::path::Path) -> (Arc<Node>, mpsc::Receiver<Event>)
         port: UdpSocket::bind("[::]:0").unwrap().local_addr().unwrap().port(),
         discovery: false,
         on_battery: false,
+        camera: false,
     };
     (Node::start(cfg, Arc::new(Sink(Mutex::new(tx)))).unwrap(), rx)
 }

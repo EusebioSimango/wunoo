@@ -15,13 +15,14 @@ systems are where it is going; see [the roadmap](docs/ROADMAP.md).
 | **All devices in one place** | Pair once: a new device joins all the ones you have. Every device shows what every other one plays, as it happens. |
 | **Where you already look** | What plays elsewhere sits in Android's control centre and notifications, and in the sound menu and tray on Linux, with its cover, play and pause, and "Continue here". A home screen widget does the same, with the cover across all of it. Cards are blue for the device you hold and yellow for the others or, if you prefer, take the colours of the cover, and the rest of the app blends in. Each device's card has its volume; on some phones, Xiaomi's for one, the volume keys set it too while the other device plays. |
 | **Photos** | The latest photos and screenshots of your phones, on every other device. New ones turn up within seconds; one click gets and opens them. |
-| **Look through your devices** | Open the folders of a phone from another device see what is in photos and videos, find a file by name, and get it or a whole folder. Phones share their files once you allow it; computers share nothing until you choose a folder. |
+| **Look through your devices** | Open the folders of a phone from another device, see what is in photos and videos, find a file by name, and get it or a whole folder. Phones share their files once you allow it; computers share nothing until you choose a folder. |
 | **Continue anywhere** | Moves what is playing, with its position, to or from this device, or between two others. The first device pauses only once the second has opened it. |
 | **Files** | From the app, drag and drop, the file manager, or Share on the phone, where each device has its own button. Resumes after a lost connection, waits for a device that is away, and goes on after a restart of the computer. Files sent from a phone need Wunoo to keep running on it until they arrive. |
 | **Messages** | WhatsApp, SMS, Telegram, Signal and any other app whose notifications have a Reply button. Tested with SMS and a stand-in chat app; with a real WhatsApp account, conversations come in and replies go out, but it is early days. |
 | **Calls** | See who is calling, with their photo; answer, silence, mute, hang up, dial, search contacts. Music on the computer pauses. With several phones, choose which one calls. Calls inside WhatsApp, Telegram and other apps are shown and answered the same way. |
 | **Move a call** | Talk on the computer, move to another computer, and go back to the phone, without hanging up. Over Bluetooth; tried with a real WhatsApp call, not yet with a normal one. |
 | **Screens** | See the screen of any device on any other, live, or show yours there. It stays quick and readable on slow links too: only what changed is sent, as sharp as it can be there in time, and the rest of the sharpness follows. The device that is shown asks first, every time, and says for as long as it lasts who sees it. The window with the other screen has nothing else in it, so that a call can share it. Without sound. |
+| **A phone as camera** | In a call on your computer, choose "Wunoo camera" and say yes on the phone: it sees better than most laptops, and can stand anywhere in the room. Flip it, zoom in or stop on the phone while the call goes on. It works in any program, and is set up once in Settings. Or just look through it from another device. Without sound. |
 | **Slides** | The phone turns the pages of a presentation, by touch or with its volume keys, and shows the time. |
 | **Clipboard, touchpad, keyboard, find my phone** | |
 
@@ -88,6 +89,7 @@ The window is not needed; `wunoo --headless` runs without one.
     wunoo share ~/Public             wunoo share          # stop sharing
     wunoo see "Pixel 9"              wunoo screen --to "Pixel 9"    wunoo screen --stop
     wunoo screen --call              # to those you talk to in an app on the phone
+    wunoo see --camera "Pixel 9"     wunoo camera         # for all programs on this computer
 
 With several devices, say which: `wunoo send photo.jpg --to "Pixel 9"`,
 `wunoo take --from "Pixel 9"`, `wunoo ring "Pixel 9"`. From one device to another:

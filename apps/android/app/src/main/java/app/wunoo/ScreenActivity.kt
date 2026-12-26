@@ -176,16 +176,16 @@ class ScreenActivity : ComponentActivity() {
             }
         }
         Box(Modifier.fillMaxSize().background(Night)) {
-            size?.let { Picture(it, e, "$name's screen") { bar = !bar } }
+            size?.let { Picture(it, e, if (r.camera) "$name's camera" else "$name's screen") { bar = !bar } }
             if (size == null) Column(
                 Modifier.align(Alignment.Center).padding(32.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally,
             ) {
                 Box(Modifier.size(76.dp).clip(RoundedCornerShape(24.dp)).background(p.there), Alignment.Center) {
-                    Icon(painterResource(kindIcon(peer?.kind ?: DeviceKind.DESKTOP)), null, Modifier.size(38.dp), p.onThere)
+                    Icon(painterResource(if (r.camera) R.drawable.ic_camera else kindIcon(peer?.kind ?: DeviceKind.DESKTOP)), null, Modifier.size(38.dp), p.onThere)
                 }
                 Spacer(Modifier.height(8.dp))
                 Txt("Waiting for $name", style = Type.title.copy(textAlign = TextAlign.Center), color = Color.White)
-                if (!r.offered) Txt("Agree there to see its screen here.", style = Type.body.copy(textAlign = TextAlign.Center), color = Color(0xFFC3C8E2))
+                if (!r.offered) Txt(if (r.camera) "Agree there to see through its camera." else "Agree there to see its screen here.", style = Type.body.copy(textAlign = TextAlign.Center), color = Color(0xFFC3C8E2))
                 Spacer(Modifier.height(8.dp))
                 Pill("Cancel", fill = Color(0xFF272C54), ink = Color.White) { Screens.close() }
             }

@@ -90,7 +90,12 @@ enum Cmd {
     /// Make a device ring
     Ring { device: Option<String>, #[arg(long)] off: bool },
     /// See the screen of another device here, once someone agrees there
-    See { device: Option<String> },
+    See { device: Option<String>, /// Through its camera instead
+        #[arg(long)] camera: bool },
+    /// Let all programs on this computer use the camera of a phone, for calls in the browser and
+    /// such. The system asks for your password
+    Camera { /// No longer
+        #[arg(long)] off: bool },
     /// Show the screen of this computer on another device
     Screen { #[arg(long)] to: Option<String>, /// Show it on the phone where you talk in an app, to be shared there
         #[arg(long)] call: bool, /// No longer show it
@@ -165,7 +170,8 @@ fn main() -> Result<()> {
         Cmd::Media { action, on } => Request::Media { action, on },
         Cmd::Copy { text, to } => Request::Copy { text, to },
         Cmd::Ring { device, off } => Request::Ring { device, off },
-        Cmd::See { device } => Request::See { device },
+        Cmd::See { device, camera } => Request::See { device, camera },
+        Cmd::Camera { off } => Request::Camera { off },
         Cmd::Screen { to, call, stop } => Request::Screen { to, call, stop },
         Cmd::Quit => Request::Quit,
     };

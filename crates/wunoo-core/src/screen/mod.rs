@@ -180,9 +180,9 @@ impl Show {
     }
 
     /// Another encoder makes the pictures from now on, so large. `exact` if it can be told how
-    /// coarse each of them has to be.
-    pub fn encoder(&self, width: u32, height: u32, exact: bool, halves: bool) {
-        *self.coarse.lock() = Coarse::new(width, height, exact, halves);
+    /// coarse each of them has to be, and `film` if they are those of a camera.
+    pub fn encoder(&self, width: u32, height: u32, exact: bool, halves: bool, film: bool) {
+        *self.coarse.lock() = Coarse::new(width, height, exact, halves, film);
         self.sight.lock().clear();
     }
 
@@ -324,7 +324,7 @@ impl Node {
         let conn = self.inner().connection(&peer)?;
         let (tx, rx) = mpsc::unbounded_channel();
         let (pace, stop) = (Arc::new(Mutex::new(Pace::new(Instant::now()))), CancellationToken::new());
-        let show = Show { conn: conn.clone(), out: tx, pace: pace.clone(), coarse: Mutex::new(Coarse::new(0, 0, false, false)), sight: Default::default(), pointed: AtomicU32::new(0), stop: stop.clone() };
+        let show = Show { conn: conn.clone(), out: tx, pace: pace.clone(), coarse: Mutex::new(Coarse::new(0, 0, false, false, false)), sight: Default::default(), pointed: AtomicU32::new(0), stop: stop.clone() };
         self.inner().runtime.spawn(async move {
             let r = tokio::select! {
                 r = send_pictures(conn, id, rx, &pace, &*watched) => r,

@@ -262,6 +262,9 @@ pub enum Msg {
         /// Port the sender accepts connections on, so it can be called back.
         #[serde(default)]
         port: u16,
+        /// It has a camera, and answers `CameraAsk`.
+        #[serde(default)]
+        camera: bool,
     },
     Unpair,
     /// Who else belongs to the user. Pairing with one device pairs with all of them.
@@ -472,6 +475,17 @@ pub enum Msg {
         /// It can do with [`crate::Picture::half`].
         #[serde(default)]
         halves: bool,
+    },
+    /// "Let me see through your camera." Like `ScreenAsk` in everything else.
+    CameraAsk {
+        id: String,
+        #[serde(default)]
+        hevc: bool,
+        #[serde(default)]
+        halves: bool,
+        /// What wants to use it there, such as a browser for a call. Empty if someone looks.
+        #[serde(default)]
+        app: String,
     },
     /// "Look at my screen." Answered with `ScreenAsk`.
     ScreenOffer {

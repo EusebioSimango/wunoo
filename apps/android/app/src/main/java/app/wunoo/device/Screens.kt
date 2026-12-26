@@ -21,11 +21,11 @@ import uniffi.wunoo.Msg
 object Screens {
     /**
      * [offered]: whoever holds this phone wants to show it, rather than being asked to. [sees]: what
-     * the other device can do with.
+     * the other device can do with. [camera]: it is about what its camera sees, not its screen.
      */
-    data class Request(val id: String, val peer: String, val offered: Boolean, val sees: Sees = Sees()) {
+    data class Request(val id: String, val peer: String, val offered: Boolean, val sees: Sees = Sees(), val camera: Boolean = false) {
         fun into(i: Intent): Intent =
-            i.putExtra("id", id).putExtra("peer", peer).putExtra("offered", offered)
+            i.putExtra("id", id).putExtra("peer", peer).putExtra("offered", offered).putExtra("camera", camera)
                 .putExtra("hevc", sees.hevc).putExtra("halves", sees.halves)
 
         companion object {
@@ -33,6 +33,7 @@ object Screens {
                 i.getStringExtra("id")!!, i.getStringExtra("peer")!!,
                 i.getBooleanExtra("offered", false),
                 Sees(i.getBooleanExtra("hevc", false), i.getBooleanExtra("halves", false)),
+                i.getBooleanExtra("camera", false),
             )
         }
     }
@@ -57,7 +58,7 @@ object Screens {
 
     // Looking
 
-    fun see(c: Context, peer: String) = look(c, Request(newId(), peer, false))
+    fun see(c: Context, peer: String, camera: Boolean = false) = look(c, Request(newId(), peer, false, camera = camera))
 
     private fun look(c: Context, r: Request) {
         close()
@@ -67,7 +68,8 @@ object Screens {
 
     /** Whether [r] can be asked for: the window for it is there. */
     fun ask(r: Request): Boolean {
-        if (Wunoo.send(Msg.ScreenAsk(r.id, Eyes.hevc, true, false), r.peer)) return true
+        val ask = if (r.camera) Msg.CameraAsk(r.id, Eyes.hevc, false, "") else Msg.ScreenAsk(r.id, Eyes.hevc, true, false)
+        if (Wunoo.send(ask, r.peer)) return true
         Wunoo.toast("${Wunoo.nameOf(r.peer)} is not reachable right now")
         return false
     }
@@ -181,6 +183,9 @@ object Screens {
     fun gone(id: String) {
         val r = _seen.value?.takeIf { it.id == id } ?: return
         val name = Wunoo.nameOf(r.peer)
-        close(if (Wunoo.state.value.online.any { it.id == r.peer }) "$name no longer shows its screen" else "$name is out of reach")
+        close(
+            if (Wunoo.state.value.online.none { it.id == r.peer }) "$name is out of reach"
+            else if (r.camera) "$name no longer lends its camera" else "$name no longer shows its screen",
+        )
     }
 }

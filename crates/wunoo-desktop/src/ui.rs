@@ -55,10 +55,10 @@ const COVER_WAIT: Duration = Duration::from_millis(1200);
 
 thread_local! {
     static SCREEN: RefCell<Screen> = RefCell::default();
-    /// What was typed and not sent, for each conversation.
     /// Screens of other devices, by their id.
     static OPEN: RefCell<HashMap<String, Open>> = RefCell::default();
     static SHOWN: RefCell<Option<ShownWindow>> = const { RefCell::new(None) };
+    /// What was typed and not sent, for each conversation.
     static DRAFTS: RefCell<HashMap<String, SharedString>> = RefCell::default();
 }
 
@@ -111,8 +111,8 @@ impl Handle {
         });
     }
 
-    /// A window for the screen of another device, and what fills it.
-    pub fn open_screen(&self, id: &str, device: &str, kind: &str, tx: UnboundedSender<Input>) -> Result<std::sync::Arc<dyn Viewer>> {
+    /// A window for the screen of another device, or for its camera, and what fills it.
+    pub fn open_screen(&self, id: &str, device: &str, kind: &str, camera: bool, tx: UnboundedSender<Input>) -> Result<std::sync::Arc<dyn Viewer>> {
         let look = Look {
             id: id.into(),
             eyes: Default::default(),
@@ -133,7 +133,11 @@ impl Handle {
             win.global::<Theme>().set_moves(w.global::<Theme>().get_moves());
             win.set_device(device);
             win.set_kind(kind);
+            win.set_camera(camera);
+            win.set_can_offer(!w.global::<Api>().get_camera_ready());
             let (tx2, id2) = (tx.clone(), id.clone());
+            let tx3 = tx.clone();
+            win.on_offer(move || drop(tx3.send(Input::Ui(Action::SetUpCamera { off: false }))));
             win.on_stop(move || drop(tx.send(Input::Ui(Action::CloseScreen { id: id.clone() }))));
             let closed = id2.clone();
             win.window().on_close_requested(move || {
@@ -547,6 +551,9 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_toggle_phone_speaker, || Action::TogglePhoneSpeaker);
     on!(on_toggle_cover_colors, || Action::ToggleCoverColors);
     on!(on_see_screen, |id| Action::SeeScreen { on: id.into() });
+    on!(on_see_camera, |id| Action::SeeCamera { on: id.into() });
+    on!(on_set_up_camera, |off| Action::SetUpCamera { off });
+    on!(on_turn_camera, |on| if on { Action::CameraOn } else { Action::CameraOff });
     on!(on_show_screen, || Action::ShowScreen { to: None });
     on!(on_show_in_call, || Action::ShowInCall);
     on!(on_stop_showing, || Action::StopShowing);
@@ -903,6 +910,7 @@ impl Screen {
             has_media: d.media.is_some(),
             media: d.media.as_ref().map(|m| self.media(&d.id, m)).unwrap_or_default(),
             volume: d.volume.map_or(-1, i32::from),
+            camera: d.camera,
         }
     }
 
@@ -1119,6 +1127,10 @@ impl Screen {
 
         api.set_screen_asked(v.screen_asked.clone().unwrap_or_default().into());
         api.set_screen_shown(!v.screen_shown.is_empty());
+        let camera = v.camera.clone().unwrap_or_default();
+        api.set_camera_app(camera.app.into());
+        api.set_camera_of(camera.device.into());
+        api.set_camera_state(camera.state.into());
         if v.screen_shown != old.screen_shown
             && let Some(tx) = &self.tx
         {
@@ -1174,6 +1186,11 @@ impl Screen {
         api.set_cover_colors(s.cover_colors);
         api.set_shared_folder(s.shared_folder.clone().unwrap_or_default().into());
         api.set_browser_connected(s.browser_connected);
+        api.set_camera_busy(s.camera_busy);
+        if s.camera_ready != old.settings.camera_ready {
+            api.set_camera_ready(s.camera_ready);
+            OPEN.with_borrow(|o| o.values().for_each(|o| o.win.set_can_offer(!s.camera_ready)));
+        }
     }
 }
 

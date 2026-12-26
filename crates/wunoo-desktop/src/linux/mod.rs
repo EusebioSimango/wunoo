@@ -12,3 +12,4 @@ pub mod screen;
 pub mod thumbs;
 pub mod tray;
 pub mod volume;
+pub mod webcam;

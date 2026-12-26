@@ -12,7 +12,7 @@ export struct Media {
 }
 /* How far it is. Apart from the rest, so that a passing second does not touch everything. */
 export struct Clock { progress: float, elapsed: string }
-export struct Device { id: string, name: string, kind: string, online: bool, status: string, has-media: bool, media: Media, volume: int }
+export struct Device { id: string, name: string, kind: string, online: bool, status: string, has-media: bool, media: Media, volume: int, camera: bool }
 /* `name` is for asking, with the folders above it. */
 export struct FolderRow { name: string, title: string, within: string, folder: bool, detail: string, seen: bool, preview: image }
 export struct PhotoRow { on: string, device: string, id: string, name: string, thumb: image }
@@ -40,6 +40,13 @@ export global Api {
     // A device that asks to see this screen, and those that do.
     in property <string> screen-asked;
     in property <bool> screen-shown;
+    // What a program here has of the camera of a phone: "asks", "on", "over", "away" or nothing.
+    in property <string> camera-state;
+    in property <string> camera-app;
+    in property <string> camera-of;
+    // All programs can choose it, once that is set up.
+    in property <bool> camera-ready;
+    in property <bool> camera-busy;
     // "Send to": what goes, and where it could go.
     in property <bool> sending;
     in property <string> sending-title;
@@ -133,6 +140,9 @@ export global Api {
     callback pass(/* device */ string, string);
     callback deliver(string);
     callback see-screen(/* device */ string);
+    callback see-camera(/* device */ string);
+    callback set-up-camera(/* off */ bool);
+    callback turn-camera(/* on */ bool);
     callback show-screen();
     // To those one talks to.
     callback show-in-call();
@@ -334,6 +344,8 @@ component Tile inherits Rectangle {
     property <color> fill: tinted ? d.media.tint : d.online ? Theme.there : Theme.surface;
     property <color> low: tinted ? d.media.tint.darker(90%) : d.online ? Theme.there : Theme.surface;
     animate fill, low { duration: Theme.grand; }
+    // What the button does that one points at.
+    property <string> hint;
     border-radius: 24px;
     // Colour means it is there. Out of reach, it has none.
     background: @linear-gradient(180deg, fill 0%, low 100%);
@@ -350,9 +362,10 @@ component Tile inherits Rectangle {
             height: 40px;
             VerticalLayout { alignment: center; KindIcon { kind: d.kind; tint: root.ink; width: 22px; height: 22px; } }
             Txt { text: d.name; color: root.ink; font-size: 17px; font-weight: 700; horizontal-stretch: 1; }
-            Txt { text: d.status; color: root.ink; font-size: Theme.small; font-weight: 500; horizontal-stretch: 0; }
-            if d.online: RoundBtn { icon: @image-url("icons/see.svg"); label: "See the screen of " + d.name; ink: root.ink; clicked => { Api.see-screen(d.id); } }
-            RoundBtn { icon: @image-url("icons/up.svg"); label: "Send files to " + d.name; ink: root.ink; clicked => { Api.pick-files(d.id); } }
+            Txt { text: root.hint == "" ? d.status : root.hint; color: root.ink; font-size: Theme.small; font-weight: 500; horizontal-stretch: 0; }
+            if d.camera: RoundBtn { icon: @image-url("icons/camera.svg"); label: "See through the camera of " + d.name; ink: root.ink; changed meant => { root.hint = self.meant ? "See its camera" : ""; } clicked => { Api.see-camera(d.id); } }
+            if d.online: RoundBtn { icon: @image-url("icons/see.svg"); label: "See the screen of " + d.name; ink: root.ink; changed meant => { root.hint = self.meant ? "See its screen" : ""; } clicked => { Api.see-screen(d.id); } }
+            RoundBtn { icon: @image-url("icons/up.svg"); label: "Send files to " + d.name; ink: root.ink; changed meant => { root.hint = self.meant ? "Send files" : ""; } clicked => { Api.pick-files(d.id); } }
         }
         if d.online && d.has-media: Rectangle { vertical-stretch: 1; }
         if d.online && d.has-media: HorizontalLayout {
@@ -449,7 +462,6 @@ component SendSheet inherits Rectangle {
     }
 }
 
-// What plays, and who made it.
 // Nobody sees this screen without a yes here.
 component AskSheet inherits Rectangle {
     property <float> t: 0;
@@ -482,6 +494,7 @@ component AskSheet inherits Rectangle {
     }
 }
 
+// What plays, and who made it.
 component Credits inherits VerticalLayout {
     in property <Media> media;
     in property <color> ink;
@@ -500,6 +513,7 @@ component Slab inherits Rectangle {
     in property <string> kind;
     in property <string> device;
     in property <string> status;
+    in property <bool> camera;
     in property <bool> playing-something;
     in property <Media> media;
     in property <Clock> clock;
@@ -527,6 +541,8 @@ component Slab inherits Rectangle {
     background: @linear-gradient(180deg, fill 0%, low 100%);
     clip: true;
 
+    // What the button does that one points at.
+    property <string> hint;
     // The thing itself crosses the seam when it is sent.
     timer := Timer { interval: 420ms; running: false; triggered => { self.running = false; root.flight = 0; } }
 
@@ -539,14 +555,16 @@ component Slab inherits Rectangle {
             height: 40px;
             VerticalLayout { alignment: center; KindIcon { kind: root.kind; tint: root.ink; width: 24px; height: 24px; } }
             Txt { text: root.device; color: root.ink; font-size: Theme.title; font-weight: 700; horizontal-stretch: 1; }
-            Txt { text: root.status; color: root.ink; font-weight: 500; horizontal-stretch: 0; }
-            if root.remote && root.online: RoundBtn { icon: @image-url("icons/see.svg"); label: "See the screen of " + root.device; ink: root.ink; clicked => { Api.see-screen(root.id); } }
-            if root.remote: RoundBtn { icon: @image-url("icons/up.svg"); label: "Send files to " + root.device; ink: root.ink; clicked => { Api.pick-files(root.id); } }
+            Txt { text: root.hint == "" ? root.status : root.hint; color: root.ink; font-weight: 500; horizontal-stretch: 0; }
+            if root.remote && root.camera: RoundBtn { icon: @image-url("icons/camera.svg"); label: "See through the camera of " + root.device; ink: root.ink; changed meant => { root.hint = self.meant ? "See its camera" : ""; } clicked => { Api.see-camera(root.id); } }
+            if root.remote && root.online: RoundBtn { icon: @image-url("icons/see.svg"); label: "See the screen of " + root.device; ink: root.ink; changed meant => { root.hint = self.meant ? "See its screen" : ""; } clicked => { Api.see-screen(root.id); } }
+            if root.remote: RoundBtn { icon: @image-url("icons/up.svg"); label: "Send files to " + root.device; ink: root.ink; changed meant => { root.hint = self.meant ? "Send files" : ""; } clicked => { Api.pick-files(root.id); } }
             if !root.remote && (Api.online > 0 || Api.screen-shown): RoundBtn {
                 icon: Api.screen-shown ? @image-url("icons/close.svg") : @image-url("icons/show.svg");
                 label: Api.screen-shown ? "Stop showing this screen" : Api.online > 1 ? "Show this screen on another device" : "Show this screen on " + Api.device.name;
                 ink: root.ink;
                 filled: Api.screen-shown;
+                changed meant => { root.hint = !self.meant ? "" : Api.screen-shown ? "Stop showing" : "Show this screen"; }
                 clicked => { if (Api.screen-shown) { Api.stop-showing(); } else { Api.show-screen(); } }
             }
         }
@@ -754,6 +772,46 @@ component TransferItem inherits Rectangle {
     }
 }
 
+// A program here sees through the camera of a phone, or would like to.
+component CameraItem inherits Rectangle {
+    property <bool> on: Api.camera-state == "on";
+    height: 68px;
+    HorizontalLayout {
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 40px; height: 40px;
+                border-radius: 12px;
+                background: root.on ? Theme.there : Theme.raised;
+                Icon { source: @image-url("icons/camera.svg"); tint: root.on ? Theme.on-there : Theme.muted; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 5px;
+            horizontal-stretch: 1;
+            Txt { text: Api.camera-app + (root.on ? " sees through the camera of " + Api.camera-of : " wants a camera"); font-weight: 600; }
+            Txt {
+                text: root.on ? "Until it is done, or you stop it here or there."
+                    : Api.camera-state == "asks" ? "Say yes on " + Api.camera-of + "."
+                    : Api.camera-state == "over" ? "The one of " + Api.camera-of + " is off."
+                    : Api.camera-of == "" ? "No phone is within reach. Open Wunoo on the one whose camera you want here."
+                    : Api.camera-of + " is out of reach. It goes on when it is back.";
+                font-size: Theme.small;
+                color: Theme.muted;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            if Api.camera-state != "away": Btn {
+                text: root.on ? "Stop" : Api.camera-state == "asks" ? "Cancel" : "Turn it on";
+                clicked => { Api.turn-camera(Api.camera-state == "over"); }
+            }
+        }
+    }
+}
+
 component NowPage inherits Rectangle {
     VerticalLayout {
         spacing: 14px;
@@ -807,6 +865,7 @@ component NowPage inherits Rectangle {
                     height: parent.height;
                     device: Api.device.name;
                     status: Api.device.status;
+                    camera: Api.device.camera;
                     playing-something: Api.device.online && Api.device.has-media;
                     media: Api.device.media;
                     clock: Api.device-clock;
@@ -821,6 +880,7 @@ component NowPage inherits Rectangle {
         // In a layout of their own, or each hidden row would still take its spacing.
         VerticalLayout {
             vertical-stretch: 0;
+            if Api.camera-state != "": CameraItem { }
             for t[i] in Api.transfers: Rectangle {
                 property <bool> shown: i < 2 && (t.state == "active" || t.state == "paused" || t.state == "waiting");
                 visible: shown;
@@ -1413,6 +1473,19 @@ component SettingsPage inherits Rectangle {
             Toggle { label: "Pause media during calls"; hint: "Playback here stops when the phone rings and picks up afterwards."; on: Api.pause-on-call; toggled => { Api.toggle-pause-on-call(); } }
             Toggle { label: "Use this computer as the phone's speaker"; hint: "Over Bluetooth, for everything that sounds on it. Calls move here only when you say so, either way."; on: Api.phone-speaker; toggled => { Api.toggle-phone-speaker(); } }
             Toggle { label: "Colors from the cover"; hint: "What plays gives its color to the card, instead of blue for this computer and yellow for other devices."; on: Api.cover-colors; toggled => { Api.toggle-cover-colors(); } }
+            Rectangle { height: 14px; }
+            Txt { text: "A phone as the camera of this computer"; font-weight: 600; }
+            HorizontalLayout {
+                spacing: 8px;
+                Txt {
+                    text: Api.camera-ready ? "Choose \"Wunoo camera\" in any program. Your phone asks you each time." : "For calls in the browser and in all other programs. It is set up once, with your password.";
+                    color: Theme.muted;
+                    horizontal-stretch: 1;
+                    wrap: word-wrap;
+                    overflow: clip;
+                }
+                VerticalLayout { alignment: start; Btn { text: Api.camera-busy ? "Waiting for you" : Api.camera-ready ? "Remove" : "Set up"; enabled: !Api.camera-busy; clicked => { Api.set-up-camera(Api.camera-ready); } } }
+            }
             Rectangle { height: 14px; }
             Txt { text: "Browser extension"; font-weight: 600; }
             Txt { text: Api.browser-connected ? "Connected. Videos continue at the exact second." : "Not connected. Add it so videos on any site continue at the exact second."; color: Theme.muted; wrap: word-wrap; overflow: clip; }

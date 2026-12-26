@@ -4,6 +4,11 @@ import { Theme, Txt, Icon, Btn, RoundBtn, KindIcon } from "theme.slint";
 export component ScreenWindow inherits Window {
     in property <string> device;
     in property <string> kind;
+    // What its camera sees, and not its screen.
+    in property <bool> camera;
+    // Programs here cannot choose that camera yet.
+    in property <bool> can-offer;
+    out property <string> what: device + (camera ? "'s camera" : "'s screen");
     // Unless they are drawn right below all of this.
     in property <image> picture;
     in property <bool> seen;
@@ -21,7 +26,8 @@ export component ScreenWindow inherits Window {
     in property <float> hot-y;
     in-out property <bool> full;
     callback stop();
-    title: seen ? device + "'s screen" : "Waiting for " + device;
+    callback offer();
+    title: seen ? what : "Waiting for " + device;
     icon: @image-url("../../../assets/wunoo.svg");
     preferred-width: 420px;
     preferred-height: 420px;
@@ -51,7 +57,7 @@ export component ScreenWindow inherits Window {
         source: root.picture;
         image-fit: contain;
         accessible-role: image;
-        accessible-label: root.device + "'s screen";
+        accessible-label: root.what;
     }
     if seen && pointer-on: Rectangle {
         // How large a pixel of that screen is here, and where the first one is.
@@ -88,12 +94,13 @@ export component ScreenWindow inherits Window {
                 height: 72px;
                 border-radius: 22px;
                 background: Theme.there;
-                KindIcon { kind: root.kind; tint: Theme.on-there; width: 36px; height: 36px; }
+                if root.camera: Icon { source: @image-url("icons/camera.svg"); tint: Theme.on-there; width: 36px; height: 36px; }
+                if !root.camera: KindIcon { kind: root.kind; tint: Theme.on-there; width: 36px; height: 36px; }
             }
         }
         Rectangle { height: 8px; }
         Txt { text: "Waiting for " + root.device; color: white; font-size: 22px; font-weight: 700; horizontal-alignment: center; wrap: word-wrap; }
-        Txt { text: "Agree there to see its screen here."; color: #c3c8e2; horizontal-alignment: center; wrap: word-wrap; }
+        Txt { text: root.camera ? "Agree there to see through its camera." : "Agree there to see its screen here."; color: #c3c8e2; horizontal-alignment: center; wrap: word-wrap; }
         Rectangle { height: 8px; }
         HorizontalLayout { alignment: center; Btn { text: "Cancel"; fill: #272c54; ink: white; clicked => { root.stop(); } } }
     }
@@ -113,6 +120,10 @@ export component ScreenWindow inherits Window {
             padding-left: 18px;
             spacing: 8px;
             Txt { text: root.device; color: Theme.on-there; font-weight: 700; min-width: 0px; }
+            if root.camera && root.can-offer: HorizontalLayout {
+                padding-left: 6px;
+                Btn { border-radius: 20px; text: "Use in calls"; fill: Theme.on-there.with-alpha(0.12); ink: Theme.on-there; clicked => { root.offer(); } }
+            }
             RoundBtn { icon: root.full ? @image-url("icons/collapse.svg") : @image-url("icons/full.svg"); label: root.full ? "Leave full screen" : "Full screen"; ink: Theme.on-there; clicked => { root.full = !root.full; } }
             RoundBtn { icon: @image-url("icons/close.svg"); label: "Stop looking"; ink: Theme.on-there; filled: true; clicked => { root.stop(); } }
         }

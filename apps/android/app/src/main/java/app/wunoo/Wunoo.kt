@@ -19,6 +19,8 @@ import app.wunoo.device.Folders
 import app.wunoo.device.Opener
 import app.wunoo.device.Photos
 import app.wunoo.device.Ringer
+import app.wunoo.device.Camera
+import app.wunoo.device.Cameras
 import app.wunoo.device.Screens
 import app.wunoo.device.Sees
 import java.io.File
@@ -229,6 +231,7 @@ object Wunoo {
                         port = 0u,
                         discovery = true,
                         onBattery = true,
+                        camera = Camera.any(context),
                     ),
                     object : EventSink {
                         override fun onEvent(event: Event) {
@@ -655,6 +658,7 @@ object Wunoo {
                 Photos.gone(context, e.peer)
                 passing.remove(e.peer)
                 Screens.lost(context, e.peer)
+                Cameras.lost(context, e.peer)
                 Ringer.stop(context, e.peer)
             }
             is Event.PairCode -> {
@@ -760,8 +764,9 @@ object Wunoo {
             is Msg.ContactsQuery -> scope.launch(Dispatchers.IO) { Calls.contacts(context, peer, msg.id, msg.query) }
             is Msg.Ring -> if (msg.on) Ringer.start(context, peer, nameOf(peer)) else Ringer.stop(context, peer)
             is Msg.ScreenAsk -> Screens.onAsk(context, peer, msg.id, Sees(msg.hevc, msg.halves))
+            is Msg.CameraAsk -> Cameras.onAsk(context, Cameras.Request(msg.id, peer, Sees(msg.hevc, msg.halves), msg.app))
             is Msg.ScreenOffer -> Screens.onOffer(context, peer, msg.id)
-            is Msg.ScreenEnd -> Screens.onEnd(context, peer, msg.id, msg.reason)
+            is Msg.ScreenEnd -> if (!Cameras.onEnd(context, peer, msg.id)) Screens.onEnd(context, peer, msg.id, msg.reason)
             is Msg.Problem -> {
                 passing.remove(peer)
                 toast(msg.text)

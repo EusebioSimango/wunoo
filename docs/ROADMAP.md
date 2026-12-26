@@ -24,8 +24,9 @@ says all the time that it is being shown.
    button that opens its screen there, and from there one gets back into the call to share it. In
    a call in the browser of the computer, the phone's window is what is shared. To be tried in a
    real call of WhatsApp.
-3. The camera of the phone as a camera of the computer, for calls in the browser, Meet or Zoom.
-   On Linux through v4l2loopback, which needs an administrator once.
+3. Done: the camera of the phone as a camera of the computer, for calls in the browser, Meet or
+   Zoom. On Linux through v4l2loopback, which needs an administrator once. To be tried with the
+   camera of a real phone. Still to come: its microphone, and the same on other systems.
 4. Use the shown device with mouse, keyboard and touch.
 
 The other way around, the camera of the computer inside WhatsApp on the phone, is not something an

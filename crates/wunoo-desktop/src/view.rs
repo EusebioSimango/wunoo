@@ -37,6 +37,8 @@ pub struct View {
     pub screen_asked: Option<String>,
     /// Those that see it.
     pub screen_shown: Vec<String>,
+    /// While a program here wants the camera of a phone.
+    pub camera: Option<CameraUse>,
     pub settings: SettingsView,
 }
 
@@ -48,10 +50,22 @@ pub struct Device {
     pub online: bool,
     pub battery: Option<u8>,
     pub charging: bool,
+    /// One can look through it from here.
+    pub camera: bool,
     /// What it plays.
     pub media: Option<Media>,
     /// How loud it is, of 100.
     pub volume: Option<u8>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct CameraUse {
+    /// The program.
+    pub app: String,
+    /// Whose camera it is, if there is one.
+    pub device: String,
+    /// asks, on, over, away
+    pub state: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -237,4 +251,7 @@ pub struct SettingsView {
     pub cover_colors: bool,
     pub shared_folder: Option<String>,
     pub browser_connected: bool,
+    /// Programs here can choose the camera of a phone.
+    pub camera_ready: bool,
+    pub camera_busy: bool,
 }

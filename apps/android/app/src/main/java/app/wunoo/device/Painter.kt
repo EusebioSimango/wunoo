@@ -8,17 +8,18 @@ import android.opengl.EGLSurface
 import android.opengl.GLES11Ext
 import android.opengl.GLES20
 import android.opengl.GLES30
+import android.opengl.Matrix
 import android.os.Handler
 import android.view.Surface
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Stands between a display and an encoder. The display draws whenever it wants to, and the encoder
- * gets the newest picture when there is room for it, as often as it takes. All of it belongs to
- * the thread of [handler].
+ * Stands between a display, or a camera, and an encoder. The display draws whenever it wants to,
+ * and the encoder gets the newest picture when there is room for it, as often as it takes. All of
+ * it belongs to the thread of [handler].
  */
-class Painter(width: Int, height: Int, handler: Handler, private val onNew: () -> Unit) {
+class Painter(width: Int, height: Int, private val handler: Handler, private val onNew: () -> Unit) {
     private val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY).also {
         val v = IntArray(2)
         check(EGL14.eglInitialize(it, v, 0, v, 1)) { "no graphics" }
@@ -49,7 +50,18 @@ class Painter(width: Int, height: Int, handler: Handler, private val onNew: () -
     private val far: Int
     private val texture = IntArray(1)
     private val turn = FloatArray(16)
+    private val whole = FloatArray(16)
     private val picture: SurfaceTexture
+
+    /** The size of what comes, if it is not that of the video. */
+    var source: Pair<Int, Int>? = null
+        set(s) {
+            field = s
+            (s ?: size).let { picture.setDefaultBufferSize(it.first, it.second) }
+        }
+
+    /** Which part of it the video shows, and which way round: where in it each place is. */
+    var part: FloatArray? = null
 
     /** Where the display draws. */
     val surface: Surface
@@ -74,6 +86,7 @@ class Painter(width: Int, height: Int, handler: Handler, private val onNew: () -
                 looked = false
                 if (third) look()
                 onNew()
+                mirror?.draw()
             }
         }, handler)
         surface = Surface(picture)
@@ -115,7 +128,7 @@ class Painter(width: Int, height: Int, handler: Handler, private val onNew: () -
         if (old != nowhere) EGL14.eglDestroySurface(display, old)
         size = width to height
         looked = false
-        picture.setDefaultBufferSize(width, height)
+        if (source == null) picture.setDefaultBufferSize(width, height)
     }
 
     /**
@@ -131,18 +144,64 @@ class Painter(width: Int, height: Int, handler: Handler, private val onNew: () -
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
             GLES20.glViewport(0, h - h / 2, w / 2, h / 2)
         }
-        draw(program)
+        draw(program, part)
         EGLExt.eglPresentationTimeANDROID(display, target, nanos)
         check(EGL14.eglSwapBuffers(display, target)) { "the encoder took no picture: ${EGL14.eglGetError()}" }
     }
 
-    private fun draw(program: Int) {
+    private fun draw(program: Int, part: FloatArray?) {
         GLES20.glUseProgram(program)
         picture.getTransformMatrix(turn)
+        part?.let {
+            Matrix.multiplyMM(whole, 0, turn, 0, it, 0)
+            whole.copyInto(turn)
+        }
         GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(program, "turn"), 1, false, turn, 0)
         GLES20.glEnableVertexAttribArray(0)
         GLES20.glVertexAttribPointer(0, 2, GLES20.GL_FLOAT, false, 0, CORNERS)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+    }
+
+    // The same on a page of this phone, for whoever holds it.
+
+    private inner class Mirror(on: Surface) {
+        private val window = EGL14.eglCreateWindowSurface(display, config, on, intArrayOf(EGL14.EGL_NONE), 0)
+
+        /** As in a mirror if [flipped]: so one is used to see oneself. */
+        var flipped = false
+
+        fun draw() {
+            if (window == EGL14.EGL_NO_SURFACE) return
+            on(window)
+            // The video does not wait for the display.
+            EGL14.eglSwapInterval(display, 0)
+            val (w, h) = listOf(EGL14.EGL_WIDTH, EGL14.EGL_HEIGHT).map { k ->
+                IntArray(1).also { EGL14.eglQuerySurface(display, window, k, it, 0) }[0]
+            }
+            GLES20.glViewport(0, 0, w, h)
+            val p = part
+            draw(program, if (flipped && p != null) FloatArray(16).also { Matrix.multiplyMM(it, 0, p, 0, FLIP, 0) } else p)
+            EGL14.eglSwapBuffers(display, window)
+        }
+
+        fun close() {
+            on(target)
+            if (window != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, window)
+        }
+    }
+
+    private var mirror: Mirror? = null
+
+    var flipped = false
+        set(f) {
+            field = f
+            mirror?.flipped = f
+        }
+
+    /** Shows there what the video shows, too. */
+    fun mirrorOn(s: Surface?) {
+        mirror?.close()
+        mirror = s?.takeIf { it.isValid }?.let { Mirror(it) }?.also { it.flipped = flipped }
     }
 
     // What is on the picture, seen from far away.
@@ -164,10 +223,10 @@ class Painter(width: Int, height: Int, handler: Handler, private val onNew: () -
         val sideways = GLES20.glGetUniformLocation(far, "sideways")
         GLES20.glUniform1f(sideways, 0f)
         GLES20.glViewport(0, 0, 2, down)
-        draw(far)
+        draw(far, part)
         GLES20.glUniform1f(sideways, 1f)
         GLES20.glViewport(0, down, 2, across)
-        draw(far)
+        draw(far, part)
         if (third) {
             GLES20.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, seen[2])
             GLES30.glReadPixels(0, 0, 2, seats, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, 0)
@@ -226,6 +285,7 @@ class Painter(width: Int, height: Int, handler: Handler, private val onNew: () -
     fun close() {
         if (closed) return
         closed = true
+        mirrorOn(null)
         surface.release()
         picture.release()
         EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
@@ -235,19 +295,22 @@ class Painter(width: Int, height: Int, handler: Handler, private val onNew: () -
         EGL14.eglReleaseThread()
     }
 
-    private companion object {
-        val CORNERS = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
+    companion object {
+        /** Left is right. */
+        val FLIP = floatArrayOf(-1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 1f, 0f, 0f, 1f)
+
+        private val CORNERS = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
             put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)).position(0)
         }
-        const val PLACE = """
+        private const val PLACE = """
             attribute vec2 at; uniform mat4 turn; varying highp vec2 from; varying highp vec2 on;
             void main() { gl_Position = vec4(at, 0.0, 1.0); on = at * 0.5 + 0.5; from = (turn * vec4(on, 0.0, 1.0)).xy; }"""
-        const val COPY = """
+        private const val COPY = """
             #extension GL_OES_EGL_image_external : require
             precision mediump float; varying highp vec2 from; uniform samplerExternalOES what;
             void main() { gl_FragColor = vec4(texture2D(what, from).rgb, 1.0); }"""
         /** Two dots for each pair, with four strips in each of them. */
-        const val FAR = """
+        private const val FAR = """
             #extension GL_OES_EGL_image_external : require
             precision highp float; varying highp vec2 on; uniform samplerExternalOES what; uniform mat4 turn; uniform float sideways;
             float strip(float n) {

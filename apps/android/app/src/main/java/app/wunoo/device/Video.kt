@@ -11,6 +11,8 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
 import java.nio.ByteBuffer
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -22,13 +24,16 @@ import uniffi.wunoo.Watched
 /** What whoever looks can do with. See `ScreenAsk`. */
 data class Sees(val hevc: Boolean = false, val halves: Boolean = false)
 
-/** Where the pictures come from: a screen, or whatever a test draws. */
+/** Where the pictures come from: a screen, a camera, or whatever a test draws. */
 interface Stage {
     /** In pixels, as it is now. */
     fun size(): Pair<Int, Int>
 
+    /** They are of the world, with grain in them, and not of a screen. */
+    val film: Boolean get() = false
+
     /** Draws there from now on, whenever something changes. */
-    fun open(on: Surface, width: Int, height: Int)
+    fun open(on: Painter, width: Int, height: Int)
 
     fun resize(width: Int, height: Int)
 
@@ -51,7 +56,8 @@ class Video(private val stage: Stage, private val sees: Sees, private val handle
     private var exact = false
     private var coarse = -1
     /** If it cannot: bits per second. */
-    private var rate = MOST
+    private val most = if (stage.film) FILM else MOST
+    private var rate = most
     private var painter: Painter? = null
     /** The display has drawn something since. When that was. */
     private var drawn = 0L
@@ -82,7 +88,7 @@ class Video(private val stage: Stage, private val sees: Sees, private val handle
                     next()
                 }
                 encode()
-                stage.open(painter!!.surface, size.first, size.second)
+                stage.open(painter!!, size.first, size.second)
                 open = true
             }
         }
@@ -125,7 +131,7 @@ class Video(private val stage: Stage, private val sees: Sees, private val handle
         val c = MediaCodec.createEncoderByType(type)
         exact = hevc && Build.VERSION.SDK_INT >= 31 && runCatching { EXACTLY in c.supportedVendorParameters }.getOrDefault(false)
         coarse = -1
-        rate = min(show?.rate()?.toInt() ?: MOST, MOST)
+        rate = min(show?.rate()?.toInt() ?: most, most)
         val even = runCatching {
             c.codecInfo.getCapabilitiesForType(type).encoderCapabilities.isBitrateModeSupported(EncoderCapabilities.BITRATE_MODE_CBR)
         }.getOrDefault(false)
@@ -170,7 +176,7 @@ class Video(private val stage: Stage, private val sees: Sees, private val handle
         codec = c
         head = ByteArray(0)
         inside.clear()
-        show?.encoder(size.first.toUInt(), size.second.toUInt(), exact, sees.halves)
+        show?.encoder(size.first.toUInt(), size.second.toUInt(), exact, sees.halves, stage.film)
         c.start()
         painter!!.paintOn(surface!!, size.first, size.second)
     }
@@ -224,7 +230,7 @@ class Video(private val stage: Stage, private val sees: Sees, private val handle
             tell(turn.coarse)
         } else {
             // Each step makes it think again, so not for every little change.
-            val fits = min(turn.rate.toInt(), MOST)
+            val fits = min(turn.rate.toInt(), most)
             if (fits < rate * .92 || fits > rate * 1.12) {
                 rate = fits
                 set(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, rate)
@@ -278,6 +284,16 @@ class Video(private val stage: Stage, private val sees: Sees, private val handle
         }
     }
 
+    /** Shows on a page of this phone what the others see. Once it returns, the last one is free. */
+    fun mirrorOn(s: Surface?) {
+        val done = CountDownLatch(1)
+        handler.post {
+            runCatching { painter?.mirrorOn(s) }.onFailure { Log.w("wunoo", "cannot show here what the others see", it) }
+            done.countDown()
+        }
+        if (s == null) done.await(500, TimeUnit.MILLISECONDS)
+    }
+
     override fun onKeyWanted() {
         handler.post { if (!ended) more() }
     }
@@ -289,6 +305,8 @@ class Video(private val stage: Stage, private val sees: Sees, private val handle
     private companion object {
         const val LONGEST = 1600
         const val MOST = 24_000_000
+        /** Nobody sees what a camera would take beyond this. */
+        const val FILM = 6_000_000
         const val FPS = 60
         const val FINE = 20
         const val COARSEST = 51

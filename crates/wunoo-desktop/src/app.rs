@@ -29,7 +29,9 @@ use crate::{
     view::*,
 };
 
+mod camera;
 mod screens;
+use camera::Camera;
 use screens::Screens;
 
 /// In place of a name, when the number is withheld.
@@ -136,6 +138,13 @@ pub enum Action {
     Mute,
     /// Asks to see the screen of another device.
     SeeScreen { on: String },
+    /// Asks to see through its camera.
+    SeeCamera { on: String },
+    /// Makes the camera of a phone one that all programs here can choose, or no longer.
+    SetUpCamera { off: bool },
+    /// For the program that wants it now.
+    CameraOn,
+    CameraOff,
     /// Shows this one there.
     ShowScreen { to: Option<String> },
     /// Shows it to those one talks to in an app on the phone.
@@ -184,6 +193,8 @@ pub enum Input {
     ScreenOver(String),
     /// Whoever was asked should have answered by now.
     ScreenDue(String),
+    /// About the camera of a phone for the programs here.
+    Camera(camera::News),
 }
 
 struct Sink(UnboundedSender<Input>);
@@ -250,6 +261,7 @@ struct App {
     contact_reply: Option<Reply>,
     pairing: Pairing,
     screens: Screens,
+    camera: Camera,
     code_peer: Option<String>,
     toast: Option<(u64, String)>,
     toast_seq: u64,
@@ -332,6 +344,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
             port: std::env::var("WUNOO_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(0),
             discovery: std::env::var_os("WUNOO_NO_DISCOVERY").is_none(),
             on_battery: false,
+            camera: false,
         },
         Arc::new(Sink(tx.clone())),
     )?;
@@ -358,6 +371,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         contact_reply: None,
         pairing: Pairing::default(),
         screens: Screens::default(),
+        camera: Camera::default(),
         code_peer: None,
         toast: None,
         toast_seq: 0,
@@ -448,6 +462,7 @@ impl App {
             Ok(c) => self.clipboard = Some(c),
             Err(e) => tracing::warn!("clipboard sync is off: {e:#}"),
         }
+        self.open_webcam();
         match Notifier::start(self.tx.clone()).await {
             Ok(n) => self.notifier = Some(n),
             Err(e) => tracing::warn!("desktop notifications are off: {e:#}"),
@@ -789,6 +804,7 @@ impl App {
             Input::ScreenGone(id) => self.screen_gone(&id),
             Input::ScreenOver(id) => self.screen_over(&id),
             Input::ScreenDue(id) => self.screen_due(&id),
+            Input::Camera(n) => self.on_camera(n),
             Input::Say(text) => self.toast(text),
             Input::BluetoothNews => self.keep_sound_on_phones(),
             Input::CallOver(peer) => {
@@ -865,6 +881,8 @@ impl App {
                     t.update(move |i| i.devices = on).await;
                 }
                 self.tell_browser_devices();
+                // A program may wait for one that is back.
+                self.ask_camera();
             }
             Event::Joined { name, through, .. } => self.toast(format!("{name} joined your devices, through {through}")),
             Event::Connected { peer } => {
@@ -2045,6 +2063,10 @@ impl App {
             }
             Action::ToggleCoverColors => self.toggle(|s| &mut s.cover_colors),
             Action::SeeScreen { on } => self.see_screen(on)?,
+            Action::SeeCamera { on } => self.see_camera(on)?,
+            Action::SetUpCamera { off } => self.set_up_camera(off, None),
+            Action::CameraOn => self.camera_on(),
+            Action::CameraOff => self.camera_off(),
             Action::ShowScreen { to } => self.offer(Parcel::Screen, to)?,
             Action::ShowInCall => self.show_in_call()?,
             Action::AnswerScreen { yes } => self.answer_screen(yes)?,
@@ -2062,8 +2084,13 @@ impl App {
     }
 
     async fn on_request(&mut self, q: Request, reply: Reply) {
+        if let Request::Camera { off } = q {
+            // Answered once somebody has typed a password, or not.
+            return self.set_up_camera(off, Some(reply));
+        }
         let r: Result<Value> = async {
             let act = match q {
+                Request::Camera { .. } => unreachable!("answered above"),
                 Request::Status => return Ok(serde_json::to_value(self.view())?),
                 Request::Pair { target: None } => {
                     self.act(Action::StartPairing).await?;
@@ -2169,7 +2196,8 @@ impl App {
                     self.send(&on, Msg::FileWant { path })?;
                     return Ok(Value::Null);
                 }
-                Request::See { device } => Action::SeeScreen { on: self.peer_named(device.as_deref())? },
+                Request::See { device, camera: false } => Action::SeeScreen { on: self.peer_named(device.as_deref())? },
+                Request::See { device, camera: true } => Action::SeeCamera { on: self.peer_named(device.as_deref())? },
                 Request::Screen { stop: true, .. } => Action::StopShowing,
                 Request::Screen { call: true, .. } => Action::ShowInCall,
                 Request::Screen { to, .. } => {
@@ -2221,6 +2249,7 @@ impl App {
             online: p.status == PeerStatus::Connected,
             battery: p.battery,
             charging: p.charging,
+            camera: p.camera,
             volume: self.volumes.get(&p.id).copied(),
             media: self
                 .there
@@ -2314,6 +2343,7 @@ impl App {
             toast: self.toast.as_ref().map(|t| t.1.clone()),
             screen_asked: self.screen_asked(),
             screen_shown: self.screen_shown(),
+            camera: self.camera_use(),
             settings: SettingsView {
                 name: self.settings.name.clone(),
                 kind: kind_name(own_kind()).into(),
@@ -2325,6 +2355,8 @@ impl App {
                 cover_colors: self.settings.cover_colors,
                 shared_folder: self.settings.shared_folder.as_ref().map(|d| d.display().to_string()),
                 browser_connected: self.browser.is_some(),
+                camera_ready: self.camera.set_up().0,
+                camera_busy: self.camera.set_up().1,
             },
         }
     }
@@ -2550,7 +2582,7 @@ mod tests {
     use super::*;
 
     fn peer(name: &str, kind: DeviceKind, status: PeerStatus) -> Peer {
-        Peer { id: format!("id-{name}"), name: name.into(), kind, os: String::new(), status, battery: None, charging: false }
+        Peer { id: format!("id-{name}"), name: name.into(), kind, os: String::new(), status, battery: None, charging: false, camera: false }
     }
 
     fn home() -> Vec<Peer> {

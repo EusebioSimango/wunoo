@@ -302,6 +302,8 @@ export component RoundBtn inherits Rectangle {
     in property <color> on-ink;
     // Seen before it is pointed at.
     in property <bool> filled;
+    // Somebody is about to press it, and may want to know what it does.
+    out property <bool> meant: touch.has-hover || keys.has-focus;
     callback clicked();
     width: large ? 52px : 40px;
     height: self.width;

@@ -30,6 +30,8 @@ struct Shown {
 struct Seen {
     id: String,
     peer: String,
+    /// It is its camera, and not its screen.
+    camera: bool,
     /// There was something to see.
     begun: bool,
     _first: Hurry,
@@ -55,21 +57,38 @@ impl App {
     }
 
     pub(super) fn see_screen(&mut self, peer: String) -> Result<()> {
-        self.look(peer, handoff::new_id())
+        self.look(peer, handoff::new_id(), false)
     }
 
-    fn look(&mut self, peer: String, id: String) -> Result<()> {
+    pub(super) fn see_camera(&mut self, peer: String) -> Result<()> {
+        let p = self.peers.iter().find(|p| p.id == peer).context("That device is not one of yours")?;
+        if is_online(p) && !p.camera {
+            bail!("{} has no camera that it could lend, or an older Wunoo", p.name);
+        }
+        if let Some(app) = self.camera_user(&peer) {
+            bail!("{app} has it already");
+        }
+        self.look(peer, handoff::new_id(), true)
+    }
+
+    fn look(&mut self, peer: String, id: String, camera: bool) -> Result<()> {
         let Some(ui) = self.ui.clone() else { bail!("Wunoo runs without a window") };
-        // One window for each device.
-        if let Some(old) = self.screens.seen.iter().find(|s| s.peer == peer).map(|s| s.id.clone()) {
+        // One window for each screen, and one for each camera.
+        if let Some(old) = self.screens.seen.iter().find(|s| s.peer == peer && s.camera == camera).map(|s| s.id.clone()) {
             self.close_screen(&old);
         }
         let name = self.name_of(&peer);
         let kind = self.peers.iter().find(|p| p.id == peer).map_or("desktop", |p| kind_name(p.kind));
-        let viewer = ui.open_screen(&id, &name, kind, self.tx.clone())?;
+        let viewer = ui.open_screen(&id, &name, kind, camera, self.tx.clone())?;
         self.node.watch_screen(peer.clone(), id.clone(), viewer);
-        self.screens.seen.push(Seen { id: id.clone(), peer: peer.clone(), begun: false, _first: Hurry::begin() });
-        if let Err(e) = self.send(&peer, Msg::ScreenAsk { id: id.clone(), hevc: Eyes::know_hevc(), pointer: true, halves: true }) {
+        self.screens.seen.push(Seen { id: id.clone(), peer: peer.clone(), camera, begun: false, _first: Hurry::begin() });
+        let (hevc, ask) = (Eyes::know_hevc(), id.clone());
+        let ask = if camera {
+            Msg::CameraAsk { id: ask, hevc, halves: true, app: String::new() }
+        } else {
+            Msg::ScreenAsk { id: ask, hevc, pointer: true, halves: true }
+        };
+        if let Err(e) = self.send(&peer, ask) {
             self.close_screen(&id);
             return Err(e);
         }
@@ -119,13 +138,23 @@ impl App {
     /// No more pictures come, and it was not us who ended it.
     pub(super) fn screen_gone(&mut self, id: &str) {
         let Some(s) = self.screens.seen.iter().find(|s| s.id == id) else { return };
+        if s.camera && self.camera_user(&s.peer).is_some() {
+            // A program has them now.
+            return self.close_screen(id);
+        }
         let name = self.name_of(&s.peer);
         self.toast(if self.online().any(|p| p.id == s.peer) {
-            format!("{name} no longer shows its screen")
+            format!("{name} no longer {}", if s.camera { "lends its camera" } else { "shows its screen" })
         } else {
             format!("{name} is out of reach")
         });
         self.close_screen(id);
+    }
+
+    pub(super) fn close_camera_window(&mut self, peer: &str) {
+        if let Some(id) = self.screens.seen.iter().find(|s| s.camera && s.peer == peer).map(|s| s.id.clone()) {
+            self.close_screen(&id);
+        }
     }
 
     /// Shows it on the phone on which they talk. The app they talk in can share what that shows.
@@ -151,7 +180,7 @@ impl App {
     }
 
     pub(super) fn on_screen_offer(&mut self, peer: String, id: String) {
-        if let Err(e) = self.look(peer.clone(), id.clone()) {
+        if let Err(e) = self.look(peer.clone(), id.clone(), false) {
             self.node.send(peer, Msg::ScreenEnd { id, reason: format!("{e:#}") });
         }
     }
@@ -230,6 +259,9 @@ impl App {
 
     /// Refused or ended by the other side, whichever of the two it was.
     pub(super) fn on_screen_end(&mut self, peer: &str, id: &str, reason: String) {
+        if self.camera_ended(peer, id, &reason) {
+            return;
+        }
         let s = &mut self.screens;
         if s.seen.iter().any(|s| s.id == id && s.peer == peer) {
             self.close_screen(id);

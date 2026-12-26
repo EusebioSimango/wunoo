@@ -59,6 +59,7 @@ impl Dev {
             port,
             discovery: false,
             on_battery: false,
+            camera: name == "phone",
         };
         let node = Node::start(cfg, Arc::new(Sink(parking_lot::Mutex::new(tx)))).unwrap();
         Self { node, events, dir, name: name.into() }
@@ -609,6 +610,19 @@ fn a_screen_is_seen_live_until_either_side_ends_it() {
     assert_eq!(told.recv_timeout(WAIT).unwrap(), Seen::End);
     assert_eq!(seen.recv_timeout(WAIT).unwrap(), None);
     assert!(!show.send(picture(true, vec![1])));
+}
+
+#[test]
+fn the_others_know_of_a_camera_while_it_is_there() {
+    let (laptop, phone) = paired();
+    assert!(laptop.node.peers()[0].camera);
+    assert!(!phone.node.peers()[0].camera);
+    let ask = Msg::CameraAsk { id: "c1".into(), hevc: true, halves: true, app: "Firefox".into() };
+    assert!(laptop.node.send(phone.node.id(), ask.clone()));
+    phone.wait("the question", |e| matches!(e, Event::Message { msg, .. } if msg == ask).then_some(()));
+    phone.node.shutdown();
+    laptop.wait("the phone to go", |e| matches!(e, Event::Disconnected { .. }).then_some(()));
+    assert!(!laptop.node.peers()[0].camera);
 }
 
 #[test]

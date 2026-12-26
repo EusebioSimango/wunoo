@@ -26,6 +26,7 @@ Priority: optional
 Installed-Size: $(du -sk "$root/deb" | cut -f1)
 Depends: $needs
 Recommends: pipewire, libspa-0.2-bluetooth, bluez
+Suggests: v4l2loopback-dkms
 Homepage: https://github.com/Tnsor-Labs/wunoo
 Description: Your phones and computers, working as one
  Continue videos and music on another device, send files, answer messages and

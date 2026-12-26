@@ -7,7 +7,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.Process
-import android.view.Surface
+import app.wunoo.device.Painter
 import app.wunoo.device.Sees
 import app.wunoo.device.Stage
 import app.wunoo.device.Video
@@ -56,7 +56,7 @@ object Rig {
         node = Node.start(
             NodeConfig(
                 "$home/node", "$home/files", o["name"] ?: "Rig", DeviceKind.PHONE, "Android",
-                (o["port"] ?: "47600").toUShort(), false, true,
+                (o["port"] ?: "47600").toUShort(), false, true, false,
             ),
             object : EventSink {
                 override fun onEvent(event: Event) {
@@ -137,7 +137,7 @@ private class Page(private val file: String, private val what: String) : Stage {
         else -> 1050
     }
 
-    override fun open(on: Surface, width: Int, height: Int) {
+    override fun open(on: Painter, width: Int, height: Int) {
         thread(name = "page", priority = Thread.MAX_PRIORITY) {
             val d = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
             val v = IntArray(2)
@@ -145,7 +145,7 @@ private class Page(private val file: String, private val what: String) : Stage {
             val c = arrayOfNulls<EGLConfig>(1)
             EGL14.eglChooseConfig(d, intArrayOf(EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_RENDERABLE_TYPE, 4, EGL14.EGL_NONE), 0, c, 0, 1, v, 0)
             val x = EGL14.eglCreateContext(d, c[0], EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0)
-            val s = EGL14.eglCreateWindowSurface(d, c[0], on, intArrayOf(EGL14.EGL_NONE), 0)
+            val s = EGL14.eglCreateWindowSurface(d, c[0], on.surface, intArrayOf(EGL14.EGL_NONE), 0)
             check(EGL14.eglMakeCurrent(d, s, s, x)) { "cannot draw a page: ${EGL14.eglGetError()}" }
             EGL14.eglSwapInterval(d, 0)
             val lines = page()
