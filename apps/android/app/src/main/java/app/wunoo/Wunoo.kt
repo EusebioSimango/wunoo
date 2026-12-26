@@ -11,6 +11,7 @@ import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.os.PersistableBundle
 import android.provider.Settings
+import app.wunoo.device.Bluetooth
 import app.wunoo.device.Calls
 import app.wunoo.device.Elsewhere
 import app.wunoo.device.Media
@@ -656,6 +657,8 @@ object Wunoo {
             is Event.Connected -> {
                 connected.tryEmit(e.peer)
                 PhoneState.send(e.peer)
+                // Before a call, as that may want to move.
+                Bluetooth.send(context, e.peer)
                 Calls.send(e.peer)
                 if (looking) send(Msg.PhotosAsk, e.peer)
                 // It may have changed, or its answer got lost.
@@ -741,6 +744,7 @@ object Wunoo {
             Msg.PhotosAsk -> Photos.ask(context, peer)
             is Msg.PhotoWant -> scope.launch(Dispatchers.IO) { Photos.send(context, peer, msg.id) }
             is Msg.Photos -> _state.update { it.copy(photos = it.photos + (peer to msg.photos.takeIf { msg.allowed })) }
+            is Msg.BluetoothAsk -> Bluetooth.ask(context, peer)
             is Msg.CallSound -> if (msg.phone == node?.id()) _state.update {
                 // The one that lets go may speak after the one that took over.
                 if (msg.here) it.copy(callSound = peer) else if (it.callSound == peer) it.copy(callSound = null) else it

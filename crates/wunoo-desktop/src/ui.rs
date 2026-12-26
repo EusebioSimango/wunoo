@@ -18,7 +18,7 @@ use slint::{
 use tokio::sync::mpsc::UnboundedSender;
 use wunoo_core::{Hand, MediaAction, MouseButton, Viewer, screen::hand};
 
-use crate::{app::{Action, Input}, linux::screen::{Eyes, Glass, Shot}, view::{self, View}};
+use crate::{app::{Action, Input}, linux::screen::{Eyes, Glass, Shot}, view::{self, Needs, View}};
 
 mod keys;
 
@@ -1183,7 +1183,8 @@ impl Screen {
             api.set_browsing(v.folder.is_some());
         }
         api.set_calls_need(v.calls_need.clone().unwrap_or_default().into());
-        api.set_calls_need_sound(v.calls_need_sound);
+        api.set_calls_need_sound(v.calls_need_at == Needs::Sound);
+        api.set_calls_need_phone(v.calls_need_at == Needs::Phone);
         api.set_no_photos(v.no_photos.join(" and ").into());
         if v.transfers != old.transfers {
             let rows = v.transfers.iter().map(|t| TransferRow {

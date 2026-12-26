@@ -71,6 +71,11 @@ during a call, Android sends the call's sound there, and takes it back when it l
 connects and disconnects that one profile through BlueZ, and PipeWire carries the sound. The
 messages between devices say only where the sound is and who should fetch it.
 
+A phone also says whether its Bluetooth is on, or everyone would learn that only from a call
+that does not come. No app may turn it on. So a computer that should fetch a call from a phone
+where it is off sends `BluetoothAsk`, the phone opens its settings where the switch is, and the
+call moves as soon as the phone says that it is on.
+
 Wunoo disconnects the profile after the call, or the next one would go to the computer
 without anyone asking. A phone may still connect by itself, as it does to a headset; how
 often that happens in practice is not known yet.

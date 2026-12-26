@@ -149,7 +149,13 @@ pub async fn leave(phone: &str, media: bool, calls: bool) {
     }
 }
 
-/// Tells when a phone may have connected; now, too. Until `tell` says it is enough.
+/// Whether no sound of `phone` can come here any more: it is out of reach, or Bluetooth is off.
+pub async fn is_gone(phone: &str) -> bool {
+    let Ok(bus) = Connection::system().await else { return true };
+    find(&bus, phone).await.map_or(true, |f| !f.connected)
+}
+
+/// Tells when a phone may have connected or left; now, too. Until `tell` says it is enough.
 pub async fn watch(tell: impl Fn() -> bool) -> Result<()> {
     let bus = Connection::system().await?;
     let rule = MatchRule::builder().msg_type(zbus::message::Type::Signal).sender("org.bluez")?.build();
@@ -168,7 +174,7 @@ pub async fn watch(tell: impl Fn() -> bool) -> Result<()> {
         tokio::select! {
             m = news.next() => {
                 let Some(m) = m else { bail!("the bus closed") };
-                if connects(&m?) {
+                if matters(&m?) {
                     let now = Instant::now();
                     again = [100, 1000, 3000, 7000].map(|ms| now + Duration::from_millis(ms)).into();
                 }
@@ -183,13 +189,13 @@ pub async fn watch(tell: impl Fn() -> bool) -> Result<()> {
     }
 }
 
-/// A device that says it is connected, or a new way for sound.
-fn connects(m: &zbus::Message) -> bool {
+/// A device that says it is connected or no longer is, or a new way for sound.
+fn matters(m: &zbus::Message) -> bool {
     let body = m.body();
     match m.header().member().map(|n| n.as_str()) {
         Some("PropertiesChanged") => body
             .deserialize::<(String, HashMap<String, OwnedValue>, Vec<String>)>()
-            .is_ok_and(|(of, now, _)| of == "org.bluez.Device1" && flag(&now, "Connected")),
+            .is_ok_and(|(of, now, _)| of == "org.bluez.Device1" && now.contains_key("Connected")),
         Some("InterfacesAdded") => body
             .deserialize::<(OwnedObjectPath, Interfaces)>()
             .is_ok_and(|(_, i)| i.contains_key("org.bluez.MediaTransport1")),
@@ -198,19 +204,28 @@ fn connects(m: &zbus::Message) -> bool {
 }
 
 async fn ask(bus: &Connection, phone: &Found, method: &str, profile: &str) -> Result<()> {
-    let until = Instant::now() + Duration::from_secs(15);
+    let from = Instant::now();
     loop {
         let body = (profile,);
         let call = bus.call_method(Some("org.bluez"), &phone.path, Some("org.bluez.Device1"), method, &body);
         // Some requests are never answered, and others wait for this one.
         let patience = Duration::from_secs(if method == "ConnectProfile" { 15 } else { 4 });
         match tokio::time::timeout(patience, call).await {
-            Ok(Ok(_)) => return Ok(()),
-            // The phone is just connecting by itself.
-            Ok(Err(e)) if e.to_string().contains("busy") && Instant::now() < until => {
+            Ok(Ok(_)) => {
+                tracing::debug!("{method} of {} after {:?}", phone.name, from.elapsed());
+                return Ok(());
+            }
+            Ok(Err(e)) => {
+                let why = e.to_string();
+                // The phone is just connecting by itself.
+                let busy = why.contains("busy") && from.elapsed() < Duration::from_secs(15);
+                // Bluetooth has just been turned on there, and not all of it is ready.
+                let early = why.contains("refused") || why.contains("unavailable");
+                if !busy && !(early && method == "ConnectProfile" && from.elapsed() < Duration::from_secs(3)) {
+                    return Err(e.into());
+                }
                 tokio::time::sleep(Duration::from_millis(400)).await
             }
-            Ok(Err(e)) => return Err(e.into()),
             Err(_) => bail!("no answer"),
         }
     }

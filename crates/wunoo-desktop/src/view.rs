@@ -23,8 +23,7 @@ pub struct View {
     pub folder: Option<Folder>,
     /// What is missing before a call can be talked through here.
     pub calls_need: Option<String>,
-    /// That is about its sound, not about Bluetooth.
-    pub calls_need_sound: bool,
+    pub calls_need_at: Needs,
     /// The latest pictures on the phones, newest first.
     pub photos: Vec<Photo>,
     /// Phones that do not let Wunoo see their pictures.
@@ -189,6 +188,18 @@ pub struct Transfer {
     pub saved: Vec<String>,
 }
 
+/// Where to turn on what calls still need, before one can talk on this computer.
+#[derive(Debug, Clone, Copy, Default, Serialize, PartialEq)]
+pub enum Needs {
+    /// In the Bluetooth settings of this computer.
+    #[default]
+    Bluetooth,
+    /// In its sound settings.
+    Sound,
+    /// On the phone.
+    Phone,
+}
+
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct Call {
     pub ringing: bool,
@@ -204,6 +215,9 @@ pub struct Call {
     /// It was on before that, and will be again.
     #[serde(skip)]
     pub unmute: bool,
+    /// Since when the user wants to talk here, but Bluetooth is off on the phone.
+    #[serde(skip)]
+    pub waits: Option<Instant>,
     /// The app it is in; empty if the phone itself is called.
     pub app: String,
     /// The number, if `who` is a name.

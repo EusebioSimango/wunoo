@@ -385,6 +385,13 @@ pub enum Msg {
         phone: String,
         here: bool,
     },
+    /// Whether Bluetooth is on there: only that carries the sound of a call to a computer. From
+    /// a phone, as soon as it is connected and whenever that changes.
+    Bluetooth {
+        on: bool,
+    },
+    /// "Turn it on, so that they can talk here." Whoever holds the phone is led to the switch.
+    BluetoothAsk,
     CallDial {
         number: String,
     },

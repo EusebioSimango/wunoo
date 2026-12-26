@@ -180,10 +180,12 @@ pub enum Input {
     ToastExpired(u64),
     /// The sound of a call arrived here, left, or could not.
     Talking { peer: String, here: bool, error: Option<String> },
-    /// Something connected by Bluetooth.
+    /// Something connected by Bluetooth, or left.
     BluetoothNews,
+    /// That phone is out of reach of Bluetooth.
+    SoundGone(String),
     BrowserSilent,
-    CallsNeed { need: Option<String>, sound: bool },
+    CallsNeed { need: Option<String>, at: Needs },
     Say(String),
     /// By now the phone should have said that this reply was sent.
     ReplyDue(u64),
@@ -306,7 +308,9 @@ struct App {
     /// Files of that folder whose preview is on its way.
     previews: HashSet<String>,
     calls_need: Option<String>,
-    calls_need_sound: bool,
+    calls_need_at: Needs,
+    /// Phones on which Bluetooth is off, as they say.
+    no_bluetooth: HashSet<String>,
     /// To be fetched once the phones have told what they have.
     photo_wanted: Option<Option<String>>,
     /// Asked for here: opened when they arrive. Device and file name.
@@ -328,6 +332,8 @@ struct App {
 }
 
 const MAX_LINES: usize = 200;
+/// Enough to get up and turn something on there. Later it would no longer be expected.
+const PATIENCE_WITH_PHONE: Duration = Duration::from_secs(90);
 const MAX_ALERTS: usize = 60;
 const MAX_PHOTOS: usize = 24;
 const MAX_TRANSFERS: usize = 40;
@@ -406,7 +412,8 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         folder: None,
         previews: HashSet::new(),
         calls_need: None,
-        calls_need_sound: false,
+        calls_need_at: Needs::default(),
+        no_bluetooth: HashSet::new(),
         photo_wanted: None,
         fetching: vec![],
         volume_wanted: tokio::sync::watch::Sender::new(false),
@@ -617,6 +624,11 @@ impl App {
         phone(&self.peers, self.chosen_phone.as_deref())
     }
 
+    /// The one with the call, if there is one.
+    fn phone_to_talk(&self) -> Option<&Peer> {
+        self.call().and_then(|c| self.peers.iter().find(|p| p.id == c.0)).or_else(|| self.phone())
+    }
+
     fn to_phone(&self, msg: Msg) -> Result<()> {
         let id = self.phone().context("Pair a phone first")?.id.clone();
         self.send(&id, msg)
@@ -824,13 +836,24 @@ impl App {
             Input::Hands(n) => self.on_hands(n),
             Input::Camera(n) => self.on_camera(n),
             Input::Say(text) => self.toast(text),
-            Input::BluetoothNews => self.keep_sound_on_phones(),
+            Input::BluetoothNews => {
+                self.keep_sound_on_phones();
+                for (peer, c) in self.calls.iter().filter(|c| c.1.here && !c.1.moving) {
+                    let (tx, peer, name) = (self.tx.clone(), peer.clone(), c.device.clone());
+                    tokio::spawn(async move {
+                        if handsfree::is_gone(&name).await {
+                            let _ = tx.send(Input::SoundGone(peer));
+                        }
+                    });
+                }
+            }
+            Input::SoundGone(peer) => self.sound_gone(&peer),
             Input::CallOver(peer) => {
                 if self.lost_calls.contains(&peer) && self.online().any(|p| p.id == peer) {
                     self.end_call(&peer);
                 }
             }
-            Input::CallsNeed { need, sound } => (self.calls_need, self.calls_need_sound) = (need, sound),
+            Input::CallsNeed { need, at } => (self.calls_need, self.calls_need_at) = (need, at),
             Input::Volume(v) => {
                 if self.volume.replace(v) != Some(v) {
                     self.node.broadcast(Msg::Volume { percent: v });
@@ -937,6 +960,7 @@ impl App {
                 self.volumes.remove(&peer);
                 self.photos.remove(&peer);
                 self.passing.remove(&peer);
+                self.no_bluetooth.remove(&peer);
                 self.screens_lost(&peer);
                 while let Some(i) = self.replies.iter().position(|r| r.peer == peer) {
                     self.reply_lost(i);
@@ -1141,6 +1165,7 @@ impl App {
                     self.talk(&phone, false);
                 }
             }
+            Msg::Bluetooth { on } => self.on_bluetooth(&peer, on),
             Msg::ContactsResult { id, contacts } if id == self.contact_query => {
                 self.contacts = contacts
                     .into_iter()
@@ -1584,7 +1609,8 @@ impl App {
         }
         let before = self.calls.iter().find(|c| c.0 == peer).map(|c| c.1.clone()).unwrap_or_default();
         self.calls.retain(|c| c.0 != peer);
-        let mut now = Call { here: before.here, moving: before.moving, muted: before.muted, unmute: before.unmute, ..call };
+        let mut now =
+            Call { here: before.here, moving: before.moving, muted: before.muted, unmute: before.unmute, waits: before.waits, ..call };
         // A phone whose app was started again during the call no longer knows who it is.
         if !now.ringing && now.who == UNKNOWN && !before.who.is_empty() {
             now = Call { who: before.who, number: before.number, photo: before.photo, since: before.since, ..now };
@@ -1620,10 +1646,28 @@ impl App {
         }
     }
 
+    /// Answers it, too, if it still rings.
+    fn talk_here(&mut self, peer: &str) {
+        let rings = self.calls.iter().any(|c| c.0 == peer && c.1.ringing && c.1.app.is_empty());
+        // An app sends the sound to where it can when the call begins, so for one the computer
+        // has to be there first. It is answered in `Talking`.
+        if rings && !self.no_bluetooth.contains(peer) {
+            self.node.send(peer.into(), Msg::CallAnswer);
+        }
+        self.talk(peer, true);
+    }
+
     fn talk(&mut self, peer: &str, here: bool) {
         let Some((_, call)) = self.calls.iter_mut().find(|c| c.0 == peer) else { return };
         if call.moving || call.here == here {
             return;
+        }
+        call.waits = None;
+        if here && self.no_bluetooth.contains(peer) {
+            call.waits = Some(Instant::now());
+            self.node.send(peer.into(), Msg::BluetoothAsk);
+            let text = format!("Turn on Bluetooth on {}, and the call comes here by itself", self.name_of(peer));
+            return self.toast(text);
         }
         call.moving = true;
         // What is said on the phone is not for this microphone to stop.
@@ -1641,6 +1685,40 @@ impl App {
                 let _ = tx.send(Input::Say(text));
             }
         });
+    }
+
+    /// Without it nobody can talk on the phone through this computer, and it says so before
+    /// anyone tries. If somebody has tried, the call comes as soon as it is on.
+    fn on_bluetooth(&mut self, peer: &str, on: bool) {
+        if on {
+            self.no_bluetooth.remove(peer);
+        } else {
+            self.no_bluetooth.insert(peer.into());
+        }
+        let call = self.calls.iter_mut().find(|c| c.0 == peer);
+        if on && call.and_then(|c| c.1.waits.take()).is_some_and(|since| since.elapsed() < PATIENCE_WITH_PHONE) {
+            self.talk_here(peer);
+        }
+        if !on {
+            self.sound_gone(peer);
+        }
+        let _ = self.tx.send(Input::Ui(Action::CheckCalls));
+    }
+
+    /// If they talked through this computer, the phone has the call back by now.
+    fn sound_gone(&mut self, peer: &str) {
+        // It is not even in the network any more: nothing here still knows of that call.
+        if self.lost_calls.iter().any(|p| p == peer) {
+            return self.end_call(peer);
+        }
+        let Some((_, c)) = self.calls.iter_mut().find(|c| c.0 == peer && c.1.here) else { return };
+        (c.here, c.muted) = (false, false);
+        if std::mem::take(&mut c.unmute) {
+            tokio::spawn(volume::mute_microphone(false));
+        }
+        self.node.broadcast(Msg::CallSound { phone: peer.into(), here: false });
+        let name = self.name_of(peer);
+        self.toast(format!("The call is on {name} again, as Bluetooth no longer reaches it"));
     }
 
     /// To a phone, a computer it is paired with is a speaker, and it falls silent itself. The
@@ -1824,13 +1902,8 @@ impl App {
             Action::Hangup => self.call_msg(Msg::CallEnd)?,
             Action::Silence => self.call_msg(Msg::CallSilence)?,
             Action::Talk { here } => {
-                let (peer, call) = self.call().context("There is no call")?.clone();
-                // An app sends the sound to where it can when the call begins, so for one the
-                // computer has to be there first. It is answered in `Talking`.
-                if here && call.ringing && call.app.is_empty() {
-                    self.send(&peer, Msg::CallAnswer)?;
-                }
-                self.talk(&peer, here);
+                let (peer, _) = self.call().context("There is no call")?.clone();
+                if here { self.talk_here(&peer) } else { self.talk(&peer, false) }
             }
             Action::Mute => {
                 let peer = self.call().filter(|c| c.1.here).context("The call is not on this computer")?.0.clone();
@@ -2003,16 +2076,24 @@ impl App {
                 self.settings.save(&data_dir());
             }
             Action::CheckCalls => {
-                let Some(name) = self.phone().map(|p| p.name.clone()) else { return Ok(()) };
-                let tx = self.tx.clone();
+                let Some(p) = self.phone_to_talk() else { return Ok(()) };
+                let (tx, name, off) = (self.tx.clone(), p.name.clone(), self.no_bluetooth.contains(&p.id));
                 tokio::spawn(async move {
-                    let bluetooth = handsfree::missing(&name).await;
-                    let sound = bluetooth.is_none();
-                    let need = if sound { volume::microphone_problem().await } else { bluetooth };
-                    let _ = tx.send(Input::CallsNeed { need, sound });
+                    let (need, at) = match handsfree::missing(&name).await {
+                        Some(need) => (Some(need), Needs::Bluetooth),
+                        None if off => (Some(format!("Bluetooth is off on {name}")), Needs::Phone),
+                        None => (volume::microphone_problem().await, Needs::Sound),
+                    };
+                    let _ = tx.send(Input::CallsNeed { need, at });
                 });
             }
-            Action::CallSettings => handsfree::open_settings(self.calls_need_sound)?,
+            Action::CallSettings if self.calls_need_at == Needs::Phone => {
+                let p = self.phone_to_talk().context("Pair a phone first")?;
+                let (id, text) = (p.id.clone(), format!("Now turn on Bluetooth on {}", p.name));
+                self.send(&id, Msg::BluetoothAsk)?;
+                self.toast(text);
+            }
+            Action::CallSettings => handsfree::open_settings(self.calls_need_at == Needs::Sound)?,
             Action::GetPhoto { name } if self.photos.is_empty() => {
                 self.phone().filter(|p| is_online(p)).context("No phone is reachable right now")?;
                 self.photo_wanted = Some(name);
@@ -2287,7 +2368,7 @@ impl App {
                 f
             }),
             calls_need: self.calls_need.clone(),
-            calls_need_sound: self.calls_need_sound,
+            calls_need_at: self.calls_need_at,
             photos,
             no_photos: self
                 .photos

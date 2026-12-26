@@ -1,6 +1,7 @@
 package app.wunoo
 
 import android.app.Service
+import android.bluetooth.BluetoothAdapter
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -22,6 +23,7 @@ import android.provider.Settings
 import android.telephony.TelephonyManager
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import app.wunoo.device.Bluetooth
 import app.wunoo.device.Calls
 import app.wunoo.device.Elsewhere
 import app.wunoo.device.Notices
@@ -51,6 +53,7 @@ class LinkService : Service() {
                 Intent.ACTION_SCREEN_OFF -> listen(false)
                 Intent.ACTION_BATTERY_CHANGED -> PhoneState.battery(i)
                 TelephonyManager.ACTION_PHONE_STATE_CHANGED -> Calls.onPhoneState(c, i)
+                BluetoothAdapter.ACTION_STATE_CHANGED -> Bluetooth.changed(c)
             }
         }
     }
@@ -85,6 +88,7 @@ class LinkService : Service() {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_BATTERY_CHANGED)
             addAction(TelephonyManager.ACTION_PHONE_STATE_CHANGED)
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
         }
         // These are all sent by the system.
         ContextCompat.registerReceiver(this, screen, filter, ContextCompat.RECEIVER_EXPORTED)
