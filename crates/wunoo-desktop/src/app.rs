@@ -2218,7 +2218,7 @@ impl App {
                 let p = PathBuf::from(first);
                 // One file opens; several show the folder they are in.
                 let target = if t.0.saved.len() == 1 { p } else { p.parent().map(Into::into).unwrap_or(p) };
-                open::that_detached(target)?;
+                programs::open(target)?;
             }
             Action::SetVolume { on, percent } => {
                 self.volumes.insert(on.clone(), percent);
@@ -2839,7 +2839,7 @@ fn open_file(path: &str) {
     // Tests run without programs to open things with.
     if std::env::var_os("WUNOO_DRY_OPEN").is_some() {
         tracing::info!("would open {path}");
-    } else if let Err(e) = open::that_detached(path) {
+    } else if let Err(e) = programs::open(path) {
         tracing::warn!("cannot open {path}: {e}");
     }
 }
@@ -2914,7 +2914,7 @@ fn open_link(url: &str) -> std::io::Result<()> {
         tracing::info!("would open {url}");
         return Ok(());
     }
-    open::that_detached(url)
+    programs::open(url)
 }
 
 /// Where to read more of a conversation than its notifications carry.

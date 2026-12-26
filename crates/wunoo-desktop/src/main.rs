@@ -137,7 +137,10 @@ fn main() -> Result<()> {
         .with_writer(std::io::stderr)
         .init();
     let cli = Cli::parse();
-    let Some(cmd) = cli.cmd else { return app::run(cli.headless, cli.hidden) };
+    let Some(cmd) = cli.cmd else {
+        linux::driver::keep_pictures_whole();
+        return app::run(cli.headless, cli.hidden);
+    };
     // `wunoo status | head` ends quietly, like other commands.
     #[cfg(unix)]
     unsafe {

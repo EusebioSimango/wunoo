@@ -132,6 +132,13 @@ opens out of the cover. The movement never holds anything up: it is told of each
 (`Crossing`) and shows it, on the phone in `Flight.kt`, on the computer in `flights.rs` and
 `air.slint`. Those who turned animations off get none.
 
+### Dots that went missing
+
+On a Tiger Lake with Mesa 25.2, icons had holes in one of three starts, and outlines had gaps. What
+is drawn into a texture that Intel's driver keeps compressed does not always come back whole. So
+Wunoo asks the driver not to compress for it (`INTEL_DEBUG=noccs`, in `driver.rs`), and starts other
+programs without that. To see it for yourself, set `INTEL_DEBUG` to something else.
+
 ## Messages, including WhatsApp
 
 Messages come from the phone's notifications. A reply is handed back to the app's own

@@ -3,10 +3,13 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    env, fs,
-    io::ErrorKind,
+    env,
+    ffi::OsStr,
+    fs, io,
+    os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::Stdio,
+    time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result, bail};
@@ -14,6 +17,8 @@ use image::{RgbaImage, codecs::png::{CompressionType, FilterType, PngEncoder}};
 use parking_lot::RwLock;
 use resvg::{tiny_skia, usvg};
 use zbus::{Connection, Proxy, zvariant::OwnedValue};
+
+use super::driver;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Program {
@@ -26,8 +31,10 @@ pub struct Program {
     within: Option<PathBuf>,
 }
 
-/// How large the pictures are that other devices get. They go over with every connection.
+/// How large the pictures are that other devices get.
 const PICTURE: u32 = 64;
+
+const OPENS: Duration = Duration::from_millis(250);
 
 /// The set of pictures this desktop uses.
 static THEME: RwLock<String> = RwLock::new(String::new());
@@ -245,13 +252,47 @@ pub fn command(line: &str) -> Result<()> {
     run(tokio::process::Command::new("sh").arg("-c").arg(line), None)
 }
 
+/// A link, a file or a folder, with the program that the user has for it.
+pub fn open(what: impl AsRef<OsStr>) -> io::Result<()> {
+    let mut failed = None;
+    // Which of these there is differs from desktop to desktop.
+    for mut c in ::open::commands(what) {
+        let started = driver::not_for(&mut c).process_group(0).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+        let mut child = match started {
+            Ok(c) => c,
+            Err(e) => {
+                failed.get_or_insert(e);
+                continue;
+            }
+        };
+        // Whoever finds no program says so at once. Others may stay as long as what they opened.
+        let until = Instant::now() + OPENS;
+        loop {
+            match child.try_wait()? {
+                Some(s) if s.success() => return Ok(()),
+                Some(s) => {
+                    failed = Some(io::Error::other(format!("{} says {s}", c.get_program().display())));
+                    break;
+                }
+                None if Instant::now() < until => std::thread::sleep(Duration::from_millis(10)),
+                None => {
+                    std::thread::spawn(move || child.wait());
+                    return Ok(());
+                }
+            }
+        }
+    }
+    Err(failed.unwrap_or_else(|| io::Error::other("there is no program for it")))
+}
+
 fn run(c: &mut tokio::process::Command, within: Option<&Path>) -> Result<()> {
+    driver::not_for(c.as_std_mut());
     if let Some(d) = within.map(Path::to_path_buf).or_else(dirs::home_dir) {
         c.current_dir(d);
     }
     // It goes on without Wunoo.
     match c.process_group(0).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
-        Err(e) if e.kind() == ErrorKind::NotFound => bail!("it is not there any more"),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => bail!("it is not there any more"),
         started => started.map(drop).map_err(Into::into),
     }
 }

@@ -1,6 +1,7 @@
 //! Integration with a freedesktop Linux session.
 
 pub mod clipboard;
+pub mod driver;
 pub mod elsewhere;
 pub mod handsfree;
 pub mod hurry;

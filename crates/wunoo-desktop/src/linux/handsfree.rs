@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, anyhow, bail};
 use futures_util::StreamExt;
 use tokio::{sync::watch, task::JoinHandle};
 use zbus::{
@@ -62,11 +62,17 @@ fn pick(mut phones: Vec<Found>, name: &str) -> Result<Found> {
     }
 }
 
+/// Why there is none is only for the log.
+fn none(e: zbus::Error) -> anyhow::Error {
+    tracing::debug!("no Bluetooth: {e}");
+    anyhow!("This computer has no Bluetooth")
+}
+
 async fn find(bus: &Connection, name: &str) -> Result<Found> {
     let reply = bus
         .call_method(Some("org.bluez"), "/", Some("org.freedesktop.DBus.ObjectManager"), "GetManagedObjects", &())
         .await
-        .context("This computer has no Bluetooth")?;
+        .map_err(none)?;
     let all: HashMap<OwnedObjectPath, Interfaces> = reply.body().deserialize()?;
     let mut phones = vec![];
     let (mut on, mut able) = (false, false);
@@ -93,11 +99,8 @@ async fn find(bus: &Connection, name: &str) -> Result<Found> {
 
 /// What is missing before calls on `phone` can be talked through here; `None` if nothing is.
 pub async fn missing(phone: &str) -> Option<String> {
-    let bus = match Connection::system().await {
-        Ok(b) => b,
-        Err(_) => return Some("This computer has no Bluetooth".into()),
-    };
-    find(&bus, phone).await.err().map(|e| format!("{e:#}"))
+    let found = async { find(&Connection::system().await.map_err(none)?, phone).await };
+    found.await.err().map(|e| format!("{e:#}"))
 }
 
 /// Opens the desktop's own settings, for sound or for Bluetooth.
@@ -336,7 +339,7 @@ pub async fn talk(phone: &str, here: bool) -> Result<()> {
 }
 
 async fn switch(phone: &str, here: bool) -> Result<()> {
-    let bus = Connection::system().await.context("This computer has no Bluetooth")?;
+    let bus = Connection::system().await.map_err(none)?;
     let found = find(&bus, phone).await?;
     let method = if here { "ConnectProfile" } else { "DisconnectProfile" };
     match ask(&bus, &found, method, PHONE).await {
