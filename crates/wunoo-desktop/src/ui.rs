@@ -1,7 +1,7 @@
 //! Connects the window to the application: views in, actions out.
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::HashMap,
     hash::{DefaultHasher, Hash, Hasher},
     path::PathBuf,
@@ -11,14 +11,14 @@ use std::{
 
 use anyhow::Result;
 use slint::{
-    ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode,
-    VecModel, Weak,
+    ComponentHandle, GraphicsAPI, Image, Model, ModelRc, RenderingState, Rgba8Pixel, SharedPixelBuffer, SharedString,
+    Timer, TimerMode, VecModel, Weak,
     LogicalSize, winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent},
 };
 use tokio::sync::mpsc::UnboundedSender;
 use wunoo_core::{MediaAction, Viewer};
 
-use crate::{app::{Action, Input}, linux::screen::Eyes, view::{self, View}};
+use crate::{app::{Action, Input}, linux::screen::{Eyes, Glass, Shot}, view::{self, View}};
 
 slint::include_modules!();
 
@@ -57,7 +57,7 @@ thread_local! {
     static SCREEN: RefCell<Screen> = RefCell::default();
     /// What was typed and not sent, for each conversation.
     /// Screens of other devices, by their id.
-    static OPEN: RefCell<HashMap<String, ScreenWindow>> = RefCell::default();
+    static OPEN: RefCell<HashMap<String, Open>> = RefCell::default();
     static SHOWN: RefCell<Option<ShownWindow>> = const { RefCell::new(None) };
     static DRAFTS: RefCell<HashMap<String, SharedString>> = RefCell::default();
 }
@@ -117,7 +117,6 @@ impl Handle {
             id: id.into(),
             eyes: Default::default(),
             latest: Default::default(),
-            used: Default::default(),
             begun: false.into(),
             shapes: Default::default(),
             pointer: Default::default(),
@@ -125,6 +124,7 @@ impl Handle {
             tx: tx.clone(),
         };
         let (id, device, kind) = (id.to_string(), SharedString::from(device), SharedString::from(kind));
+        let latest = look.latest.clone();
         self.0.upgrade_in_event_loop(move |w| {
             let win = match ScreenWindow::new() {
                 Ok(w) => w,
@@ -140,8 +140,10 @@ impl Handle {
                 let _ = tx2.send(Input::Ui(Action::CloseScreen { id: closed.clone() }));
                 slint::CloseRequestResponse::HideWindow
             });
+            let glass = Rc::new(Cell::new(false));
+            draw_below(&win, latest, glass.clone());
             let _ = win.show();
-            OPEN.with_borrow_mut(|o| o.insert(id2, win));
+            OPEN.with_borrow_mut(|o| o.insert(id2, Open { win, glass }));
         })?;
         Ok(std::sync::Arc::new(look))
     }
@@ -149,8 +151,8 @@ impl Handle {
     pub fn close_screen(&self, id: &str) {
         let id = id.to_string();
         let _ = slint::invoke_from_event_loop(move || {
-            if let Some(w) = OPEN.with_borrow_mut(|o| o.remove(&id)) {
-                let _ = w.hide();
+            if let Some(o) = OPEN.with_borrow_mut(|o| o.remove(&id)) {
+                let _ = o.win.hide();
             }
         });
     }
@@ -162,14 +164,47 @@ impl Handle {
     }
 }
 
+/// The window for the screen of another device.
+struct Open {
+    win: ScreenWindow,
+    /// It can draw them itself.
+    glass: Rc<Cell<bool>>,
+}
+
+/// The newest picture, until the window gets to it.
+type Latest = std::sync::Arc<parking_lot::Mutex<Option<Shot>>>;
+
+/// Lets the window draw the pictures below everything else in it, if it can. `ready` says so.
+fn draw_below(win: &ScreenWindow, latest: Latest, ready: Rc<Cell<bool>>) {
+    let (mut glass, w) = (None, win.as_weak());
+    let r = win.window().set_rendering_notifier(move |state, api| match (state, api) {
+        (RenderingState::RenderingSetup, GraphicsAPI::NativeOpenGL { get_proc_address }) => {
+            glass = Glass::new(get_proc_address).inspect_err(|e| tracing::warn!("pictures take a detour: {e:#}")).ok();
+            ready.set(glass.is_some());
+        }
+        (RenderingState::BeforeRendering, _) => {
+            if let (Some(g), Some(w)) = (&mut glass, w.upgrade()) {
+                let new = latest.lock().take();
+                let size = w.window().size();
+                g.draw(new, (size.width, size.height), w.window().is_fullscreen());
+            }
+        }
+        (RenderingState::RenderingTeardown, _) => {
+            glass = None;
+            ready.set(false);
+        }
+        _ => {}
+    });
+    if let Err(e) = r {
+        tracing::debug!("pictures are part of the window: {e}");
+    }
+}
+
 /// Turns the video from another device into pictures in its window.
 struct Look {
     id: String,
     eyes: parking_lot::Mutex<Eyes>,
-    /// The window takes the newest one when it gets to it.
-    latest: std::sync::Arc<parking_lot::Mutex<Option<SharedPixelBuffer<Rgba8Pixel>>>>,
-    /// What was shown before, to be written over: a new one takes longer to make than to fill.
-    used: std::sync::Arc<parking_lot::Mutex<Vec<SharedPixelBuffer<Rgba8Pixel>>>>,
+    latest: Latest,
     begun: std::sync::atomic::AtomicBool,
     shapes: std::sync::Arc<parking_lot::Mutex<HashMap<u32, Shape>>>,
     /// Where it is, until the window gets to it.
@@ -187,31 +222,16 @@ struct Shape {
 
 impl Viewer for Look {
     fn on_picture(&self, p: wunoo_core::Picture, last: bool) -> bool {
-        let room = |w, h| {
-            let mut used = self.used.lock();
-            used.retain(|b| (b.width(), b.height()) == (w, h));
-            used.pop().unwrap_or_else(|| SharedPixelBuffer::new(w, h))
-        };
-        let seen = self.eyes.lock().see(&p, last, room, |b| b.make_mut_bytes());
-        let Some(picture) = seen else { return false };
-        let Some(picture) = picture else { return true };
+        let Some(seen) = self.eyes.lock().see(&p, last) else { return false };
+        let Some(shot) = seen else { return true };
         if !self.begun.swap(true, std::sync::atomic::Ordering::Relaxed) {
             let _ = self.tx.send(Input::ScreenBegun(self.id.clone()));
         }
-        let missed = self.latest.lock().replace(picture);
-        if let Some(b) = missed {
-            self.used.lock().push(b);
-        } else {
-            let (latest, used, id) = (self.latest.clone(), self.used.clone(), self.id.clone());
+        // Otherwise the window has not got to the one before.
+        if self.latest.lock().replace(shot).is_none() {
+            let (latest, id) = (self.latest.clone(), self.id.clone());
             let _ = slint::invoke_from_event_loop(move || {
-                let Some(p) = latest.lock().take() else { return };
-                OPEN.with_borrow(|o| {
-                    if let Some(w) = o.get(&id) {
-                        let was = w.get_picture();
-                        look(w, p);
-                        used.lock().extend(was.to_rgba8());
-                    }
-                })
+                OPEN.with_borrow(|o| if let Some(o) = o.get(&id) { look(o, &latest) })
             });
         }
         true
@@ -237,7 +257,8 @@ impl Viewer for Look {
         let _ = slint::invoke_from_event_loop(move || {
             let Some((x, y, shape)) = pointer.lock().take() else { return };
             OPEN.with_borrow(|o| {
-                let Some(w) = o.get(&id) else { return };
+                let Some(Open { win: w, .. }) = o.get(&id) else { return };
+                draw_now(w);
                 w.set_pointer_on(shape != 0);
                 if shape == 0 {
                     return;
@@ -259,19 +280,40 @@ impl Viewer for Look {
     }
 }
 
-fn look(w: &ScreenWindow, p: SharedPixelBuffer<Rgba8Pixel>) {
-    let (pw, ph) = (p.width() as f32, p.height() as f32);
-    let was = w.get_picture().size();
+/// There is a new picture.
+fn look(Open { win: w, glass }: &Open, latest: &Latest) {
+    let Some((wide, high)) = latest.lock().as_ref().map(|s| (s.width as i32, s.height as i32)) else { return };
     // The window has the shape of that screen, also when it is turned.
-    let turned = (was.width > was.height) != (pw > ph);
+    let turned = (w.get_wide() > w.get_high()) != (wide > high);
     if !w.get_seen() || turned {
         let room = w.window().with_winit_window(|w| w.current_monitor().map(|m| m.size().to_logical::<f32>(m.scale_factor())));
         let room = room.flatten().map_or((1280.0, 720.0), |r| (r.width, r.height));
+        let (pw, ph) = (wide as f32, high as f32);
         let scale = (room.0 * 0.8 / pw).min(room.1 * 0.84 / ph).min(1.0);
         w.window().set_size(LogicalSize::new(pw * scale, ph * scale));
     }
-    w.set_picture(Image::from_rgba8(p));
+    (w.set_wide(wide), w.set_high(high));
+    if glass.get() {
+        w.set_picture(Image::default());
+    } else {
+        let shot = latest.lock().take();
+        let picture = shot.map(|s| {
+            let mut p = SharedPixelBuffer::new(s.width, s.height);
+            s.to_rgba(p.make_mut_bytes()).map(|()| Image::from_rgba8(p))
+        });
+        match picture {
+            Some(Ok(p)) => w.set_picture(p),
+            Some(Err(e)) => tracing::warn!("cannot convert a picture: {e:#}"),
+            None => {}
+        }
+    }
     w.set_seen(true);
+    draw_now(w);
+}
+
+/// If the window asked for it itself, it would first wait for the display.
+fn draw_now(w: &ScreenWindow) {
+    w.window().with_winit_window(|w| w.request_redraw());
 }
 
 /// Says that this screen is seen elsewhere, over everything else.

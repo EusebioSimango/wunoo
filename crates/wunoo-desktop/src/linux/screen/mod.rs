@@ -3,6 +3,7 @@
 #[cfg(test)]
 mod bench;
 mod eyes;
+mod glass;
 mod grab;
 mod grain;
 mod load;
@@ -20,7 +21,8 @@ use anyhow::{Context, Result};
 use parking_lot::Mutex;
 use wunoo_core::{Node, Picture, Room, Show, Watched};
 
-pub use eyes::Eyes;
+pub use eyes::{Eyes, Shot};
+pub use glass::Glass;
 use grab::{Area, Grabber, News, Taken};
 use grain::{Able, Grain, Look, Rest};
 use plain::Plain;
@@ -328,8 +330,10 @@ mod tests {
 
     fn are_seen(eyes: &mut Eyes, (w, h): (usize, usize), hevc: bool, data: Vec<u8>) {
         let p = Picture { width: w as u16, height: h as u16, key: true, hevc, data };
-        let room = |a: u32, b: u32| { assert_eq!((a as usize, b as usize), (w, h)); vec![0; w * h * 4] };
-        let seen = eyes.see(&p, true, room, |v| v).unwrap().expect("not at once");
+        let shot = eyes.see(&p, true).unwrap().expect("not at once");
+        assert_eq!((shot.width as usize, shot.height as usize), (w, h));
+        let mut seen = vec![0; w * h * 4];
+        shot.to_rgba(&mut seen).unwrap();
         for (i, c) in COLOURS.iter().enumerate() {
             let at = (h / 2 * w + i * w / 6 + w / 12) * 4;
             for j in 0..3 {
@@ -343,7 +347,7 @@ mod tests {
         film.look_at(Taken::Memory(&colours(size))).unwrap();
         let data = film.make(true, 20, Part::All).unwrap();
         let p = Picture { width: size.0 as u16, height: size.1 as u16, key: false, hevc, data: data.clone() };
-        assert!(Eyes::default().see(&p, true, |_, _| vec![], |v| v).is_none(), "nothing to go on from yet");
+        assert!(Eyes::default().see(&p, true).is_none(), "nothing to go on from yet");
         are_seen(&mut Eyes::default(), size, hevc, data.clone());
         if !hevc {
             are_seen(&mut Eyes::plain(), size, false, data);

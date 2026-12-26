@@ -43,10 +43,13 @@ android {
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
-/** The shared Rust core and its bindings. `-Pabi=x86_64` builds just one ABI. */
+/**
+ * The shared Rust core and its bindings. `-Pabi=x86_64` builds just one ABI, and `-Pcore=release` a
+ * fast one for a debug build too.
+ */
 val buildCore by tasks.registering(Exec::class) {
     val root = rootDir.resolve("../..")
-    val release = gradle.startParameter.taskNames.any { it.contains("Release") }
+    val release = findProperty("core") == "release" || gradle.startParameter.taskNames.any { it.contains("Release") }
     val abis = (findProperty("abi") as String?)?.split(",") ?: listOf("arm64-v8a", "x86_64")
     workingDir = root
     commandLine(listOf("scripts/build-android-core.sh", if (release) "release" else "debug") + abis)

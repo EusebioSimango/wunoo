@@ -304,7 +304,7 @@ fn over_links() {
 fn in_a_room() {
     let var = |v: &str, or: f64| std::env::var(v).map_or(or, |v| v.parse().unwrap());
     let kind = if std::env::var("KIND").is_ok_and(|k| k == "h264") { Kind::H264 } else { Kind::Hevc };
-    let room = Room { rate: var("ROOM", 2.0) * 125e3, most: usize::MAX };
+    let room = Room { rate: var("ROOM", 2.0) * 125e3, most: usize::MAX, each: 0.0, byte: 0.0 };
     let chip = Chip::all().next().unwrap();
     let pictures = Scene::load(&chip);
     let maker = Maker::with(&chip, Scene::SIZE, &[kind]).unwrap();

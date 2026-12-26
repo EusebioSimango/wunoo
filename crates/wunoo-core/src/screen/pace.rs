@@ -5,6 +5,10 @@
 //! how far away the other side is, nor on what a radio does in between: one that takes naps, to
 //! save power or because something else uses it, holds everything back for a tenth of a second
 //! and more, and then delivers it at once.
+//!
+//! The one who looks may be slow, too. It says how long each picture took it, and what fits is
+//! what both of them can take: smaller ones if it is their size that takes long, and otherwise
+//! fewer.
 
 use std::{
     collections::VecDeque,
@@ -60,6 +64,8 @@ pub const MOST_WAITING: usize = 40;
 const ASK_AGAIN: Duration = Duration::from_millis(4);
 /// Pictures a second. A little more than screens have, so that it is them who set the beat.
 const OFTEN: f64 = 125.0;
+/// And what they should not fall below because the other side is slow.
+const FEW: f64 = 20.0;
 
 /// When a picture came in, by the clock of the other side.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -152,81 +158,82 @@ impl Carries {
     }
 }
 
-/// Whether the one who looks keeps up, from how long pictures stay there. What is slow is not
-/// told from what naps, so the fastest of each half second counts.
+/// How long the one who looks takes for a picture: some time for each, and some for each of its
+/// bytes. With a chip for video both are next to nothing. Without one, a page that is new may take
+/// as long as ten that have only moved.
 struct View {
-    on: VecDeque<Instant>,
-    since: Instant,
+    /// They got there, and have not been seen yet: when that was, and how large they are.
+    on: VecDeque<(Instant, usize)>,
     ended: Instant,
-    fastest: Option<Duration>,
-    /// How long each took that had to wait for the one before.
-    each: Vec<Duration>,
-    floor: Duration,
-    /// Pictures a second that turned out to be all it can do.
-    full: f64,
+    /// It has to get ready for the first one, which tells nothing about the others.
+    ready: bool,
+    /// Bytes and seconds of the last small ones, and of the last large ones.
+    took: [VecDeque<(f64, f64)>; 2],
+    /// Seconds for each picture, and for each byte.
+    each: f64,
+    byte: f64,
 }
 
 impl View {
-    const JUDGED_EVERY: Duration = Duration::from_millis(500);
-    const QUEUE: Duration = Duration::from_millis(25);
-    /// Fewer pictures than this do not tell how fast it is.
-    const ENOUGH: usize = 4;
+    const KNOWN: usize = 12;
+    const LARGE: usize = 16_000;
+    /// Closer to each other than this they do not tell what a byte takes.
+    const APART: f64 = 4000.0;
+    /// What is assumed at first: that it is their size that takes the time.
+    const USUAL: f64 = 0.003;
+    /// Later than this it has stopped, or its answer has.
+    const LATE: Duration = Duration::from_millis(25);
 
     fn new(now: Instant) -> Self {
-        Self { on: VecDeque::new(), since: now, ended: now, fastest: None, each: vec![], floor: Duration::MAX, full: OFTEN }
+        Self { on: VecDeque::new(), ended: now, ready: false, took: Default::default(), each: 0.0, byte: 0.0 }
     }
 
-    fn begin(&mut self, now: Instant) {
-        if self.on.is_empty() && now.duration_since(self.ended) > Self::JUDGED_EVERY {
-            // Nothing came for a while, which says nothing about the eyes.
-            (self.since, self.fastest) = (now, None);
-            self.each.clear();
-        }
-        self.on.push_back(now);
+    fn takes(&self, bytes: f64) -> Duration {
+        Duration::from_secs_f64(self.each + self.byte * bytes)
+    }
+
+    fn begin(&mut self, now: Instant, bytes: usize) {
+        self.on.push_back((now, bytes));
     }
 
     /// For how long nothing has been seen that should have been by now.
     fn late(&self, now: Instant) -> Duration {
-        let usual = if self.floor == Duration::MAX { Duration::ZERO } else { self.floor };
-        self.on.front().map_or(Duration::ZERO, |t| now.saturating_duration_since(*t + usual + Self::QUEUE))
+        let due = self.on.front().map(|(at, bytes)| self.ended.max(*at) + self.takes(*bytes as f64) + Self::LATE);
+        due.map_or(Duration::ZERO, |t| now.saturating_duration_since(t))
     }
 
-    /// Pictures a second that may come from now on.
-    fn end(&mut self, now: Instant, often: f64) -> f64 {
-        let Some(t) = self.on.pop_front() else { return often };
-        if t < self.ended {
-            self.each.push(now.duration_since(self.ended));
-        }
+    /// `took`: by its own clock, if it says so. Otherwise the answers have to tell.
+    fn end(&mut self, now: Instant, took: Option<Duration>) {
+        let Some((at, bytes)) = self.on.pop_front() else { return };
+        let took = took.unwrap_or_else(|| now.saturating_duration_since(self.ended.max(at)));
         self.ended = now;
-        let took = now.duration_since(t);
-        let fastest = self.fastest.map_or(took, |f| f.min(took));
-        self.fastest = Some(fastest);
-        self.floor = self.floor.min(took);
-        let over = now.duration_since(self.since);
-        if over < Self::JUDGED_EVERY {
-            return often;
+        if !std::mem::replace(&mut self.ready, true) {
+            return;
         }
-        let queue = fastest - self.floor;
-        let often = if queue > Self::QUEUE {
-            if self.each.len() < Self::ENOUGH {
-                // It may have stopped only once, which does not make it slow.
-                return often;
-            }
-            self.each.sort();
-            let but_one = &self.each[..self.each.len() - 1];
-            let each = but_one.iter().sum::<Duration>() / but_one.len() as u32;
-            self.full = (1.0 / each.max(SHORTEST).as_secs_f64()).min(OFTEN);
-            often.min(self.full * 0.9)
-        } else {
-            // Carefully where it was too much before, which may have changed since.
-            let more = if often < self.full * 0.8 { 1.5 } else { 1.05 };
-            self.full = (self.full * 1.02).min(OFTEN);
-            often * more
+        let known = &mut self.took[usize::from(bytes >= Self::LARGE)];
+        known.push_back((bytes as f64, took.as_secs_f64()));
+        if known.len() > Self::KNOWN {
+            known.pop_front();
+        }
+        self.learn();
+    }
+
+    /// The line that most of them agree on. A few that took much longer, as something else was
+    /// more important there, do not change it.
+    fn learn(&mut self) {
+        let middle = |mut v: Vec<f64>| {
+            v.sort_by(f64::total_cmp);
+            v.get(v.len() / 2).copied()
         };
-        tracing::debug!(?queue, floor = ?self.floor, full = self.full, often, "screen: viewer");
-        (self.since, self.fastest) = (now, None);
-        self.each.clear();
-        often.clamp(5.0, OFTEN)
+        let seen = || self.took.iter().flatten().copied();
+        let all: Vec<_> = [(0.0, Self::USUAL); 3].into_iter().chain(seen()).collect();
+        let mut steep = vec![];
+        for (i, a) in all.iter().enumerate() {
+            steep.extend(all[i + 1..].iter().filter(|b| (a.0 - b.0).abs() >= Self::APART).map(|b| (a.1 - b.1) / (a.0 - b.0)));
+        }
+        let byte = middle(steep).unwrap_or(0.0).max(0.0);
+        let each = middle(seen().map(|(b, t)| t - byte * b).collect()).unwrap_or(0.0).clamp(0.0, 1.0);
+        (self.byte, self.each) = (byte, each);
     }
 }
 
@@ -244,13 +251,14 @@ pub struct Pace {
     /// When the last answer came.
     heard: Instant,
     view: View,
-    often: f64,
     last: Option<Instant>,
     /// For video that sets its own sizes: what share of `carries` it may take.
     share: f64,
     held: Duration,
     judged: Instant,
     told: Instant,
+    /// For [`Pace::about`]: how many got there, how long all of them took, and the longest.
+    trips: (u32, Duration, Duration),
 }
 
 impl Pace {
@@ -264,12 +272,12 @@ impl Pace {
             gone: now,
             heard: now,
             view: View::new(now),
-            often: OFTEN,
             last: None,
             share: 0.7,
             held: Duration::ZERO,
             judged: now,
             told: now,
+            trips: (0, Duration::ZERO, Duration::ZERO),
         }
     }
 
@@ -296,7 +304,13 @@ impl Pace {
 
     /// How long the next picture should wait.
     pub fn wait(&self, now: Instant) -> Duration {
-        let gap = Duration::from_secs_f64((1.0 / self.often).max(FRAME / FRAMES / self.carries.rate(now)));
+        self.wait_behind(now, &[], AHEAD)
+    }
+
+    /// The same for one that may wait for so long on its way, for those that are there already and
+    /// for some that are about to be, of these sizes.
+    pub fn wait_behind(&self, now: Instant, coming: &[f64], ahead: Duration) -> Duration {
+        let gap = Duration::from_secs_f64((1.0 / OFTEN).max(FRAME / FRAMES / self.carries.rate(now)));
         let (gap, full) = match self.late(now) {
             // Something new should be among what comes when the nap is over, but not all of it:
             // whoever looks has to go through all of them.
@@ -307,17 +321,38 @@ impl Pace {
         // Whoever does not look right now has to go through all of them later.
         let gap = gap.max(self.view.late(now) / 4);
         let gap = self.last.map_or(Duration::ZERO, |t| (t + gap).saturating_duration_since(now));
-        let wait = gap.max(self.gone.saturating_duration_since(now).saturating_sub(AHEAD));
+        let wait = gap.max(self.behind(now, coming).saturating_sub(ahead));
         let full = full || self.link.len() + self.view.on.len() >= MOST_WAITING;
         // Then it depends on an answer, and nobody knows when that comes.
         if full { wait.max(ASK_AGAIN) } else { wait }
+    }
+
+    /// How long something new would have to wait for what is before it: on the link, or over there
+    /// until that has been seen. Some of it may not be sent yet, but is about to be.
+    pub fn behind(&self, now: Instant, coming: &[f64]) -> Duration {
+        let way = if self.floor.0 == Duration::MAX { Duration::ZERO } else { self.way(now) };
+        // When each has left, and when the answer comes that it has been seen.
+        let mut gone = self.gone.max(now);
+        let mut seen = self.view.ended;
+        for (at, bytes) in &self.view.on {
+            seen = seen.max(*at) + self.view.takes(*bytes as f64);
+        }
+        seen = seen.max(now);
+        for s in &self.link {
+            seen = seen.max(s.gone + way) + self.view.takes(s.bytes as f64);
+        }
+        for bytes in coming {
+            gone += self.takes(now, *bytes);
+            seen = seen.max(gone + way) + self.view.takes(*bytes);
+        }
+        gone.max(seen.checked_sub(way).unwrap_or(gone)).saturating_duration_since(now)
     }
 
     pub fn room(&self, now: Instant) -> Room {
         let rate = self.carries.rate(now);
         // More than that may be more than fits, for all that is known.
         let dare = if self.carries.is_known() { LITTLE.max(self.proven(now) * DARE) } else { TRY };
-        Room { rate, most: dare as usize }
+        Room { rate, most: dare as usize, each: self.view.each, byte: self.view.byte }
     }
 
     /// The most that got through well, or less if that was long ago.
@@ -327,7 +362,9 @@ impl Pace {
 
     /// Bits per second, for video that sets its own sizes.
     pub fn rate(&self, now: Instant) -> f64 {
-        (self.carries.rate(now) * 8.0 * self.share).clamp(LEAST, VIDEO)
+        // What the other side can look at in a second, if it is never idle and never late.
+        let seen = (0.8 - self.view.each * FEW).max(0.2) / self.view.byte.max(1e-12);
+        ((self.carries.rate(now) * self.share).min(seen) * 8.0).clamp(LEAST, VIDEO)
     }
 
     pub fn sent(&mut self, now: Instant, bytes: usize) {
@@ -351,9 +388,10 @@ impl Pace {
     }
 
     pub fn got(&mut self, now: Instant, arrival: Option<Arrival>) {
-        self.view.begin(now);
         let Some(s) = self.link.pop_front() else { return };
+        self.view.begin(now, s.bytes);
         let took = now.duration_since(s.at);
+        self.trips = (self.trips.0 + 1, self.trips.1 + took, self.trips.2.max(took));
         let least = self.floor;
         self.floor = self.floor.min((took, s.bytes));
         // One that was sent behind another began when that one ended.
@@ -402,18 +440,36 @@ impl Pace {
             self.told = now;
             tracing::debug!(
                 ?took, floor = ?self.floor.0, on_link = self.link.len(), mbit = self.carries.rate(now) * 8.0 / 1e6,
-                most = self.room(now).most, share = self.share, often = self.often, "screen: link"
+                most = self.room(now).most, share = self.share, each = self.view.each * 1e3,
+                per_kb = self.view.byte * 1e6, "screen: link"
             );
         }
     }
 
-    pub fn seen(&mut self, now: Instant) {
-        self.often = self.view.end(now, self.often);
+    /// `took`: how long it was looked at, if the other side says that.
+    pub fn seen(&mut self, now: Instant, took: Option<Duration>) {
+        self.view.end(now, took);
+    }
+
+    /// What is known, in short, and how long pictures took since the last time that this was asked.
+    pub fn about(&mut self, now: Instant) -> String {
+        let ms = |d: Duration| (d.as_secs_f64() * 1e3).round();
+        let (n, all, most) = std::mem::take(&mut self.trips);
+        format!(
+            "there and back in {} ms, most {}; link {:.1} Mbit/s and {} ms far, {} KB at once; looked at for {:.1} ms and {:.2} for each KB",
+            ms(all / n.max(1)),
+            ms(most),
+            self.carries.rate(now) * 8.0 / 1e6,
+            if self.floor.0 == Duration::MAX { 0.0 } else { ms(self.way(now)) },
+            self.room(now).most / 1000,
+            self.view.each * 1e3,
+            self.view.byte * 1e6,
+        )
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     const FRAME: Duration = Duration::from_micros(16_667);
@@ -424,14 +480,14 @@ mod tests {
 
     /// A link in a world of its own: bytes a second, how far it is to the other side, and
     /// whether it sleeps at a time, until when.
-    struct World {
+    pub struct World {
         carries: f64,
-        far: Duration,
+        pub far: Duration,
         sleeps: Box<dyn Fn(Duration) -> Option<Duration>>,
         free: Duration,
         before: Duration,
         /// When the answer comes, when it was taken, and what the answer says.
-        coming: VecDeque<(Duration, Duration, Arrival)>,
+        pub coming: VecDeque<(Duration, Duration, Arrival)>,
         /// One in so many packets.
         loses: Option<u64>,
         packets: u64,
@@ -454,7 +510,7 @@ mod tests {
     }
 
     impl World {
-        fn new(mbit: f64, far: Duration) -> Self {
+        pub fn new(mbit: f64, far: Duration) -> Self {
             Self {
                 carries: mbit * 1e6 / 8.0,
                 far,
@@ -477,7 +533,7 @@ mod tests {
         }
 
         /// A packet after the other. When its last one arrives, and what the other side says.
-        fn carry(&mut self, now: Duration, bytes: usize) -> (Duration, Arrival) {
+        pub fn carry(&mut self, now: Duration, bytes: usize) -> (Duration, Arrival) {
             // What is there at the same time is taken together.
             let mut there: Vec<(Duration, usize)> = vec![];
             for i in 0..bytes.div_ceil(PACKET) {
@@ -516,7 +572,7 @@ mod tests {
                 while self.coming.front().is_some_and(|c| c.0 <= now) {
                     let (at, taken, a) = self.coming.pop_front().unwrap();
                     p.got(start + at, Some(a).filter(|_| self.tells));
-                    p.seen(start + at + MS);
+                    p.seen(start + at + MS, Some(MS));
                     seen.ages.push(at - self.far - taken);
                 }
                 if now >= next && p.wait(start + now).is_zero() {
@@ -676,31 +732,58 @@ mod tests {
         assert!(s.age(0.9) < 110 * MS, "{:?}", s.age(0.9));
     }
 
-    #[test]
-    fn slow_eyes_get_fewer_pictures_but_good_ones() {
-        // 30 ms for each, over a fast link.
+    /// Over a fast link to one that takes so long for each, with these sizes in turn. How many
+    /// there are in the last ten of twenty seconds, how old most of them are when they have been
+    /// seen, and what is known in the end.
+    fn look(takes: impl Fn(usize) -> Duration, tells: bool, sizes: &[usize]) -> (usize, Duration, Room) {
         let start = Instant::now();
         let mut p = Pace::new(start);
-        let (mut done, mut coming, mut late, mut n) = (Duration::ZERO, VecDeque::new(), vec![], 0);
+        let (mut done, mut coming, mut late) = (Duration::ZERO, VecDeque::new(), vec![]);
         for i in 0..20_000 {
             let now = MS * i;
-            while coming.front().is_some_and(|t| *t <= now) {
-                p.seen(start + coming.pop_front().unwrap());
+            while coming.front().is_some_and(|(t, _)| *t <= now) {
+                let (at, took) = coming.pop_front().unwrap();
+                p.seen(start + at, Some(took).filter(|_| tells));
             }
             if i % 16 == 0 && p.wait(start + now).is_zero() {
-                p.sent(start + now, 20_000);
+                let bytes = sizes[late.len() % sizes.len()];
+                p.sent(start + now, bytes);
                 p.got(start + now + 3 * MS, Some(Arrival { took: MS, after: 10 * MS }));
-                done = done.max(now) + 30 * MS;
-                coming.push_back(done);
-                late.push(done - now);
-                n += 1;
+                done = done.max(now + 3 * MS) + takes(bytes);
+                coming.push_back((done, takes(bytes)));
+                late.push((now, done - now));
             }
         }
-        assert!(n > 20 * 25, "{n}");
-        assert!(p.room(start + 20_000 * MS).of(GOOD) > 60_000);
-        let half = late.len() / 2;
-        late[half..].sort();
-        assert!(late[half + half / 2] < 80 * MS, "{:?}", late[half + half / 2]);
+        let mut ages: Vec<_> = late.iter().filter(|l| l.0 >= 10_000 * MS).map(|l| l.1).collect();
+        ages.sort();
+        (ages.len(), ages[ages.len() * 9 / 10], p.room(start + 20_000 * MS))
+    }
+
+    #[test]
+    fn slow_eyes_get_fewer_pictures_but_good_ones() {
+        for tells in [true, false] {
+            // 30 ms for each, however large.
+            let (n, age, room) = look(|_| 30 * MS, tells, &[20_000, 2000, 90_000]);
+            assert!(n > 10 * 28, "{n}");
+            assert!(age < 80 * MS, "{age:?}");
+            assert!(room.of(GOOD) > 60_000, "{room:?}");
+        }
+    }
+
+    #[test]
+    fn eyes_that_are_slow_for_large_ones_get_smaller_ones() {
+        for tells in [true, false] {
+            // 9 ms for each, and as much again for 13 KB.
+            let takes = |bytes: usize| 9 * MS + Duration::from_micros(bytes as u64 * 7 / 10);
+            for sizes in [&[90_000, 2000, 2000, 2000][..], &[60_000]] {
+                let (_, _, room) = look(takes, tells, sizes);
+                let of = room.of(GOOD);
+                assert!((20_000..45_000).contains(&of), "{sizes:?}: {of} {room:?}");
+            }
+            let (n, age, _) = look(takes, tells, &[2700]);
+            assert!(n > 10 * 55, "{n}");
+            assert!(age < 40 * MS, "{age:?}");
+        }
     }
 
     #[test]
@@ -712,7 +795,7 @@ mod tests {
         for i in 0..8000 {
             let now = MS * i;
             while coming.front().is_some_and(|t| *t <= now) {
-                p.seen(start + coming.pop_front().unwrap());
+                p.seen(start + coming.pop_front().unwrap(), None);
             }
             if i % 16 == 0 && p.wait(start + now).is_zero() {
                 p.sent(start + now, 2700);
@@ -754,7 +837,7 @@ mod tests {
             while coming.front().is_some_and(|c| c.0 <= now) {
                 let (at, taken, a) = coming.pop_front().unwrap();
                 p.got(start + at, Some(a));
-                p.seen(start + at + MS);
+                p.seen(start + at + MS, Some(MS));
                 if i > 60 * 10 {
                     ages.push(at - taken);
                 }

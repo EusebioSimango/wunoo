@@ -644,7 +644,7 @@ mod tests {
     }
 
     fn room(mbit: f64) -> Room {
-        Room { rate: mbit * 125e3, most: usize::MAX }
+        Room { rate: mbit * 125e3, most: usize::MAX, each: 0.0, byte: 0.0 }
     }
 
     fn begin(mbit: f64) -> (Screen, Grain, usize) {

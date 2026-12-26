@@ -10,6 +10,7 @@
 //! where the hand is, so it goes ahead of them: its shape once, on the stream, and then only
 //! where it is, in packets of its own.
 
+mod coarse;
 mod pace;
 
 use std::{
@@ -28,6 +29,8 @@ use crate::{
     node::{Inner, Node},
     proto::{Msg, encode, read_frame, write_frame},
 };
+pub use coarse::Turn;
+use coarse::Coarse;
 use pace::{Arrival, Gaps, Pace};
 
 const MAX_PICTURE: usize = 8 << 20;
@@ -45,6 +48,8 @@ const KEY_WANTED: u8 = 2;
 const GOT: u8 = 3;
 /// The same with an [`Arrival`]: two `u32`, in microseconds.
 const GOT_THEN: u8 = 4;
+/// Like [`SEEN`], with how long it was looked at: a `u32`, in microseconds.
+const SEEN_THEN: u8 = 5;
 
 #[derive(Serialize, Deserialize)]
 struct Header {
@@ -52,6 +57,9 @@ struct Header {
     /// It wants to know when pictures arrive, and not only that they do.
     #[serde(default)]
     then: bool,
+    /// And how long each one is looked at.
+    #[serde(default)]
+    looks: bool,
 }
 
 /// H.264 or HEVC, Annex B, with the colours of BT.709 in their limited range.
@@ -79,19 +87,26 @@ pub struct PointerShape {
     pub png: Vec<u8>,
 }
 
-/// What the link can take at the moment.
+/// What the link, and the one who looks, can take at the moment.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Room {
     /// Bytes a second.
     pub rate: f64,
     /// More than this in one picture may be more than fits, for all that is known.
     pub most: usize,
+    /// How many seconds it is looked at, and how many more for each byte.
+    pub each: f64,
+    pub byte: f64,
 }
 
 impl Room {
-    /// How large a picture may be that has to get through in that time.
+    /// How large a picture may be that has to get through in that time, and to be seen in as much
+    /// again: that begins while the next one is on its way.
     pub fn of(&self, time: Duration) -> usize {
-        ((self.rate * time.as_secs_f64()) as usize).min(self.most)
+        let time = time.as_secs_f64();
+        // Whoever takes long for a small one, too, would gain nothing if it was even smaller.
+        let seen = (time - self.each).max(time / 3.0) / self.byte.max(1e-12);
+        ((self.rate * time).min(seen) as usize).min(self.most)
     }
 }
 
@@ -129,6 +144,8 @@ pub struct Show {
     conn: quinn::Connection,
     out: mpsc::UnboundedSender<Out>,
     pace: Arc<Mutex<Pace>>,
+    /// For an encoder that chooses with [`Show::turn`].
+    coarse: Mutex<Coarse>,
     pointed: AtomicU32,
     stop: CancellationToken,
 }
@@ -144,15 +161,36 @@ impl Show {
         self.out.send(Out::Picture(picture)).is_ok()
     }
 
-    /// How many milliseconds are left until the next picture would get there in good time. One
-    /// that is taken a little later is worth more than one that waits on its way.
-    pub fn wait(&self) -> u32 {
-        self.pause().as_micros().div_ceil(1000) as u32
+    /// Another encoder makes the pictures from now on, so large. `exact` if it can be told how
+    /// coarse each of them has to be.
+    pub fn encoder(&self, width: u32, height: u32, exact: bool) {
+        *self.coarse.lock() = Coarse::new(width, height, exact);
+    }
+
+    /// The next picture stands alone.
+    pub fn whole(&self) {
+        self.coarse.lock().whole();
+    }
+
+    /// What the encoder should do next, and when. `moves` if something is not as it was on the
+    /// last picture. `None` if nothing is left to be done until then.
+    pub fn turn(&self, moves: bool) -> Option<Turn> {
+        self.coarse.lock().turn(Instant::now(), moves, &self.pace.lock())
+    }
+
+    /// How large the picture with [`Turn::number`] got. To be called before it is sent.
+    pub fn made(&self, number: u32, bytes: u32) {
+        self.coarse.lock().made(number, bytes as usize);
     }
 
     /// How large video that sets its own sizes may be, in bits per second.
     pub fn rate(&self) -> u32 {
         self.pace.lock().rate(Instant::now()) as u32
+    }
+
+    /// What is known about the link and the one who looks, in short. For logs.
+    pub fn about(&self) -> String {
+        self.pace.lock().about(Instant::now())
     }
 
     pub fn stop(&self) {
@@ -161,6 +199,8 @@ impl Show {
 }
 
 impl Show {
+    /// How long to wait until the next picture would get there in good time. One that is taken a
+    /// little later is worth more than one that waits on its way.
     pub fn pause(&self) -> Duration {
         self.pace.lock().wait(Instant::now())
     }
@@ -236,7 +276,7 @@ impl Node {
         let conn = self.inner().connection(&peer)?;
         let (tx, rx) = mpsc::unbounded_channel();
         let (pace, stop) = (Arc::new(Mutex::new(Pace::new(Instant::now()))), CancellationToken::new());
-        let show = Show { conn: conn.clone(), out: tx, pace: pace.clone(), pointed: AtomicU32::new(0), stop: stop.clone() };
+        let show = Show { conn: conn.clone(), out: tx, pace: pace.clone(), coarse: Mutex::new(Coarse::new(0, 0, false)), pointed: AtomicU32::new(0), stop: stop.clone() };
         self.inner().runtime.spawn(async move {
             let r = tokio::select! {
                 r = send_pictures(conn, id, rx, &pace, &*watched) => r,
@@ -262,7 +302,7 @@ async fn send_pictures(
     let (mut send, mut recv) = conn.open_bi().await?;
     // Before files, after messages.
     let _ = send.set_priority(1);
-    write_frame(&mut send, &Header { id, then: true }).await?;
+    write_frame(&mut send, &Header { id, then: true, looks: true }).await?;
     let pictures = async {
         while let Some(o) = rx.recv().await {
             let (len, width, height, flags) = match &o {
@@ -288,17 +328,22 @@ async fn send_pictures(
     };
     let answers = async {
         let mut b = [0; 1];
+        let us = |b: [u8; 4]| Duration::from_micros(u32::from_le_bytes(b).into());
         loop {
             recv.read_exact(&mut b).await?;
             match b[0] {
                 GOT => pace.lock().got(Instant::now(), None),
                 GOT_THEN => {
-                    let mut b = [0; 8];
-                    recv.read_exact(&mut b).await?;
-                    let us = |b: &[u8]| Duration::from_micros(u32::from_le_bytes(b.try_into().unwrap()).into());
-                    pace.lock().got(Instant::now(), Some(Arrival { took: us(&b[..4]), after: us(&b[4..]) }));
+                    let mut b = [[0; 4]; 2];
+                    recv.read_exact(b.as_flattened_mut()).await?;
+                    pace.lock().got(Instant::now(), Some(Arrival { took: us(b[0]), after: us(b[1]) }));
                 }
-                SEEN => pace.lock().seen(Instant::now()),
+                SEEN => pace.lock().seen(Instant::now(), None),
+                SEEN_THEN => {
+                    let mut b = [0; 4];
+                    recv.read_exact(&mut b).await?;
+                    pace.lock().seen(Instant::now(), Some(us(b)));
+                }
                 KEY_WANTED => watched.on_key_wanted(),
                 _ => {}
             }
@@ -347,7 +392,7 @@ impl Inner {
             return;
         };
         let r = tokio::select! {
-            r = receive_pictures(&w, h.then, &mut send, &mut recv) => r,
+            r = receive_pictures(&w, &h, &mut send, &mut recv) => r,
             _ = w.stop.cancelled() => Ok(()),
         };
         if let Err(e) = r {
@@ -362,11 +407,12 @@ impl Inner {
 
 async fn receive_pictures(
     w: &Watching,
-    then: bool,
+    wants: &Header,
     send: &mut quinn::SendStream,
     recv: &mut quinn::RecvStream,
 ) -> Result<()> {
     let send = tokio::sync::Mutex::new(send);
+    let us = |d: Duration| u32::try_from(d.as_micros()).unwrap_or(u32::MAX).to_le_bytes();
     let wishes = async {
         loop {
             w.key_wanted.notified().await;
@@ -402,9 +448,8 @@ async fn receive_pictures(
                 }
                 continue;
             }
-            let us = |d: Duration| u32::try_from(d.as_micros()).unwrap_or(u32::MAX).to_le_bytes();
-            let mut answer = vec![if then { GOT_THEN } else { GOT }];
-            if then {
+            let mut answer = vec![if wants.then { GOT_THEN } else { GOT }];
+            if wants.then {
                 answer.extend(us(took));
                 answer.extend(us(first - before));
             }
@@ -423,9 +468,16 @@ async fn receive_pictures(
     };
     let looking = async {
         while let Some(picture) = rx.recv().await {
-            let (v, last) = (w.viewer.clone(), rx.is_empty());
+            let (v, last, begun) = (w.viewer.clone(), rx.is_empty(), Instant::now());
             let good = tokio::task::spawn_blocking(move || v.on_picture(picture, last)).await?;
-            send.lock().await.write_all(if good { &[SEEN] } else { &[SEEN, KEY_WANTED] }).await?;
+            let mut answer = vec![if wants.looks { SEEN_THEN } else { SEEN }];
+            if wants.looks {
+                answer.extend(us(begun.elapsed()));
+            }
+            if !good {
+                answer.push(KEY_WANTED);
+            }
+            send.lock().await.write_all(&answer).await?;
         }
         anyhow::Ok(())
     };

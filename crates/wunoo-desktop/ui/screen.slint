@@ -4,8 +4,12 @@ import { Theme, Txt, Icon, Btn, RoundBtn, KindIcon } from "theme.slint";
 export component ScreenWindow inherits Window {
     in property <string> device;
     in property <string> kind;
+    // Unless they are drawn right below all of this.
     in property <image> picture;
     in property <bool> seen;
+    // How large they are, in pixels.
+    in property <int> wide: 1;
+    in property <int> high: 1;
     // Its pointer, which is not in the picture: where it is, in parts of that, and what it
     // looks like, with the point in it that points.
     in property <bool> pointer-on;
@@ -51,14 +55,14 @@ export component ScreenWindow inherits Window {
     }
     if seen && pointer-on: Rectangle {
         // How large a pixel of that screen is here, and where the first one is.
-        property <length> one: min(root.width / root.picture.width, root.height / root.picture.height);
-        property <length> left: (root.width - root.picture.width * one) / 2;
-        property <length> top: (root.height - root.picture.height * one) / 2;
+        property <length> one: min(root.width / root.wide, root.height / root.high);
+        property <length> left: (root.width - root.wide * one) / 2;
+        property <length> top: (root.height - root.high * one) / 2;
         // Smaller than it is there it would get lost.
         property <length> px: max(one, 0.75px);
         Image {
-            x: parent.left + root.pointer-x * root.picture.width * parent.one - root.hot-x * parent.px;
-            y: parent.top + root.pointer-y * root.picture.height * parent.one - root.hot-y * parent.px;
+            x: parent.left + root.pointer-x * root.wide * parent.one - root.hot-x * parent.px;
+            y: parent.top + root.pointer-y * root.high * parent.one - root.hot-y * parent.px;
             width: root.pointer.width * parent.px;
             height: root.pointer.height * parent.px;
             source: root.pointer;

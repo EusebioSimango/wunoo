@@ -598,7 +598,7 @@ fn a_screen_is_seen_live_until_either_side_ends_it() {
     let big = vec![7; 3 << 20];
     assert!(show.send(picture(true, big.clone())));
     assert!(show.send(picture(false, vec![1, 2, 3])));
-    assert!(show.wait() > 0, "so much takes a while");
+    assert!(!show.pause().is_zero(), "so much takes a while");
     assert_eq!(seen.recv_timeout(WAIT).unwrap(), Some((true, big)));
     assert_eq!(seen.recv_timeout(WAIT).unwrap(), Some((false, vec![1, 2, 3])));
     assert_eq!(told.recv_timeout(WAIT).unwrap(), Seen::KeyWanted);
