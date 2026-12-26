@@ -554,8 +554,14 @@ component Slab inherits Rectangle {
             spacing: 12px;
             height: 40px;
             VerticalLayout { alignment: center; KindIcon { kind: root.kind; tint: root.ink; width: 24px; height: 24px; } }
-            Txt { text: root.device; color: root.ink; font-size: Theme.title; font-weight: 700; horizontal-stretch: 1; }
-            Txt { text: root.hint == "" ? root.status : root.hint; color: root.ink; font-weight: 500; horizontal-stretch: 0; }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Txt { text: root.device; color: root.ink; font-size: Theme.title; font-weight: 700; }
+                if root.status != "": Txt { text: root.hint == "" ? root.status : root.hint; color: root.ink; font-size: Theme.small; font-weight: 500; }
+            }
+            // Below, the name would have to make room for it first.
+            if root.status == "" && root.hint != "": Txt { text: root.hint; color: root.ink; font-weight: 500; horizontal-stretch: 0; }
             if root.remote && root.camera: RoundBtn { icon: @image-url("icons/camera.svg"); label: "See through the camera of " + root.device; ink: root.ink; changed meant => { root.hint = self.meant ? "See its camera" : ""; } clicked => { Api.see-camera(root.id); } }
             if root.remote && root.online: RoundBtn { icon: @image-url("icons/see.svg"); label: "See the screen of " + root.device; ink: root.ink; changed meant => { root.hint = self.meant ? "See its screen" : ""; } clicked => { Api.see-screen(root.id); } }
             if root.remote: RoundBtn { icon: @image-url("icons/up.svg"); label: "Send files to " + root.device; ink: root.ink; changed meant => { root.hint = self.meant ? "Send files" : ""; } clicked => { Api.pick-files(root.id); } }
