@@ -15,6 +15,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.graphics.drawable.toBitmap
 import app.wunoo.device.AppCalls
 import app.wunoo.device.Media
+import app.wunoo.device.News
 import java.io.ByteArrayOutputStream
 import uniffi.wunoo.ChatLine
 import uniffi.wunoo.Msg
@@ -38,12 +39,13 @@ class PhoneListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (AppCalls.take(this, sbn)) return
         val m = mirror(sbn, silent = isQuiet(sbn)) ?: return
-        Wunoo.broadcast(Msg.NotificationPosted(m))
+        News.onOwn(this, m.title, m.text)
+        News.tell(Msg.NotificationPosted(m))
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         AppCalls.gone(sbn.key)
-        Wunoo.broadcast(Msg.NotificationRemoved(sbn.key))
+        News.tell(Msg.NotificationRemoved(sbn.key))
     }
 
     private fun isQuiet(sbn: StatusBarNotification): Boolean {
@@ -125,7 +127,7 @@ class PhoneListener : NotificationListenerService() {
                 // With the listener started again during a call. A new device hears of it from `Calls`.
                 if (AppCalls.take(l, sbn)) continue
                 val m = Msg.NotificationPosted(l.mirror(sbn, silent = true) ?: continue)
-                if (peer == null) Wunoo.broadcast(m) else Wunoo.send(m, peer)
+                if (peer == null) News.tell(m) else if (News.wanted(peer)) Wunoo.send(m, peer)
             }
         }
 

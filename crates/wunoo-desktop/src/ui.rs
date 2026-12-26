@@ -18,7 +18,7 @@ use slint::{
 use tokio::sync::mpsc::UnboundedSender;
 use wunoo_core::{Hand, MediaAction, MouseButton, Viewer, screen::hand};
 
-use crate::{app::{Action, Input}, linux::screen::{Eyes, Glass, Shot}, settings::Start, view::{self, Needs, View}};
+use crate::{app::{Action, Input}, kept::Still, linux::screen::{Eyes, Glass, Shot}, settings::Start, view::{self, Needs, View}};
 
 mod flights;
 mod keys;
@@ -159,6 +159,7 @@ impl Handle {
                 Err(e) => return tracing::warn!("no window for a screen: {e}"),
             };
             win.global::<Theme>().set_moves(w.global::<Theme>().get_moves());
+            let (whose, keep) = (s.device.clone(), tx.clone());
             win.set_device(s.device.into());
             win.set_kind(s.kind.into());
             win.set_camera(s.camera);
@@ -166,7 +167,7 @@ impl Handle {
             let weak = win.as_weak();
             accept_drops(win.window(), Some(s.peer), tx.clone(), move |on| if let Some(w) = weak.upgrade() { w.set_dragging(on) }, |_| {});
             let act = move |a: Action| drop(tx.send(Input::Ui(a)));
-            let (ask, offer, stop, hear) = (act.clone(), act.clone(), act.clone(), act.clone());
+            let (ask, offer, stop, hear, open) = (act.clone(), act.clone(), act.clone(), act.clone(), act.clone());
             let id = s.id.clone();
             win.on_ask(move || ask(Action::AskHands { id: id.clone() }));
             let id = s.id.clone();
@@ -180,10 +181,18 @@ impl Handle {
                 slint::CloseRequestResponse::HideWindow
             });
             use_from(&win, &hand);
-            let glass = Rc::new(Cell::new(false));
-            draw_below(&win, latest, glass.clone());
+            let (glass, held) = (Rc::new(Cell::new(false)), Held::default());
+            draw_below(&win, latest, glass.clone(), held.clone());
+            let weak = win.as_weak();
+            win.on_see_kept(move || if let Some(w) = weak.upgrade() { open(Action::OpenFile { path: w.get_kept_path().into() }) });
+            let (id, now) = (s.id.clone(), held.clone());
+            win.on_keep(move || {
+                if let Some(still) = now.borrow().as_ref().and_then(|p| still(p, &id, &whose, s.camera)) {
+                    let _ = keep.send(Input::Keep(still));
+                }
+            });
             let _ = win.show();
-            OPEN.with_borrow_mut(|o| o.insert(s.id, Open { win, glass }));
+            OPEN.with_borrow_mut(|o| o.insert(s.id, Open { win, glass, held }));
         })?;
         Ok(std::sync::Arc::new(look))
     }
@@ -219,6 +228,18 @@ impl Handle {
         });
     }
 
+    /// A picture of what was in that window is in this file now.
+    pub fn kept(&self, s: Still, path: String) {
+        let small = s.small(KEPT);
+        let _ = slint::invoke_from_event_loop(move || {
+            OPEN.with_borrow(|o| if let (Some(Open { win, .. }), Some(p)) = (o.get(&s.id), small) {
+                win.set_kept(Image::from_rgba8(SharedPixelBuffer::clone_from_slice(p.as_raw(), p.width(), p.height())));
+                win.set_kept_path(path.into());
+                win.invoke_was_kept();
+            })
+        });
+    }
+
     pub fn close_screen(&self, id: &str) {
         let id = id.to_string();
         let _ = slint::invoke_from_event_loop(move || {
@@ -240,6 +261,20 @@ struct Open {
     win: ScreenWindow,
     /// It can draw them itself.
     glass: Rc<Cell<bool>>,
+    held: Held,
+}
+
+/// The picture that is to be seen now.
+type Held = Rc<RefCell<Option<Shot>>>;
+
+/// How large those are, at most, that show what was kept.
+const KEPT: u32 = 280;
+
+fn still(p: &Shot, id: &str, device: &str, camera: bool) -> Option<Still> {
+    let size = p.seen();
+    let mut dots = vec![0; size.0 as usize * size.1 as usize * 4];
+    p.to_rgba(&mut dots).inspect_err(|e| tracing::warn!("cannot keep a picture: {e:#}")).ok()?;
+    Some(Still { id: id.into(), device: device.into(), camera, size, dots: std::sync::Arc::new(dots) })
 }
 
 /// Does what is done in the window on the device that it shows. It goes straight there, because
@@ -267,7 +302,7 @@ fn use_from(win: &ScreenWindow, by: &std::sync::Arc<Hand>) {
 type Latest = std::sync::Arc<parking_lot::Mutex<Option<Shot>>>;
 
 /// Lets the window draw the pictures below everything else in it, if it can. `ready` says so.
-fn draw_below(win: &ScreenWindow, latest: Latest, ready: Rc<Cell<bool>>) {
+fn draw_below(win: &ScreenWindow, latest: Latest, ready: Rc<Cell<bool>>, held: Held) {
     let (mut glass, w) = (None, win.as_weak());
     let r = win.window().set_rendering_notifier(move |state, api| match (state, api) {
         (RenderingState::RenderingSetup, GraphicsAPI::NativeOpenGL { get_proc_address }) => {
@@ -278,7 +313,10 @@ fn draw_below(win: &ScreenWindow, latest: Latest, ready: Rc<Cell<bool>>) {
             if let (Some(g), Some(w)) = (&mut glass, w.upgrade()) {
                 let new = latest.lock().take();
                 let size = w.window().size();
-                g.draw(new, (size.width, size.height), w.window().is_fullscreen());
+                g.draw(new.as_ref(), (size.width, size.height), w.window().is_fullscreen());
+                if new.is_some() {
+                    held.replace(new);
+                }
             }
         }
         (RenderingState::RenderingTeardown, _) => {
@@ -380,7 +418,7 @@ impl Viewer for Look {
 }
 
 /// There is a new picture.
-fn look(Open { win: w, glass }: &Open, latest: &Latest) {
+fn look(Open { win: w, glass, held }: &Open, latest: &Latest) {
     let Some((wide, high)) = latest.lock().as_ref().map(|s| (s.width as i32, s.height as i32)) else { return };
     // The window has the shape of that screen, also when it is turned.
     let turned = (w.get_wide() > w.get_high()) != (wide > high);
@@ -396,11 +434,14 @@ fn look(Open { win: w, glass }: &Open, latest: &Latest) {
         w.set_picture(Image::default());
     } else {
         let shot = latest.lock().take();
-        let picture = shot.map(|s| {
+        let picture = shot.as_ref().map(|s| {
             let (w, h) = s.seen();
             let mut p = SharedPixelBuffer::new(w, h);
             s.to_rgba(p.make_mut_bytes()).map(|()| Image::from_rgba8(p))
         });
+        if shot.is_some() {
+            held.replace(shot);
+        }
         match picture {
             Some(Ok(p)) => w.set_picture(p),
             Some(Err(e)) => tracing::warn!("cannot convert a picture: {e:#}"),
@@ -659,7 +700,9 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_pick_download_dir, || Action::PickDownloadDir);
     on!(on_toggle_clipboard, || Action::ToggleClipboard);
     on!(on_toggle_notifications, || Action::ToggleNotifications);
+    on!(on_toggle_tell_news, || Action::ToggleTellNews);
     on!(on_toggle_pause_on_call, || Action::TogglePauseOnCall);
+    on!(on_toggle_low_batteries, || Action::ToggleLowBatteries);
     on!(on_toggle_unlock_by_phone, || Action::ToggleUnlockByPhone);
     on!(on_let_start, |id, name| Action::LetStart(Start { id: id.into(), name: name.into(), command: None }));
     on!(on_let_run, |name, line| Action::LetStart(Start { id: name.clone().into(), name: name.into(), command: Some(line.into()) }));
@@ -926,6 +969,13 @@ fn day(ms: u64) -> (i32, i32) {
     (tm.tm_year, tm.tm_yday)
 }
 
+/// For the names of files.
+pub fn moment() -> String {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+    let t = local(now);
+    format!("{}-{:02}-{:02} {:02}.{:02}.{:02}", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec)
+}
+
 fn local(ms: u64) -> libc::tm {
     let mut tm = unsafe { std::mem::zeroed::<libc::tm>() };
     // SAFETY: both pointers are valid for the duration of the call.
@@ -1117,6 +1167,8 @@ impl Screen {
             kind: (&d.kind).into(),
             online: d.online,
             status: status.into(),
+            bars: d.signal.as_ref().filter(|_| d.online).map_or(-1, |s| s.0.into()),
+            network: d.signal.as_ref().map(|s| (&s.1).into()).unwrap_or_default(),
             has_media: d.media.is_some(),
             media: media.or_else(|| self.last.get(&d.id).cloned()).unwrap_or_default(),
             volume: d.volume.map_or(-1, i32::from),
@@ -1421,7 +1473,9 @@ impl Screen {
         api.set_download_dir((&s.download_dir).into());
         api.set_sync_clipboard(s.sync_clipboard);
         api.set_show_notifications(s.show_notifications);
+        api.set_tell_news(s.tell_news);
         api.set_pause_on_call(s.pause_on_call);
+        api.set_low_batteries(s.low_batteries);
         api.set_unlock_by_phone(s.unlock_by_phone);
         api.set_phone_speaker(s.phone_speaker);
         api.set_cover_colors(s.cover_colors);

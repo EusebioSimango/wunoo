@@ -55,7 +55,7 @@ fun kindIcon(k: DeviceKind) = when (k) {
 
 fun Peer.status() = when {
     !isOnline -> "Out of reach"
-    battery != null -> "$battery%"
+    battery != null -> if (charging) "$battery% charging" else "$battery%"
     else -> ""
 }
 

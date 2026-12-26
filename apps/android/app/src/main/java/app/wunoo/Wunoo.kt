@@ -17,10 +17,12 @@ import app.wunoo.device.Bluetooth
 import app.wunoo.device.Calls
 import app.wunoo.device.Elsewhere
 import app.wunoo.device.Media
+import app.wunoo.device.News
 import app.wunoo.device.Notices
 import app.wunoo.device.Folders
 import app.wunoo.device.Opener
 import app.wunoo.device.Photos
+import app.wunoo.device.Reception
 import app.wunoo.device.Ringer
 import app.wunoo.device.Camera
 import app.wunoo.device.Cameras
@@ -107,6 +109,8 @@ data class WunooState(
     /** The player being handed over, while its link is looked up and opened. */
     val moving: String? = null,
     val syncClipboard: Boolean = true,
+    /** What comes in on the other devices is shown here, too. */
+    val showNews: Boolean = false,
     /** Cards take the colour of the cover, not of where it plays. */
     val coverColors: Boolean = false,
     /** Something waits for the user to choose a device. */
@@ -231,11 +235,13 @@ object Wunoo {
     fun init(app: Context) {
         context = app
         Notices.createChannels(app)
+        News.createChannels(app)
         Hush.end(app)
         _state.update {
             it.copy(
                 name = prefs.getString("name", null) ?: defaultName(),
                 syncClipboard = prefs.getBoolean("clipboard", true),
+                showNews = prefs.getBoolean("news", false),
                 coverColors = prefs.getBoolean("coverColors", false),
             )
         }
@@ -632,6 +638,12 @@ object Wunoo {
         _state.update { it.copy(coverColors = on) }
     }
 
+    fun setShowNews(on: Boolean) {
+        prefs.edit().putBoolean("news", on).apply()
+        _state.update { it.copy(showNews = on) }
+        News.set(context, on)
+    }
+
     fun setSyncClipboard(on: Boolean) {
         prefs.edit().putBoolean("clipboard", on).apply()
         _state.update { it.copy(syncClipboard = on) }
@@ -698,7 +710,11 @@ object Wunoo {
     private fun handle(e: Event) {
         when (e) {
             is Event.Peers -> {
+                val before = _state.value.paired
                 _state.update { it.copy(peers = e.peers) }
+                // Removed here or there. Nothing of it may stay in the shade.
+                val left = _state.value.paired
+                before.forEach { b -> if (left.none { it.id == b.id }) News.unpaired(context, b.id) }
                 LinkService.update(context)
                 ShareTargets.update(context, _state.value)
             }
@@ -706,6 +722,7 @@ object Wunoo {
             is Event.Connected -> {
                 connected.tryEmit(e.peer)
                 PhoneState.send(e.peer)
+                Reception.send(e.peer)
                 // Before a call, as that may want to move.
                 Bluetooth.send(context, e.peer)
                 Calls.send(e.peer)
@@ -719,10 +736,13 @@ object Wunoo {
                 send(Msg.Media(_state.value.here.map(Media::now)), e.peer)
                 Abilities.send(e.peer)
                 PhoneListener.sendCurrent(e.peer)
+                News.again(context, e.peer)
+                News.connected(context, e.peer)
             }
             is Event.Disconnected -> {
                 _state.update { it.copy(there = it.there - e.peer, volumes = it.volumes - e.peer, abilities = it.abilities - e.peer, photos = it.photos - e.peer) }
                 Photos.gone(context, e.peer)
+                News.disconnected(context, e.peer)
                 passing.remove(e.peer)
                 Screens.lost(context, e.peer)
                 Cameras.lost(context, e.peer)
@@ -843,6 +863,11 @@ object Wunoo {
                     crossBack(null, peer)
                 }
             }
+            is Msg.NewsAsk -> News.onAsk(peer, msg.on)
+            is Msg.NotificationPosted -> News.onPosted(context, peer, msg.n)
+            is Msg.NotificationRemoved -> News.onRemoved(context, peer, msg.key)
+            is Msg.ReplyDone -> News.onReplyDone(context, peer, msg)
+            is Msg.Call -> News.onCall(context, peer, msg)
             is Msg.NotificationAct -> PhoneListener.act(context, peer, msg.key, msg.action, msg.text)
             is Msg.NotificationDismiss -> PhoneListener.dismiss(msg.key)
             is Msg.SendSms -> Calls.sendSms(context, peer, msg.number, msg.text)

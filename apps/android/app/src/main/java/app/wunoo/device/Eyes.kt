@@ -75,6 +75,9 @@ class Eyes(val id: String) : Viewer {
     private var codec: MediaCodec? = null
     private var kind: Kind? = null
 
+    /** Where it is to be seen now, if anywhere. */
+    val shownOn: Surface? get() = synchronized(this) { surface?.takeIf { it.isValid && codec != null } }
+
     /** What came before there was a place to show it. On a slow link it took its time to get here. */
     private var early: MutableList<Picture>? = mutableListOf()
 

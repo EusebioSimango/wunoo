@@ -17,7 +17,7 @@ export struct Clock { progress: float, elapsed: string }
 export struct Ability { id: string, title: string, sign: string, on: bool, sure: bool, picture: image }
 /* A program of this computer. `on` if other devices may start it. `detail` is the command, if it is one. */
 export struct ProgramRow { id: string, title: string, detail: string, picture: image, on: bool }
-export struct Device { id: string, name: string, kind: string, online: bool, status: string, has-media: bool, media: Media, volume: int, camera: bool, abilities: [Ability] }
+export struct Device { id: string, name: string, kind: string, online: bool, status: string, bars: int, network: string, has-media: bool, media: Media, volume: int, camera: bool, abilities: [Ability] }
 /* `name` is for asking, with the folders above it. */
 export struct FolderRow { name: string, title: string, within: string, folder: bool, detail: string, seen: bool, preview: image }
 export struct PhotoRow { on: string, device: string, id: string, name: string, thumb: image }
@@ -124,7 +124,9 @@ export global Api {
     in property <string> download-dir;
     in property <bool> sync-clipboard;
     in property <bool> show-notifications;
+    in property <bool> tell-news;
     in property <bool> pause-on-call;
+    in property <bool> low-batteries;
     in property <bool> unlock-by-phone;
     in property <bool> phone-speaker;
     in property <bool> cover-colors;
@@ -214,7 +216,9 @@ export global Api {
     callback pick-download-dir();
     callback toggle-clipboard();
     callback toggle-notifications();
+    callback toggle-tell-news();
     callback toggle-pause-on-call();
+    callback toggle-low-batteries();
     callback toggle-unlock-by-phone();
     // What other devices may start here, and all there is.
     in property <[ProgramRow]> starts;
@@ -447,6 +451,30 @@ component Cover inherits Rectangle {
     }
 }
 
+// How a device is doing: its battery, and how well it hears its mobile network. Or a word instead.
+component Doing inherits HorizontalLayout {
+    in property <string> status;
+    in property <int> bars: -1;
+    in property <string> network;
+    in property <string> word;
+    in property <color> ink;
+    alignment: start;
+    spacing: 9px;
+    Txt { text: root.word == "" ? root.status : root.word; color: root.ink; font-size: Theme.small; font-weight: 500; }
+    if root.word == "" && root.bars >= 0: HorizontalLayout {
+        spacing: 4px;
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: 1.5px;
+                height: 10px;
+                for i in 4: VerticalLayout { alignment: end; Rectangle { width: 2.5px; height: 3.4px + 2.2px * i; border-radius: 1px; background: i < root.bars ? root.ink : root.ink.with-alpha(0.28); } }
+            }
+        }
+        Txt { text: root.network; color: root.ink; font-size: Theme.small; font-weight: 500; }
+    }
+}
+
 // One of several other devices: the same as a slab, in less room.
 component Tile inherits Card {
     in property <Device> d;
@@ -485,10 +513,10 @@ component Tile inherits Card {
                 alignment: center;
                 horizontal-stretch: 1;
                 Txt { text: d.name; color: root.ink; font-size: 17px; font-weight: 700; }
-                if d.status != "": Txt { text: root.word == "" ? d.status : root.word; color: root.ink; font-size: Theme.small; font-weight: 500; }
+                if d.status != "" || d.bars >= 0: Doing { status: d.status; bars: d.bars; network: d.network; word: root.word; ink: root.ink; }
             }
             // Below, the name would have to make room for it first.
-            if d.status == "" && root.word != "": Txt { text: root.word; color: root.ink; font-size: Theme.small; font-weight: 500; horizontal-stretch: 0; }
+            if d.status == "" && d.bars < 0 && root.word != "": Txt { text: root.word; color: root.ink; font-size: Theme.small; font-weight: 500; horizontal-stretch: 0; }
             if d.online: RoundBtn { icon: @image-url("icons/see.svg"); label: "See the screen of " + d.name; ink: root.ink; changed meant => { root.hint = self.meant ? "See its screen" : ""; } clicked => { Api.see-screen(d.id); } }
             RoundBtn { icon: @image-url("icons/up.svg"); label: "Send files to " + d.name; ink: root.ink; changed meant => { root.hint = self.meant ? "Send files" : ""; } clicked => { Api.pick-files(d.id); } }
             if d.online: MoreBtn { d: d; ink: root.ink; changed meant => { root.hint = self.meant ? "More" : ""; } }
@@ -664,6 +692,8 @@ component Slab inherits Card {
     in property <string> kind;
     in property <string> device;
     in property <string> status;
+    in property <int> bars: -1;
+    in property <string> network;
     in property <Media> media;
     in property <Clock> clock;
     in property <string> empty-title;
@@ -706,10 +736,10 @@ component Slab inherits Card {
                 alignment: center;
                 horizontal-stretch: 1;
                 Txt { text: root.device; color: root.ink; font-size: Theme.title; font-weight: 700; }
-                if root.status != "": Txt { text: root.word == "" ? root.status : root.word; color: root.ink; font-size: Theme.small; font-weight: 500; }
+                if root.status != "" || root.bars >= 0: Doing { status: root.status; bars: root.bars; network: root.network; word: root.word; ink: root.ink; }
             }
             // Below, the name would have to make room for it first.
-            if root.status == "" && root.word != "": Txt { text: root.word; color: root.ink; font-weight: 500; horizontal-stretch: 0; }
+            if root.status == "" && root.bars < 0 && root.word != "": Txt { text: root.word; color: root.ink; font-weight: 500; horizontal-stretch: 0; }
             if root.remote && root.online: RoundBtn { icon: @image-url("icons/see.svg"); label: "See the screen of " + root.device; ink: root.ink; changed meant => { root.hint = self.meant ? "See its screen" : ""; } clicked => { Api.see-screen(root.id); } }
             if root.remote: RoundBtn { icon: @image-url("icons/up.svg"); label: "Send files to " + root.device; ink: root.ink; changed meant => { root.hint = self.meant ? "Send files" : ""; } clicked => { Api.pick-files(root.id); } }
             if root.remote && root.online: MoreBtn { d: Api.device; ink: root.ink; changed meant => { root.hint = self.meant ? "More" : ""; } }
@@ -1041,6 +1071,8 @@ component NowPage inherits Rectangle {
                     height: parent.height;
                     device: Api.device.name;
                     status: Api.device.status;
+                    bars: Api.device.bars;
+                    network: Api.device.network;
                     filled: Api.device.online && Api.device.has-media;
                     media: Api.device.media;
                     clock: Api.device-clock;
@@ -1608,7 +1640,7 @@ component DevicesPage inherits Rectangle {
                     alignment: center;
                     horizontal-stretch: 1;
                     Txt { text: d.name; font-weight: 700; font-size: 17px; }
-                    Txt { text: d.status == "" ? "Connected" : d.status; color: Theme.muted; }
+                    Doing { status: d.status == "" ? "Connected" : d.status; bars: d.bars; network: d.network; ink: Theme.muted; }
                 }
                 VerticalLayout { alignment: center; Btn { text: "Ring"; icon: @image-url("icons/bell.svg"); enabled: d.online; clicked => { Api.ring(d.id); } } }
                 VerticalLayout {
@@ -1765,6 +1797,8 @@ component SettingsPage inherits Rectangle {
             Rectangle { height: 14px; }
             Toggle { label: "Share the clipboard"; hint: "Copy on one device, paste on the others. Passwords from password managers are never sent."; on: Api.sync-clipboard; toggled => { Api.toggle-clipboard(); } }
             Toggle { label: "Show phone notifications"; hint: "Pop up on this computer as they arrive."; on: Api.show-notifications; toggled => { Api.toggle-notifications(); } }
+            Toggle { label: "Tell your phones what comes in here"; hint: "Notifications of this computer, while nobody is at it. Each phone chooses in its own settings whether it shows them."; on: Api.tell-news; toggled => { Api.toggle-tell-news(); } }
+            Toggle { label: "Tell me when a battery runs low"; hint: "That of another device, before it goes off."; on: Api.low-batteries; toggled => { Api.toggle-low-batteries(); } }
             Toggle { label: "Pause media during calls"; hint: "Playback here stops when the phone rings and picks up afterwards."; on: Api.pause-on-call; toggled => { Api.toggle-pause-on-call(); } }
             Toggle { label: "Unlock with a phone"; hint: "It asks for your finger or your code first. Your devices can always lock this computer."; on: Api.unlock-by-phone; toggled => { Api.toggle-unlock-by-phone(); } }
             Toggle { label: "Use this computer as the phone's speaker"; hint: "Over Bluetooth, for everything that sounds on it. Calls move here only when you say so, either way."; on: Api.phone-speaker; toggled => { Api.toggle-phone-speaker(); } }

@@ -327,6 +327,14 @@ pub enum Msg {
         percent: u8,
         charging: bool,
     },
+    /// How well a phone hears its mobile network: 0 to 4 bars. The kind is what people call it, such as `5G`; empty if
+    /// there is nothing to say about it.
+    Signal {
+        #[serde(default)]
+        bars: u8,
+        #[serde(default)]
+        kind: String,
+    },
     Clipboard {
         text: String,
     },
@@ -376,6 +384,11 @@ pub enum Msg {
         action: String,
         #[serde(default)]
         text: Option<String>,
+    },
+    /// The sender wants to hear of notifications here, or no longer. Computers always hear of those of phones.
+    NewsAsk {
+        #[serde(default)]
+        on: bool,
     },
     SendSms {
         number: String,

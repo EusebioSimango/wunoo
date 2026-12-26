@@ -4,7 +4,10 @@
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -20,8 +23,9 @@ use wunoo_core::{
 use crate::{
     browser::{FromBrowser, ID_PREFIX},
     ipc::{self, Reply, Request},
+    kept::Still,
     linux::{
-        clipboard::Clipboard, elsewhere::Elsewhere, handsfree, input::{self, Hands}, media, motion, notify::{Notifier, Popup}, programs, session, thumbs, tray, volume,
+        clipboard::Clipboard, elsewhere::Elsewhere, handsfree, input::{self, Hands}, media, motion, news, notify::{Notifier, Popup}, power, programs, session, thumbs, tray, volume,
     },
     recent::Recent,
     settings::{Settings, Start, data_dir},
@@ -127,6 +131,7 @@ pub enum Action {
     Do { on: String, id: String },
     CancelTransfer { id: String },
     OpenTransfer { id: String },
+    OpenFile { path: String },
     ClearTransfers,
     SetName { name: String },
     PickDownloadDir,
@@ -134,6 +139,8 @@ pub enum Action {
     ToggleClipboard,
     ToggleNotifications,
     TogglePauseOnCall,
+    ToggleLowBatteries,
+    ToggleTellNews,
     ToggleUnlockByPhone,
     /// Other devices may start it from now on.
     LetStart(Start),
@@ -172,6 +179,10 @@ pub enum Input {
     LocalMedia(Vec<LocalPlayer>),
     /// How loud this computer is now.
     Volume(u8),
+    /// What the programs here tell while nobody is here.
+    News(news::News),
+    /// How full its battery is, and whether it is plugged in.
+    Battery((u8, bool)),
     Art { url: String, bytes: Option<Arc<Vec<u8>>> },
     BrowserUp(UnboundedSender<Value>),
     BrowserDown(UnboundedSender<Value>),
@@ -207,6 +218,8 @@ pub enum Input {
     ScreenDue(String),
     /// The sound of the screen with this id does not work here, for this reason.
     NoSound(String, String),
+    /// Somebody wants to keep what is to be seen of a screen or a camera now.
+    Keep(Still),
     /// About others who use this computer.
     Hands(input::News),
     /// What can be done with this computer now.
@@ -311,6 +324,17 @@ struct App {
     confirms: HashSet<String>,
     volume: Option<u8>,
     volumes: HashMap<String, u8>,
+    battery: Option<(u8, bool)>,
+    /// Who wants to know what comes in here while nobody is here.
+    ask_news: HashSet<String>,
+    /// While this computer listens for them.
+    listens: Option<tokio::task::AbortHandle>,
+    /// What came in, until somebody is back, and who heard of it.
+    news: Vec<(Notification, HashSet<String>)>,
+    /// The same as in `session`, for whoever listens.
+    locked: Arc<AtomicBool>,
+    /// What was said last about the batteries that run low.
+    low: HashMap<String, u8>,
     /// By device; `None` if it does not allow it.
     photos: HashMap<String, Option<Vec<Photo>>>,
     look_at_photos: bool,
@@ -355,6 +379,8 @@ const MAX_LINES: usize = 200;
 /// Enough to get up and turn something on there. Later it would no longer be expected.
 const PATIENCE_WITH_PHONE: Duration = Duration::from_secs(90);
 const MAX_ALERTS: usize = 60;
+/// At these a battery runs low, and is nearly empty.
+const LOW: [u8; 2] = [15, 5];
 const MAX_PHOTOS: usize = 24;
 const MAX_TRANSFERS: usize = 40;
 const MAX_ABILITIES: usize = 40;
@@ -430,6 +456,12 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         confirms: HashSet::new(),
         volume: None,
         volumes: HashMap::new(),
+        battery: None,
+        ask_news: HashSet::new(),
+        listens: None,
+        news: vec![],
+        locked: Arc::default(),
+        low: HashMap::new(),
         photos: HashMap::new(),
         look_at_photos: false,
         folder: None,
@@ -556,6 +588,15 @@ impl App {
             loop {
                 if let Err(e) = session::watch(tx.clone()).await {
                     tracing::debug!("cannot be locked from elsewhere: {e:#}");
+                }
+                tokio::time::sleep(Duration::from_secs(30)).await;
+            }
+        });
+        let tx = self.tx.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Err(e) = power::watch(tx.clone()).await {
+                    tracing::debug!("no word on the battery: {e:#}");
                 }
                 tokio::time::sleep(Duration::from_secs(30)).await;
             }
@@ -803,6 +844,94 @@ impl App {
         }
     }
 
+    /// Into a file, and to be pasted.
+    fn keep(&mut self, s: Still) {
+        if let Some(c) = &self.clipboard {
+            c.set_picture(s.size, s.dots.clone());
+        }
+        let (tx, ui, dir) = (self.tx.clone(), self.ui.clone(), self.settings.download_dir.clone());
+        tokio::task::spawn_blocking(move || match (s.write(&dir, &ui::moment()), ui) {
+            (Ok(path), Some(ui)) => ui.kept(s, path.display().to_string()),
+            (Ok(_), None) => {}
+            (Err(e), _) => {
+                let _ = tx.send(Input::Say(format!("The picture could not be kept: {e:#}")));
+            }
+        });
+    }
+
+    /// For those that asked, and only for as long as somebody does.
+    fn listen_for_news(&mut self) {
+        let wanted = self.settings.tell_news && !self.ask_news.is_empty();
+        if wanted && self.listens.is_none() {
+            let (tx, locked) = (self.tx.clone(), self.locked.clone());
+            let t = tokio::spawn(async move {
+                loop {
+                    if let Err(e) = news::listen(tx.clone(), locked.clone()).await {
+                        tracing::info!("cannot tell others what comes in here: {e:#}");
+                    }
+                    tokio::time::sleep(Duration::from_secs(30)).await;
+                }
+            });
+            self.listens = Some(t.abort_handle());
+        } else if !wanted && let Some(t) = self.listens.take() {
+            t.abort();
+            self.on_news(news::News::Back);
+        }
+    }
+
+    fn on_news(&mut self, n: news::News) {
+        match n {
+            news::News::Posted(n) => {
+                let to: HashSet<String> = self.online().map(|p| p.id.clone()).filter(|p| self.ask_news.contains(p)).collect();
+                for p in &to {
+                    self.node.send(p.clone(), Msg::NotificationPosted { n: n.clone() });
+                }
+                self.news.retain(|(o, _)| o.key != n.key);
+                self.news.truncate(MAX_ALERTS);
+                self.news.insert(0, (n, to));
+            }
+            news::News::Gone(key) => {
+                self.news.retain(|(n, _)| n.key != key);
+                self.untell(&key);
+            }
+            news::News::Back => {
+                for (n, _) in std::mem::take(&mut self.news) {
+                    self.untell(&n.key);
+                }
+            }
+        }
+    }
+
+    fn untell(&self, key: &str) {
+        for p in &self.ask_news {
+            self.node.send(p.clone(), Msg::NotificationRemoved { key: key.into() });
+        }
+    }
+
+    /// The phone in the other room says nothing before it goes off.
+    fn look_at_batteries(&mut self) {
+        let mut low = std::mem::take(&mut self.low);
+        for p in self.online() {
+            let Some(b) = p.battery else { continue };
+            let tag = format!("battery:{}", p.id);
+            if p.charging || b > LOW[0] + 5 {
+                if low.remove(&p.id).is_some() {
+                    self.close_popup(tag);
+                }
+                continue;
+            }
+            // Once for each step, however often it comes and goes.
+            let Some(&step) = LOW.iter().rev().find(|l| b <= **l).filter(|l| low.get(&p.id).is_none_or(|said| *l < said)) else { continue };
+            low.insert(p.id.clone(), step);
+            if self.settings.low_batteries {
+                let urgent = step == LOW[1];
+                let body = if urgent { "It turns off soon if nobody plugs it in" } else { "Time to charge it" };
+                self.popup(Popup { tag, title: format!("{} is at {b}%", p.name), body: body.into(), urgent, ..Default::default() });
+            }
+        }
+        self.low = low;
+    }
+
     /// Tabs replace the browser's MPRIS entry, which knows neither URL nor site.
     fn players(&self) -> impl Iterator<Item = &LocalPlayer> {
         let hide = !self.tabs.is_empty();
@@ -921,9 +1050,11 @@ impl App {
             Input::ScreenOver(id) => self.screen_over(&id),
             Input::ScreenDue(id) => self.screen_due(&id),
             Input::NoSound(id, why) => self.no_sound(&id, why),
+            Input::Keep(s) => self.keep(s),
             Input::Hands(n) => self.on_hands(n),
             Input::Session(s) => {
                 self.session = Some(s);
+                self.locked.store(s.locked, Relaxed);
                 self.tell_offered();
             }
             Input::Pictures(all) => {
@@ -954,6 +1085,11 @@ impl App {
                 if self.volume.replace(v) != Some(v) {
                     self.node.broadcast(Msg::Volume { percent: v });
                 }
+            }
+            Input::News(n) => self.on_news(n),
+            Input::Battery((percent, charging)) => {
+                self.battery = Some((percent, charging));
+                self.node.broadcast(Msg::Battery { percent, charging });
             }
             Input::LocalMedia(p) => {
                 self.mpris = p;
@@ -1018,6 +1154,11 @@ impl App {
                     t.update(move |i| i.devices = on).await;
                 }
                 self.tell_browser_devices();
+                self.look_at_batteries();
+                // One that was removed has nothing to ask any more.
+                let ours: HashSet<String> = self.paired().map(|p| p.id.clone()).collect();
+                self.ask_news.retain(|p| ours.contains(p));
+                self.listen_for_news();
                 // A program may wait for one that is back.
                 self.ask_camera();
             }
@@ -1025,6 +1166,9 @@ impl App {
             Event::Connected { peer } => {
                 if let Some(percent) = self.volume {
                     self.node.send(peer.clone(), Msg::Volume { percent });
+                }
+                if let Some((percent, charging)) = self.battery {
+                    self.node.send(peer.clone(), Msg::Battery { percent, charging });
                 }
                 if self.look_at_photos {
                     self.node.send(peer.clone(), Msg::PhotosAsk);
@@ -1254,6 +1398,28 @@ impl App {
                 }
             }
             Msg::NotificationPosted { n } => self.on_notification(peer, n),
+            Msg::NewsAsk { on } => {
+                if on {
+                    for (n, heard) in &mut self.news {
+                        // What came while it was away is new to it.
+                        let silent = n.silent || !heard.insert(peer.clone());
+                        self.node.send(peer.clone(), Msg::NotificationPosted { n: Notification { silent, ..n.clone() } });
+                    }
+                    self.ask_news.insert(peer);
+                } else {
+                    self.ask_news.remove(&peer);
+                }
+                self.listen_for_news();
+            }
+            Msg::NotificationDismiss { key } => {
+                if self.news.iter().any(|(n, _)| n.key == key) {
+                    tokio::spawn(async move {
+                        if let Err(e) = news::close(key).await {
+                            tracing::debug!("cannot take a notification away here: {e:#}");
+                        }
+                    });
+                }
+            }
             Msg::NotificationRemoved { key } => {
                 self.close_popup(format!("n:{peer}|{key}"));
                 self.alerts.retain(|(p, n)| !(*p == peer && n.key == key));
@@ -2212,6 +2378,7 @@ impl App {
             }
             Action::Do { on, id } => self.send(&on, Msg::Do { id })?,
             Action::CancelTransfer { id } => self.node.cancel_transfer(id),
+            Action::OpenFile { path } => open_file(&path),
             Action::OpenTransfer { id } => {
                 let t = self.transfers.iter().find(|(t, _)| t.id == id).context("It is gone")?;
                 let first = t.0.saved.first().context("Nothing was saved")?;
@@ -2364,6 +2531,11 @@ impl App {
             Action::ToggleClipboard => self.toggle(|s| &mut s.sync_clipboard),
             Action::ToggleNotifications => self.toggle(|s| &mut s.show_notifications),
             Action::TogglePauseOnCall => self.toggle(|s| &mut s.pause_on_call),
+            Action::ToggleLowBatteries => self.toggle(|s| &mut s.low_batteries),
+            Action::ToggleTellNews => {
+                self.toggle(|s| &mut s.tell_news);
+                self.listen_for_news();
+            }
             Action::ToggleUnlockByPhone => self.toggle(|s| &mut s.unlock_by_phone),
             Action::LetStart(s) => {
                 self.settings.starts.retain(|o| o.id != s.id);
@@ -2605,6 +2777,7 @@ impl App {
             online: p.status == PeerStatus::Connected,
             battery: p.battery,
             charging: p.charging,
+            signal: p.signal.as_ref().map(|s| (s.bars, s.kind.clone())),
             camera: p.camera,
             volume: self.volumes.get(&p.id).copied(),
             abilities: self.abilities.get(&p.id).cloned().unwrap_or_default(),
@@ -2700,7 +2873,9 @@ impl App {
                 download_dir: self.settings.download_dir.display().to_string(),
                 sync_clipboard: self.settings.sync_clipboard,
                 show_notifications: self.settings.show_notifications,
+                tell_news: self.settings.tell_news,
                 pause_on_call: self.settings.pause_on_call,
+                low_batteries: self.settings.low_batteries,
                 unlock_by_phone: self.settings.unlock_by_phone,
                 phone_speaker: self.settings.phone_speaker,
                 cover_colors: self.settings.cover_colors,
@@ -2946,7 +3121,7 @@ mod tests {
     use super::*;
 
     fn peer(name: &str, kind: DeviceKind, status: PeerStatus) -> Peer {
-        Peer { id: format!("id-{name}"), name: name.into(), kind, os: String::new(), status, battery: None, charging: false, camera: false }
+        Peer { id: format!("id-{name}"), name: name.into(), kind, os: String::new(), status, battery: None, charging: false, signal: None, camera: false }
     }
 
     fn home() -> Vec<Peer> {

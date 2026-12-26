@@ -172,7 +172,7 @@ impl Glass {
 
     /// Before the rest of the window: `new` if there is something new, in a window of this size.
     /// `alone`: it has the whole display.
-    pub fn draw(&mut self, new: Option<Shot>, (w, h): (u32, u32), alone: bool) {
+    pub fn draw(&mut self, new: Option<&Shot>, (w, h): (u32, u32), alone: bool) {
         // Others put windows together in their own time, and then nothing is ever half drawn.
         let waits = alone || !self.composed;
         if self.waits.replace(waits) != Some(waits) {
@@ -182,7 +182,7 @@ impl Glass {
         unsafe {
             let was = Was::new(&self.gl);
             if let Some(s) = new {
-                self.fill(&s);
+                self.fill(s);
             }
             if let Some(s) = self.shown {
                 self.paint(s, (w as f32, h as f32));

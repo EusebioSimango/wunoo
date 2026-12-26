@@ -51,6 +51,8 @@ pub struct Device {
     pub online: bool,
     pub battery: Option<u8>,
     pub charging: bool,
+    /// How well it hears its mobile network, 0 to 4, and the kind of it.
+    pub signal: Option<(u8, String)>,
     /// One can look through it from here.
     pub camera: bool,
     /// What it plays.
@@ -287,7 +289,9 @@ pub struct SettingsView {
     pub download_dir: String,
     pub sync_clipboard: bool,
     pub show_notifications: bool,
+    pub tell_news: bool,
     pub pause_on_call: bool,
+    pub low_batteries: bool,
     pub unlock_by_phone: bool,
     pub phone_speaker: bool,
     pub cover_colors: bool,

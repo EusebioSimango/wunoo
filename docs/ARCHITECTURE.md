@@ -150,6 +150,21 @@ notify nobody stay invisible. "Open WhatsApp Web" covers the rest.
 Unofficial WhatsApp Web libraries would give full history. They break WhatsApp's terms and
 accounts get banned for it, so Wunoo does not use them.
 
+## What comes in on a computer
+
+Programs tell the desktop over the session bus what to show. That bus lets programs of the same
+user listen in, and Wunoo does so (`linux/news.rs`), but only while a phone wants to know: it has
+to be turned on there, and can be turned off on the computer. What it hears is told only while
+nobody is at the computer, because otherwise it would be said twice: the screen is locked, or
+nothing was touched for two minutes. As soon as somebody is back, the phone takes it all away
+again. What is clicked away on one side is gone on the other. How loud it is, how far a download
+has got and what a program marks as passing is left out. Nothing of it is kept.
+
+Phones have told their notifications to computers all along; other phones hear of them the same
+way if they ask. If both have the same app and it says the same on both, the second one stays
+silent. An answer only counts as sent once the phone that has to send it says so. Until then the
+notification says that it is on its way, or that it was not sent, and offers to send it again.
+
 ## Platform limits that no app can remove
 
 - **Android:** an app in the background cannot read the clipboard, hence the quick settings

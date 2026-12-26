@@ -67,6 +67,8 @@ object AppCalls {
 
     /** Whether it was a call, and so need not be sent as a notification too. */
     fun take(c: Context, sbn: StatusBarNotification): Boolean {
+        // Wunoo's own are about calls on other devices, which would get them back as calls on this one.
+        if (sbn.packageName == c.packageName) return true
         val n = sbn.notification
         if (n.category != Notification.CATEGORY_CALL || !(sbn.isOngoing || n.fullScreenIntent != null)) return false
         // Those of the phone itself come from `Calls`, if it may.

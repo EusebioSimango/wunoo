@@ -21,6 +21,7 @@ import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.core.Animatable
@@ -79,6 +80,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
@@ -123,6 +125,7 @@ import uniffi.wunoo.MediaAction
 import uniffi.wunoo.Msg
 import uniffi.wunoo.Peer
 import uniffi.wunoo.Player
+import uniffi.wunoo.Signal
 import uniffi.wunoo.tintOfCover
 
 /**
@@ -152,6 +155,7 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
             kind = d.kind,
             device = d.name,
             status = d.status(),
+            signal = d.signal.takeIf { d.isOnline },
             online = d.isOnline,
             player = remote?.players?.let { all -> all.find { it.playing } ?: all.firstOrNull() },
             readAt = remote?.at ?: 0,
@@ -229,6 +233,21 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
     }
 }
 
+/** How well a phone hears its mobile network. */
+@Composable
+private fun Network(n: Signal, ink: Color) = Row(Modifier, Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+    Canvas(Modifier.size(15.dp, 11.dp).semantics { contentDescription = "${n.bars} of 4 bars" }) {
+        val wide = size.width / 5.5f
+        for (i in 0..3) {
+            val tall = size.height * (.34f + .22f * i)
+            drawRoundRect(
+                if (i < n.bars.toInt()) ink else ink.copy(alpha = .28f), Offset(i * wide * 1.5f, size.height - tall), Size(wide, tall), CornerRadius(wide / 2.5f),
+            )
+        }
+    }
+    Txt(n.kind, style = Type.small, color = ink, lines = 1)
+}
+
 /** One device: what it plays, and the button that moves it. [on] is null for this phone. */
 @Composable
 private fun Slab(
@@ -236,6 +255,8 @@ private fun Slab(
     kind: DeviceKind?,
     device: String,
     status: String,
+    /** The mobile network that it hears, if it says. */
+    signal: Signal? = null,
     online: Boolean,
     player: Player?,
     readAt: Long,
@@ -419,7 +440,10 @@ private fun Slab(
                     Txt(device, style = Type.title, color = ink, lines = 1)
                     val word = if (guest != null && !begun) "Opening it ${if (there) "there" else "here"}"
                     else if (fills || !online) status else status.ifEmpty { "Nothing playing" }
-                    if (word.isNotEmpty()) Txt(word, style = Type.small, color = ink, lines = 1)
+                    if (word.isNotEmpty()) Row(Modifier, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                        Txt(word, Modifier.weight(1f, false), Type.small, ink, 1)
+                        if (signal != null && word == status) Network(signal, ink)
+                    }
                 }
                 if (more) Icon(painterResource(R.drawable.ic_opens), null, Modifier.size(20.dp).graphicsLayer { rotationZ = 180 * tray }, ink)
             }

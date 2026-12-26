@@ -16,6 +16,15 @@ The code in `crates/wunoo-core/src/proto.rs` is the reference.
   zero byte and the first 16 bytes of their BLAKE3 hash. For those it does not know it opens a
   two-way stream and sends `pictures`, a list of names; they come back in that order, each after
   its length (`u32`), an empty one if it is not known any more. The news goes first.
+- **How a device is doing:** `battery` with its `percent` and whether it is `charging`, also from
+  laptops. `signal` is how well a phone hears its mobile network: 0 to 4 `bars`, and the `kind` as
+  people call it, such as `5G`; an empty one takes it back. Each says so once it is connected, and
+  whenever that changes.
+- **What comes in:** `notification_posted`, `notification_removed` with its `key`, and back
+  `notification_dismiss` and `notification_act`, for a button or a reply. Phones tell computers
+  without being asked. A phone that wants to know says `news_ask`; whoever is asked first says
+  again what is still there, as `silent`. Computers only tell while nobody is at them, and take
+  all of it back when somebody is.
 - **Files:** offered in a message, then one stream each. The receiver says from which byte to
   continue; a BLAKE3 hash closes the file. Names are cleaned and can never leave the
   download folder.

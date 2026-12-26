@@ -267,6 +267,7 @@
             </intent-filter>
         </receiver>
         <receiver android:name=".ActionReceiver" android:exported="false" />
+        <receiver android:name=".device.News$Receiver" android:exported="false" />
 
         <!-- The scanner is embedded in our own screen; its activity is not needed. -->
         <activity android:name="com.journeyapps.barcodescanner.CaptureActivity" tools:node="remove" />

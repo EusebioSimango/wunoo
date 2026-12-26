@@ -838,6 +838,37 @@ fn the_others_know_of_a_camera_while_it_is_there() {
 }
 
 #[test]
+fn how_a_device_is_doing_outlives_a_change_of_network() {
+    let (laptop, phone) = (Dev::new("laptop"), Dev::new("phone"));
+    let (port, open) = way(laptop.node.port());
+    paired_over(port, &laptop, &phone);
+    let to = laptop.node.id();
+    phone.node.send(to.clone(), Msg::Battery { percent: 120, charging: true });
+    phone.node.send(to.clone(), Msg::Signal { bars: 9, kind: "a name that is far too long".into() });
+    let sees = |what: &str, want: &dyn Fn(&wunoo_core::Peer) -> bool| {
+        laptop.wait(what, |e| matches!(e, Event::Peers { peers } if peers.iter().any(want)).then_some(()))
+    };
+    let whole = |p: &wunoo_core::Peer| {
+        p.signal.as_ref().is_some_and(|s| s.bars == 4 && s.kind == "a name that ")
+            && (p.battery, p.charging) == (Some(100), true)
+    };
+    sees("its battery and signal", &whole);
+    // The phone goes to another network. The laptop hears nothing of it until the phone calls from
+    // there, and still knows then how it was doing.
+    open.store(false, Relaxed);
+    phone.node.network_changed();
+    phone.node.pair_with_link(laptop.link()).unwrap();
+    laptop.wait("the phone to call again", |e| match e {
+        Event::Disconnected { .. } => panic!("it was gone in between"),
+        e => matches!(e, Event::Connected { .. }).then_some(()),
+    });
+    assert!(whole(&laptop.node.peers()[0]));
+    // Without a card, or as an airplane: nothing to show.
+    phone.node.send(to, Msg::Signal { bars: 0, kind: String::new() });
+    sees("no signal", &|p| p.signal.is_none() && p.battery == Some(100));
+}
+
+#[test]
 fn a_pointer_does_not_wait_for_pictures() {
     let (a, b) = paired();
     let (eyes, seen) = eyes(0);

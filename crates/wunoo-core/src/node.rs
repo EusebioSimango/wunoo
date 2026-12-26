@@ -70,6 +70,16 @@ pub enum PeerStatus {
     Nearby,
 }
 
+/// The mobile network of a phone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct Signal {
+    /// 0 to 4.
+    pub bars: u8,
+    /// Such as `5G`.
+    pub kind: String,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct Peer {
@@ -80,6 +90,7 @@ pub struct Peer {
     pub status: PeerStatus,
     pub battery: Option<u8>,
     pub charging: bool,
+    pub signal: Option<Signal>,
     /// It is connected, and its camera can be asked for.
     pub camera: bool,
 }
@@ -148,6 +159,7 @@ struct Live {
     /// It knows pictures by their names.
     names: bool,
     battery: Option<(u8, bool)>,
+    signal: Option<Signal>,
     code: Option<CodePairing>,
     /// We sent a link secret and await the verdict.
     awaiting_link: bool,
@@ -507,6 +519,7 @@ impl Inner {
                     status: if live.is_some() { PeerStatus::Connected } else { PeerStatus::Offline },
                     battery: live.and_then(|l| l.battery).map(|b| b.0),
                     charging: live.and_then(|l| l.battery).is_some_and(|b| b.1),
+                    signal: live.and_then(|l| l.signal.clone()),
                     camera: live.is_some_and(|l| l.camera),
                 }
             })
@@ -519,6 +532,7 @@ impl Inner {
             status: PeerStatus::Nearby,
             battery: None,
             charging: false,
+            signal: None,
             camera: false,
         }));
         let rank = |p: &Peer| match p.status {
@@ -783,6 +797,7 @@ impl Inner {
         let seq = self.seq.fetch_add(1, Relaxed);
         {
             let mut pairing = (None, false);
+            let mut known = (None, None);
             let mut s = self.state.lock();
             if trusted && !s.store.peers.contains_key(&id) {
                 conn.close(0u32.into(), b"unpaired");
@@ -807,6 +822,7 @@ impl Inner {
                 }
                 // They may be in the middle of pairing.
                 pairing = (old.code.take(), old.awaiting_link);
+                known = (old.battery, old.signal.take());
                 // Taking it off the list ends its queue; its reader closes it once both
                 // sides have heard everything. This is for one that no longer answers.
                 let old = old.conn.clone();
@@ -836,7 +852,8 @@ impl Inner {
                     callback,
                     camera,
                     names,
-                    battery: None,
+                    battery: known.0,
+                    signal: known.1,
                     code: pairing.0,
                     awaiting_link: pairing.1,
                 },
@@ -1274,6 +1291,12 @@ impl Inner {
             Msg::Battery { percent, charging } => {
                 if let Some(l) = self.state.lock().live.get_mut(id) {
                     l.battery = Some((percent.min(100), charging));
+                }
+                self.emit_peers();
+            }
+            Msg::Signal { bars, kind } => {
+                if let Some(l) = self.state.lock().live.get_mut(id) {
+                    l.signal = (!kind.is_empty()).then(|| Signal { bars: bars.min(4), kind: kind.chars().take(12).collect() });
                 }
                 self.emit_peers();
             }

@@ -52,6 +52,14 @@ export component ScreenWindow inherits Window {
     callback back();
     callback home();
     callback apps();
+    // To keep what is to be seen now. When it is, this is how it looks, and which file it is in.
+    callback keep();
+    callback see-kept();
+    in property <image> kept;
+    in property <string> kept-path;
+    property <bool> flash;
+    property <bool> keeps;
+    public function was-kept() { root.keeps = true; gone.restart(); }
     title: seen ? what : "Waiting for " + device;
     icon: @image-url("../../../assets/wunoo.svg");
     preferred-width: 420px;
@@ -78,6 +86,10 @@ export component ScreenWindow inherits Window {
     property <bool> roomy: root.width >= 500px;
     property <bool> tight: root.width < 360px;
     property <length> edge: root.tight ? 4px : 12px;
+    // There can be seven of them.
+    property <length> btn: root.tight ? min(40px, (root.width - 2 * root.edge - 28px) / 7) : 40px;
+    // Then there is room for a sentence next to four of them.
+    property <bool> wordy: root.width >= 380px;
     property <bool> may-use: root.may-ask && !root.usable;
     property <bool> waits: (root.may-use && root.asked) || root.sound-waits;
 
@@ -196,6 +208,48 @@ export component ScreenWindow inherits Window {
         Rectangle { height: 8px; }
         HorizontalLayout { alignment: center; Btn { text: "Cancel"; fill: #272c54; ink: white; clicked => { root.stop(); } } }
     }
+    // As a camera does, so that one knows which moment it was.
+    light := Rectangle {
+        x: root.left;
+        y: root.top;
+        width: root.wide * root.one;
+        height: root.high * root.one;
+        visible: self.opacity > 0;
+        background: white;
+        opacity: root.flash ? 0.8 : 0;
+        animate opacity { duration: root.flash ? 30ms : 420ms; easing: ease-out; }
+        Timer { interval: 70ms; running: root.flash; triggered => { root.flash = false; } }
+    }
+    gone := Timer { interval: 5s; running: root.keeps; triggered => { if (!look.has-hover) { root.keeps = false; } } }
+    note := Rectangle {
+        property <float> here: root.keeps ? 1 : 0;
+        animate here { duration: Theme.calm; easing: ease-out; }
+        x: root.edge;
+        y: root.height - self.height - root.edge + (1 - self.here) * 20px;
+        width: min(root.width - 2 * root.edge, told.preferred-width);
+        height: 80px;
+        visible: self.here > 0;
+        opacity: self.here;
+        border-radius: 22px;
+        background: Theme.there;
+        look := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.keeps = false; root.see-kept(); } }
+        told := HorizontalLayout {
+            padding: 8px;
+            padding-right: 18px;
+            spacing: 14px;
+            Rectangle {
+                width: max(40px, min(114px, 64px * root.kept.width / max(1, root.kept.height)));
+                border-radius: 14px;
+                clip: true;
+                Image { width: 100%; height: 100%; source: root.kept; image-fit: cover; }
+            }
+            VerticalLayout {
+                alignment: center;
+                Txt { text: "Picture kept"; color: Theme.on-there; font-weight: 700; min-width: 0px; }
+                Txt { text: "Click to open it, or paste it"; color: Theme.on-there; font-size: Theme.small; font-weight: 500; min-width: 0px; }
+            }
+        }
+    }
     if root.dragging: Rectangle {
         background: Theme.there.with-alpha(0.92);
         VerticalLayout {
@@ -235,31 +289,35 @@ export component ScreenWindow inherits Window {
                 opacity: root.open ? 1 : 0;
                 animate opacity { duration: Theme.quick; }
                 padding: 8px;
+                padding-top: (self.height - root.btn) / 2;
+                padding-bottom: self.padding-top;
                 padding-left: root.roomy ? 18px : 8px;
-                spacing: root.tight ? 2px : 8px;
+                spacing: root.tight ? 2px : root.may-use && !root.roomy ? 4px : 8px;
                 if root.roomy || root.camera: Txt { text: root.device; color: Theme.on-there; font-weight: 700; min-width: 0px; }
                 if root.camera && root.can-offer: HorizontalLayout {
                     padding-left: 6px;
                     Btn { border-radius: 20px; text: "Use in calls"; fill: Theme.on-there.with-alpha(0.12); ink: Theme.on-there; clicked => { root.offer(); } }
                 }
-                if root.may-use && !root.waits && !root.tight: HorizontalLayout {
+                if root.may-use && !root.waits && root.wordy: HorizontalLayout {
                     padding-left: root.roomy ? 6px : 0px;
                     Btn { border-radius: 20px; text: "Use it from here"; icon: @image-url("icons/touch.svg"); fill: Theme.on-there.with-alpha(0.12); ink: Theme.on-there; clicked => { root.asked = true; root.ask(); } }
                 }
-                if root.may-use && !root.waits && root.tight: RoundBtn { icon: @image-url("icons/touch.svg"); label: "Use it from here"; ink: Theme.on-there; filled: true; clicked => { root.asked = true; root.ask(); } }
+                if root.may-use && !root.waits && !root.wordy: RoundBtn { width: root.btn; icon: @image-url("icons/touch.svg"); label: "Use it from here"; ink: Theme.on-there; filled: true; clicked => { root.asked = true; root.ask(); } }
                 if root.waits: Txt { text: "Now allow it there"; color: Theme.on-there; min-width: 0px; }
-                if root.usable && root.for-fingers && (root.roomy || !root.waits): RoundBtn { icon: @image-url("icons/back.svg"); label: "Back"; ink: Theme.on-there; clicked => { root.back(); } }
-                if root.usable && root.for-fingers && (root.roomy || !root.waits): RoundBtn { icon: @image-url("icons/home.svg"); label: "Home"; ink: Theme.on-there; clicked => { root.home(); } }
-                if root.usable && root.for-fingers && (root.roomy || !root.waits): RoundBtn { icon: @image-url("icons/apps.svg"); label: "Open apps"; ink: Theme.on-there; clicked => { root.apps(); } }
+                if root.usable && root.for-fingers && (root.roomy || !root.waits): RoundBtn { width: root.btn; icon: @image-url("icons/back.svg"); label: "Back"; ink: Theme.on-there; clicked => { root.back(); } }
+                if root.usable && root.for-fingers && (root.roomy || !root.waits): RoundBtn { width: root.btn; icon: @image-url("icons/home.svg"); label: "Home"; ink: Theme.on-there; clicked => { root.home(); } }
+                if root.usable && root.for-fingers && (root.roomy || !root.waits): RoundBtn { width: root.btn; icon: @image-url("icons/apps.svg"); label: "Open apps"; ink: Theme.on-there; clicked => { root.apps(); } }
                 if root.hearable: RoundBtn {
+                    width: root.btn;
                     icon: root.heard ? @image-url("icons/volume.svg") : @image-url("icons/mute.svg");
                     label: root.heard ? "Hear it there again" : "Hear it here";
                     ink: Theme.on-there;
                     filled: root.heard;
                     clicked => { root.sound-asked = !root.heard && !root.sound-asked; root.hear(root.sound-asked); }
                 }
-                RoundBtn { icon: root.full ? @image-url("icons/collapse.svg") : @image-url("icons/full.svg"); label: root.full ? "Leave full screen" : "Full screen"; ink: Theme.on-there; clicked => { root.full = !root.full; } }
-                RoundBtn { icon: @image-url("icons/close.svg"); label: "Stop looking"; ink: Theme.on-there; filled: true; clicked => { root.stop(); } }
+                RoundBtn { width: root.btn; icon: @image-url("icons/keep.svg"); label: "Keep a picture"; ink: Theme.on-there; clicked => { root.flash = true; root.keep(); } }
+                RoundBtn { width: root.btn; icon: root.full ? @image-url("icons/collapse.svg") : @image-url("icons/full.svg"); label: root.full ? "Leave full screen" : "Full screen"; ink: Theme.on-there; clicked => { root.full = !root.full; } }
+                RoundBtn { width: root.btn; icon: @image-url("icons/close.svg"); label: "Stop looking"; ink: Theme.on-there; filled: true; clicked => { root.stop(); } }
             }
         }
     }

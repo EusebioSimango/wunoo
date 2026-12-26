@@ -211,10 +211,31 @@ impl Program {
 
     /// The same as PNG, for other devices.
     pub fn picture(&self) -> Option<Vec<u8>> {
-        let mut png = vec![];
-        self.look()?.write_with_encoder(PngEncoder::new_with_quality(&mut png, CompressionType::Best, FilterType::Adaptive)).ok()?;
-        Some(png)
+        packed(&self.look()?)
     }
+}
+
+pub fn packed(picture: &RgbaImage) -> Option<Vec<u8>> {
+    let mut png = vec![];
+    picture.write_with_encoder(PngEncoder::new_with_quality(&mut png, CompressionType::Best, FilterType::Adaptive)).ok()?;
+    Some(png)
+}
+
+/// One that a program names: by its file, by the address of that, or as the menu does.
+pub fn picture_of(name: &str) -> Option<Vec<u8>> {
+    let icon = name.strip_prefix("file://").map_or_else(|| name.into(), written_out);
+    Program { icon, ..Default::default() }.picture()
+}
+
+/// Addresses have signs like `%20` for what must not be in them.
+fn written_out(address: &str) -> String {
+    let (mut out, mut rest) = (vec![], address.as_bytes());
+    while let Some((&b, more)) = rest.split_first() {
+        let sign = (b == b'%').then(|| more.get(..2)).flatten().and_then(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok());
+        out.push(sign.unwrap_or(b));
+        rest = if sign.is_some() { &more[2..] } else { more };
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// The set of this desktop, those it is made from, and the one that every program can count on.
@@ -327,6 +348,13 @@ mod tests {
         assert_eq!(run(r#"x "" y"#).unwrap(), ["x", "", "y"]);
         assert_eq!(run(r#"x "never ends"#), None);
         assert_eq!(run("%U"), None);
+    }
+
+    #[test]
+    fn reads_an_address() {
+        assert_eq!(written_out("/tmp/a%20b%C3%A9.png"), "/tmp/a bé.png");
+        assert_eq!(written_out("/tmp/100%"), "/tmp/100%");
+        assert_eq!(written_out("/tmp/%zz%2"), "/tmp/%zz%2");
     }
 
     #[test]

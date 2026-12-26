@@ -10,7 +10,11 @@ pub struct Settings {
     /// Copy on one device, paste on the other.
     pub sync_clipboard: bool,
     pub show_notifications: bool,
+    /// Phones that want to know hear what comes in here while nobody is here.
+    pub tell_news: bool,
     pub pause_on_call: bool,
+    /// Says when the battery of another device runs low.
+    pub low_batteries: bool,
     /// Someone who shows on a phone that it is theirs may go on here without a password.
     pub unlock_by_phone: bool,
     /// Whatever sounds on a phone sounds here, as Bluetooth has it. Otherwise it stays there.
@@ -46,7 +50,9 @@ impl Default for Settings {
                 .join("Wunoo"),
             sync_clipboard: true,
             show_notifications: true,
+            tell_news: true,
             pause_on_call: true,
+            low_batteries: true,
             unlock_by_phone: false,
             phone_speaker: false,
             hear_screens: false,

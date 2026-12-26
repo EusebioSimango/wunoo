@@ -5,6 +5,7 @@ mod app;
 mod browser;
 mod install;
 mod ipc;
+mod kept;
 mod linux;
 mod recent;
 mod settings;

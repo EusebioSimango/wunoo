@@ -6,6 +6,7 @@
 use std::sync::{Arc, mpsc};
 
 use anyhow::{Context, Result};
+use arboard::ImageData;
 use parking_lot::Mutex;
 use tokio::sync::mpsc::UnboundedSender;
 use x11rb::{
@@ -24,21 +25,36 @@ use crate::app::Input;
 const MAX_TEXT: usize = 512 * 1024;
 
 pub struct Clipboard {
-    set: mpsc::Sender<String>,
+    set: mpsc::Sender<Copied>,
+}
+
+enum Copied {
+    Text(String),
+    /// How wide and high it is, and its dots.
+    Picture((u32, u32), Arc<Vec<u8>>),
 }
 
 impl Clipboard {
     pub fn start(tx: UnboundedSender<Input>) -> Result<Self> {
-        let (set, sets) = mpsc::channel::<String>();
+        let (set, sets) = mpsc::channel::<Copied>();
         // What we put there ourselves, which must not be sent back.
         let ours: Arc<Mutex<Option<String>>> = Arc::default();
 
         let mut writer = arboard::Clipboard::new()?;
         let o = ours.clone();
         std::thread::Builder::new().name("clipboard-set".into()).spawn(move || {
-            while let Ok(text) = sets.recv() {
-                *o.lock() = Some(text.clone());
-                if let Err(e) = writer.set_text(text) {
+            while let Ok(c) = sets.recv() {
+                let r = match c {
+                    Copied::Text(text) => {
+                        *o.lock() = Some(text.clone());
+                        writer.set_text(text)
+                    }
+                    // Only text goes to the other devices.
+                    Copied::Picture((w, h), dots) => {
+                        writer.set_image(ImageData { width: w as usize, height: h as usize, bytes: (&dots[..]).into() })
+                    }
+                };
+                if let Err(e) = r {
                     tracing::warn!("cannot set clipboard: {e}");
                 }
             }
@@ -96,6 +112,10 @@ impl Clipboard {
     }
 
     pub fn set(&self, text: String) {
-        let _ = self.set.send(text);
+        let _ = self.set.send(Copied::Text(text));
+    }
+
+    pub fn set_picture(&self, size: (u32, u32), dots: Arc<Vec<u8>>) {
+        let _ = self.set.send(Copied::Picture(size, dots));
     }
 }

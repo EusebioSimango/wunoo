@@ -13,6 +13,8 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -44,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -276,27 +280,21 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Txt("Paste what you copy elsewhere", style = Type.strong)
-                Txt("To send this phone's clipboard, use Send clipboard in the control centre.", style = Type.small, color = p.muted)
-            }
-            Switch(
-                s.syncClipboard, Wunoo::setSyncClipboard,
-                colors = SwitchDefaults.colors(checkedTrackColor = p.here, checkedThumbColor = p.onHere),
-            )
-        }
-
-        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Txt("Colors from the cover", style = Type.strong)
-                Txt("What plays gives its color to the card, instead of blue for this phone and yellow for other devices.", style = Type.small, color = p.muted)
-            }
-            Switch(
-                s.coverColors, Wunoo::setCoverColors,
-                colors = SwitchDefaults.colors(checkedTrackColor = p.here, checkedThumbColor = p.onHere),
-            )
-        }
+        Choice(
+            "Paste what you copy elsewhere",
+            "To send this phone's clipboard, use Send clipboard in the control centre.",
+            s.syncClipboard, Wunoo::setSyncClipboard,
+        )
+        Choice(
+            "Show what comes in on your other devices",
+            "Messages of another phone, to answer them here, and notifications of a computer while nobody is at it.",
+            s.showNews, Wunoo::setShowNews,
+        )
+        Choice(
+            "Colors from the cover",
+            "What plays gives its color to the card, instead of blue for this phone and yellow for other devices.",
+            s.coverColors, Wunoo::setCoverColors,
+        )
 
         // Before Android 13, only the user could put them there.
         if (Build.VERSION.SDK_INT >= 33) {
@@ -339,5 +337,30 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
             Field(name, "Name", Modifier.weight(1f), { Wunoo.setName(name) }) { name = it }
             Pill("Save", fill = p.surface, enabled = name.isNotBlank() && name != s.name) { Wunoo.setName(name) }
         }
+    }
+}
+
+/** Something to switch on or off, by touching any part of it. */
+@Composable
+private fun Choice(title: String, what: String, on: Boolean, set: (Boolean) -> Unit) {
+    val p = palette
+    Row(
+        Modifier.fillMaxWidth().toggleable(on, remember { MutableInteractionSource() }, null, role = Role.Switch, onValueChange = set)
+            .padding(vertical = 8.dp),
+        Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Txt(title, style = Type.strong)
+            Txt(what, style = Type.small, color = p.muted)
+        }
+        Switch(
+            on, null,
+            // With something in it, it is as large as when it is on.
+            thumbContent = {},
+            colors = SwitchDefaults.colors(
+                checkedTrackColor = p.here, checkedThumbColor = p.onHere, uncheckedTrackColor = p.line, uncheckedBorderColor = p.line,
+                uncheckedThumbColor = if (isSystemInDarkTheme()) p.muted else p.surface,
+            ),
+        )
     }
 }

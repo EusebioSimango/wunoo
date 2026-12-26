@@ -27,6 +27,7 @@ import app.wunoo.device.Bluetooth
 import app.wunoo.device.Calls
 import app.wunoo.device.Elsewhere
 import app.wunoo.device.Notices
+import app.wunoo.device.Reception
 import uniffi.wunoo.Msg
 
 /** Keeps the connection while the app is not on screen. Runs only if something is paired. */
@@ -96,6 +97,7 @@ class LinkService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Calls.listen(this)
+        Reception.listen(this)
         Notices.updateLink(this, Wunoo.state.value)
         return START_STICKY
     }
