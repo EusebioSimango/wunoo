@@ -28,12 +28,23 @@ const VIDEO: f64 = 24e6;
 /// So many bytes at once are known to get through if they took no longer than this.
 const EACH: Duration = Duration::from_millis(50);
 /// How long a picture may have to wait for those before it.
-const AHEAD: Duration = Duration::from_millis(25);
+pub const AHEAD: Duration = Duration::from_millis(25);
 /// The same when they are held up, and will all come at once.
-const AHEAD_OF_NAP: Duration = Duration::from_millis(80);
-/// It may be no nap but a link that has become slow. Then all of this has to get through before
-/// anything new is seen.
+const AHEAD_OF_NAP: Duration = Duration::from_millis(60);
+/// But it may be a link that has become slow. Then all of this has to get through before anything
+/// new is seen.
 const LOST_IN_NAP: usize = 48_000;
+/// From a slow link one hears again and again that something got there. If there was no sign for so
+/// long, it is a nap, and what was on its way before counts no more.
+const SILENT: Duration = Duration::from_millis(30);
+/// Nobody knows how long it lasts. So that what is there when it is over is new, each picture gets
+/// only this share of what is left.
+const SHARE_OF_NAP: f64 = 0.3;
+const LEAST_IN_NAP: f64 = 2e3;
+/// One may be a hiccup. But after two of them within this time there will soon be the next one, and
+/// maybe only this share of what the link carries gets through.
+const NAPPING: Duration = Duration::from_secs(2);
+const WITH_NAPS: f64 = 0.3;
 /// How large a picture may be when nothing is known, and how much larger than those that got
 /// through well the next one may be.
 const TRY: f64 = 24e3;
@@ -99,6 +110,15 @@ impl Gaps {
         v.sort();
         gap.min((v[v.len() / 2] * (packets + 3)).clamp(BLINK, NAP))
     }
+}
+
+/// Something should have got there by now, and has not.
+struct Late {
+    /// For so long.
+    by: Duration,
+    /// How many bytes more may be sent all the same.
+    left: f64,
+    nap: bool,
 }
 
 struct Sent {
@@ -250,6 +270,11 @@ pub struct Pace {
     gone: Instant,
     /// When the last answer came.
     heard: Instant,
+    /// When anything came at all, and how many packets that were until then.
+    sign: (Instant, u64),
+    /// Whether it takes a nap, and when the last one began and the one before.
+    nap: bool,
+    naps: [Option<Instant>; 2],
     view: View,
     last: Option<Instant>,
     /// For video that sets its own sizes: what share of `carries` it may take.
@@ -271,6 +296,9 @@ impl Pace {
             floor: (Duration::MAX, 0),
             gone: now,
             heard: now,
+            sign: (now, 0),
+            nap: false,
+            naps: [None; 2],
             view: View::new(now),
             last: None,
             share: 0.7,
@@ -290,37 +318,55 @@ impl Pace {
         self.floor.0.saturating_sub(self.takes(now, self.floor.1 as f64))
     }
 
-    /// How long the oldest one that should have got there by now is late, and how much waits
-    /// with it.
-    fn late(&self, now: Instant) -> Option<(Duration, usize)> {
+    fn late(&self, now: Instant) -> Option<Late> {
         if self.floor.0 == Duration::MAX {
             return None;
         }
         let first = self.link.front()?;
         let due = first.gone + self.way(now) * 5 / 4 + Duration::from_millis(8);
         let by = now.checked_duration_since(due)?;
-        Some((by, self.link.iter().map(|s| s.bytes).sum()))
+        let nap = now.duration_since(self.sign.0) > SILENT;
+        let waits: f64 = self.link.iter().map(|s| s.bytes as f64).sum();
+        // What is larger than its share was being made already.
+        let share = LOST_IN_NAP as f64 * SHARE_OF_NAP;
+        let since = || self.link.iter().filter(|s| s.at >= due).map(|s| share.min(s.bytes as f64)).sum();
+        let lost = LOST_IN_NAP as f64 - if nap { since() } else { waits };
+        Some(Late { by, left: lost.min(AHEAD_OF_NAP.as_secs_f64() * self.carries.rate(now) - waits), nap })
     }
+
+    /// So many packets have come from the other side by now, whatever is in them.
+    pub fn signs(&mut self, now: Instant, packets: u64) {
+        if packets != self.sign.1 {
+            self.sign = (now, packets);
+        }
+        let nap = self.late(now).is_some_and(|l| l.nap);
+        if nap && !self.nap {
+            self.naps = [Some(now), self.naps[0]];
+        }
+        self.nap = nap;
+    }
+
 
     /// How long the next picture should wait.
     pub fn wait(&self, now: Instant) -> Duration {
-        self.wait_behind(now, &[], AHEAD)
+        self.wait_behind(now, self.last, &[], AHEAD)
     }
 
-    /// The same for one that may wait for so long on its way, for those that are there already and
-    /// for some that are about to be, of these sizes.
-    pub fn wait_behind(&self, now: Instant, coming: &[f64], ahead: Duration) -> Duration {
+    /// The same for one that takes a while until it can be sent. `last`: when the one before was
+    /// begun. It may wait for so long on its way, for those that are there already and for some
+    /// that are about to be, of these sizes.
+    pub fn wait_behind(&self, now: Instant, last: Option<Instant>, coming: &[f64], ahead: Duration) -> Duration {
         let gap = Duration::from_secs_f64((1.0 / OFTEN).max(FRAME / FRAMES / self.carries.rate(now)));
         let (gap, full) = match self.late(now) {
             // Something new should be among what comes when the nap is over, but not all of it:
             // whoever looks has to go through all of them.
-            Some((by, bytes)) => (gap.max(by / 8), bytes > LOST_IN_NAP || self.takes(now, bytes as f64) > AHEAD_OF_NAP),
+            Some(l) => (gap.max(l.by / 8), l.left < 0.0),
             // The first one tells how large the others may be.
             None => (gap, !self.carries.is_known() && !self.link.is_empty()),
         };
         // Whoever does not look right now has to go through all of them later.
         let gap = gap.max(self.view.late(now) / 4);
-        let gap = self.last.map_or(Duration::ZERO, |t| (t + gap).saturating_duration_since(now));
+        let gap = last.map_or(Duration::ZERO, |t| (t + gap).saturating_duration_since(now));
         let wait = gap.max(self.behind(now, coming).saturating_sub(ahead));
         let full = full || self.link.len() + self.view.on.len() >= MOST_WAITING;
         // Then it depends on an answer, and nobody knows when that comes.
@@ -349,10 +395,15 @@ impl Pace {
     }
 
     pub fn room(&self, now: Instant) -> Room {
-        let rate = self.carries.rate(now);
+        let naps = self.naps[1].is_some_and(|t| now.duration_since(t) < NAPPING);
+        let rate = self.carries.rate(now) * if naps { WITH_NAPS } else { 1.0 };
         // More than that may be more than fits, for all that is known.
         let dare = if self.carries.is_known() { LITTLE.max(self.proven(now) * DARE) } else { TRY };
-        Room { rate, most: dare as usize, each: self.view.each, byte: self.view.byte }
+        let most = match self.late(now) {
+            Some(l) if l.nap => dare.min((l.left * SHARE_OF_NAP).max(LEAST_IN_NAP)),
+            _ => dare,
+        };
+        Room { rate, most: most as usize, each: self.view.each, byte: self.view.byte }
     }
 
     /// The most that got through well, or less if that was long ago.
@@ -392,6 +443,13 @@ impl Pace {
         self.view.begin(now, s.bytes);
         let took = now.duration_since(s.at);
         self.trips = (self.trips.0 + 1, self.trips.1 + took, self.trips.2.max(took));
+        let a = arrival.unwrap_or_default();
+        // Of each picture, so not together with the rest.
+        tracing::debug!(
+            target: "wunoo_core::screen::each",
+            "got bytes={} took={:.1} came={:.1} after={:.1} left={}",
+            s.bytes, took.as_secs_f64() * 1e3, a.took.as_secs_f64() * 1e3, a.after.as_secs_f64() * 1e3, self.link.len(),
+        );
         let least = self.floor;
         self.floor = self.floor.min((took, s.bytes));
         // One that was sent behind another began when that one ended.
@@ -483,11 +541,14 @@ pub(super) mod tests {
     pub struct World {
         carries: f64,
         pub far: Duration,
-        sleeps: Box<dyn Fn(Duration) -> Option<Duration>>,
+        pub sleeps: Box<dyn Fn(Duration) -> Option<Duration>>,
         free: Duration,
         before: Duration,
         /// When the answer comes, when it was taken, and what the answer says.
         pub coming: VecDeque<(Duration, Duration, Arrival)>,
+        /// When it is known here that packets have got there.
+        signs: VecDeque<Duration>,
+        heard: u64,
         /// One in so many packets.
         loses: Option<u64>,
         packets: u64,
@@ -518,6 +579,8 @@ pub(super) mod tests {
                 free: Duration::ZERO,
                 before: Duration::ZERO,
                 coming: VecDeque::new(),
+                signs: VecDeque::new(),
+                heard: 0,
                 loses: None,
                 packets: 0,
                 gaps: Gaps::default(),
@@ -549,12 +612,21 @@ pub(super) mod tests {
                     Some((last, n)) if at <= *last => *n += size,
                     _ => there.push((at, size)),
                 }
+                self.signs.push_back(at + self.far);
             }
             let took = there.windows(2).map(|w| self.gaps.count(w[1].0 - w[0].0, w[1].1)).sum();
             let (first, last) = (there[0].0, there[there.len() - 1].0);
             let after = first.saturating_sub(self.before);
             self.before = last;
             (last, Arrival { took, after })
+        }
+
+        /// How many packets have come back by now.
+        pub fn heard(&mut self, now: Duration) -> u64 {
+            while self.signs.pop_front_if(|t| *t <= now).is_some() {
+                self.heard += 1;
+            }
+            self.heard
         }
 
         /// Shows something for some seconds: `wants` says how large the picture at a time would
@@ -569,6 +641,7 @@ pub(super) mod tests {
             let mut n = 0;
             for t in from * 4000..to * 4000 {
                 let now = MS / 4 * t as u32;
+                p.signs(start + now, self.heard(now));
                 while self.coming.front().is_some_and(|c| c.0 <= now) {
                     let (at, taken, a) = self.coming.pop_front().unwrap();
                     p.got(start + at, Some(a).filter(|_| self.tells));
@@ -658,9 +731,24 @@ pub(super) mod tests {
         w.show(&mut p, start, 0, 1, scroll);
         let s = w.show(&mut p, start, 1, 9, scroll);
         assert!(s.sizes.len() > 8 * 40, "{} pictures", s.sizes.len());
-        // A page then comes as sharp as it can, and not as if the link were slow.
+        // A page is then not as sharp as it could be, or the next one would come later. But not as
+        // if the link were slow either.
         let page = w.show(&mut p, start, 9, 10, |_| 110_000);
-        assert!(page.sizes[..6].iter().sum::<usize>() > 200_000, "{:?}", &page.sizes[..6]);
+        assert!(page.sizes[..6].iter().sum::<usize>() > 120_000, "{:?}", &page.sizes[..6]);
+    }
+
+    #[test]
+    fn a_single_nap_costs_no_quality() {
+        let start = Instant::now();
+        let (mut p, mut w) = (Pace::new(start), World::new(10.0, 3 * MS));
+        w.sleeps = Box::new(|t| (2000 * MS..2150 * MS).contains(&t).then_some(2150 * MS));
+        w.show(&mut p, start, 0, 2, scroll);
+        let before = p.room(start + 2000 * MS).of(GOOD);
+        let s = w.show(&mut p, start, 2, 3, |_| 110_000);
+        // Small ones while it lasts, and then as before.
+        assert!(s.sizes[1..5].iter().all(|b| *b <= 15_000), "{:?}", &s.sizes[..8]);
+        let after = p.room(start + 3000 * MS).of(GOOD);
+        assert!(after as f64 > before as f64 * 0.8, "{before} before, {after} after");
     }
 
     #[test]

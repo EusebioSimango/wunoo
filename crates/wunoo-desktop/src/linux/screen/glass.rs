@@ -30,6 +30,7 @@ struct Names {
     apart: Option<glow::UniformLocation>,
     part: Option<glow::UniformLocation>,
     last: Option<glow::UniformLocation>,
+    dots: Option<glow::UniformLocation>,
     two: Option<glow::UniformLocation>,
     turn: Option<glow::UniformLocation>,
     zero: Option<glow::UniformLocation>,
@@ -38,8 +39,9 @@ struct Names {
 #[derive(Clone, Copy)]
 struct Shown {
     size: (f32, f32),
-    /// How long the lines of the planes are.
-    lines: (f32, f32),
+    /// How large the planes are.
+    light: (f32, f32),
+    colours: (f32, f32),
     two: bool,
     all: bool,
     old: bool,
@@ -63,22 +65,46 @@ const PIXELS: &str = "
     #endif
     varying vec2 on;
     uniform sampler2D light, blue, red;
-    // How much of their width is used, and the last place in them.
-    uniform vec2 part;
+    // How much of them is used, and the last place in that: of the light, then of the colours.
+    uniform vec4 part;
     uniform vec4 last;
+    // How large the light is. Nothing if the picture gets smaller.
+    uniform vec2 dots;
     uniform float two;
     uniform vec2 apart;
     uniform mat3 turn;
     uniform vec3 zero;
-    vec3 one(vec2 p) {
-        vec2 c = min(vec2(p.x * part.y, p.y), last.zw);
+    vec2 tint(vec2 p) {
+        vec2 c = min(p * part.zw, last.zw);
         vec4 b = texture2D(blue, c);
-        return vec3(texture2D(light, min(vec2(p.x * part.x, p.y), last.xy)).r, b.r, two > 0.5 ? b.a : texture2D(red, c).r);
+        return vec2(b.r, two > 0.5 ? b.a : texture2D(red, c).r);
+    }
+    float lit(vec2 t) {
+        return texture2D(light, min(t, last.xy)).r;
+    }
+    vec3 one(vec2 p) {
+        return vec3(lit(p * part.xy), tint(p));
+    }
+    // A curve through sixteen dots rather than lines between four, so that letters stay sharp.
+    // Each look takes in up to four of them.
+    float sharp(vec2 p) {
+        vec2 s = p * part.xy * dots, c = floor(s - 0.5) + 0.5, f = s - c;
+        vec2 u = f * (-0.5 + f * (1.0 - 0.5 * f)), v = 1.0 + f * f * (-2.5 + 1.5 * f);
+        vec2 w = f * (0.5 + f * (2.0 - 1.5 * f)), z = f * f * (-0.5 + 0.5 * f), m = v + w;
+        vec2 a = (c - 1.0) / dots, b = (c + w / m) / dots, d = (c + 2.0) / dots;
+        return (lit(a) * u.x + lit(vec2(b.x, a.y)) * m.x + lit(vec2(d.x, a.y)) * z.x) * u.y
+            + (lit(vec2(a.x, b.y)) * u.x + lit(b) * m.x + lit(vec2(d.x, b.y)) * z.x) * m.y
+            + (lit(vec2(a.x, d.y)) * u.x + lit(vec2(b.x, d.y)) * m.x + lit(d) * z.x) * z.y;
     }
     void main() {
-        vec2 other = vec2(apart.x, -apart.y);
-        vec3 sum = one(on + apart) + one(on - apart) + one(on + other) + one(on - other);
-        gl_FragColor = vec4(turn * (sum * 0.25 - zero), 1.0);
+        vec3 c;
+        if (dots.x > 0.0) {
+            c = vec3(sharp(on), tint(on));
+        } else {
+            vec2 other = vec2(apart.x, -apart.y);
+            c = 0.25 * (one(on + apart) + one(on - apart) + one(on + other) + one(on - other));
+        }
+        gl_FragColor = vec4(turn * (c - zero), 1.0);
     }";
 
 impl Glass {
@@ -109,6 +135,7 @@ impl Glass {
                 apart: name("apart"),
                 part: name("part"),
                 last: name("last"),
+                dots: name("dots"),
                 two: name("two"),
                 turn: name("turn"),
                 zero: name("zero"),
@@ -160,23 +187,17 @@ impl Glass {
     }
 
     unsafe fn fill(&mut self, s: &Shot) {
-        let half = (s.height.div_ceil(2)) as i32;
-        let high = s.height as i32;
-        let (planes, two, lines) = match s.planes() {
+        // They keep the size of all of it, however much there is to see.
+        let (high, half) = (s.height as i32, s.height.div_ceil(2) as i32);
+        let (planes, two) = match s.planes() {
             Planes::Two(i) => {
-                let c = i.uv_stride as i32 / 2;
-                ([Some((i.y_plane, i.y_stride as i32, high)), Some((i.uv_plane, c, half)), None], true, (i.y_stride, i.uv_stride / 2))
+                let dots = i.uv_stride as i32 / 2;
+                ([Some((i.y_plane, i.y_stride as i32, high)), Some((i.uv_plane, dots, half)), None], true)
             }
-            Planes::Three(i) => (
-                [
-                    Some((i.y_plane, i.y_stride as i32, high)),
-                    Some((i.u_plane, i.u_stride as i32, half)),
-                    // In all that make such pictures it is as wide as the other.
-                    Some((i.v_plane, i.v_stride as i32, half)),
-                ],
-                false,
-                (i.y_stride, i.u_stride),
-            ),
+            Planes::Three(i) => {
+                let colours = [(i.u_plane, i.u_stride), (i.v_plane, i.v_stride)].map(|(p, w)| Some((p, w as i32, half)));
+                ([Some((i.y_plane, i.y_stride as i32, high)), colours[0], colours[1]], false)
+            }
         };
         let gl = &self.gl;
         let kinds = [glow::LUMINANCE, if two { glow::LUMINANCE_ALPHA } else { glow::LUMINANCE }, glow::LUMINANCE];
@@ -188,19 +209,21 @@ impl Glass {
                 let Some((data, w, h)) = plane else { continue };
                 gl.bind_texture(glow::TEXTURE_2D, Some(*texture));
                 if *made != (w, h) || other {
-                    let to = glow::PixelUnpackData::Slice(Some(data));
-                    gl.tex_image_2d(glow::TEXTURE_2D, 0, kind as i32, w, h, 0, kind, glow::UNSIGNED_BYTE, to);
+                    gl.tex_image_2d(glow::TEXTURE_2D, 0, kind as i32, w, h, 0, kind, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(None));
                     *made = (w, h);
-                } else {
-                    let to = glow::PixelUnpackData::Slice(Some(data));
-                    gl.tex_sub_image_2d(glow::TEXTURE_2D, 0, 0, 0, w, h, kind, glow::UNSIGNED_BYTE, to);
                 }
+                let rows = data.len() as i32 / (w * if kind == glow::LUMINANCE_ALPHA { 2 } else { 1 });
+                gl.tex_sub_image_2d(glow::TEXTURE_2D, 0, 0, 0, w, rows.min(h), kind, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(Some(data)));
             }
             gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
         }
+        let size = |(w, h): (i32, i32)| (w as f32, h as f32);
+        let (w, h) = s.seen();
         self.shown = Some(Shown {
-            size: (s.width as f32, s.height as f32),
-            lines: (lines.0 as f32, lines.1 as f32),
+            size: (w as f32, h as f32),
+            light: size(self.planes[0].1),
+            // In all that make such pictures both colours are equally large.
+            colours: size(self.planes[1].1),
             two,
             all: s.all,
             old: s.old,
@@ -214,8 +237,9 @@ impl Glass {
         // one that is between them anyway.
         let apart = ((1.0 / one - 1.0) / 2.0).max(0.0);
         let (turn, zero) = colours(s.all, s.old);
-        let part = (s.size.0 / s.lines.0, (s.size.0 / 2.0).ceil() / s.lines.1);
-        let half = (s.size.1 / 2.0).ceil();
+        let half = ((s.size.0 / 2.0).ceil(), (s.size.1 / 2.0).ceil());
+        let part = [s.size.0 / s.light.0, s.size.1 / s.light.1, half.0 / s.colours.0, half.1 / s.colours.1];
+        let dots = if one > 1.0 { s.light } else { (0.0, 0.0) };
         unsafe {
             gl.viewport(0, 0, w as i32, h as i32);
             for c in [glow::BLEND, glow::SCISSOR_TEST, glow::DEPTH_TEST, glow::STENCIL_TEST, glow::CULL_FACE] {
@@ -225,11 +249,12 @@ impl Glass {
             gl.use_program(Some(self.program));
             gl.uniform_2_f32(n.covers.as_ref(), s.size.0 * one / w, s.size.1 * one / h);
             gl.uniform_2_f32(n.apart.as_ref(), apart / s.size.0, apart / s.size.1);
-            gl.uniform_2_f32(n.part.as_ref(), part.0, part.1);
+            gl.uniform_4_f32(n.part.as_ref(), part[0], part[1], part[2], part[3]);
             gl.uniform_4_f32(
                 n.last.as_ref(),
-                part.0 - 0.5 / s.lines.0, 1.0 - 0.5 / s.size.1, part.1 - 0.5 / s.lines.1, 1.0 - 0.5 / half,
+                part[0] - 0.5 / s.light.0, part[1] - 0.5 / s.light.1, part[2] - 0.5 / s.colours.0, part[3] - 0.5 / s.colours.1,
             );
+            gl.uniform_2_f32(n.dots.as_ref(), dots.0, dots.1);
             gl.uniform_1_f32(n.two.as_ref(), if s.two { 1.0 } else { 0.0 });
             gl.uniform_matrix_3_f32_slice(n.turn.as_ref(), false, &turn);
             gl.uniform_3_f32(n.zero.as_ref(), zero, 128.0 / 255.0, 128.0 / 255.0);

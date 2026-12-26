@@ -4,7 +4,8 @@
 //! with its length (`u32`, little-endian), width and height (`u16`) and a byte of flags. The one
 //! that looks tells for each picture when it has arrived, and when it is done with it. So the
 //! first knows what the link carries and how far behind the second is, and makes pictures that
-//! fit rather than letting them queue up, see [`pace`]: what one sees is never old.
+//! fit rather than letting them queue up, see [`pace`]: what one sees is never old. If there is
+//! nothing to tell, it says that it is there, so that its radio stays awake for the next picture.
 //!
 //! A pointer is not part of the pictures. It moves more often than anything else, and has to be
 //! where the hand is, so it goes ahead of them: its shape once, on the stream, and then only
@@ -12,6 +13,7 @@
 
 mod coarse;
 mod pace;
+mod sight;
 
 use std::{
     collections::HashMap,
@@ -20,7 +22,7 @@ use std::{
 };
 
 use anyhow::{Result, bail};
-use parking_lot::Mutex;
+use parking_lot::{Mutex, MutexGuard};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
@@ -41,6 +43,8 @@ const HEVC: u8 = 2;
 /// Not a picture of the screen, but of the pointer: its number (`u32`) and the point in it that
 /// points (two `u16`), then a PNG.
 const SHAPE: u8 = 4;
+/// See [`Picture::half`].
+const HALF: u8 = 8;
 
 // Answers.
 const SEEN: u8 = 1;
@@ -50,6 +54,16 @@ const GOT: u8 = 3;
 const GOT_THEN: u8 = 4;
 /// Like [`SEEN`], with how long it was looked at: a `u32`, in microseconds.
 const SEEN_THEN: u8 = 5;
+/// Nothing but that it is there, see [`AWAKE`].
+const HERE: u8 = 6;
+
+/// To save power, the radio of a computer sleeps as soon as it has had nothing to do for a tenth
+/// of a second, and looks only now and then whether there is something for it. So whatever begins
+/// to move would be seen a fifth of a second late, each time. It stays awake as long as it has
+/// something to say this often.
+const AWAKE: Duration = Duration::from_millis(40);
+/// Once in a while that is not worth the power.
+const AWAKE_FOR: Duration = Duration::from_secs(30);
 
 #[derive(Serialize, Deserialize)]
 struct Header {
@@ -71,6 +85,9 @@ pub struct Picture {
     /// It stands alone, with all it takes to begin with it.
     pub key: bool,
     pub hevc: bool,
+    /// All there is to see is in the upper left quarter of it, half as wide and high as it is.
+    /// Only for those who asked for it.
+    pub half: bool,
     pub data: Vec<u8>,
 }
 
@@ -144,8 +161,9 @@ pub struct Show {
     conn: quinn::Connection,
     out: mpsc::UnboundedSender<Out>,
     pace: Arc<Mutex<Pace>>,
-    /// For an encoder that chooses with [`Show::turn`].
+    /// For an encoder that chooses with [`Show::turn`], and what the last picture showed.
     coarse: Mutex<Coarse>,
+    sight: Mutex<Vec<u8>>,
     pointed: AtomicU32,
     stop: CancellationToken,
 }
@@ -163,24 +181,46 @@ impl Show {
 
     /// Another encoder makes the pictures from now on, so large. `exact` if it can be told how
     /// coarse each of them has to be.
-    pub fn encoder(&self, width: u32, height: u32, exact: bool) {
-        *self.coarse.lock() = Coarse::new(width, height, exact);
+    pub fn encoder(&self, width: u32, height: u32, exact: bool, halves: bool) {
+        *self.coarse.lock() = Coarse::new(width, height, exact, halves);
+        self.sight.lock().clear();
     }
 
     /// The next picture stands alone.
     pub fn whole(&self) {
         self.coarse.lock().whole();
+        self.sight.lock().clear();
     }
 
-    /// What the encoder should do next, and when. `moves` if something is not as it was on the
-    /// last picture. `None` if nothing is left to be done until then.
-    pub fn turn(&self, moves: bool) -> Option<Turn> {
-        self.coarse.lock().turn(Instant::now(), moves, &self.pace.lock())
+    /// How many milliseconds are left until the encoder should get the next picture. `moves` if
+    /// something is not as it was on the last one. `None` if nothing is left to be done until then.
+    pub fn wait(&self, moves: bool) -> Option<u32> {
+        let wait = self.coarse.lock().wait(Instant::now(), moves, &self.known())?;
+        Some(wait.as_micros().div_ceil(1000) as u32)
+    }
+
+    /// Then: what to tell the encoder until something moves, see [`Turn::coarse`]. So it need not
+    /// be told that when everybody waits for it.
+    pub fn ready(&self) -> i32 {
+        self.coarse.lock().ready(Instant::now())
+    }
+
+    /// What it should do with that. `sight` is what the picture shows, seen from far away: how
+    /// bright each pair of lines is, in eight strips from the left to the right, and then the
+    /// same for each pair of columns, in eight strips from the top to the bottom. Nothing if it
+    /// shows the same as the last one.
+    pub fn turn(&self, sight: Vec<u8>, lines: u32) -> Turn {
+        let mut last = self.sight.lock();
+        let moved = (!sight.is_empty()).then(|| sight::compare(&last, &sight, lines as usize));
+        if moved.is_some() {
+            *last = sight;
+        }
+        self.coarse.lock().turn(Instant::now(), moved, &self.known())
     }
 
     /// How large the picture with [`Turn::number`] got. To be called before it is sent.
     pub fn made(&self, number: u32, bytes: u32) {
-        self.coarse.lock().made(number, bytes as usize);
+        self.coarse.lock().made(Instant::now(), number, bytes as usize);
     }
 
     /// How large video that sets its own sizes may be, in bits per second.
@@ -199,14 +239,22 @@ impl Show {
 }
 
 impl Show {
+    /// What is known by now about the link and the one who looks.
+    fn known(&self) -> MutexGuard<'_, Pace> {
+        let packets = self.conn.stats().udp_rx.datagrams;
+        let mut pace = self.pace.lock();
+        pace.signs(Instant::now(), packets);
+        pace
+    }
+
     /// How long to wait until the next picture would get there in good time. One that is taken a
     /// little later is worth more than one that waits on its way.
     pub fn pause(&self) -> Duration {
-        self.pace.lock().wait(Instant::now())
+        self.known().wait(Instant::now())
     }
 
     pub fn room(&self) -> Room {
-        self.pace.lock().room(Instant::now())
+        self.known().room(Instant::now())
     }
 
     /// Only for those who said that they draw it.
@@ -276,7 +324,7 @@ impl Node {
         let conn = self.inner().connection(&peer)?;
         let (tx, rx) = mpsc::unbounded_channel();
         let (pace, stop) = (Arc::new(Mutex::new(Pace::new(Instant::now()))), CancellationToken::new());
-        let show = Show { conn: conn.clone(), out: tx, pace: pace.clone(), coarse: Mutex::new(Coarse::new(0, 0, false)), pointed: AtomicU32::new(0), stop: stop.clone() };
+        let show = Show { conn: conn.clone(), out: tx, pace: pace.clone(), coarse: Mutex::new(Coarse::new(0, 0, false, false)), sight: Default::default(), pointed: AtomicU32::new(0), stop: stop.clone() };
         self.inner().runtime.spawn(async move {
             let r = tokio::select! {
                 r = send_pictures(conn, id, rx, &pace, &*watched) => r,
@@ -307,7 +355,7 @@ async fn send_pictures(
         while let Some(o) = rx.recv().await {
             let (len, width, height, flags) = match &o {
                 Out::Picture(p) => {
-                    (p.data.len(), p.width, p.height, if p.key { KEY } else { 0 } | if p.hevc { HEVC } else { 0 })
+                    (p.data.len(), p.width, p.height, if p.key { KEY } else { 0 } | if p.hevc { HEVC } else { 0 } | if p.half { HALF } else { 0 })
                 }
                 Out::Shape(s) => (s.png.len() + 8, 0, 0, SHAPE),
             };
@@ -405,18 +453,44 @@ impl Inner {
     }
 }
 
+/// The way back from the one that looks.
+struct Answers<'a> {
+    send: tokio::sync::Mutex<&'a mut quinn::SendStream>,
+    last: Mutex<Instant>,
+}
+
+impl Answers<'_> {
+    async fn say(&self, answer: &[u8]) -> Result<()> {
+        self.send.lock().await.write_all(answer).await?;
+        *self.last.lock() = Instant::now();
+        Ok(())
+    }
+}
+
 async fn receive_pictures(
     w: &Watching,
     wants: &Header,
     send: &mut quinn::SendStream,
     recv: &mut quinn::RecvStream,
 ) -> Result<()> {
-    let send = tokio::sync::Mutex::new(send);
+    let answers = Answers { send: tokio::sync::Mutex::new(send), last: Mutex::new(Instant::now()) };
+    let (came, news) = (Mutex::new(Instant::now()), Notify::new());
     let us = |d: Duration| u32::try_from(d.as_micros()).unwrap_or(u32::MAX).to_le_bytes();
     let wishes = async {
         loop {
             w.key_wanted.notified().await;
-            send.lock().await.write_all(&[KEY_WANTED]).await?;
+            answers.say(&[KEY_WANTED]).await?;
+        }
+    };
+    let awake = async {
+        loop {
+            let last = *answers.last.lock();
+            tokio::time::sleep_until((last + AWAKE).into()).await;
+            if came.lock().elapsed() > AWAKE_FOR {
+                news.notified().await;
+            } else if *answers.last.lock() == last {
+                answers.say(&[HERE]).await?;
+            }
         }
     };
     // As many as come before the one that is being looked at is done with.
@@ -454,12 +528,15 @@ async fn receive_pictures(
                 answer.extend(us(first - before));
             }
             before = all;
-            send.lock().await.write_all(&answer).await?;
+            *came.lock() = all;
+            news.notify_one();
+            answers.say(&answer).await?;
             let picture = Picture {
                 width: u16::from_le_bytes([head[4], head[5]]),
                 height: u16::from_le_bytes([head[6], head[7]]),
                 key: head[8] & KEY != 0,
                 hevc: head[8] & HEVC != 0,
+                half: head[8] & HALF != 0,
                 data,
             };
             // Full only if the other side sends more than it should: then it has to wait.
@@ -477,9 +554,9 @@ async fn receive_pictures(
             if !good {
                 answer.push(KEY_WANTED);
             }
-            send.lock().await.write_all(&answer).await?;
+            answers.say(&answer).await?;
         }
         anyhow::Ok(())
     };
-    tokio::select! { r = arriving => r, r = looking => r, r = wishes => r }
+    tokio::select! { r = arriving => r, r = looking => r, r = wishes => r, r = awake => r }
 }

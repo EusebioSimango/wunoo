@@ -16,7 +16,11 @@ import kotlin.math.max
 import kotlin.math.min
 import uniffi.wunoo.Picture
 import uniffi.wunoo.Show
+import uniffi.wunoo.Turn
 import uniffi.wunoo.Watched
+
+/** What whoever looks can do with. See `ScreenAsk`. */
+data class Sees(val hevc: Boolean = false, val halves: Boolean = false)
 
 /** Where the pictures come from: a screen, or whatever a test draws. */
 interface Stage {
@@ -31,11 +35,11 @@ interface Stage {
     fun close()
 }
 
-/** A picture that is being made: the time that the encoder takes it for, when it went in, its number, and how coarse it is. */
-private class Inside(val stamp: Long, val at: Long, val number: UInt, val coarse: Int)
+/** A picture that is being made: the time that the encoder takes it for, when it went in, and what it was told. */
+private class Inside(val stamp: Long, val at: Long, val turn: Turn)
 
 /** Takes the pictures: as good, and as many, as get there in time. */
-class Video(private val stage: Stage, private val handler: Handler, private val over: (Video) -> Unit) : Watched {
+class Video(private val stage: Stage, private val sees: Sees, private val handler: Handler, private val over: (Video) -> Unit) : Watched {
     private var open = false
     private var codec: MediaCodec? = null
     private var surface: Surface? = null
@@ -51,8 +55,9 @@ class Video(private val stage: Stage, private val handler: Handler, private val 
     private var painter: Painter? = null
     /** The display has drawn something since. When that was. */
     private var drawn = 0L
-    /** Those that have not come out yet. */
+    /** Those that have not come out yet, and whether the last one that did fills only a quarter. */
     private val inside = ArrayDeque<Inside>()
+    private var half = false
     /**
      * What the encoder takes for the time, in nanoseconds. For it all pictures are equally far
      * apart, however long each one really had to wait: it makes what it may use last for a second,
@@ -63,11 +68,11 @@ class Video(private val stage: Stage, private val handler: Handler, private val 
     @Volatile private var show: Show? = null
     @Volatile private var ended = false
 
-    /** [seesHevc]: whoever looks can see that. [begin] begins to show it to them. */
-    fun start(seesHevc: Boolean, begin: (Watched) -> Show?): Boolean {
+    /** [begin] begins to show it to them. */
+    fun start(begin: (Watched) -> Show?): Boolean {
         val s = begin(this) ?: return false
         show = s
-        hevc = seesHevc && Eyes.knows(MediaFormat.MIMETYPE_VIDEO_HEVC, true)
+        hevc = sees.hevc && Eyes.knows(MediaFormat.MIMETYPE_VIDEO_HEVC, true)
         handler.post {
             attempt {
                 val (w, h) = fit()
@@ -165,7 +170,7 @@ class Video(private val stage: Stage, private val handler: Handler, private val 
         codec = c
         head = ByteArray(0)
         inside.clear()
-        show?.encoder(size.first.toUInt(), size.second.toUInt(), exact)
+        show?.encoder(size.first.toUInt(), size.second.toUInt(), exact, sees.halves)
         c.start()
         painter!!.paintOn(surface!!, size.first, size.second)
     }
@@ -182,13 +187,15 @@ class Video(private val stage: Stage, private val handler: Handler, private val 
         val s = show ?: return
         // Whoever begins here needs to know what kind of video it is.
         val whole = if (key && !starts(data)) head + data else data
-        // Some encoders leave one out.
-        while (inside.size > 1 && inside.first().stamp / 1000 < info.presentationTimeUs) inside.removeFirst()
-        inside.removeFirstOrNull()?.let {
-            s.made(it.number, whole.size.toUInt())
-            told.made(SystemClock.elapsedRealtime() - it.at, whole.size, if (exact) "coarse ${it.coarse}" else "${rate / 1000} kbit/s", s)
+        // Some encoders leave one out, but the times of two are never close to each other.
+        inside.minByOrNull { abs(it.stamp / 1000 - info.presentationTimeUs) }?.let {
+            while (inside.first() !== it) inside.removeFirst()
+            inside.removeFirst()
+            half = it.turn.half
+            s.made(it.turn.number, whole.size.toUInt())
+            told.made(SystemClock.elapsedRealtime() - it.at, whole.size, half, if (exact) "coarse ${it.turn.coarse}" else "${rate / 1000} kbit/s", s)
         }
-        if (!s.send(Picture(size.first.toUShort(), size.second.toUShort(), key, hevc, whole))) return over(this)
+        if (!s.send(Picture(size.first.toUShort(), size.second.toUShort(), key, hevc, half, whole))) return over(this)
         next()
     }
 
@@ -198,24 +205,23 @@ class Video(private val stage: Stage, private val handler: Handler, private val 
         val s = show ?: return
         if (ended) return
         val now = SystemClock.elapsedRealtime()
-        if (inside.isNotEmpty() && now - inside.first().at > LOST) inside.clear()
-        // More of them in there would only wait for each other.
-        if (inside.size >= INSIDE) {
+        // More of them in there would only wait for each other. One that takes so long never comes.
+        if (inside.count { now - it.at < LOST } >= INSIDE) {
             handler.postDelayed(ask, LOST)
             return
         }
         val moves = drawn != 0L
-        val turn = s.turn(moves) ?: return
-        if (turn.wait > 0u) {
+        val wait = s.wait(moves)?.toLong() ?: return tell(s.ready())
+        if (wait > 0) {
             // What is known about the link changes with each answer.
-            handler.postDelayed(ask, if (moves) min(turn.wait.toLong(), SOON) else turn.wait.toLong())
+            handler.postDelayed(ask, if (moves) min(wait, SOON) else wait)
             return
         }
+        val turn = s.turn(if (moves) told.looks { painter!!.sight() } else ByteArray(0), painter!!.lines.toUInt())
         if (moves) told.held(now - drawn)
         drawn = 0L
         if (exact) {
-            if (turn.coarse != coarse) set(EXACTLY, turn.coarse)
-            coarse = turn.coarse
+            tell(turn.coarse)
         } else {
             // Each step makes it think again, so not for every little change.
             val fits = min(turn.rate.toInt(), MOST)
@@ -225,12 +231,19 @@ class Video(private val stage: Stage, private val handler: Handler, private val 
             }
         }
         stamp += (1e9 / turn.often).toLong()
-        inside += Inside(stamp, now, turn.number, turn.coarse)
-        attempt { painter?.paint(stamp) }
+        inside += Inside(stamp, now, turn)
+        attempt { painter?.paint(stamp, turn.half) }
         next()
     }
 
     private val ask = Runnable { next() }
+
+    /** How coarse the next ones are. It takes a while, so only if it is not what it was told last. */
+    private fun tell(how: Int) {
+        if (!exact || how == coarse) return
+        coarse = how
+        set(EXACTLY, how)
+    }
 
     /** Whether it says itself what kind of video it is. */
     private fun starts(d: ByteArray): Boolean {
@@ -304,20 +317,28 @@ private class Told {
     private var slowest = 0L
     private var held = 0L
     private var longest = 0L
+    private var halves = 0
+    private var looked = 0L
+
+    fun looks(look: () -> ByteArray): ByteArray {
+        val from = System.nanoTime()
+        return look().also { looked += System.nanoTime() - from }
+    }
 
     fun held(ms: Long) {
         held += ms
         longest = max(longest, ms)
     }
 
-    fun made(ms: Long, size: Int, how: String, show: Show) {
+    fun made(ms: Long, size: Int, half: Boolean, how: String, show: Show) {
         out++
+        if (half) halves++
         bytes += size
         making += ms
         slowest = max(slowest, ms)
         val over = SystemClock.elapsedRealtime() - since
         if (over < 2000) return
-        Log.i("wunoo", "shows: $drawn drawn, $out made in $over ms; waited ${held / out}, most $longest; making took ${making / out}, most $slowest; ${bytes / out} bytes each, now $how; ${show.about()}")
+        Log.i("wunoo", "shows: $drawn drawn, $out made in $over ms, $halves of them halves; waited ${held / out}, most $longest; looking took ${looked / out / 1000} us, making ${making / out}, most $slowest; ${bytes / out} bytes each, now $how; ${show.about()}")
         since += over
         drawn = 0
         out = 0
@@ -326,5 +347,7 @@ private class Told {
         slowest = 0
         held = 0
         longest = 0
+        halves = 0
+        looked = 0
     }
 }

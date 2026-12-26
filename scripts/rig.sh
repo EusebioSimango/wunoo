@@ -8,7 +8,7 @@
 #                                             from a device with the name "Desk a" (or peer=…)
 #   scripts/rig.sh remove                     takes all of it away again
 #
-# PAGE is what it shows: raw RGBA, 720 pixels wide. ADB_SERIAL says which phone.
+# PAGE is what it shows: raw RGBA, 1080 pixels wide. ADB_SERIAL says which phone.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

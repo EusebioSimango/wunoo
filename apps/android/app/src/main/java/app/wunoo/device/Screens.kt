@@ -20,17 +20,19 @@ import uniffi.wunoo.Msg
  */
 object Screens {
     /**
-     * [offered]: whoever holds this phone wants to show it, rather than being asked to. [hevc]: the
-     * other device can see that kind of video.
+     * [offered]: whoever holds this phone wants to show it, rather than being asked to. [sees]: what
+     * the other device can do with.
      */
-    data class Request(val id: String, val peer: String, val offered: Boolean, val hevc: Boolean = false) {
+    data class Request(val id: String, val peer: String, val offered: Boolean, val sees: Sees = Sees()) {
         fun into(i: Intent): Intent =
-            i.putExtra("id", id).putExtra("peer", peer).putExtra("offered", offered).putExtra("hevc", hevc)
+            i.putExtra("id", id).putExtra("peer", peer).putExtra("offered", offered)
+                .putExtra("hevc", sees.hevc).putExtra("halves", sees.halves)
 
         companion object {
             fun of(i: Intent) = Request(
                 i.getStringExtra("id")!!, i.getStringExtra("peer")!!,
-                i.getBooleanExtra("offered", false), i.getBooleanExtra("hevc", false),
+                i.getBooleanExtra("offered", false),
+                Sees(i.getBooleanExtra("hevc", false), i.getBooleanExtra("halves", false)),
             )
         }
     }
@@ -65,7 +67,7 @@ object Screens {
 
     /** Whether [r] can be asked for: the window for it is there. */
     fun ask(r: Request): Boolean {
-        if (Wunoo.send(Msg.ScreenAsk(r.id, Eyes.hevc, true), r.peer)) return true
+        if (Wunoo.send(Msg.ScreenAsk(r.id, Eyes.hevc, true, false), r.peer)) return true
         Wunoo.toast("${Wunoo.nameOf(r.peer)} is not reachable right now")
         return false
     }
@@ -99,12 +101,12 @@ object Screens {
 
     fun offer(c: Context, peer: String) = question(c, Request(newId(), peer, true))
 
-    fun onAsk(c: Context, peer: String, id: String, hevc: Boolean) {
+    fun onAsk(c: Context, peer: String, id: String, sees: Sees) {
         offered?.takeIf { it.id == id && it.peer == peer }?.let {
             offered = null
-            return ScreenService.show(c, it.copy(hevc = hevc))
+            return ScreenService.show(c, it.copy(sees = sees))
         }
-        val r = Request(id, peer, false, hevc)
+        val r = Request(id, peer, false, sees)
         if (mayOpen(c)) question(c, r) else {
             _asked.value = r
             Notices.screen(c, "Show this screen on ${Wunoo.nameOf(peer)}?", "Tap to answer", ShowActivity.intent(c, r))

@@ -274,7 +274,7 @@ impl Taking {
             begun = true;
             from.sent(&grain, data.len(), room);
             told.add(taken, began.elapsed() - taken, tries, grain.worst(), data.len());
-            let p = Picture { width: width as u16, height: height as u16, key: fresh, hevc: film.is_hevc(), data };
+            let p = Picture { width: width as u16, height: height as u16, key: fresh, hevc: film.is_hevc(), half: false, data };
             if !self.show.send(p) {
                 break;
             }
@@ -329,7 +329,7 @@ mod tests {
     }
 
     fn are_seen(eyes: &mut Eyes, (w, h): (usize, usize), hevc: bool, data: Vec<u8>) {
-        let p = Picture { width: w as u16, height: h as u16, key: true, hevc, data };
+        let p = Picture { width: w as u16, height: h as u16, key: true, hevc, half: false, data };
         let shot = eyes.see(&p, true).unwrap().expect("not at once");
         assert_eq!((shot.width as usize, shot.height as usize), (w, h));
         let mut seen = vec![0; w * h * 4];
@@ -346,7 +346,7 @@ mod tests {
     fn colours_come_through(mut film: Film, hevc: bool, size: (usize, usize)) {
         film.look_at(Taken::Memory(&colours(size))).unwrap();
         let data = film.make(true, 20, Part::All).unwrap();
-        let p = Picture { width: size.0 as u16, height: size.1 as u16, key: false, hevc, data: data.clone() };
+        let p = Picture { width: size.0 as u16, height: size.1 as u16, key: false, hevc, half: false, data: data.clone() };
         assert!(Eyes::default().see(&p, true).is_none(), "nothing to go on from yet");
         are_seen(&mut Eyes::default(), size, hevc, data.clone());
         if !hevc {

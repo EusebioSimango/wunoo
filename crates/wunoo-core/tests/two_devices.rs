@@ -537,7 +537,7 @@ fn throughput() {
 }
 
 fn picture(key: bool, data: Vec<u8>) -> Picture {
-    Picture { width: 1920, height: 300, key, hevc: !key, data }
+    Picture { width: 1920, height: 300, key, hevc: !key, half: key, data }
 }
 
 /// Notes what it sees, as slowly as it is told.
@@ -545,7 +545,7 @@ struct Eyes(parking_lot::Mutex<mpsc::Sender<Option<(bool, Vec<u8>)>>>, Duration)
 impl Viewer for Eyes {
     fn on_picture(&self, p: Picture, _: bool) -> bool {
         std::thread::sleep(self.1);
-        assert_eq!((p.width, p.height, p.hevc), (1920, 300, !p.key));
+        assert_eq!((p.width, p.height, p.hevc, p.half), (1920, 300, !p.key, p.key));
         let _ = self.0.lock().send(Some((p.key, p.data)));
         // The second stands for one that cannot be made sense of.
         p.key

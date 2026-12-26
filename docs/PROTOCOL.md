@@ -16,14 +16,18 @@ The code in `crates/wunoo-core/src/proto.rs` is the reference.
   stream: a header with that id, then pictures, each after its length (`u32`), width and height
   (`u16`) and a byte of flags: 1 for one that stands alone, 2 for HEVC, which only those get who
   say `hevc` when they ask. All others are H.264. Both are in Annex B, with the colours of
-  BT.709 unless the video says otherwise. `screen_offer` invites to ask, which then needs no
-  second yes. `screen_end` refuses or withdraws. Pictures nobody has asked for are refused.
+  BT.709 unless the video says otherwise. 8 says that only the upper left quarter counts, half
+  as wide and half as high: on thin links, for those who say `halves`. `screen_offer` invites to
+  ask, which then needs no second yes. `screen_end` refuses or withdraws. Pictures nobody has
+  asked for are refused.
 - **What fits:** the viewer returns a byte 4 for each picture that has arrived, with two `u32`:
   how many microseconds passed from its first byte to its last, and how many before that since
-  the last one. It returns 1 for each it is done with, and 2 to ask for one that stands alone.
-  (Older versions return 3 instead of 4, and no times.) So whoever shows knows what the link
-  carries, however far away the other side is and however often a radio pauses, and makes
-  pictures that fit it: what one sees is always recent.
+  the last one. It returns 5 for each it is done with, with how many it took (`u32`), and 2 to
+  ask for one that stands alone. (Older versions return 3 and 1 instead of 4 and 5, and no
+  times.) So whoever shows knows what the link carries, however far away the other side is and
+  however often a radio pauses, and makes pictures that fit it: what one sees is always recent.
+  A viewer that has had nothing to say for 40 ms returns 6. Otherwise its radio would fall
+  asleep, and get what comes next a fifth of a second late.
 - **The pointer:** those who say `pointer` draw it themselves, so that it never waits for a
   picture. `screen_pointer` says where it is, in datagrams. Its shapes come between the pictures,
   with 4 as the flags: their id (`u32`), the point that points (two `u16`) and a PNG.

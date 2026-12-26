@@ -8,6 +8,7 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.Process
 import android.view.Surface
+import app.wunoo.device.Sees
 import app.wunoo.device.Stage
 import app.wunoo.device.Video
 import java.io.DataOutputStream
@@ -67,10 +68,10 @@ object Rig {
                             is Event.Message -> when (val m = event.msg) {
                                 is Msg.ScreenAsk -> {
                                     end()
-                                    val hevc = m.hevc && o["hevc"] != "0"
-                                    println("shown to somebody, HEVC: $hevc")
-                                    video = Video(Page("$home/page.raw", o["what"] ?: "flings"), handler) { end() }
-                                        .also { v -> v.start(hevc) { node.showScreen(event.peer, m.id, it) } }
+                                    val sees = Sees(m.hevc && o["hevc"] != "0", m.halves && o["halves"] != "0")
+                                    println("shown to somebody: $sees")
+                                    video = Video(Page("$home/page.raw", o["what"] ?: "flings"), sees, handler) { end() }
+                                        .also { v -> v.start { node.showScreen(event.peer, m.id, it) } }
                                 }
                                 is Msg.ScreenEnd -> end()
                                 else -> {}
@@ -105,9 +106,9 @@ private fun tellTime() {
 }
 
 /**
- * A page, 720 pixels wide and in raw RGBA, that somebody scrolls. Above it, in black and white,
- * is when it was drawn: how many 120ths of a second after it began, in 15 bits, and then whether
- * their sum is odd.
+ * A page, [WIDE] pixels wide as on a real screen and in raw RGBA, that somebody scrolls. Above
+ * it, in black and white, is when it was drawn: how many 120ths of a second after it began, in 15
+ * bits, and then whether their sum is odd.
  */
 private class Page(private val file: String, private val what: String) : Stage {
     @Volatile private var ended = false
@@ -130,10 +131,10 @@ private class Page(private val file: String, private val what: String) : Stage {
             (if (turn < 2) turn * FAR + y else (4 - turn) * FAR - y).toInt()
         }
         // A finger that moves slowly.
-        "slow" -> (kotlin.math.abs(t % 8 - 4) * 700).toInt()
+        "slow" -> (kotlin.math.abs(t % 8 - 4) * 1050).toInt()
         // New all the time, 30 times a second.
-        "film" -> (t * 30).toInt() * 1733 % 3900
-        else -> 700
+        "film" -> (t * 30).toInt() * 2599 % 5600
+        else -> 1050
     }
 
     override fun open(on: Surface, width: Int, height: Int) {
@@ -148,7 +149,7 @@ private class Page(private val file: String, private val what: String) : Stage {
             check(EGL14.eglMakeCurrent(d, s, s, x)) { "cannot draw a page: ${EGL14.eglGetError()}" }
             EGL14.eglSwapInterval(d, 0)
             val lines = page()
-            val shown = height * 720f / width
+            val shown = height * WIDE.toFloat() / width
             val place = GLES20.glGetUniformLocation(program, "place")
             begin = System.nanoTime()
             var (last, n) = -1 to 0L
@@ -197,9 +198,9 @@ private class Page(private val file: String, private val what: String) : Stage {
         GLES20.glGenTextures(1, t, 0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, t[0])
         val lines = RandomAccessFile(file, "r").use { f ->
-            val n = (f.length() / 4 / 720).toInt()
+            val n = (f.length() / 4 / WIDE).toInt()
             val b = f.channel.map(FileChannel.MapMode.READ_ONLY, 0, f.length())
-            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, 720, n, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, b)
+            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, WIDE, n, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, b)
             n
         }
         for ((k, value) in listOf(
@@ -213,7 +214,8 @@ private class Page(private val file: String, private val what: String) : Stage {
     }
 
     private companion object {
-        const val FAR = 1900
+        const val WIDE = 1080
+        const val FAR = 2850
         val CORNERS = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
             put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)).position(0)
         }

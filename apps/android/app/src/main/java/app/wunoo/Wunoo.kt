@@ -20,6 +20,7 @@ import app.wunoo.device.Opener
 import app.wunoo.device.Photos
 import app.wunoo.device.Ringer
 import app.wunoo.device.Screens
+import app.wunoo.device.Sees
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -758,7 +759,7 @@ object Wunoo {
             Msg.CallSilence -> Calls.silence(context)
             is Msg.ContactsQuery -> scope.launch(Dispatchers.IO) { Calls.contacts(context, peer, msg.id, msg.query) }
             is Msg.Ring -> if (msg.on) Ringer.start(context, peer, nameOf(peer)) else Ringer.stop(context, peer)
-            is Msg.ScreenAsk -> Screens.onAsk(context, peer, msg.id, msg.hevc)
+            is Msg.ScreenAsk -> Screens.onAsk(context, peer, msg.id, Sees(msg.hevc, msg.halves))
             is Msg.ScreenOffer -> Screens.onOffer(context, peer, msg.id)
             is Msg.ScreenEnd -> Screens.onEnd(context, peer, msg.id, msg.reason)
             is Msg.Problem -> {

@@ -298,7 +298,8 @@ fn look(Open { win: w, glass }: &Open, latest: &Latest) {
     } else {
         let shot = latest.lock().take();
         let picture = shot.map(|s| {
-            let mut p = SharedPixelBuffer::new(s.width, s.height);
+            let (w, h) = s.seen();
+            let mut p = SharedPixelBuffer::new(w, h);
             s.to_rgba(p.make_mut_bytes()).map(|()| Image::from_rgba8(p))
         });
         match picture {

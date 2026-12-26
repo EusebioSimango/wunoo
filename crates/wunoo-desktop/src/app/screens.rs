@@ -66,7 +66,7 @@ impl App {
         let viewer = ui.open_screen(&id, &name, kind, self.tx.clone())?;
         self.node.watch_screen(peer.clone(), id.clone(), viewer);
         self.screens.seen.push(Seen { id: id.clone(), peer: peer.clone(), begun: false, _first: Hurry::begin() });
-        if let Err(e) = self.send(&peer, Msg::ScreenAsk { id: id.clone(), hevc: Eyes::know_hevc(), pointer: true }) {
+        if let Err(e) = self.send(&peer, Msg::ScreenAsk { id: id.clone(), hevc: Eyes::know_hevc(), pointer: true, halves: true }) {
             self.close_screen(&id);
             return Err(e);
         }

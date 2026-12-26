@@ -469,6 +469,9 @@ pub enum Msg {
         /// It draws the pointer itself, from [`Msg::ScreenPointer`].
         #[serde(default)]
         pointer: bool,
+        /// It can do with [`crate::Picture::half`].
+        #[serde(default)]
+        halves: bool,
     },
     /// "Look at my screen." Answered with `ScreenAsk`.
     ScreenOffer {

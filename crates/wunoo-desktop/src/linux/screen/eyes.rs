@@ -37,6 +37,8 @@ pub struct Shot {
     kept: Kept,
     pub width: u32,
     pub height: u32,
+    /// All there is to see is in the upper left quarter of it.
+    pub half: bool,
     /// What its numbers stand for: whether they use all of their range, and the colours of
     /// television as it was before.
     pub all: bool,
@@ -52,8 +54,15 @@ enum Kept {
 }
 
 impl Shot {
+    /// How much of it there is to see.
+    pub fn seen(&self) -> (u32, u32) {
+        let part = if self.half { 2 } else { 1 };
+        (self.width / part, self.height / part)
+    }
+
+    /// Only what there is to see of them.
     pub fn planes(&self) -> Planes<'_> {
-        let (width, height) = (self.width, self.height);
+        let (width, height) = self.seen();
         let rows = [height, height.div_ceil(2), height.div_ceil(2)].map(|r| r as usize);
         let (planes, strides, two) = match &self.kept {
             Kept::Frame { frame, two, .. } => {
@@ -67,9 +76,10 @@ impl Shot {
                 ([0, 1, 2].map(plane), strides, *two)
             }
             Kept::Own(data, strides) => {
-                let (y, colours) = data.split_at(strides[0] * rows[0]);
-                let (u, v) = colours.split_at(strides[1] * rows[1]);
-                ([y, u, v], *strides, false)
+                let (high, half) = (self.height as usize, self.height.div_ceil(2) as usize);
+                let (y, colours) = data.split_at(strides[0] * high);
+                let (u, v) = colours.split_at(strides[1] * half);
+                ([&y[..strides[0] * rows[0]], &u[..strides[1] * rows[1]], &v[..strides[2] * rows[2]]], *strides, false)
             }
             Kept::Gone => unreachable!("only when it is dropped"),
         };
@@ -81,13 +91,13 @@ impl Shot {
         }
     }
 
-    /// For what cannot do that itself.
+    /// The same for what cannot do that itself.
     pub fn to_rgba(&self, to: &mut [u8]) -> Result<()> {
         let range = if self.all { YuvRange::Full } else { YuvRange::Limited };
         let matrix = if self.old { YuvStandardMatrix::Bt601 } else { YuvStandardMatrix::Bt709 };
         Ok(match self.planes() {
-            Planes::Three(i) => yuv::yuv420_to_rgba(&i, to, self.width * 4, range, matrix),
-            Planes::Two(i) => yuv::yuv_nv12_to_rgba(&i, to, self.width * 4, range, matrix, YuvConversionMode::Balanced),
+            Planes::Three(i) => yuv::yuv420_to_rgba(&i, to, i.width * 4, range, matrix),
+            Planes::Two(i) => yuv::yuv_nv12_to_rgba(&i, to, i.width * 4, range, matrix, YuvConversionMode::Balanced),
         }?)
     }
 }
@@ -126,7 +136,10 @@ impl Eyes {
             self.decoder = Some((p.hevc, d.ok()?));
         }
         let d = self.decoder.as_mut().filter(|d| d.0 == p.hevc)?;
-        let seen = d.1.decode(&p.data, show);
+        let mut seen = d.1.decode(&p.data, show);
+        if let Ok(Some(s)) = &mut seen {
+            s.half = p.half;
+        }
         if let Err(e) = &seen {
             tracing::debug!("cannot make sense of a picture: {e:#}");
             (self.decoder, self.alone) = (None, true);
@@ -150,7 +163,7 @@ impl Decode for Decoder {
         let ((w, h), (y, u, v)) = (p.dimensions(), p.strides());
         let rows = h.div_ceil(2);
         let data = [&p.y()[..y * h], &p.u()[..u * rows], &p.v()[..v * rows]].concat();
-        Ok(Some(Shot { kept: Kept::Own(data, [y, u, v]), width: w as u32, height: h as u32, all: false, old: false }))
+        Ok(Some(Shot { kept: Kept::Own(data, [y, u, v]), width: w as u32, height: h as u32, half: false, all: false, old: false }))
     }
 }
 
@@ -417,6 +430,7 @@ impl Decode for Common {
             Ok(Some(Shot {
                 width: f.width as u32,
                 height: f.height as u32,
+                half: false,
                 all: f.format == YUVJ420 || self.option(c"color_range") == 2,
                 // What does not say so is made as it was asked for.
                 old: matches!(self.option(c"colorspace"), 5 | 6),
@@ -463,7 +477,7 @@ mod tests {
                 f.look_at(Taken::Memory(&page(size, line))).unwrap();
                 let data = f.make(n == 0, qp, Part::All).unwrap();
                 f.keep();
-                v.push(wunoo_core::Picture { width: size.0 as u16, height: size.1 as u16, key: n == 0, hevc, data });
+                v.push(wunoo_core::Picture { width: size.0 as u16, height: size.1 as u16, key: n == 0, hevc, half: false, data });
             }
         }
         v
