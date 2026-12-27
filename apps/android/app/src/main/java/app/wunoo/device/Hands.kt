@@ -358,13 +358,15 @@ class Hands : AccessibilityService() {
             if (s.what == Do.DOWN) since = now
             // Some take what is shorter for a mistake.
             val time = if (stays) s.time else maxOf(s.time, since + TAP - now)
-            fun piece(before: StrokeDescription?, at: Place, to: Place, stays: Boolean): StrokeDescription {
-                val from = if (before == null) to else at
+            // Android drops both fingers if the second one joins the first right where a gesture begins.
+            val later = if (before != null) 1L else 0L
+            fun piece(was: StrokeDescription?, at: Place, to: Place, stays: Boolean): StrokeDescription {
+                val from = if (was == null) to else at
                 val path = Path().apply {
                     moveTo(from.x.toFloat(), from.y.toFloat())
                     if (to != from) lineTo(to.x.toFloat(), to.y.toFloat())
                 }
-                return before?.continueStroke(path, s.rest, time, stays) ?: StrokeDescription(path, s.rest, time, stays)
+                return was?.continueStroke(path, s.rest, time, stays) ?: StrokeDescription(path, s.rest + later, maxOf(1, time - later), stays)
             }
             runCatching {
                 val one = piece(before, at, s.to, stays)
