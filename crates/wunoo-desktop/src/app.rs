@@ -248,6 +248,8 @@ pub enum Input {
     ScreenGone(String),
     /// This screen is no longer seen.
     ScreenOver(String),
+    /// Whoever sees this one is out of reach, or back.
+    ScreenAway(String, bool),
     /// The desktop has asked somebody whether this screen may be seen.
     ScreenAllowed(String, anyhow::Result<screens::Given>),
     /// Whoever was asked should have answered by now.
@@ -1251,6 +1253,7 @@ impl App {
             Input::ScreenBegun(id) => self.screen_begun(&id),
             Input::ScreenGone(id) => self.screen_gone(&id),
             Input::ScreenOver(id) => self.screen_over(&id),
+            Input::ScreenAway(id, away) => self.screen_away_now(&id, away),
             Input::ScreenAllowed(id, given) => self.screen_allowed(&id, given),
             Input::ScreenDue(id) => self.screen_due(&id),
             Input::NoSound(id, why) => self.no_sound(&id, why),
@@ -1425,7 +1428,7 @@ impl App {
                 }
             }
             Event::Disconnected { peer } => {
-                self.hands.gone(&peer);
+                self.hands.gone();
                 self.there.remove(&peer);
                 self.volumes.remove(&peer);
                 self.abilities.remove(&peer);
@@ -3171,6 +3174,7 @@ impl App {
             toast: self.toast.as_ref().map(|t| t.1.clone()),
             screen_asked: self.screen_asked(),
             screen_shown: self.screen_shown(),
+            screen_away: self.screen_away(),
             screen_heard: self.screen_heard(),
             screen_used: self.screen_used(),
             desktop_asks: self.screens.desktop_asks,

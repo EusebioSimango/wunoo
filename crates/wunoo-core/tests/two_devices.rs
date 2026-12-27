@@ -639,12 +639,16 @@ fn eyes(slow: u64) -> (Arc<Eyes>, mpsc::Receiver<Option<(bool, Vec<u8>)>>) {
 #[derive(Debug, PartialEq)]
 enum Seen {
     KeyWanted,
+    Away(bool),
     End,
 }
 struct Stage(parking_lot::Mutex<mpsc::Sender<Seen>>);
 impl Watched for Stage {
     fn on_key_wanted(&self) {
         let _ = self.0.lock().send(Seen::KeyWanted);
+    }
+    fn on_away(&self, away: bool) {
+        let _ = self.0.lock().send(Seen::Away(away));
     }
     fn on_end(&self) {
         let _ = self.0.lock().send(Seen::End);
@@ -662,7 +666,7 @@ fn a_screen_is_seen_live_until_either_side_ends_it() {
     let (eyes, seen) = eyes(20);
     b.node.watch_screen(a.node.id(), "s1".into(), eyes);
     let (stage, told) = stage();
-    let show = a.node.show_screen(b.node.id(), "s1".into(), stage).unwrap();
+    let show = a.node.show_screen(b.node.id(), "s1".into(), true, stage).unwrap();
     // Larger than any message may be.
     let big = vec![7; 3 << 20];
     assert!(show.send(picture(true, big.clone())));
@@ -1402,7 +1406,7 @@ fn whoever_looks_is_told_when_nothing_is_heard_any_more() {
     paired_over(port, &a, &b);
     let (eyes, seen) = eyes(0);
     b.node.watch_screen(a.node.id(), "s1".into(), eyes);
-    let show = a.node.show_screen(b.node.id(), "s1".into(), stage().0).unwrap();
+    let show = a.node.show_screen(b.node.id(), "s1".into(), true, stage().0).unwrap();
     show.send(picture(true, vec![1]));
     assert_eq!(seen.recv_timeout(WAIT).unwrap(), Some((true, vec![1])));
     // Nothing new to see is no reason to worry.
@@ -1415,6 +1419,113 @@ fn whoever_looks_is_told_when_nothing_is_heard_any_more() {
     assert_eq!(seen.recv_timeout(WAIT).unwrap(), Some((false, b"quiet".to_vec())));
     show.send(picture(true, vec![2]));
     assert_eq!(seen.recv_timeout(WAIT).unwrap(), Some((true, vec![2])));
+}
+
+/// What got lost is sent again as soon as there is a link again, and not after twice that time.
+#[test]
+fn a_picture_waits_no_longer_than_the_link_does() {
+    let (a, b) = (Dev::new("laptop"), Dev::new("phone"));
+    let (port, open) = way(a.node.port());
+    paired_over(port, &a, &b);
+    let (eyes, seen) = eyes(0);
+    b.node.watch_screen(a.node.id(), "s1".into(), eyes);
+    let show = a.node.show_screen(b.node.id(), "s1".into(), true, stage().0).unwrap();
+    // Small ones, and then one that is more than may be on its way at once.
+    for (n, size) in [(1, 300), (2, 300), (3, 300), (4, 400_000)] {
+        show.send(picture(true, vec![n; 300]));
+        assert_eq!(seen.recv_timeout(WAIT).unwrap(), Some((true, vec![n; 300])));
+        std::thread::sleep(Duration::from_millis(300));
+        open.store(false, Relaxed);
+        show.send(picture(true, vec![n; size]));
+        std::thread::sleep(Duration::from_millis(1900));
+        assert!(seen.try_recv().is_err());
+        open.store(true, Relaxed);
+        let since = Instant::now();
+        assert_eq!(seen.recv_timeout(WAIT).unwrap(), Some((true, vec![n; size])));
+        println!("{size} bytes: {:?} after the link was back", since.elapsed());
+        assert!(since.elapsed() < Duration::from_millis(600), "{:?}", since.elapsed());
+    }
+}
+
+#[test]
+fn a_screen_goes_on_when_its_link_broke() {
+    let (a, b) = paired();
+    let (eyes, seen) = eyes(0);
+    b.node.watch_screen(a.node.id(), "s1".into(), eyes);
+    let (stage, told) = stage();
+    let show = a.node.show_screen(b.node.id(), "s1".into(), true, stage).unwrap();
+    let next = |what: &str| seen.recv_timeout(WAIT).unwrap_or_else(|_| panic!("{what}")).unwrap_or_else(|| panic!("it ended before {what}"));
+    show.shape(PointerShape { id: 9, hot_x: 3, hot_y: 4, png: b"arrow".to_vec() });
+    assert_eq!(next("the shape"), (true, b"9arrow".to_vec()));
+    show.point(0.5, 0.25, 9);
+    assert_eq!(next("the pointer"), (false, b"0.5 0.25 9".to_vec()));
+    show.send(picture(true, vec![1]));
+    assert_eq!(next("the picture"), (true, vec![1]));
+
+    for (n, d) in [(2, &a), (3, &b)] {
+        d.node.network_changed();
+        let end = Instant::now() + WAIT;
+        while told.recv_timeout(end - Instant::now()).unwrap() != Seen::KeyWanted {}
+        // This one builds on one that nobody has seen there.
+        assert!(show.send(picture(false, vec![0])));
+        assert!(show.send(picture(true, vec![n])));
+        let mut all = vec![];
+        let new = [(true, b"9arrow".to_vec()), (false, b"0.5 0.25 9".to_vec()), (false, b"quiet".to_vec())];
+        while !new.iter().all(|s| all.contains(s)) {
+            all.push(next("something new"));
+        }
+        // What is old is no longer marked as such once there is something new.
+        assert_eq!(all[0], (true, b"quiet".to_vec()));
+        let quiet = all.iter().position(|s| *s == (false, b"quiet".to_vec())).unwrap();
+        assert!(all.iter().position(|s| *s == (true, vec![n])).unwrap() < quiet, "{all:?}");
+        assert!(!all.iter().any(|s| s.1 == [0]), "{all:?}");
+    }
+    assert!(show.wait(true).is_some());
+
+    // Whoever looks has seen enough while there was no link.
+    b.node.network_changed();
+    b.node.stop_watching("s1".into());
+    assert_eq!(seen.iter().take_while(|s| s.is_some()).filter(|s| s.as_ref().unwrap().1 != b"quiet").count(), 0);
+    let end = Instant::now() + WAIT;
+    while told.recv_timeout(end - Instant::now()).unwrap() != Seen::End {}
+    assert!(!show.send(picture(true, vec![1])));
+}
+
+#[test]
+fn a_screen_does_not_go_on_unless_both_want_that() {
+    let shown = |stays| {
+        let (a, b) = paired();
+        let (eyes, seen) = eyes(0);
+        b.node.watch_screen(a.node.id(), "s1".into(), eyes);
+        let (stage, told) = stage();
+        let show = a.node.show_screen(b.node.id(), "s1".into(), stays, stage).unwrap();
+        show.send(picture(true, vec![1]));
+        assert!(seen.recv_timeout(WAIT).unwrap().is_some());
+        (a, b, show, seen, told)
+    };
+    let last = |told: mpsc::Receiver<Seen>| {
+        let end = Instant::now() + WAIT;
+        while told.recv_timeout(end - Instant::now()).unwrap() != Seen::End {}
+    };
+    // It was not agreed to.
+    let (_a, b, _show, seen, told) = shown(false);
+    b.node.network_changed();
+    assert_eq!(seen.recv_timeout(WAIT).unwrap(), None);
+    assert_eq!(told.recv_timeout(WAIT).unwrap(), Seen::End);
+
+    // It was stopped there while there was no link.
+    let (_a, b, show, seen, told) = shown(true);
+    b.node.network_changed();
+    show.stop();
+    last(told);
+    assert_eq!(seen.recv_timeout(WAIT).unwrap(), Some((true, b"quiet".to_vec())));
+    assert_eq!(seen.recv_timeout(WAIT).unwrap(), None);
+
+    // They are no longer paired.
+    let (a, b, _show, seen, told) = shown(true);
+    b.node.unpair(a.node.id());
+    last(told);
+    while seen.recv_timeout(WAIT).unwrap().is_some() {}
 }
 
 #[test]
@@ -1468,7 +1579,7 @@ fn a_pointer_does_not_wait_for_pictures() {
     let (a, b) = paired();
     let (eyes, seen) = eyes(0);
     b.node.watch_screen(a.node.id(), "s1".into(), eyes);
-    let show = a.node.show_screen(b.node.id(), "s1".into(), stage().0).unwrap();
+    let show = a.node.show_screen(b.node.id(), "s1".into(), true, stage().0).unwrap();
     let next = || seen.recv_timeout(WAIT).unwrap().unwrap();
     show.shape(PointerShape { id: 9, hot_x: 3, hot_y: 4, png: b"arrow".to_vec() });
     assert_eq!(next(), (true, b"9arrow".to_vec()));
@@ -1485,7 +1596,7 @@ fn a_pointer_does_not_wait_for_pictures() {
 fn what_is_heard_on_one_is_heard_where_its_screen_is_seen() {
     let (a, b) = paired();
     b.node.watch_screen(a.node.id(), "s1".into(), eyes(0).0);
-    let show = a.node.show_screen(b.node.id(), "s1".into(), stage().0).unwrap();
+    let show = a.node.show_screen(b.node.id(), "s1".into(), true, stage().0).unwrap();
     let (ear, voice) = (b.node.hear(a.node.id()), show.voice());
     let at = |begin: Instant, ms: usize| std::thread::sleep((begin + Duration::from_millis(ms as u64)).saturating_duration_since(Instant::now()));
 
@@ -1529,7 +1640,7 @@ fn whoever_shows_can_stop_and_going_away_ends_it() {
     let (a, b) = paired();
     let (eyes1, seen) = eyes(0);
     b.node.watch_screen(a.node.id(), "s1".into(), eyes1);
-    let show = a.node.show_screen(b.node.id(), "s1".into(), stage().0).unwrap();
+    let show = a.node.show_screen(b.node.id(), "s1".into(), true, stage().0).unwrap();
     show.send(picture(true, vec![1]));
     assert!(seen.recv_timeout(WAIT).unwrap().is_some());
     show.stop();
@@ -1540,7 +1651,7 @@ fn whoever_shows_can_stop_and_going_away_ends_it() {
     let (eyes3, seen3) = eyes(0);
     b.node.watch_screen(a.node.id(), "s2".into(), eyes2);
     b.node.watch_screen(a.node.id(), "s3".into(), eyes3);
-    let show = a.node.show_screen(b.node.id(), "s2".into(), stage().0).unwrap();
+    let show = a.node.show_screen(b.node.id(), "s2".into(), true, stage().0).unwrap();
     show.send(picture(true, vec![1]));
     assert!(seen2.recv_timeout(WAIT).unwrap().is_some());
     a.node.shutdown();
@@ -1560,12 +1671,12 @@ fn pictures_nobody_asked_for_are_refused() {
     b.node.watch_screen(c.node.id(), "s1".into(), eyes);
     for id in ["s1", "unknown"] {
         let (stage, told) = stage();
-        let show = a.node.show_screen(b.node.id(), id.into(), stage).unwrap();
+        let show = a.node.show_screen(b.node.id(), id.into(), true, stage).unwrap();
         show.send(picture(true, vec![1]));
         assert_eq!(told.recv_timeout(WAIT).unwrap(), Seen::End);
     }
     assert!(seen.try_recv().is_err());
-    assert!(a.node.show_screen("nobody".into(), "s1".into(), stage().0).is_none());
+    assert!(a.node.show_screen("nobody".into(), "s1".into(), true, stage().0).is_none());
 }
 
 /// How fast programs write there, a little or much at a time:
@@ -1707,9 +1818,19 @@ fn a_network_takes_over_from_something_slower() {
     let (_stop, ends) = air(&a, &b, 150_000);
     a.wait_connected();
     b.wait_connected();
+    let (eyes, seen) = eyes(0);
+    b.node.watch_screen(a.node.id(), "s1".into(), eyes);
+    let (stage, told) = stage();
+    let show = a.node.show_screen(b.node.id(), "s1".into(), true, stage).unwrap();
+    show.send(picture(true, vec![1]));
+    assert_eq!(seen.recv_timeout(WAIT).unwrap(), Some((true, vec![1])));
     // Now there is a way, and this is where it leads.
     assert!(a.node.send(b.node.id(), Msg::Here { addrs: vec![a.addr()] }));
     until("the network", || (by_bluetooth(&a), by_bluetooth(&b)) == (Some(false), Some(false)));
+    // What is seen there goes on, and nobody is told that anybody was away.
+    assert_eq!(told.recv_timeout(WAIT).unwrap(), Seen::KeyWanted);
+    show.send(picture(true, vec![2]));
+    while seen.recv_timeout(WAIT).unwrap() != Some((true, vec![2])) {}
     // The other one is of no more use.
     for e in ends {
         e.recv_timeout(Duration::from_secs(20)).unwrap();

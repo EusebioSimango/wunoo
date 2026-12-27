@@ -38,6 +38,8 @@ pub struct View {
     pub screen_asked: Option<String>,
     /// Those that see it.
     pub screen_shown: Vec<String>,
+    /// They are out of reach, and see it again when they are back.
+    pub screen_away: bool,
     /// And one of those hears this computer, or can use it.
     pub screen_heard: bool,
     pub screen_used: bool,

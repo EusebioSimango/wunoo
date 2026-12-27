@@ -285,8 +285,8 @@ fn over_links() {
         let seen = Arc::new(Mutex::new(vec![]));
         b.watch_screen(a.id(), "s".into(), Arc::new(Seen(seen.clone())));
         let (key, over) = (Arc::new(AtomicBool::new(true)), Arc::new(AtomicBool::new(false)));
-        let told = Told { key: key.clone(), over: over.clone(), done: Box::new(|| {}) };
-        let show = a.show_screen(b.id(), "s".into(), Arc::new(told)).unwrap();
+        let told = Told { key: key.clone(), over: over.clone(), tell: Box::new(|_| {}) };
+        let show = a.show_screen(b.id(), "s".into(), true, Arc::new(told)).unwrap();
         let taking = Taking { show, kinds: vec![kind], key, over, area: Default::default() };
         let maker = Maker::with(&chip, Scene::SIZE, &taking.kinds).unwrap();
         let film = Film::Chip { maker: Box::new(maker), canvas: None, from: Scene::SIZE };

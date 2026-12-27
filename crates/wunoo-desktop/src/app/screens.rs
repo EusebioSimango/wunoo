@@ -2,7 +2,7 @@
 //! yes, and can see all the time that it is so.
 
 use super::*;
-use crate::linux::{hurry::Hurry, input::{self, Seat}, portal::{self, Allowed}, screen::{Cast, Eyes, Showing}, sound};
+use crate::linux::{hurry::Hurry, input::{self, Seat}, portal::{self, Allowed}, screen::{Cast, Eyes, Looks, Showing}, sound};
 
 /// How long a question waits. Whoever asked waits a little longer.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -43,6 +43,8 @@ struct Shown {
     id: String,
     peer: String,
     call: bool,
+    /// The link is gone. It goes on when there is another one.
+    away: bool,
     /// Whoever sees it can use it, too.
     used: bool,
     /// And wants to hear it.
@@ -62,8 +64,6 @@ struct Seen {
     camera: bool,
     /// There was something to see.
     begun: bool,
-    /// That device has connected anew since then, so nothing more comes.
-    over: bool,
     /// When the user last asked for it again.
     again: Option<Instant>,
     /// It has said that it can be heard, too.
@@ -105,7 +105,7 @@ impl Screens {
     }
 
     fn seen_now(&self) -> impl Iterator<Item = &Seen> {
-        self.seen.iter().filter(|s| s.begun && !s.over)
+        self.seen.iter().filter(|s| s.begun)
     }
 }
 
@@ -129,6 +129,11 @@ impl App {
         self.screens.shown.iter().map(|s| self.name_of(&s.peer)).collect()
     }
 
+    /// None of those is within reach now.
+    pub(super) fn screen_away(&self) -> bool {
+        !self.screens.shown.is_empty() && self.screens.shown.iter().all(|s| s.away)
+    }
+
     pub(super) fn screen_heard(&self) -> bool {
         self.screens.shown.iter().any(|s| s.sound.is_some())
     }
@@ -146,7 +151,7 @@ impl App {
 
     /// Whether it is seen here already. Then its window comes to the front, and nobody is asked again.
     fn is_open(&mut self, peer: &str, camera: bool) -> bool {
-        let Some(s) = self.screens.seen.iter_mut().find(|s| s.peer == peer && s.camera == camera && !s.over) else { return false };
+        let Some(s) = self.screens.seen.iter_mut().find(|s| s.peer == peer && s.camera == camera) else { return false };
         s.again = Some(Instant::now());
         if let Some(ui) = &self.ui {
             ui.raise_screen(&s.id);
@@ -178,7 +183,7 @@ impl App {
         let sight = ui::Sight { id: id.clone(), peer: peer.clone(), device: self.name_of(&peer), kind, camera };
         let viewer = ui.open_screen(sight, self.node.use_screen(peer.clone(), id.clone()), self.tx.clone())?;
         self.node.watch_screen(peer.clone(), id.clone(), viewer);
-        self.screens.seen.push(Seen { id: id.clone(), peer: peer.clone(), camera, begun: false, over: false, again: None, hearable: false, wants: false, sound: None, _first: Hurry::begin() });
+        self.screens.seen.push(Seen { id: id.clone(), peer: peer.clone(), camera, begun: false, again: None, hearable: false, wants: false, sound: None, _first: Hurry::begin() });
         if let Err(e) = self.send(&peer, asking(&id, camera)) {
             self.close_screen(&id);
             return Err(e);
@@ -188,21 +193,9 @@ impl App {
     }
 
     /// That device is back. Whatever it was asked and has not answered yet, it has forgotten.
-    pub(super) fn ask_again(&mut self, peer: &str) {
-        let mut anew = None;
-        for s in self.screens.seen.iter_mut().filter(|s| s.peer == peer) {
-            s.over = s.begun;
-            if !s.begun {
-                self.node.send(peer.into(), asking(&s.id, s.camera));
-            } else if s.again.is_some_and(|t| t.elapsed() < Duration::from_secs(10)) {
-                // Its pictures had stopped by then, but nobody knew that they would not go on.
-                anew = Some(s.camera);
-            }
-        }
-        if let Some(camera) = anew
-            && let Err(e) = self.look(peer.into(), handoff::new_id(), camera)
-        {
-            self.toast(format!("{e:#}"));
+    pub(super) fn ask_again(&self, peer: &str) {
+        for s in self.screens.seen.iter().filter(|s| s.peer == peer && !s.begun) {
+            self.node.send(peer.into(), asking(&s.id, s.camera));
         }
     }
 
@@ -371,7 +364,16 @@ impl App {
             return self.close_screen(id);
         }
         let name = self.name_of(&s.peer);
-        self.toast(if self.online().any(|p| p.id == s.peer) {
+        let online = self.online().any(|p| p.id == s.peer);
+        if online && s.again.is_some_and(|t| t.elapsed() < Duration::from_secs(10)) {
+            // Its pictures had stopped by then, but nobody knew that they would not go on.
+            let (peer, camera) = (s.peer.clone(), s.camera);
+            if let Err(e) = self.look(peer, handoff::new_id(), camera) {
+                self.toast(format!("{e:#}"));
+            }
+            return;
+        }
+        self.toast(if online {
             format!("{name} no longer {}", if s.camera { "lends its camera" } else { "shows its screen" })
         } else {
             format!("{name} is out of reach")
@@ -511,7 +513,14 @@ impl App {
     fn show_it(&mut self, Asked { id, peer, sight, call }: Asked, given: Option<Given>) {
         let (allowed, cast) = given.map(|Given(a, c)| (a, c)).unzip();
         let (tx, over) = (self.tx.clone(), id.clone());
-        match Showing::start(&self.node, &peer, &id, sight, cast, move || drop(tx.send(Input::ScreenOver(over.clone())))) {
+        let tell = move |l| {
+            let id = over.clone();
+            let _ = tx.send(match l {
+                Looks::Away(away) => Input::ScreenAway(id, away),
+                Looks::Over => Input::ScreenOver(id),
+            });
+        };
+        match Showing::start(&self.node, &peer, &id, sight, cast, tell) {
             Ok(live) => {
                 let seat = self.hands.shown(&peer, &id, live.area(), allowed.clone());
                 self.node.send(peer.clone(), Msg::ScreenSound { id: id.clone(), may: true, on: false });
@@ -526,9 +535,18 @@ impl App {
                     (a, Until(until.abort_handle()))
                 });
                 let used = allowed.as_ref().is_none_or(|(a, _)| a.hands);
-                self.screens.shown.push(Shown { id, peer, call, used, heard: false, sound: None, live, _seat: seat, _first: Hurry::begin(), _allowed: allowed });
+                self.screens.shown.push(Shown { id, peer, call, away: false, used, heard: false, sound: None, live, _seat: seat, _first: Hurry::begin(), _allowed: allowed });
             }
             Err(e) => self.cannot_show(peer, id, &e),
+        }
+    }
+
+    pub(super) fn screen_away_now(&mut self, id: &str, away: bool) {
+        let Some(s) = self.screens.shown.iter_mut().find(|s| s.id == id) else { return };
+        s.away = away;
+        if !away {
+            // It has not heard of what changed meanwhile.
+            self.node.send(s.peer.clone(), Msg::ScreenSound { id: id.into(), may: true, on: s.sound.is_some() });
         }
     }
 
@@ -570,7 +588,7 @@ impl App {
         }
     }
 
-    /// The pictures end by themselves.
+    /// Pictures that come or go do so again when it is back, or end by themselves.
     pub(super) fn screens_lost(&mut self, peer: &str) {
         if self.screens.asked.first().is_some_and(|a| a.peer == peer) {
             self.close_popup("screen".into());
@@ -578,6 +596,5 @@ impl App {
         self.screens.asked.retain(|a| a.peer != peer);
         self.screens.waits.retain(|(a, _)| a.peer != peer);
         self.screens.offered.retain(|a| a.peer != peer);
-        self.screens.shown.retain(|s| s.peer != peer);
     }
 }

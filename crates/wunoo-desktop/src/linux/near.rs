@@ -289,14 +289,14 @@ mod tests {
         };
         assert_eq!(find("work", None, false), [2]);
         assert_eq!(find("MY WORK", None, false), [2]);
-        assert_eq!(find("Other", None, false), []);
+        assert!(find("Other", None, false).is_empty());
         // It may be either of the phones, but rather the one of that name.
         assert_eq!(find("Pixel", None, true), [4, 3]);
         assert_eq!(find("Other", None, true), [3, 4]);
         // It has told.
         assert_eq!(find("Pixel", Some(("Old name", "")), true), [3, 4]);
         assert_eq!(find("Other", Some(("Old name", "")), true), [3]);
-        assert_eq!(find("Other", Some(("New name", "")), true), []);
+        assert!(find("Other", Some(("New name", "")), true).is_empty());
         assert_eq!(find("Other", Some(("New name", "a0:00:00:00:00:02")), false), [2]);
         assert_eq!(pick(&[], "Pixel", None, true), [] as [Address; 0]);
     }

@@ -193,8 +193,9 @@ object Notices {
 
     /** For as long as another device sees this screen. */
     fun shown(c: Context, name: String): Notification {
-        val title = if (Hands.on) "$name sees this screen and can use it" else "$name sees this screen"
-        val text = if (Screens.says) "What this phone plays is heard there" else if (Hands.on) "Until you stop" else "Everything on it, until you stop"
+        val title = if (Screens.away) "Waiting for $name to come back" else if (Hands.on) "$name sees this screen and can use it" else "$name sees this screen"
+        val text = if (Screens.away) "It sees this screen again then, unless you stop"
+        else if (Screens.says) "What this phone plays is heard there" else if (Hands.on) "Until you stop" else "Everything on it, until you stop"
         return seen(
             c, if (Hands.on) R.drawable.ic_touch else R.drawable.ic_see, title, text, app(c), ActionReceiver.STOP_SHOWING,
             if (Screens.says) "Hear it here" to ActionReceiver.HEAR_HERE else null,

@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 use unsafe_libopus as opus;
 
 use super::{
-    Show,
+    Link, Show,
     pace::Pace,
     queue::{Next, PART_MS, Queue},
 };
@@ -191,7 +191,7 @@ impl Form {
 /// What is heard on this device, on its way to one that sees its screen. See [`Show::voice`].
 #[cfg_attr(feature = "ffi", derive(uniffi::Object))]
 pub struct Voice {
-    conn: quinn::Connection,
+    link: Arc<Link>,
     pace: Arc<Mutex<Pace>>,
     stop: CancellationToken,
     /// So many bytes could wait to leave when none did.
@@ -240,10 +240,10 @@ impl Show {
     /// Lets whoever sees the screen hear this device, too.
     pub fn voice(&self) -> Arc<Voice> {
         Arc::new(Voice {
-            conn: self.conn.clone(),
+            link: self.link.clone(),
             pace: self.pace.clone(),
             stop: self.stop.clone(),
-            room: self.conn.datagram_send_buffer_space(),
+            room: self.link.conn.lock().datagram_send_buffer_space(),
             speaks: Default::default(),
         })
     }
@@ -260,20 +260,21 @@ impl Voice {
             let part: Vec<i16> = s.rest.drain(..PART * 2).collect();
             self.part(&mut s, &part);
         }
-        !self.stop.is_cancelled() && self.conn.close_reason().is_none()
+        !self.stop.is_cancelled()
     }
 
     /// False while nobody answers. The link may only be gone for a moment, but until then this
     /// device had better be heard itself.
     pub fn is_heard(&self) -> bool {
-        self.speaks.lock().asks.answered(Instant::now())
+        !self.link.is_away() && self.speaks.lock().asks.answered(Instant::now())
     }
 }
 
 impl Voice {
     fn part(&self, s: &mut Speaks, part: &[i16]) {
         let now = Instant::now();
-        let link = self.conn.stats();
+        let conn = self.link.conn.lock().clone();
+        let link = conn.stats();
         let lost = link.path.lost_packets;
         s.asks.came(link.udp_rx.datagrams);
         let worth = Worth::of(self.pace.lock().rate(now));
@@ -281,15 +282,15 @@ impl Voice {
         let data = if s.quiet > QUIET { vec![] } else { s.encoder.encode(part, worth.rate, s.says.twice(now)) };
         let Some((n, data, before)) = s.says.say(now, data, lost, worth.pairs) else { return };
         s.asks.says(now);
-        if self.room.saturating_sub(self.conn.datagram_send_buffer_space()) > STUCK {
+        if self.room.saturating_sub(conn.datagram_send_buffer_space()) > STUCK {
             return;
         }
         let packet = |data, before| encode(&Msg::Sound { n, data, before }).unwrap_or_default();
         let mut b = packet(data.clone(), before);
-        if self.conn.max_datagram_size().is_none_or(|most| b.len() > most) {
+        if conn.max_datagram_size().is_none_or(|most| b.len() > most) {
             b = packet(data, vec![]);
         }
-        let _ = self.conn.send_datagram(b.into());
+        let _ = conn.send_datagram(b.into());
     }
 }
 

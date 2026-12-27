@@ -71,7 +71,7 @@ object Rig {
                                     val sees = Sees(m.hevc && o["hevc"] != "0", m.halves && o["halves"] != "0")
                                     println("shown to somebody: $sees")
                                     video = Video(Page("$home/page.raw", o["what"] ?: "flings"), sees, handler) { end() }
-                                        .also { v -> v.start { node.showScreen(event.peer, m.id, it) } }
+                                        .also { v -> v.start { node.showScreen(event.peer, m.id, false, it) } }
                                 }
                                 is Msg.ScreenEnd -> end()
                                 else -> {}

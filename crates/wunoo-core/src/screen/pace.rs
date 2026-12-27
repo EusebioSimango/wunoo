@@ -71,6 +71,11 @@ const BLINK: Duration = Duration::from_millis(8);
 const FRAME: f64 = 250.0;
 const FRAMES: f64 = 0.1;
 
+/// If nobody confirms what should have got there for so long, something got lost. The first one
+/// has more time, as nobody knows yet how far it has to go.
+const STUCK: Duration = Duration::from_millis(40);
+const FIRST: Duration = Duration::from_millis(300);
+
 pub const MOST_WAITING: usize = 40;
 const ASK_AGAIN: Duration = Duration::from_millis(4);
 /// Pictures a second. A little more than screens have, so that it is them who set the beat.
@@ -332,6 +337,16 @@ impl Pace {
         let since = || self.link.iter().filter(|s| s.at >= due).map(|s| share.min(s.bytes as f64)).sum();
         let lost = LOST_IN_NAP as f64 - if nap { since() } else { waits };
         Some(Late { by, left: lost.min(AHEAD_OF_NAP.as_secs_f64() * self.carries.rate(now) - waits), nap })
+    }
+
+    /// Whether anything is on its way, and whether it seems to have got lost there.
+    pub fn on_way(&self, now: Instant) -> Option<bool> {
+        let first = self.link.front()?;
+        Some(if self.floor.0 == Duration::MAX {
+            now.duration_since(first.at) > FIRST
+        } else {
+            self.late(now).is_some_and(|l| l.by > STUCK)
+        })
     }
 
     /// So many packets have come from the other side by now, whatever is in them.

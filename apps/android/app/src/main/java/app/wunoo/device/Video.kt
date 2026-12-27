@@ -50,8 +50,14 @@ interface Stage {
 /** A picture that is being made: the time that the encoder takes it for, when it went in, and what it was told. */
 private class Inside(val stamp: Long, val at: Long, val turn: Turn)
 
-/** Takes the pictures: as good, and as many, as get there in time. */
-class Video(private val stage: Stage, private val sees: Sees, private val handler: Handler, private val over: (Video) -> Unit) : Watched {
+/**
+ * Takes the pictures: as good, and as many, as get there in time. [away]: whoever looks is out of
+ * reach, or back.
+ */
+class Video(
+    private val stage: Stage, private val sees: Sees, private val handler: Handler,
+    private val away: (Boolean) -> Unit = {}, private val over: (Video) -> Unit,
+) : Watched {
     private var open = false
     private var codec: MediaCodec? = null
     private var surface: Surface? = null
@@ -333,6 +339,19 @@ class Video(private val stage: Stage, private val sees: Sees, private val handle
 
     override fun onKeyWanted() {
         handler.post { if (!ended) more() }
+    }
+
+    override fun onAway(away: Boolean) {
+        handler.post {
+            if (ended) return@post
+            // A camera would get warm for nobody.
+            if (stage.film && painter != null) attempt {
+                if (away) stage.close() else stage.open(painter!!, size.first, size.second)
+                open = !away
+            }
+            away(away)
+            turned()
+        }
     }
 
     override fun onEnd() {

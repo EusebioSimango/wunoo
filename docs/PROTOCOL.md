@@ -68,6 +68,13 @@ The code in `crates/wunoo-core/src/proto.rs` is the reference.
   as wide and half as high: on thin links, for those who say `halves`. `screen_offer` invites to
   ask, which then needs no second yes. `screen_end` refuses or withdraws. Pictures nobody has
   asked for are refused.
+- **When the link breaks:** if the header says `stays`, the screen goes on once there is another link
+  between the two, within two minutes and without another question. Whoever shows it opens a stream there
+  with the same id and `n`, the number of links that broke so far, and begins with a picture that stands
+  alone. A viewer takes the stream with the highest `n`, and refuses the id once it has seen enough. A link
+  that was closed with `bye` or `unpaired` was not broken.
+- **When it stands still:** as long as a picture should have arrived and nobody says so, a `beat` follows
+  it every 80 ms, in a datagram. Whatever comes back for that tells what got lost.
 - **Cameras:** a device that has one it can lend says `camera` in its `hello`. `camera_ask` is
   answered like `screen_ask`, with pictures or with `screen_end`. Its `app` is the program that
   wants to use the camera there, for the question; it is empty if somebody looks. If the link is

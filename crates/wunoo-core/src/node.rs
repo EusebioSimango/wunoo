@@ -272,8 +272,15 @@ impl Drop for Opened<'_> {
         self.inner.pipes.lock().remove(&self.port);
         // It would take long until anybody noticed that nothing comes any more.
         for c in self.conns() {
-            c.close(0u32.into(), b"gone");
+            end(&c, b"gone");
         }
+    }
+}
+
+/// Closes it. If the other side has done that, why it did so stays known.
+fn end(conn: &quinn::Connection, why: &[u8]) {
+    if conn.close_reason().is_none() {
+        conn.close(0u32.into(), why);
     }
 }
 
@@ -313,6 +320,8 @@ pub(crate) struct Inner {
     pub(crate) runtime: tokio::runtime::Handle,
     pub(crate) transfers: Mutex<Transfers>,
     pub(crate) screens: crate::screen::Screens,
+    /// There is a link that was not there before.
+    came: Notify,
     pub(crate) ears: crate::screen::Ears,
     pub(crate) pictures: Pictures,
     pub(crate) download_dir: Mutex<PathBuf>,
@@ -558,9 +567,10 @@ impl Node {
 
     pub fn shutdown(&self) {
         let Some(rt) = self.rt.lock().take() else { return };
+        // Before any link ends for another reason.
+        self.inner.endpoint.close(0u32.into(), b"bye");
         self.inner.stop.cancel();
         self.inner.discovery.lock().take();
-        self.inner.endpoint.close(0u32.into(), b"bye");
         let e = self.inner.endpoint.clone();
         // Must not run on a runtime thread, where blocking is not allowed.
         let _ = std::thread::spawn(move || {
@@ -625,6 +635,7 @@ impl Node {
             runtime: handle.clone(),
             transfers: Mutex::default(),
             screens: Default::default(),
+            came: Notify::new(),
             ears: Default::default(),
             pictures: Default::default(),
             download_dir: Mutex::new(PathBuf::from(&cfg.download_dir)),
@@ -725,6 +736,25 @@ impl Inner {
 
     pub(crate) fn connection(&self, peer: &str) -> Option<quinn::Connection> {
         self.state.lock().live.get(peer).filter(|l| l.active).map(|l| l.conn.clone())
+    }
+
+    /// The link to that device, if it is another one than `old`.
+    pub(crate) fn other_way(&self, peer: &str, old: &quinn::Connection) -> Option<quinn::Connection> {
+        self.connection(peer).filter(|c| c.stable_id() != old.stable_id() && c.close_reason().is_none())
+    }
+
+    /// Waits until there is one. `None` if there will be none: that device was removed.
+    pub(crate) async fn another_way(&self, peer: &str, old: &quinn::Connection) -> Option<quinn::Connection> {
+        loop {
+            let came = self.came.notified();
+            if !self.is_paired(peer) {
+                return None;
+            }
+            if let Some(c) = self.other_way(peer, old) {
+                return Some(c);
+            }
+            came.await;
+        }
     }
 
     /// Since when nothing leads to that device, if it is not there.
@@ -949,7 +979,10 @@ impl Inner {
         tokio::select! {
             r = pipe.carry(stream) => r.map_err(Into::into),
             r = used => r,
-            _ = self.stop.cancelled() => Ok(()),
+            () = async {
+                self.stop.cancelled().await;
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            } => Ok(()),
         }
     }
 
@@ -1124,6 +1157,8 @@ impl Inner {
             );
         }
 
+        self.came.notify_waiters();
+
         let writer = tokio::spawn(async move {
             while let Some(m) = rx.recv().await {
                 if let Err(e) = write_frame(&mut send, &m).await {
@@ -1234,7 +1269,7 @@ impl Inner {
         if !self.is_current(&id, seq) {
             let _ = timeout(LAST_WORDS, writer).await;
         }
-        conn.close(0u32.into(), b"done");
+        end(&conn, b"done");
 
         let (ended, was_active, pairing) = {
             let mut s = self.state.lock();
@@ -1255,7 +1290,7 @@ impl Inner {
         }
         if ended && was_active {
             self.pause_transfers(&id);
-            self.end_screens_of(&id);
+            self.end_screens_of(&id, false);
             self.pictures.forget(&id);
             self.emit(Event::Disconnected { peer: id });
             self.emit_peers();
@@ -1300,6 +1335,8 @@ impl Inner {
                 match msg {
                     Msg::ScreenPointer { n, x, y, shape } => self.pointed(&id, n, (x, y), shape),
                     Msg::Sound { n, data, before } => self.ears.heard(&id, n, data, before),
+                    // It was only there to be confirmed.
+                    Msg::Beat => {}
                     msg => self.emit(Event::Message { peer: id.clone(), msg }),
                 }
             }
@@ -1533,7 +1570,8 @@ impl Inner {
             }
         }
         self.drop_transfers(id);
-        self.end_screens_of(id);
+        self.end_screens_of(id, true);
+        self.came.notify_waiters();
         self.pictures.forget(id);
         self.emit(Event::Disconnected { peer: id.to_string() });
         self.emit_peers();

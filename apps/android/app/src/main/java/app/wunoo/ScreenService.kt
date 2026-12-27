@@ -113,10 +113,10 @@ class ScreenService : Service() {
 
     private fun show(r: Screens.Request) {
         val p = projection ?: return stopSelf()
-        val v = Video(Mirror(this, p, handler), r.sees, handler) { if (video === it) stopSelf() }
+        val v = Video(Mirror(this, p, handler), r.sees, handler, Screens::away) { if (video === it) stopSelf() }
         video = v
         hurry.begin()
-        if (!v.start { Wunoo.showScreen(r.peer, r.id, it) }) return stopSelf()
+        if (!v.start { Wunoo.showScreen(r.peer, r.id, true, it) }) return stopSelf()
         Screens.shown(r)
         warned = false
         Heat.look(this)

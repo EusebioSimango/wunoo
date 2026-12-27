@@ -189,7 +189,10 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
         on = null,
         kind = null,
         device = "This phone",
-        status = s.shownTo?.let { "${Wunoo.nameOf(it)} sees ${if (Hands.on) "and can use " else ""}this screen" }.orEmpty(),
+        status = s.shownTo?.let {
+            val name = Wunoo.nameOf(it)
+            if (s.shownAway) "Waiting for $name to come back" else "$name sees ${if (Hands.on) "and can use " else ""}this screen"
+        }.orEmpty(),
         online = true,
         player = s.here.firstOrNull(),
         readAt = Media.clock(),

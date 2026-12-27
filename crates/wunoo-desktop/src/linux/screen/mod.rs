@@ -120,24 +120,34 @@ impl Film {
     }
 }
 
+/// What becomes of whoever looks at this screen.
+pub enum Looks {
+    /// They are out of reach, or back again.
+    Away(bool),
+    /// No more, whoever ended it.
+    Over,
+}
+
 struct Told {
     key: Arc<AtomicBool>,
     over: Arc<AtomicBool>,
-    done: Box<dyn Fn() + Send + Sync>,
+    tell: Box<dyn Fn(Looks) + Send + Sync>,
 }
 
 impl Watched for Told {
     fn on_key_wanted(&self) {
         self.key.store(true, Relaxed);
     }
+    fn on_away(&self, away: bool) {
+        (self.tell)(Looks::Away(away));
+    }
     fn on_end(&self) {
         self.over.store(true, Relaxed);
-        (self.done)();
+        (self.tell)(Looks::Over);
     }
 }
 
-/// Shows this screen to `peer`, who asked for it as `id`, until it is dropped. `done` is
-/// called when that is over, whoever ended it.
+/// Shows this screen to `peer`, who asked for it as `id`, until it is dropped.
 pub struct Showing {
     show: Arc<Show>,
     over: Arc<AtomicBool>,
@@ -153,14 +163,14 @@ impl Showing {
         id: &str,
         sight: (bool, bool),
         cast: Option<Cast>,
-        done: impl Fn() + Send + Sync + 'static,
+        tell: impl Fn(Looks) + Send + Sync + 'static,
     ) -> Result<Self> {
         match cast {
             Some(c) => {
                 let mouse = c.mouse();
-                Self::of(node, peer, id, sight, c, |_| Ok(mouse), done)
+                Self::of(node, peer, id, sight, c, |_| Ok(mouse), tell)
             }
-            None => Self::of(node, peer, id, sight, Grabber::new()?, pointer::Here::new, done),
+            None => Self::of(node, peer, id, sight, Grabber::new()?, pointer::Here::new, tell),
         }
     }
 
@@ -171,11 +181,11 @@ impl Showing {
         (hevc, pointer): (bool, bool),
         source: impl Source + Send + 'static,
         mouse: impl FnOnce(Arc<Mutex<Area>>) -> Result<M> + Send + 'static,
-        done: impl Fn() + Send + Sync + 'static,
+        tell: impl Fn(Looks) + Send + Sync + 'static,
     ) -> Result<Self> {
         let (key, over) = (Arc::new(AtomicBool::new(true)), Arc::new(AtomicBool::new(false)));
-        let told = Told { key: key.clone(), over: over.clone(), done: Box::new(done) };
-        let show = node.show_screen(peer.into(), id.into(), Arc::new(told)).context("It is not reachable right now")?;
+        let told = Told { key: key.clone(), over: over.clone(), tell: Box::new(tell) };
+        let show = node.show_screen(peer.into(), id.into(), true, Arc::new(told)).context("It is not reachable right now")?;
         let area = Arc::new(Mutex::new(source.area()));
         if pointer {
             let (show, area, over) = (show.clone(), area.clone(), over.clone());

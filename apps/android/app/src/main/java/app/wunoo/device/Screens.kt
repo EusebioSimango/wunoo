@@ -72,6 +72,10 @@ object Screens {
     @Volatile var says = false
         private set
 
+    /** Nobody sees it now, but that device does again as soon as it is back. */
+    @Volatile var away = false
+        private set
+
     /** A question, or an offer, is not open for ever. */
     private const val PATIENCE = 60_000L
 
@@ -237,10 +241,20 @@ object Screens {
         if (r == null) Hands.letGo()
         shown = r
         says = false
+        away = false
         r?.let {
             Wunoo.send(Msg.ScreenHands(it.id, Hands.on), it.peer)
             Wunoo.send(Msg.ScreenSound(it.id, ScreenService.mayBeHeard(Wunoo.context), false), it.peer)
         }
+    }
+
+    fun away(on: Boolean) {
+        val r = shown ?: return
+        away = on
+        Wunoo.shownTo(r.peer, on)
+        // It has not heard of what changed meanwhile.
+        if (on) Hands.letGo() else Wunoo.send(Msg.ScreenSound(r.id, ScreenService.mayBeHeard(Wunoo.context), says), r.peer)
+        tellHands()
     }
 
     /** Whoever sees this phone can now use it, too, or no longer can. */

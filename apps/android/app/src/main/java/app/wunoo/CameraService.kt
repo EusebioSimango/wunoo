@@ -104,14 +104,22 @@ class CameraService : Service() {
         request = r
         warned = false
         val camera = Camera(this, handler, front(this)) { why -> main.post { if (request === r) Cameras.stop(this, why) } }
-        val v = Video(camera, r.sees, handler) { main.post { if (video === it) gone() } }
+        val v = Video(camera, r.sees, handler, ::away) { main.post { if (video === it) gone() } }
         video = v
         hurry.begin()
-        if (!v.start { Wunoo.showScreen(r.peer, r.id, it) }) return gone()
+        if (!v.start { Wunoo.showScreen(r.peer, r.id, true, it) }) return gone()
         Cameras.live.value = Cameras.Live(camera, v)
         tell(r)
         Heat.look(this)
         warm(Heat.level.value)
+    }
+
+    /** The link is gone, and the camera is off until there is another one. */
+    private fun away(away: Boolean) {
+        main.post {
+            Cameras.away.value = away
+            tell(request)
+        }
     }
 
     /**

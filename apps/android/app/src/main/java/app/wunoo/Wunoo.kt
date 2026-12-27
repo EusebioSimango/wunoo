@@ -130,6 +130,8 @@ data class WunooState(
     val sending: Parcel? = null,
     /** The device that sees the screen of this one. */
     val shownTo: String? = null,
+    /** That one is out of reach, and sees it again when it is back. */
+    val shownAway: Boolean = false,
 ) {
     data class Remote(val players: List<Player>, val at: Long)
     /** So many of them, and what the first is called. */
@@ -669,8 +671,8 @@ object Wunoo {
     fun useScreen(peer: String, id: String): Hand? = node?.useScreen(peer, id)
     fun hear(peer: String): Ear? = node?.hear(peer)
     fun stopWatching(id: String) = node?.stopWatching(id)
-    fun showScreen(peer: String, id: String, watched: Watched): Show? = node?.showScreen(peer, id, watched)
-    fun shownTo(peer: String?) = _state.update { it.copy(shownTo = peer) }
+    fun showScreen(peer: String, id: String, stays: Boolean, watched: Watched): Show? = node?.showScreen(peer, id, stays, watched)
+    fun shownTo(peer: String?, away: Boolean = false) = _state.update { it.copy(shownTo = peer, shownAway = away) }
 
     // Clipboard
 

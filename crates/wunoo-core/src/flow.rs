@@ -13,13 +13,15 @@ use std::{
     collections::VecDeque,
     sync::{
         Arc,
-        atomic::{AtomicU32, Ordering::Relaxed},
+        atomic::{AtomicU32, AtomicU64, Ordering::Relaxed},
     },
     time::{Duration, Instant},
 };
 
 use quinn::congestion::{Controller, ControllerFactory};
 use quinn_proto::RttEstimator;
+
+use crate::proto::{Msg, encode};
 
 /// As long as nothing is known about the link: a whole picture of a screen, or nearly.
 const START: f64 = 64_000.0;
@@ -42,6 +44,8 @@ const LITTLE: Duration = Duration::from_millis(5);
 const OLD: Duration = Duration::from_secs(5);
 /// If more than this gets lost, it is because there is no room for it.
 const TOO_MUCH: f64 = 0.1;
+/// No packet is larger than this.
+const PACKET: u64 = 1500;
 
 pub struct Flows;
 
@@ -71,6 +75,29 @@ impl Drop for Calm {
     }
 }
 
+/// For a link on which nothing moves. What got lost is only sent again once something that left
+/// later has got there. If nothing leaves, it is tried again after a while, then after twice that
+/// time, and so on: a link that was gone for four seconds would be of no use for eight.
+#[derive(Clone)]
+pub struct Nudge {
+    on_way: Arc<AtomicU64>,
+    room: Arc<AtomicU64>,
+}
+
+impl Nudge {
+    pub fn on(conn: &quinn::Connection) -> Option<Self> {
+        conn.congestion_state().into_any().downcast::<Flow>().ok().map(|f| f.nudge)
+    }
+
+    /// Lets one more packet leave, however much is on its way already.
+    pub fn give(&self, conn: &quinn::Connection) {
+        self.room.store(self.on_way.load(Relaxed) + 2 * PACKET, Relaxed);
+        if let Ok(b) = encode(&Msg::Beat) {
+            let _ = conn.send_datagram(b.into());
+        }
+    }
+}
+
 /// What was sent at the same time.
 #[derive(Clone)]
 struct Sent {
@@ -87,6 +114,7 @@ struct Flow {
     /// How many of `Calm` there are, and whether it has begun gently for them.
     calm: Arc<AtomicU32>,
     gently: bool,
+    nudge: Nudge,
     on_way: u64,
     sent: VecDeque<Sent>,
     /// Bytes that got through until then.
@@ -127,6 +155,7 @@ impl Flow {
             window: START,
             calm: Arc::default(),
             gently: false,
+            nudge: Nudge { on_way: Arc::default(), room: Arc::default() },
             on_way: 0,
             sent: VecDeque::new(),
             heard: VecDeque::new(),
@@ -168,6 +197,7 @@ impl Flow {
             }
         }
         self.on_way += bytes;
+        self.nudge.on_way.store(self.on_way, Relaxed);
     }
 
     fn arrived(&mut self, now: Instant, sent: Instant, bytes: u64) {
@@ -191,6 +221,8 @@ impl Flow {
     /// nothing more to send.
     fn heard(&mut self, now: Instant, on_way: u64, idle: bool) {
         self.on_way = on_way;
+        self.nudge.on_way.store(on_way, Relaxed);
+        self.nudge.room.store(0, Relaxed);
         if idle {
             self.idle = now;
         }
@@ -317,7 +349,7 @@ impl Controller for Flow {
     }
 
     fn window(&self) -> u64 {
-        self.window as u64
+        (self.window as u64).max(self.nudge.room.load(Relaxed))
     }
 
     fn clone_box(&self) -> Box<dyn Controller> {

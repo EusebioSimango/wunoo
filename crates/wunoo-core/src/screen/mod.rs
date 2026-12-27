@@ -10,6 +10,10 @@
 //! A pointer is not part of the pictures. It moves more often than anything else, and has to be
 //! where the hand is, so it goes ahead of them: its shape once, on the stream, and then only
 //! where it is, in packets of its own.
+//!
+//! Links break: a phone goes from one network to another, or a hotspot takes a break. Then both
+//! sides wait for the next link for a while, and the first one opens another stream there with the
+//! same id. Whoever agreed to be seen did so for this device, and is told all the time that it is so.
 
 mod coarse;
 pub mod hand;
@@ -19,18 +23,19 @@ mod sight;
 mod sound;
 
 use std::{
-    collections::HashMap,
-    sync::{Arc, atomic::{AtomicBool, AtomicU32, Ordering::Relaxed}},
+    collections::{HashMap, VecDeque},
+    sync::{Arc, atomic::{AtomicBool, Ordering::Relaxed}},
     time::{Duration, Instant},
 };
 
-use anyhow::{Result, bail};
+use anyhow::{Result, anyhow, bail};
 use parking_lot::{Mutex, MutexGuard};
 use serde::{Deserialize, Serialize};
-use tokio::sync::{Notify, mpsc};
+use tokio::{sync::{Notify, mpsc, watch}, time::timeout};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
+    flow::Nudge,
     node::{Inner, Node},
     proto::{DeviceKind, Msg, decode, encode, write_frame},
 };
@@ -73,6 +78,17 @@ const AWAKE_FOR: Duration = Duration::from_secs(30);
 /// The other side confirms that. If it did not for so many times that long, the link is broken.
 const BEAT: Duration = Duration::from_millis(250);
 const MISSED: u32 = 8;
+/// While a picture is on its way that should have got there, see [`Nudge`].
+const AGAIN: Duration = Duration::from_millis(80);
+
+/// So long both sides wait for each other when their link is gone.
+const BACK: Duration = Duration::from_secs(120);
+/// Once there is another one, it should go on by then.
+const GOES_ON: Duration = Duration::from_secs(8);
+/// Until then there is nothing to do.
+const AWAY: Duration = Duration::from_millis(100);
+/// So many shapes of a pointer may have got lost with the last link.
+const SHAPES: usize = 8;
 
 #[derive(Serialize, Deserialize)]
 struct Header {
@@ -83,6 +99,12 @@ struct Header {
     /// And how long each one is looked at.
     #[serde(default)]
     looks: bool,
+    /// If the link breaks, it goes on where there is another one, on another stream: the first one
+    /// is number 0.
+    #[serde(default)]
+    stays: bool,
+    #[serde(default)]
+    n: u32,
 }
 
 /// H.264 or HEVC, Annex B, with the colours of BT.709 in their limited range.
@@ -158,6 +180,9 @@ pub trait Viewer: Send + Sync {
 #[cfg_attr(feature = "ffi", uniffi::export(with_foreign))]
 pub trait Watched: Send + Sync {
     fn on_key_wanted(&self);
+    /// The link is gone, so nobody sees anything. False when there is another one, on which it
+    /// goes on.
+    fn on_away(&self, away: bool);
     /// Nobody looks any more. Called once.
     fn on_end(&self);
 }
@@ -167,16 +192,47 @@ enum Out {
     Shape(PointerShape),
 }
 
+/// The link to whoever looks. When it breaks, there may soon be another one.
+struct Link {
+    conn: Mutex<quinn::Connection>,
+    away: AtomicBool,
+    /// What comes next has to be a picture that stands alone.
+    anew: AtomicBool,
+    /// How often the pointer has moved, and where to.
+    pointed: Mutex<(u32, (f32, f32, u32))>,
+}
+
+impl Link {
+    fn is_away(&self) -> bool {
+        self.away.load(Relaxed)
+    }
+
+    fn point(&self, to: Option<(f32, f32, u32)>) {
+        let mut p = self.pointed.lock();
+        *p = (p.0.wrapping_add(1), to.unwrap_or(p.1));
+        let (n, (x, y, shape)) = *p;
+        if let Ok(b) = encode(&Msg::ScreenPointer { n, x, y, shape }) {
+            let _ = self.conn.lock().send_datagram(b.into());
+        }
+    }
+
+    fn goes_on(&self, conn: quinn::Connection) {
+        *self.conn.lock() = conn;
+        self.anew.store(true, Relaxed);
+        self.away.store(false, Relaxed);
+        self.point(None);
+    }
+}
+
 /// The screen of this device, while another one looks at it.
 #[cfg_attr(feature = "ffi", derive(uniffi::Object))]
 pub struct Show {
-    conn: quinn::Connection,
+    link: Arc<Link>,
     out: mpsc::UnboundedSender<Out>,
     pace: Arc<Mutex<Pace>>,
     /// For an encoder that chooses with [`Show::turn`], and what the last picture showed.
     coarse: Mutex<Coarse>,
     sight: Mutex<Vec<u8>>,
-    pointed: AtomicU32,
     stop: CancellationToken,
 }
 
@@ -184,9 +240,13 @@ pub struct Show {
 impl Show {
     /// False if nobody looks any more.
     pub fn send(&self, picture: Picture) -> bool {
-        if picture.data.len() > MAX_PICTURE || self.stop.is_cancelled() {
+        let l = &self.link;
+        // Without the ones before, which are gone, this one would make no sense.
+        let lost = l.is_away() || !picture.key && l.anew.load(Relaxed);
+        if picture.data.len() > MAX_PICTURE || lost || self.stop.is_cancelled() {
             return !self.stop.is_cancelled();
         }
+        l.anew.store(false, Relaxed);
         self.pace.lock().sent(Instant::now(), picture.data.len());
         self.out.send(Out::Picture(picture)).is_ok()
     }
@@ -207,6 +267,9 @@ impl Show {
     /// How many milliseconds are left until the encoder should get the next picture. `moves` if
     /// something is not as it was on the last one. `None` if nothing is left to be done until then.
     pub fn wait(&self, moves: bool) -> Option<u32> {
+        if self.link.is_away() {
+            return None;
+        }
         let wait = self.coarse.lock().wait(Instant::now(), moves, &self.known())?;
         Some(wait.as_micros().div_ceil(1000) as u32)
     }
@@ -253,7 +316,7 @@ impl Show {
 impl Show {
     /// What is known by now about the link and the one who looks.
     fn known(&self) -> MutexGuard<'_, Pace> {
-        let packets = self.conn.stats().udp_rx.datagrams;
+        let packets = self.link.conn.lock().stats().udp_rx.datagrams;
         let mut pace = self.pace.lock();
         pace.signs(Instant::now(), packets);
         pace
@@ -262,7 +325,7 @@ impl Show {
     /// How long to wait until the next picture would get there in good time. One that is taken a
     /// little later is worth more than one that waits on its way.
     pub fn pause(&self) -> Duration {
-        self.known().wait(Instant::now())
+        if self.link.is_away() { AWAY } else { self.known().wait(Instant::now()) }
     }
 
     pub fn room(&self) -> Room {
@@ -276,10 +339,7 @@ impl Show {
 
     /// See [`Viewer::on_pointer`]. It may get lost, but it never waits for anything.
     pub fn point(&self, x: f32, y: f32, shape: u32) {
-        let n = self.pointed.fetch_add(1, Relaxed);
-        if let Ok(b) = encode(&Msg::ScreenPointer { n, x, y, shape }) {
-            let _ = self.conn.send_datagram(b.into());
-        }
+        self.link.point(Some((x, y, shape)));
     }
 }
 
@@ -294,10 +354,49 @@ struct Watching {
     viewer: Arc<dyn Viewer>,
     stop: CancellationToken,
     key_wanted: Notify,
-    /// Its pictures come. There is only one stream for each.
-    open: AtomicBool,
+    /// Its pictures come on this stream, the first of which is 1. There is a new one after each
+    /// link that broke. 0 if none has come yet, and [`OVER`] if none will do any more.
+    stream: watch::Sender<u64>,
+    /// Held by the one that reads it.
+    reads: tokio::sync::Mutex<()>,
     /// The last place of the pointer that is known. They may overtake each other.
     pointed: Mutex<Option<u32>>,
+    /// What the viewer was told last, see [`Viewer::on_quiet`].
+    quiet: AtomicBool,
+}
+
+const OVER: u64 = u64::MAX;
+
+impl Watching {
+    fn has_begun(&self) -> bool {
+        *self.stream.borrow() != 0
+    }
+
+    fn quiet(&self, on: bool) {
+        if self.quiet.swap(on, Relaxed) != on {
+            self.viewer.on_quiet(on);
+        }
+    }
+
+    /// It goes on there, unless it does so on a later one.
+    fn goes_on(&self, n: u64) -> bool {
+        self.stream.send_if_modified(|s| {
+            let later = n > *s;
+            *s = n.max(*s);
+            later
+        })
+    }
+
+    /// Nothing more comes there. False if it goes on elsewhere.
+    fn ends(&self, n: u64) -> bool {
+        self.stream.send_if_modified(|s| {
+            let last = *s == n;
+            if last {
+                *s = OVER;
+            }
+            last
+        })
+    }
 }
 
 #[derive(Default)]
@@ -313,8 +412,10 @@ impl Node {
             viewer,
             stop: CancellationToken::new(),
             key_wanted: Notify::new(),
-            open: AtomicBool::new(false),
+            stream: watch::Sender::new(0),
+            reads: Default::default(),
             pointed: Mutex::new(None),
+            quiet: AtomicBool::new(false),
         };
         self.inner().screens.0.lock().insert(id, Arc::new(w));
     }
@@ -341,16 +442,22 @@ impl Node {
         self.hand(peer, id, true)
     }
 
-    /// Lets `peer` see pictures of this screen. The user must have agreed. `None` if it is not
-    /// connected.
-    pub fn show_screen(&self, peer: String, id: String, watched: Arc<dyn Watched>) -> Option<Arc<Show>> {
-        let conn = self.inner().connection(&peer)?;
+    /// Lets `peer` see pictures of this screen. The user must have agreed. `stays`: also when the
+    /// link breaks and there soon is another one. `None` if it is not connected.
+    pub fn show_screen(&self, peer: String, id: String, stays: bool, watched: Arc<dyn Watched>) -> Option<Arc<Show>> {
+        let link = Arc::new(Link {
+            conn: Mutex::new(self.inner().connection(&peer)?),
+            away: AtomicBool::new(false),
+            anew: AtomicBool::new(false),
+            pointed: Default::default(),
+        });
         let (tx, rx) = mpsc::unbounded_channel();
         let (pace, stop) = (Arc::new(Mutex::new(Pace::new(Instant::now()))), CancellationToken::new());
-        let show = Show { conn: conn.clone(), out: tx, pace: pace.clone(), coarse: Mutex::new(Coarse::new(0, 0, false, false, false)), sight: Default::default(), pointed: AtomicU32::new(0), stop: stop.clone() };
+        let show = Show { link: link.clone(), out: tx, pace: pace.clone(), coarse: Mutex::new(Coarse::new(0, 0, false, false, false)), sight: Default::default(), stop: stop.clone() };
+        let inner = self.inner().clone();
         self.inner().runtime.spawn(async move {
             let r = tokio::select! {
-                r = send_pictures(conn, id, rx, &pace, &*watched) => r,
+                r = inner.send_screen(&peer, id, stays, rx, &link, &pace, &*watched) => r,
                 _ = stop.cancelled() => Ok(()),
             };
             if let Err(e) = r {
@@ -363,19 +470,39 @@ impl Node {
     }
 }
 
-async fn send_pictures(
-    conn: quinn::Connection,
-    id: String,
-    mut rx: mpsc::UnboundedReceiver<Out>,
-    pace: &Mutex<Pace>,
-    watched: &dyn Watched,
-) -> Result<()> {
+/// What there is to send.
+struct Outs {
+    rx: mpsc::UnboundedReceiver<Out>,
+    /// The last shapes that were sent, and how many of them are to be sent again.
+    shapes: VecDeque<PointerShape>,
+    again: usize,
+}
+
+impl Outs {
+    async fn next(&mut self) -> Option<Out> {
+        if let Some(s) = self.again.checked_sub(1).and_then(|i| self.shapes.iter().nth_back(i)) {
+            self.again -= 1;
+            return Some(Out::Shape(s.clone()));
+        }
+        let next = self.rx.recv().await;
+        if let Some(Out::Shape(s)) = &next {
+            self.shapes.push_back(s.clone());
+            if self.shapes.len() > SHAPES {
+                self.shapes.pop_front();
+            }
+        }
+        next
+    }
+}
+
+async fn send_pictures(conn: &quinn::Connection, header: &Header, outs: &mut Outs, pace: &Mutex<Pace>, watched: &dyn Watched) -> Result<()> {
     let (mut send, mut recv) = conn.open_bi().await?;
     // Before files, after messages.
     let _ = send.set_priority(1);
-    write_frame(&mut send, &Header { id, then: true, looks: true }).await?;
+    write_frame(&mut send, header).await?;
+    let sent = Notify::new();
     let pictures = async {
-        while let Some(o) = rx.recv().await {
+        while let Some(o) = outs.next().await {
             let (len, width, height, flags) = match &o {
                 Out::Picture(p) => {
                     (p.data.len(), p.width, p.height, if p.key { KEY } else { 0 } | if p.hevc { HEVC } else { 0 } | if p.half { HALF } else { 0 })
@@ -393,9 +520,25 @@ async fn send_pictures(
                 head.extend_from_slice(&s.hot_y.to_le_bytes());
             }
             send.write_all(&head).await?;
+            sent.notify_one();
             send.write_chunk(match o { Out::Picture(p) => p.data, Out::Shape(s) => s.png }.into()).await?;
         }
         anyhow::Ok(())
+    };
+    let nudges = async {
+        let Some(nudge) = Nudge::on(conn) else { return std::future::pending().await };
+        loop {
+            sent.notified().await;
+            loop {
+                tokio::time::sleep(AGAIN).await;
+                let lost = pace.lock().on_way(Instant::now());
+                match lost {
+                    None => break,
+                    Some(true) => nudge.give(conn),
+                    Some(false) => {}
+                }
+            }
+        }
     };
     let answers = async {
         let mut b = [0; 1];
@@ -420,7 +563,12 @@ async fn send_pictures(
             }
         }
     };
-    tokio::select! { r = pictures => r, r = answers => r }
+    tokio::select! { r = pictures => r, r = answers => r, () = nudges => Ok(()) }
+}
+
+/// Whoever closed it did so for good.
+fn is_goodbye(conn: &quinn::Connection) -> bool {
+    matches!(conn.close_reason(), Some(quinn::ConnectionError::ApplicationClosed(c)) if matches!(&c.reason[..], b"bye" | b"unpaired"))
 }
 
 impl Node {
@@ -435,20 +583,57 @@ impl Node {
 }
 
 impl Inner {
+    /// On one link after the other, until whoever looks has seen enough, or does not come back.
+    async fn send_screen(&self, peer: &str, id: String, stays: bool, rx: mpsc::UnboundedReceiver<Out>, link: &Link, pace: &Mutex<Pace>, watched: &dyn Watched) -> Result<()> {
+        let mut outs = Outs { rx, shapes: VecDeque::new(), again: 0 };
+        let mut header = Header { id, then: true, looks: true, stays, n: 0 };
+        loop {
+            let conn = link.conn.lock().clone();
+            let r = tokio::select! {
+                r = send_pictures(&conn, &header, &mut outs, pace, watched) => r,
+                // Whichever is newer is better, and the other one will soon be closed.
+                _ = self.another_way(peer, &conn), if stays => Err(anyhow!("there is another link")),
+            };
+            let Err(e) = r else { return Ok(()) };
+            let mut next = self.other_way(peer, &conn);
+            if !stays || is_goodbye(&conn) || next.is_none() && conn.close_reason().is_none() {
+                return Err(e);
+            }
+            link.away.store(true, Relaxed);
+            if next.is_none() {
+                tracing::debug!("whoever looks at the screen is out of reach: {e:#}");
+                watched.on_away(true);
+                next = timeout(BACK, self.another_way(peer, &conn)).await.ok().flatten();
+                if next.is_some() {
+                    watched.on_away(false);
+                }
+            }
+            let Some(next) = next else { bail!("they did not come back") };
+            tracing::debug!("the screen is shown on another link");
+            header.n += 1;
+            outs.again = outs.shapes.len();
+            // It may be another network, which carries more or less.
+            *pace.lock() = Pace::new(Instant::now());
+            link.goes_on(next);
+            watched.on_key_wanted();
+        }
+    }
+
     fn end_watching(&self, id: &str) {
         if let Some(w) = self.screens.0.lock().remove(id) {
             w.stop.cancel();
             // Otherwise the stream says so when it is done.
-            if !w.open.swap(true, Relaxed) {
+            if w.ends(0) {
                 self.runtime.spawn_blocking(move || w.viewer.on_end());
             }
         }
     }
 
-    /// Whoever is gone shows nothing more, also if it never began.
-    pub(crate) fn end_screens_of(&self, peer: &str) {
-        let ids: Vec<_> =
-            self.screens.0.lock().iter().filter(|(_, w)| w.peer == peer).map(|(id, _)| id.clone()).collect();
+    /// Whoever is gone answers no more. What has begun may go on once there is another link, unless
+    /// it is about `all`.
+    pub(crate) fn end_screens_of(&self, peer: &str, all: bool) {
+        let ends = |w: &Watching| w.peer == peer && (all || !w.has_begun());
+        let ids: Vec<_> = self.screens.0.lock().iter().filter(|(_, w)| ends(w)).map(|(id, _)| id.clone()).collect();
         for id in ids {
             self.end_watching(&id);
         }
@@ -456,7 +641,7 @@ impl Inner {
 
     /// Where the pointer of `peer` is, whose screen may be seen here.
     pub(crate) fn pointed(&self, peer: &str, n: u32, (x, y): (f32, f32), shape: u32) {
-        let w = self.screens.0.lock().values().find(|w| w.peer == peer && w.open.load(Relaxed)).cloned();
+        let w = self.screens.0.lock().values().find(|w| w.peer == peer && w.has_begun()).cloned();
         let Some(w) = w else { return };
         let mut last = w.pointed.lock();
         if last.is_none_or(|l| n.wrapping_sub(l) as i32 > 0) {
@@ -475,17 +660,41 @@ impl Inner {
         first: &[u8],
     ) {
         let Ok(h) = decode::<Header>(first) else { return };
+        let n = u64::from(h.n) + 1;
         let w = self.screens.0.lock().get(&h.id).filter(|w| w.peer == peer).cloned();
-        let Some(w) = w.filter(|w| !w.open.swap(true, Relaxed)) else {
+        let Some(w) = w.filter(|w| w.goes_on(n)) else {
             tracing::warn!("refusing a screen that nobody asked for");
             return;
         };
+        let mut streams = w.stream.subscribe();
         let r = tokio::select! {
-            r = receive_pictures(&w, &h, &conn, &mut send, &mut recv) => r,
+            r = async {
+                // Another one may still wait for a link that is gone.
+                let _one = w.reads.lock().await;
+                receive_pictures(&w, &h, &conn, &mut send, &mut recv).await
+            } => r,
             _ = w.stop.cancelled() => Ok(()),
+            // It goes on there.
+            _ = streams.wait_for(|s| *s > n) => return,
         };
         if let Err(e) = r {
             tracing::debug!("the screen has ended: {e:#}");
+            let broken = conn.close_reason().is_some() || self.other_way(&peer, &conn).is_some();
+            if h.stays && broken && !is_goodbye(&conn) {
+                w.quiet(true);
+                tokio::select! {
+                    _ = streams.wait_for(|s| *s > n) => return,
+                    _ = w.stop.cancelled() => {}
+                    () = async {
+                        if let Ok(Some(_)) = timeout(BACK, self.another_way(&peer, &conn)).await {
+                            tokio::time::sleep(GOES_ON).await;
+                        }
+                    } => tracing::debug!("it does not go on"),
+                }
+            }
+        }
+        if !w.ends(n) {
+            return;
         }
         self.screens.0.lock().remove(&h.id);
         let _ = send.reset(0u32.into());
@@ -556,6 +765,8 @@ async fn receive_pictures(
 ) -> Result<()> {
     let answers = Answers { send: tokio::sync::Mutex::new(send), last: Mutex::new(Instant::now()) };
     let (came, news) = (Mutex::new(Instant::now()), Notify::new());
+    // After another link, what is seen is old until there is something new.
+    let is_old = AtomicBool::new(wants.n > 0);
     let us = |d: Duration| u32::try_from(d.as_micros()).unwrap_or(u32::MAX).to_le_bytes();
     let wishes = async {
         loop {
@@ -575,7 +786,7 @@ async fn receive_pictures(
         }
     };
     let listening = async {
-        let (mut heard, mut missed, mut quiet) = (0, 0, false);
+        let (mut heard, mut missed) = (0, 0);
         loop {
             tokio::time::sleep(BEAT).await;
             let now = conn.stats().udp_rx.datagrams;
@@ -583,10 +794,7 @@ async fn receive_pictures(
             let asks = answers.last.lock().elapsed() < BEAT;
             missed = if asks && now == heard { missed + 1 } else { 0 };
             heard = now;
-            if quiet != (missed >= MISSED) {
-                quiet = !quiet;
-                w.viewer.on_quiet(quiet);
-            }
+            w.quiet(missed >= MISSED || is_old.load(Relaxed));
         }
     };
     // As many as come before the one that is being looked at is done with.
@@ -644,6 +852,9 @@ async fn receive_pictures(
         while let Some(picture) = rx.recv().await {
             let (v, last, begun) = (w.viewer.clone(), rx.is_empty(), Instant::now());
             let good = tokio::task::spawn_blocking(move || v.on_picture(picture, last)).await?;
+            if is_old.swap(false, Relaxed) {
+                w.quiet(false);
+            }
             let mut answer = vec![if wants.looks { SEEN_THEN } else { SEEN }];
             if wants.looks {
                 answer.extend(us(begun.elapsed()));

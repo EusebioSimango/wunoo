@@ -231,7 +231,7 @@ mod tests {
         for i in 0..MOST + 5 {
             find("").unwrap();
             copies.put(Files::new(&[at("secret")]));
-            assert_eq!(copies.0.lock().len(), (i + 2).min(MOST));
+            assert_eq!(copies.all.lock().len(), (i + 2).min(MOST));
         }
         assert!(find("/a.txt").is_ok());
     }

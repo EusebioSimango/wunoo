@@ -523,7 +523,7 @@ fn draw_now(w: &ScreenWindow) {
 }
 
 /// Says that this screen is seen elsewhere, over everything else.
-fn show_shown(names: &[String], heard: bool, used: bool, tx: &UnboundedSender<Input>) {
+fn show_shown(names: &[String], away: bool, heard: bool, used: bool, tx: &UnboundedSender<Input>) {
     SHOWN.with_borrow_mut(|s| {
         if names.is_empty() {
             if let Some(w) = s.take() {
@@ -537,7 +537,8 @@ fn show_shown(names: &[String], heard: bool, used: bool, tx: &UnboundedSender<In
             (false, true) => "see and use",
             (true, true) => "see, hear and use",
         };
-        let who = format!("{} can {what} this computer", names.join(" and "));
+        let names = names.join(" and ");
+        let who = if away { format!("Waiting for {names} to come back") } else { format!("{names} can {what} this computer") };
         if let Some(w) = s {
             w.set_who(who.into());
             return;
@@ -1515,10 +1516,10 @@ impl Screen {
         }
         api.set_camera_state(camera.state.into());
         api.set_desktop_asks(v.desktop_asks);
-        if (&v.screen_shown, v.screen_heard, v.screen_used) != (&old.screen_shown, old.screen_heard, old.screen_used)
+        if (&v.screen_shown, v.screen_away, v.screen_heard, v.screen_used) != (&old.screen_shown, old.screen_away, old.screen_heard, old.screen_used)
             && let Some(tx) = &self.tx
         {
-            show_shown(&v.screen_shown, v.screen_heard, v.screen_used, tx);
+            show_shown(&v.screen_shown, v.screen_away, v.screen_heard, v.screen_used, tx);
         }
 
         api.set_in_call(v.call.is_some());

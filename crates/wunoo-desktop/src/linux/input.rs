@@ -57,7 +57,7 @@ enum Do {
     Msg(String, Msg),
     Shown(Screen),
     Hidden(String),
-    Gone(String),
+    Gone,
     /// Somebody at this computer has to say yes first.
     Waits(String),
     /// What came of that.
@@ -136,8 +136,9 @@ impl Hands {
         Seat(self.0.clone(), id.into())
     }
 
-    pub fn gone(&self, peer: &str) {
-        let _ = self.0.send(Do::Gone(peer.into()));
+    /// A device is out of reach.
+    pub fn gone(&self) {
+        let _ = self.0.send(Do::Gone);
     }
 }
 
@@ -203,10 +204,8 @@ impl<F: Fn(News)> Work<F> {
                     self.let_go();
                     self.screens.retain(|s| s.id != id);
                 }
-                Do::Gone(peer) => {
-                    self.let_go();
-                    self.screens.retain(|s| s.peer != peer);
-                }
+                // It may be back soon, and still see the screen.
+                Do::Gone => self.let_go(),
                 Do::Msg(peer, msg) => self.msg(&peer, &msg),
                 Do::Waits(peer) => {
                     if matches!(self.common, Common::Asks) {

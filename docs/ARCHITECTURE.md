@@ -223,6 +223,26 @@ NetworkManager keep the radio awake in this network, which takes effect once it 
 needs no password on most computers. Then it is measured once more, and undone if it made no
 difference: a radio that stays awake costs some of the battery.
 
+## When the link stands still, or breaks
+
+Hotspots change their channel, and radios have bad moments. Once, a phone that was the hotspot went from
+5 GHz to 2.4 GHz and back within five minutes. In between, pictures of a screen took up to 7.7 seconds,
+and twice the link was gone for good. Two things keep that as short as it really is:
+
+- **Something follows what got lost.** QUIC sends a packet again when a later one was confirmed and this
+  one was not. If no later one leaves, it tries again after a while, then after twice that time, and so
+  on: when the link has been gone for four seconds, the next try may be four seconds away. Nobody makes
+  new pictures as long as the last ones have not arrived, so this was the rule. Now something tiny
+  follows them every 80 ms (`flow::Nudge`), also if as much is on its way as should be. It shows at once
+  that the link is back, and what is missing.
+- **A screen goes on over the next link.** Whoever agreed to show it did so for that device, not for a
+  connection. Both sides wait for each other for two minutes. The one that shows says all the time that
+  it does, or waits, and stops when it is told to. The other one keeps its window, with the last picture
+  in the dark, and whatever was allowed there still is. If there is a second link while the first one is
+  still there, such as a network besides Bluetooth, it moves over without a word.
+
+The same goes for a camera, which is off meanwhile: it would get warm for nobody.
+
 ## Touches from elsewhere
 
 On a phone only a service for accessibility may touch the screen (`device/Hands.kt`). Android marks
