@@ -39,6 +39,7 @@ pub enum Request {
     Find { name: String, path: Option<String>, on: Option<String> },
     Get { path: String, on: Option<String> },
     Share { dir: Option<PathBuf> },
+    Folders { device: Option<String>, off: bool },
     Allow { name: Option<String>, command: Option<String>, no: bool },
     Volume { percent: u8, on: Option<String> },
     Talk { back: bool },

@@ -189,6 +189,18 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget" />
         </receiver>
 
+        <!-- The folders of the other devices, wherever an app lets one choose a file -->
+        <provider
+            android:name=".device.FarFolders"
+            android:authorities="app.wunoo.folders"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+
         <service
             android:name=".LinkService"
             android:exported="false"

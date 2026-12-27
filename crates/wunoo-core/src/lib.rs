@@ -7,6 +7,7 @@
 //! Start at [`node::Node`].
 
 pub mod discovery;
+mod far;
 #[cfg(feature = "ffi")]
 mod ffi;
 mod flow;
@@ -24,6 +25,7 @@ pub mod tint;
 pub mod tls;
 pub mod transfer;
 
+pub use far::{FarFile, Previewer, Seen, Unread};
 pub use pictures::MOST_COPIED;
 pub use node::{Event, EventSink, FileSource, Node, NodeConfig, Peer, PeerStatus, Signal};
 pub use proto::*;

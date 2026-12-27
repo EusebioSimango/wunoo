@@ -20,6 +20,7 @@ import app.wunoo.device.Elsewhere
 import app.wunoo.device.Media
 import app.wunoo.device.News
 import app.wunoo.device.Notices
+import app.wunoo.device.FarFolders
 import app.wunoo.device.Folders
 import app.wunoo.device.Opener
 import app.wunoo.device.Photos
@@ -57,6 +58,7 @@ import uniffi.wunoo.Entry
 import uniffi.wunoo.Event
 import uniffi.wunoo.Hand
 import uniffi.wunoo.EventSink
+import uniffi.wunoo.FarFile
 import uniffi.wunoo.FileSource
 import uniffi.wunoo.Handoff
 import uniffi.wunoo.MediaAction
@@ -96,6 +98,8 @@ data class WunooState(
     val volumes: Map<String, Int> = emptyMap(),
     /** What else can be done with each device, as it says itself. */
     val abilities: Map<String, List<Ability>> = emptyMap(),
+    /** Those that let the others look through their files, as they said last. */
+    val lends: Set<String> = emptySet(),
     /** Who this phone is on a call with, and the computer that has its sound, if any. */
     val call: String? = null,
     val callSound: String? = null,
@@ -289,7 +293,9 @@ object Wunoo {
             }
             node = n
             _state.update { it.copy(peers = n.peers()) }
+            share()
             launch { Abilities.watch(context) }
+            launch { FarFolders.watch(context) }
             LinkService.update(context)
             launch(Dispatchers.Main) {
                 state.map { listOf(it.there, it.online, it.volumes, it.here, it.callSound) }.distinctUntilChanged()
@@ -453,12 +459,26 @@ object Wunoo {
         _state.update { it.copy(folder = WunooState.Folder(f.on, f.path, find)) }
     }
 
-    /** Opens a folder in the one that is open, or gets a file from it. */
+    /** Opens a folder in the one that is open, or a file: where it is, if that device can do that. */
     fun browseInto(e: Entry) {
         val f = _state.value.folder ?: return
         val path = f.full(e)
-        if (e.folder) return browse(f.on, path)
-        trySend(Msg.FileWant(path), f.on)
+        when {
+            e.folder -> browse(f.on, path)
+            // Whatever no app here can open is at least there then.
+            f.on !in _state.value.lends || !FarFolders.open(context, f.on, path) -> fetch(e)
+        }
+    }
+
+    /** All that a device lends, in Android's own app for files. */
+    fun showInFiles(on: String) {
+        if (!FarFolders.show(context, on)) toast("There is no app for files on this phone")
+    }
+
+    /** A copy of a file in the folder that is open. */
+    fun fetch(e: Entry) {
+        val f = _state.value.folder ?: return
+        trySend(Msg.FileWant(f.full(e)), f.on)
         toast("Getting ${e.name.substringAfterLast('/')} from ${nameOf(f.on)}")
     }
 
@@ -648,7 +668,24 @@ object Wunoo {
         (node?.copy(kind, wide.toUInt(), high.toUInt(), picture, glimpse) ?: 0u) > 0u
 
     /** What was copied on another device. Waits for it. */
-    fun copied(peer: String, name: ByteArray, patience: UInt) = checkNotNull(node) { "not running" }.copied(peer, name, patience)
+    fun copied(peer: String, name: ByteArray, patience: UInt) = running().copied(peer, name, patience)
+
+    // Files that are read where they are
+
+    private fun running() = checkNotNull(node) { "not running" }
+
+    /** The other devices may look through the files here, if that is allowed now. */
+    fun share() {
+        if (Folders.allowed()) node?.shareFolder(Folders.root, Folders) else node?.shareNothing()
+    }
+
+    /** What is at [path] of that device, or what is called [find] below it. */
+    fun look(peer: String, path: String, find: String, patience: UInt) = running().lookNow(peer, path, find, patience)
+
+    fun open(peer: String, path: String): FarFile = running().openNow(peer, path)
+
+    /** A small picture of what is in a file, or nothing. */
+    fun small(peer: String, path: String, side: Int, patience: UInt) = running().smallNow(peer, path, side.toUInt(), patience)
 
     fun setCoverColors(on: Boolean) {
         prefs.edit().putBoolean("coverColors", on).apply()
@@ -904,6 +941,7 @@ object Wunoo {
             Msg.CallSilence -> Calls.silence(context)
             is Msg.ContactsQuery -> scope.launch(Dispatchers.IO) { Calls.contacts(context, peer, msg.id, msg.query) }
             is Msg.Abilities -> _state.update { it.copy(abilities = it.abilities + (peer to msg.list.take(MAX_ABILITIES))) }
+            is Msg.Shares -> _state.update { it.copy(lends = if (msg.files) it.lends + peer else it.lends - peer) }
             is Msg.Do -> Abilities.act(context, peer, msg.id)
             is Msg.Ring -> if (msg.on) Ringer.start(context, peer, nameOf(peer)) else Ringer.stop(context, peer)
             is Msg.ScreenAsk -> Screens.onAsk(context, peer, msg.id, Sees(msg.hevc, msg.halves))

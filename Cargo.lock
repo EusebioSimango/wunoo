@@ -6995,6 +6995,7 @@ dependencies = [
  "blake3",
  "bytes",
  "data-encoding",
+ "flate2",
  "icu_normalizer",
  "if-addrs",
  "mdns-sd",

@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     path::{Path, PathBuf},
 };
 
@@ -36,6 +36,8 @@ pub struct Settings {
     pub starts: Vec<Start>,
     /// Devices that lie beside this one: the pointer goes over there.
     pub beside: HashMap<String, Side>,
+    /// Devices whose folders are among those of this computer while they are there.
+    pub shelves: BTreeSet<String>,
 }
 
 /// A program of the menu, or a command.
@@ -70,6 +72,7 @@ impl Default for Settings {
             shared_folder: None,
             starts: vec![],
             beside: HashMap::new(),
+            shelves: BTreeSet::new(),
         }
     }
 }

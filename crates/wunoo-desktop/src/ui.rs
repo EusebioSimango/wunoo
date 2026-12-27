@@ -686,7 +686,10 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_preview, |name| Action::Preview { name: name.into() });
     on!(on_browse_up, || Action::BrowseUp);
     on!(on_stop_browsing, || Action::StopBrowsing);
+    on!(on_get_copy, |name| Action::GetCopy { name: name.into() });
     on!(on_fetch_folder, || Action::FetchFolder);
+    on!(on_show_shelf, || Action::ShowShelf { on: None });
+    on!(on_no_shelf, || Action::NoShelf { on: None });
     on!(on_pick_shared_folder, || Action::PickSharedFolder);
     on!(on_stop_sharing, || Action::ShareFolder { dir: None });
     on!(on_check_calls, || Action::CheckCalls);
@@ -1404,6 +1407,8 @@ impl Screen {
             }
             api.set_browsing(v.folder.is_some());
         }
+        let shelf = v.folder.as_ref().and_then(|f| v.devices.iter().find(|d| d.id == f.on));
+        api.set_folder_shelf(shelf.map_or("", |d| if d.folder.is_some() { "on" } else if d.lends { "off" } else { "" }).into());
         api.set_calls_need(v.calls_need.clone().unwrap_or_default().into());
         api.set_calls_need_sound(v.calls_need_at == Needs::Sound);
         api.set_calls_need_phone(v.calls_need_at == Needs::Phone);

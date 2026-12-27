@@ -1,7 +1,7 @@
 //! What the interface shows. Plain data, so the window, `wunoo status` and tests all
 //! read the same thing.
 
-use std::{sync::Arc, time::Instant};
+use std::{path::PathBuf, sync::Arc, time::Instant};
 
 use serde::Serialize;
 
@@ -68,6 +68,9 @@ pub struct Device {
     pub abilities: Vec<Ability>,
     /// Where it lies beside this screen, if the pointer goes over to it.
     pub side: Option<Side>,
+    /// Its folders can be among those of this computer, and where they are if so.
+    pub lends: bool,
+    pub folder: Option<PathBuf>,
 }
 
 /// See [`wunoo_core::Ability`].

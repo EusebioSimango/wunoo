@@ -114,8 +114,14 @@ fn inside(root: &Path, path: &str) -> Result<PathBuf> {
     Ok(full)
 }
 
-/// Folders first, then files, both by name. Hidden ones stay hidden.
 fn list(root: &Path, path: &str) -> Result<Vec<Entry>> {
+    let mut all = all(root, path)?;
+    all.truncate(MAX_ENTRIES);
+    Ok(all)
+}
+
+/// What is in that folder: folders first, then files, both by name. Hidden ones stay hidden.
+pub fn all(root: &Path, path: &str) -> Result<Vec<Entry>> {
     let dir = inside(root, path)?;
     let mut all: Vec<Entry> = fs::read_dir(dir)
         .map_err(|_| anyhow!("this folder cannot be read"))?
@@ -130,7 +136,6 @@ fn list(root: &Path, path: &str) -> Result<Vec<Entry>> {
         })
         .collect();
     all.sort_by_cached_key(|e| (!e.folder, e.name.to_lowercase()));
-    all.truncate(MAX_ENTRIES);
     Ok(all)
 }
 

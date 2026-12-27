@@ -65,6 +65,45 @@ Only `folders.rs` turns such a path into a real one. It refuses `..`, absolute p
 hidden and links that lead outside. A phone shares its storage if the user allows "All files";
 a computer shares the one folder its user chose, by default none.
 
+## Files where they are
+
+Programs open files, not devices. So the folders of another device can also be among those of this one,
+and any program opens what is in them without knowing where it is. Nothing is copied before it is
+read, and then only that part of it.
+
+The core brings what is wanted (`far.rs`). Each question goes over a stream of its own: what is in a
+folder, some part of a file, a small picture of what is in it. Asked again, a folder that is as it was
+costs a few bytes. Whoever reads on and on gets more and more in advance, up to 4 MB, so a film goes on
+while the link pauses; whoever looks at the beginning of a file gets little more than that. What is no
+longer wanted stops on its way. If the link breaks in the middle of a file, reading goes on over the next
+one, and all that anybody notices is that it took longer.
+
+On Linux it is a file system of the user's own (FUSE), in `~/Wunoo/<name of the device>`, as file
+managers show in their sidebars only what is in there. `linux/fuse.rs` speaks with the kernel, of which
+reading needs no more than a dozen questions, and `linux/mount.rs` answers them. Nobody has to be
+administrator for it: `fusermount3`, which every desktop has, opens the door. It is there once somebody
+has chosen it, while the device is near and for a minute after that, and is gone if it is ejected in the
+file manager. Whoever opens a file in Wunoo itself gets it from there, too: then it is there until nobody
+has had a file open for a quarter of an hour. Programs that save a copy of all that is in the user's own
+folder would otherwise read the whole phone, too.
+
+- Many programs stand still while they wait for a file. So none waits for longer than ten seconds for a
+  device that gives no sign of life. If it gives any, only the link is slow, and all of it will come.
+- A folder with nobody behind it is an error to everybody who looks there. A shell waits for Wunoo to be
+  over, however that comes about, and takes the folder away then.
+- A computer cannot go to sleep while somebody waits for such an answer. So the folders go away
+  before it does, and come back after it (`session.rs`).
+- File managers want to show what is in photos and films, and their helpers would read all of each for
+  it: hundreds of megabytes for one folder. Those helpers are known by their names, and get the small
+  picture that the phone has of it anyway, in place of the file. Nobody else sees that one: it goes past
+  the memory in which the kernel keeps what was read.
+
+On Android the same folders are offered to the system as those of a storage service (`FarFolders.kt`, a
+`DocumentsProvider`). They turn up wherever an app lets one choose a file, and in the app Files. Apps get
+a file that they can read as any other, from any place in it.
+
+Nothing can be changed there so far, only read.
+
 ## What can be done with a device from the others
 Each device says what there is (`Abilities`): a computer can be locked, sent to sleep and turned
 off; a phone has its light and, where Wunoo may act on it, can be locked. The others show each

@@ -9,8 +9,8 @@ use std::{
 
 use tempfile::TempDir;
 use wunoo_core::{
-    DeviceKind, Event, EventSink, Msg, Node, NodeConfig, Notification, PeerStatus, Picture, Player, PointerShape,
-    TransferState, TransferUpdate, Viewer, Watched, transfer::sources_from_paths,
+    DeviceKind, Event, EventSink, Msg, Node, NodeConfig, Notification, PeerStatus, Picture, Player,
+    PointerShape, Previewer, TransferState, TransferUpdate, Unread, Viewer, Watched, transfer::sources_from_paths,
 };
 
 struct Sink(parking_lot::Mutex<mpsc::Sender<Event>>);
@@ -816,6 +816,202 @@ fn a_copied_picture_comes_once_somebody_pastes_it() {
     assert!(b.node.copied(from.clone(), other.clone(), 100).unwrap_err().to_string().contains("too long"));
     assert!(b.node.copied(from, other, 60_000).unwrap() == second);
     assert_eq!(a.node.copy("image/png".into(), 1, 1, vec![1; 17 << 20], vec![]), 0);
+}
+
+/// Lets the others look through a folder with a film in it, and says what is in that.
+fn shares(d: &Dev, size: usize) -> Vec<u8> {
+    let dir = d.dir.path().join("shared");
+    fs::create_dir_all(dir.join("Trip/day 1")).unwrap();
+    let film = cover(size);
+    fs::write(dir.join("Trip/film.mp4"), &film).unwrap();
+    fs::write(dir.join("a.txt"), "a").unwrap();
+    fs::write(d.dir.path().join("secret"), "s").unwrap();
+    d.node.share(dir, Arc::new(Previews));
+    film
+}
+
+/// Its pictures say of what they are, and how large.
+struct Previews;
+impl Previewer for Previews {
+    fn preview(&self, file: String, side: u32) -> Option<Vec<u8>> {
+        file.ends_with(".mp4").then(|| format!("{side} {}", file.rsplit('/').next().unwrap()).into())
+    }
+}
+
+#[test]
+fn folders_over_there_are_told_again_only_if_something_changed() {
+    let (a, b) = paired();
+    let on = b.node.id();
+    let look = |place: &str, mark| a.node.runtime().block_on(a.node.look_there(&on, place, mark, WAIT));
+    let names = |place: &str| look(place, 0).unwrap().unwrap().entries.into_iter().map(|e| e.name).collect::<Vec<_>>();
+    let hears = |yes: bool| a.wait("whether it shares", |e| matches!(e, Event::Message { msg: Msg::Shares { files }, .. } if files == yes).then_some(()));
+    hears(false);
+    assert_eq!(look("", 0), Err(Unread::Refused));
+    shares(&b, 1000);
+    hears(true);
+    assert_eq!(names(""), ["Trip", "a.txt"]);
+    assert_eq!(names("Trip"), ["day 1", "film.mp4"]);
+    assert!(names("Trip/day 1").is_empty());
+    for place in ["..", "../secret", "nothing", "a.txt"] {
+        assert!(matches!(look(place, 0), Err(Unread::No(_))), "{place}");
+    }
+
+    let seen = look("", 0).unwrap().unwrap();
+    assert_eq!(look("", seen.mark), Ok(None));
+    fs::write(b.dir.path().join("shared/b.txt"), "bb").unwrap();
+    let other = look("", seen.mark).unwrap().unwrap();
+    assert!(other.entries.len() == 3 && other.mark != seen.mark);
+    assert_eq!((other.entries[2].name.as_str(), other.entries[2].size), ("b.txt", 2));
+
+    // As many as there are.
+    for i in 0..2500 {
+        fs::write(b.dir.path().join(format!("shared/Trip/day 1/{i:04}")), "").unwrap();
+    }
+    let many = names("Trip/day 1");
+    assert!(many.len() == 2500 && many[2499] == "2499");
+    let found = a.node.look_now(on.clone(), "".into(), "FILM".into(), 60_000).unwrap();
+    assert_eq!(found.entries.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["Trip/film.mp4"]);
+
+    let small = |place: &str, side| a.node.runtime().block_on(a.node.small_there(&on, place, side, WAIT));
+    assert_eq!(small("Trip/film.mp4", 256), Ok("256 film.mp4".into()));
+    assert_eq!(small("Trip/film.mp4", 9999), Ok("1024 film.mp4".into()));
+    assert_eq!(small("a.txt", 256), Ok(vec![]));
+    assert!(matches!(small("../secret", 256), Err(Unread::No(_))));
+    assert_eq!(a.node.small_now(on.clone(), "Trip/film.mp4".into(), 64, 5000).unwrap(), b"64 film.mp4");
+
+    b.node.share_nothing();
+    hears(false);
+    assert_eq!(look("", 0), Err(Unread::Refused));
+    let film = a.node.open_there(&on, "Trip/film.mp4");
+    assert_eq!(a.node.runtime().block_on(film.read(0, 10)), Err(Unread::Refused));
+}
+
+#[test]
+fn a_file_over_there_is_read_as_if_it_were_here() {
+    const STEP: usize = 128 * 1024;
+    let (a, b) = paired();
+    let film = shares(&b, 9_000_001);
+    let f = Arc::new(a.node.open_there(&b.node.id(), "Trip/film.mp4"));
+    let read = |from: usize, much: usize| a.node.runtime().block_on(f.read(from as u64, much)).unwrap();
+    let there = |from: usize, much: usize| &film[from.min(film.len())..(from + much).min(film.len())];
+    // From the beginning to the end, as when it is copied.
+    let mut from = 0;
+    loop {
+        let some = read(from, STEP);
+        assert!(some == there(from, STEP), "at {from}");
+        from += some.len();
+        if some.len() < STEP {
+            break;
+        }
+        // It goes on meanwhile, over another connection.
+        if from == 20 * STEP {
+            b.node.network_changed();
+        }
+    }
+    assert_eq!(from, film.len());
+    assert!(read(from, 10).is_empty() && read(from + 1000, 10).is_empty());
+    // Here and there, as when somebody looks for a scene.
+    let mut at = 7usize;
+    for i in 0..200 {
+        at = at.wrapping_mul(6_364_136_223).wrapping_add(1_442_695_040) % film.len();
+        let much = 1 + at % 300_000;
+        assert!(read(at, much) == there(at, much), "{i}: {much} at {at}");
+    }
+    // Several at once and not in that order, as the kernel does.
+    let g = Arc::new(a.node.open_there(&b.node.id(), "Trip/film.mp4"));
+    a.node.runtime().block_on(async {
+        let ask = |i: usize| {
+            let g = g.clone();
+            tokio::spawn(async move { (i, g.read((i * STEP) as u64, STEP).await.unwrap()) })
+        };
+        for start in (0..64).step_by(4) {
+            for t in [ask(start + 1), ask(start), ask(start + 3), ask(start + 2)] {
+                let (i, some) = t.await.unwrap();
+                assert!(some == there(i * STEP, STEP), "part {i}");
+            }
+        }
+    });
+    let none = a.node.open_there(&b.node.id(), "Trip/other.mp4");
+    assert!(matches!(a.node.runtime().block_on(none.read(0, 1)), Err(Unread::No(_))));
+}
+
+#[test]
+fn a_slow_link_is_no_reason_to_give_up() {
+    const PATIENCE: Duration = Duration::from_millis(700);
+    let (a, b) = (Dev::new("laptop"), Dev::new("phone"));
+    let (port, gone) = slow_way(a.node.port(), 60_000);
+    paired_over(port, &a, &b);
+    let film = shares(&b, 200_000);
+    for i in 0..5000 {
+        fs::write(b.dir.path().join(format!("shared/Trip/day 1/IMG_20261227_{i:06}.jpg")), "").unwrap();
+    }
+    let (on, wait) = (b.node.id(), a.node.runtime());
+    std::thread::sleep(Duration::from_secs(1));
+    // Much longer than anybody waits for a device that does not answer.
+    let start = Instant::now();
+    let f = a.node.open_there(&on, "Trip/film.mp4");
+    assert!(wait.block_on(f.read_within(0, 200_000, PATIENCE)).unwrap() == film);
+    assert!(start.elapsed() > 3 * PATIENCE, "{:?}", start.elapsed());
+    // Names that are much alike cost little.
+    let before = gone.load(Relaxed);
+    assert_eq!(wait.block_on(a.node.look_there(&on, "Trip/day 1", 0, PATIENCE)).unwrap().unwrap().entries.len(), 5000);
+    let list = gone.load(Relaxed) - before;
+    assert!(list < 100_000, "{list} bytes");
+
+    // But nobody waits for one that is not there.
+    b.node.shutdown();
+    std::thread::sleep(Duration::from_millis(500));
+    let start = Instant::now();
+    assert_eq!(wait.block_on(f.read_within(0, 10, PATIENCE)).unwrap(), film[..10]);
+    let other = a.node.open_there(&on, "a.txt");
+    assert_eq!(wait.block_on(other.read_within(0, 10, PATIENCE)), Err(Unread::Away));
+    assert_eq!(wait.block_on(a.node.look_there(&on, "", 0, PATIENCE)), Err(Unread::Away));
+    assert!(start.elapsed() < 4 * PATIENCE, "{:?}", start.elapsed());
+}
+
+#[test]
+fn whoever_reads_little_gets_little() {
+    let (a, b) = (Dev::new("laptop"), Dev::new("phone"));
+    let (port, gone) = slow_way(a.node.port(), 4_000_000);
+    paired_over(port, &a, &b);
+    let film = shares(&b, 30_000_000);
+    std::thread::sleep(Duration::from_millis(300));
+    let f = a.node.open_now(b.node.id(), "Trip/film.mp4".into());
+    let before = gone.load(Relaxed);
+    assert!(f.read_now(0, 16_384, 60_000).unwrap() == film[..16_384]);
+    std::thread::sleep(Duration::from_millis(200));
+    let little = gone.load(Relaxed) - before;
+    assert!(little < 40_000, "{little} bytes for the beginning");
+    // The longer it goes on, the more of it comes in advance.
+    for i in 1..200 {
+        assert!(f.read_now(i * 16_384, 16_384, 60_000).unwrap() == film[i as usize * 16_384..][..16_384]);
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    let ahead = gone.load(Relaxed) - before;
+    assert!(ahead > 200 * 16_384 + 300_000, "only {ahead} bytes");
+    // And nothing more once it was closed.
+    drop(f);
+    std::thread::sleep(Duration::from_millis(400));
+    let then = gone.load(Relaxed);
+    std::thread::sleep(Duration::from_millis(500));
+    let more = gone.load(Relaxed) - then;
+    assert!(more < 20_000, "{more} bytes that nobody wants");
+}
+
+/// How fast a film gets here: `cargo test --release -- --ignored --nocapture reading_on`.
+#[test]
+#[ignore]
+fn reading_on() {
+    let (a, b) = paired();
+    let film = shares(&b, 400_000_000);
+    let f = a.node.open_there(&b.node.id(), "Trip/film.mp4");
+    let (start, mut from) = (Instant::now(), 0);
+    a.node.runtime().block_on(async {
+        while from < film.len() {
+            from += f.read(from as u64, 128 * 1024).await.unwrap().len();
+        }
+    });
+    println!("{:.0} MB/s", film.len() as f64 / 1e6 / start.elapsed().as_secs_f64());
 }
 
 #[test]

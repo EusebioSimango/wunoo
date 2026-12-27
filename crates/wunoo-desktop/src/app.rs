@@ -39,9 +39,11 @@ use crate::{
 mod camera;
 mod reach;
 mod screens;
+pub mod shelves;
 use camera::Camera;
 use reach::Reaching;
 use screens::Screens;
+use shelves::Shelves;
 
 /// In place of a name, when the number is withheld.
 const UNKNOWN: &str = "Unknown number";
@@ -97,8 +99,10 @@ pub enum Action {
     FetchPhoto { on: String, id: String },
     /// Opens a folder on another device; an empty path is the top.
     Browse { on: String, path: String },
-    /// Something in the folder that is open: a folder opens, a file comes here.
+    /// Something in the folder that is open: it opens, and a file does so where it is if that can be.
     BrowseInto { name: String },
+    /// A copy of a file in the folder that is open.
+    GetCopy { name: String },
     BrowseUp,
     /// Looks for a name in the folder that is open and below; an empty one ends that.
     FindInFolder { text: String },
@@ -107,6 +111,11 @@ pub enum Action {
     /// The whole folder that is open.
     FetchFolder,
     StopBrowsing,
+    /// Opens the folders of a device in the file manager, where they stay from now on. Without
+    /// one, the folder that is open.
+    ShowShelf { on: Option<String> },
+    /// They are no longer there.
+    NoShelf { on: Option<String> },
     PickSharedFolder,
     ShareFolder { dir: Option<PathBuf> },
     /// Finds out whether calls could be talked through here.
@@ -243,6 +252,8 @@ pub enum Input {
     Hands(input::News),
     /// The pointer goes to another device, or comes back.
     Reach(crate::linux::reach::News),
+    /// About the folders of other devices on this computer.
+    Shelves(shelves::News),
     /// By now that device should have said whether the pointer may come.
     VisitDue(String),
     /// What can be done with this computer now.
@@ -322,6 +333,7 @@ struct App {
     screens: Screens,
     camera: Camera,
     reaching: Reaching,
+    shelves: Shelves,
     code_peer: Option<String>,
     toast: Option<(u64, String)>,
     toast_seq: u64,
@@ -474,6 +486,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         screens: Screens::default(),
         camera: Camera::default(),
         reaching: Reaching::default(),
+        shelves: Shelves::default(),
         code_peer: None,
         toast: None,
         toast_seq: 0,
@@ -583,6 +596,7 @@ impl App {
             Err(e) => tracing::warn!("clipboard sync is off: {e:#}"),
         }
         self.open_webcam();
+        self.share();
         tokio::task::spawn_blocking(volume::undo_silence);
         match Notifier::start(self.tx.clone()).await {
             Ok(n) => self.notifier = Some(n),
@@ -635,6 +649,15 @@ impl App {
         let tx = self.tx.clone();
         tokio::spawn(async move {
             loop {
+                if let Err(e) = session::sleeps(tx.clone()).await {
+                    tracing::debug!("no word before this computer sleeps: {e:#}");
+                }
+                tokio::time::sleep(Duration::from_secs(30)).await;
+            }
+        });
+        let tx = self.tx.clone();
+        tokio::spawn(async move {
+            loop {
                 if let Err(e) = power::watch(tx.clone()).await {
                     tracing::debug!("no word on the battery: {e:#}");
                 }
@@ -674,6 +697,7 @@ impl App {
             self.still_asks();
             self.stay_awake();
             self.look_beside();
+            self.keep_shelves();
             self.render(false);
         }
         self.quit().await;
@@ -732,8 +756,25 @@ impl App {
         self.volume_wanted.send_if_modified(|w| std::mem::replace(w, wanted) != wanted);
     }
 
+    /// Asks for a copy of a file or folder, and says what it is called.
+    fn fetch(&mut self, on: &str, path: String) -> Result<String> {
+        let name = path.rsplit('/').next().unwrap_or_default().to_string();
+        self.send(on, Msg::FileWant { path })?;
+        self.toast(format!("Getting {name} from {}", self.name_of(on)));
+        Ok(name)
+    }
+
+    /// The other devices may look through the folder that was chosen for them.
+    fn share(&self) {
+        match self.settings.shared_folder.clone() {
+            Some(root) => self.node.share(root, Arc::new(shelves::Previews)),
+            None => self.node.share_nothing(),
+        }
+    }
+
     async fn quit(&mut self) {
         self.stop_showing();
+        self.clear_shelves().await;
         // A call goes on without this app, and so does the microphone.
         if self.calls.iter().any(|c| c.1.unmute) {
             volume::mute_microphone(false).await;
@@ -1138,6 +1179,7 @@ impl App {
             Input::Hands(n) => self.on_hands(n),
             Input::Reach(n) => self.on_reach(n),
             Input::VisitDue(id) => self.visit_due(&id),
+            Input::Shelves(n) => self.on_shelves(n),
             Input::Session(s) => {
                 if s.locked {
                     self.call_back();
@@ -1282,6 +1324,7 @@ impl App {
                 }
                 self.node.send(peer.clone(), Msg::Media { players: self.shared_players() });
                 self.node.send(peer.clone(), Msg::Abilities { list: self.offered() });
+                self.shelf_back(&peer);
                 self.ask_again(&peer);
                 if self.lost_calls.contains(&peer) {
                     // It says at once if the call still goes on.
@@ -1302,6 +1345,7 @@ impl App {
                 self.no_bluetooth.remove(&peer);
                 self.screens_lost(&peer);
                 self.visits_lost(&peer);
+                self.shelf_lost(&peer);
                 while let Some(i) = self.replies.iter().position(|r| r.peer == peer) {
                     self.reply_lost(i);
                 }
@@ -1581,6 +1625,7 @@ impl App {
             Msg::ScreenSound { id, may, on } => self.on_screen_sound(&peer, &id, may, on),
             Msg::ScreenSoundAsk { id, on } => self.on_sound_ask(&peer, &id, on),
             Msg::Beside { side } => self.on_beside(&peer, &side),
+            Msg::Shares { files } => self.on_shares(peer, files),
             Msg::Visit { id } => self.on_visit(peer, id),
             Msg::Visited { id, on, wide, high, why } => self.on_visited(&peer, id, on, (wide, high), why),
             Msg::VisitEnd { id, why } => self.on_visit_end(&peer, &id, why),
@@ -2486,6 +2531,7 @@ impl App {
             Action::Unpair { id } => {
                 self.node.unpair(id.clone());
                 self.put_beside(&id, None);
+                self.no_shelf(&id);
                 self.chats.retain(|c| c.peer != id);
                 self.calls.retain(|c| c.0 != id);
                 self.alerts.retain(|(p, _)| *p != id);
@@ -2527,10 +2573,15 @@ impl App {
                 if folder {
                     return Box::pin(self.act(Action::Browse { on, path })).await;
                 }
-                self.send(&on, Msg::FileWant { path })?;
-                let name = name.rsplit('/').next().unwrap_or_default().to_string();
-                self.toast(format!("Getting {name} from {}", self.name_of(&on)));
-                self.fetching.push((on, name, Instant::now()));
+                if !self.open_there(&on, &path) {
+                    let name = self.fetch(&on, path)?;
+                    self.fetching.push((on, name, Instant::now()));
+                }
+            }
+            Action::GetCopy { name } => {
+                let f = self.folder.as_ref().context("No folder is open")?;
+                let (on, path) = (f.on.clone(), f.full(&name));
+                self.fetch(&on, path)?;
             }
             Action::BrowseUp => {
                 let f = self.folder.as_ref().context("No folder is open")?;
@@ -2568,11 +2619,18 @@ impl App {
             Action::FetchFolder => {
                 let f = self.folder.as_ref().context("No folder is open")?;
                 let (on, path) = (f.on.clone(), f.path.clone());
-                self.send(&on, Msg::FileWant { path: path.clone() })?;
-                let name = path.rsplit('/').next().unwrap_or_default().to_string();
-                self.toast(format!("Getting {name} from {}", self.name_of(&on)));
+                self.fetch(&on, path)?;
             }
             Action::StopBrowsing => self.folder = None,
+            Action::ShowShelf { on: Some(on) } => self.show_shelf(&on, "")?,
+            Action::ShowShelf { on: None } => {
+                let f = self.folder.clone().context("No folder is open")?;
+                self.show_shelf(&f.on, &f.path)?;
+            }
+            Action::NoShelf { on } => {
+                let on = on.or_else(|| Some(self.folder.as_ref()?.on.clone())).context("No folder is open")?;
+                self.no_shelf(&on);
+            }
             Action::PickSharedFolder => {
                 let tx = self.tx.clone();
                 tokio::spawn(async move {
@@ -2585,6 +2643,7 @@ impl App {
             Action::ShareFolder { dir } => {
                 self.settings.shared_folder = dir;
                 self.settings.save(&data_dir());
+                self.share();
             }
             Action::CheckCalls => {
                 let Some(p) = self.phone_to_talk() else { return Ok(()) };
@@ -2836,6 +2895,10 @@ impl App {
                     Action::ShowScreen { to: to.map(|t| self.peer_named(Some(&t))).transpose()? }
                 }
                 Request::Share { dir } => Action::ShareFolder { dir },
+                Request::Folders { device, off } => {
+                    let on = self.peer_named(device.as_deref())?;
+                    if off { Action::NoShelf { on: Some(on) } } else { Action::ShowShelf { on: Some(on) } }
+                }
                 Request::Allow { name: None, .. } => {
                     let all = self.settings.starts.iter().map(|s| json!({ "name": s.name, "command": s.command }));
                     return Ok(all.collect());
@@ -2903,6 +2966,8 @@ impl App {
             volume: self.volumes.get(&p.id).copied(),
             abilities: self.abilities.get(&p.id).cloned().unwrap_or_default(),
             side: self.settings.beside.get(&p.id).copied(),
+            lends: self.has_shelf(&p.id),
+            folder: self.settings.shelves.contains(&p.id).then(|| self.shelf(&p.id)).flatten().map(Into::into),
             media: self
                 .there
                 .get(&p.id)
@@ -3156,23 +3221,37 @@ fn shrink(bytes: &[u8]) -> Option<Vec<u8>> {
 
 /// What is in the file, as a small square.
 fn preview(file: &Path) -> Option<Vec<u8>> {
-    let small = picture(file).or_else(|| {
-        let all = image::load_from_memory(&thumbs::picture(file)?).ok()?;
-        // Pages begin at the top.
-        let top = all.height() > all.width() && file.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
-        Some(square(&all, top))
-    })?;
+    // Pages begin at the top.
+    let page = file.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
+    small(file, |all| square(all, page && all.height() > all.width()))
+}
+
+/// What is in the file, all of it, and at most `side` wide and high.
+fn small_picture(file: &Path, side: u32) -> Option<Vec<u8>> {
+    small(file, |all| if all.width().max(all.height()) > side { all.thumbnail(side, side) } else { all.clone() })
+}
+
+/// As a JPEG, made smaller with `shrink`.
+fn small(file: &Path, shrink: impl Fn(&image::DynamicImage) -> image::DynamicImage) -> Option<Vec<u8>> {
+    let made = || Some(shrink(&image::load_from_memory(&thumbs::picture(file)?).ok()?));
+    let mut small = picture(file, &shrink).or_else(made)?.to_rgba8();
+    // Where one could see through it is white.
+    for p in small.pixels_mut() {
+        let a = u32::from(p[3]);
+        p.0[..3].iter_mut().for_each(|c| *c = ((u32::from(*c) * a + 255 * (255 - a)) / 255) as u8);
+    }
+    let small = image::DynamicImage::from(small).to_rgb8();
     let mut out = std::io::Cursor::new(vec![]);
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 80).encode_image(&small.to_rgb8()).ok()?;
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 80).encode_image(&small).ok()?;
     Some(out.into_inner())
 }
 
 /// One of the pictures we read ourselves, the right way up.
-fn picture(file: &Path) -> Option<image::DynamicImage> {
+fn picture(file: &Path, shrink: impl Fn(&image::DynamicImage) -> image::DynamicImage) -> Option<image::DynamicImage> {
     use image::ImageDecoder;
     let mut d = image::ImageReader::open(file).ok()?.with_guessed_format().ok()?.into_decoder().ok()?;
     let up = d.orientation().ok()?;
-    let mut small = square(&image::DynamicImage::from_decoder(d).ok()?, false);
+    let mut small = shrink(&image::DynamicImage::from_decoder(d).ok()?);
     small.apply_orientation(up);
     Some(small)
 }

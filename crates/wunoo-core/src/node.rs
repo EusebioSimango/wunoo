@@ -19,6 +19,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     discovery::{Discovery, Found},
+    far::Shared,
     identity::{DeviceId, Identity, validate_id},
     net,
     pairing::{CodePairing, OpenLink, PairLink},
@@ -212,6 +213,8 @@ pub(crate) struct Inner {
     pub(crate) ears: crate::screen::Ears,
     pub(crate) pictures: Pictures,
     pub(crate) download_dir: Mutex<PathBuf>,
+    /// The folder that other devices may look through, see `far.rs`.
+    pub(crate) shared: Mutex<Option<Shared>>,
     wake: Notify,
     seq: AtomicU64,
     discovery: Mutex<Option<Discovery>>,
@@ -493,6 +496,7 @@ impl Node {
             ears: Default::default(),
             pictures: Default::default(),
             download_dir: Mutex::new(PathBuf::from(&cfg.download_dir)),
+            shared: Mutex::new(None),
             wake: Notify::new(),
             seq: AtomicU64::new(0),
             discovery: Mutex::new(None),
@@ -1038,9 +1042,12 @@ impl Inner {
                 let (me, id, conn) = (self.clone(), id.clone(), conn.clone());
                 tokio::spawn(async move {
                     let Ok(first) = read_raw_frame(&mut recv).await else { return };
-                    match decode(&first) {
-                        Ok(ask) => me.hand_over(&conn, ask, send).await,
-                        Err(_) => me.receive_screen(id, conn, send, recv, &first).await,
+                    if let Ok(ask) = decode(&first) {
+                        me.hand_over(&conn, ask, send).await;
+                    } else if let Ok(want) = decode(&first) {
+                        me.show_there(want, send).await;
+                    } else {
+                        me.receive_screen(id, conn, send, recv, &first).await;
                     }
                 });
             }
@@ -1111,6 +1118,7 @@ impl Inner {
             l.announced = true;
         }
         self.emit_peers();
+        self.tell_shares(id);
         self.resume_transfers(id);
         if new { self.share_group() } else { self.introduce_to(id) }
     }

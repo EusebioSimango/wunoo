@@ -86,6 +86,8 @@ export global Api {
     in property <bool> folder-cut;
     in property <string> folder-find;
     in property <[FolderRow]> folder;
+    // Whether these folders are in the file manager, too: "on", "off", or "" if they cannot be.
+    in property <string> folder-shelf;
     in property <string> shared-folder;
     in property <string> calls-need;
     // Where: in the sound settings, or on the phone. Else in the Bluetooth settings.
@@ -187,7 +189,11 @@ export global Api {
     callback browse-up();
     callback find-in-folder(string);
     callback stop-browsing();
+    callback get-copy(string);
     callback fetch-folder();
+    // The one that is open, in the file manager.
+    callback show-shelf();
+    callback no-shelf();
     callback pick-shared-folder();
     callback stop-sharing();
     callback check-calls();
@@ -1429,6 +1435,7 @@ component Browser inherits Rectangle {
                 Txt { text: Api.folder-name == "" ? Api.folder-on : Api.folder-name; font-size: Theme.title; font-weight: 700; }
                 if Api.folder-name != "": Txt { text: "On " + Api.folder-on + (Api.folder-cut && Api.folder-find == "" ? ". Too much to show it all; get the folder for the rest." : ""); color: Theme.muted; font-size: Theme.small; }
             }
+            if Api.folder-shelf == "on" && Api.folder-name != "": VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/outside.svg"); label: "Open in the file manager"; ink: Theme.ink; clicked => { Api.show-shelf(); } } }
             if Api.folder-name != "" && Api.folder-find == "" && Api.folder.length > 0: VerticalLayout { alignment: center; Btn { text: "Get this folder"; fill: Theme.here; ink: Theme.on-here; clicked => { Api.fetch-folder(); } } }
             VerticalLayout { alignment: center; Btn { text: "Done"; clicked => { Api.stop-browsing(); } } }
         }
@@ -1437,6 +1444,26 @@ component Browser inherits Rectangle {
             placeholder: "Find a file or folder " + (Api.folder-name == "" ? "on " + Api.folder-on : "in " + Api.folder-name);
             edited => { pause.start(); pause.restart(); }
             accepted(t) => { pause.stop(); Api.find-in-folder(t); }
+        }
+        // All other programs can have these folders, too.
+        if Api.folder-shelf != "" && Api.folder-name == "" && Api.folder-find == "": Rectangle {
+            height: 60px;
+            vertical-stretch: 0;
+            border-radius: 20px;
+            background: Theme.surface;
+            HorizontalLayout {
+                padding-left: 20px;
+                padding-right: 10px;
+                spacing: 10px;
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Txt { text: Api.folder-shelf == "on" ? "Also in your file manager" : "Have them in your file manager"; font-weight: 600; }
+                    Txt { text: Api.folder-shelf == "on" ? "And in every window that opens a file, while " + Api.folder-on + " is near." : "And in every window that opens a file. Nothing is copied before you open it."; color: Theme.muted; font-size: Theme.small; }
+                }
+                if Api.folder-shelf == "on": VerticalLayout { alignment: center; Btn { text: "Take out"; clicked => { Api.no-shelf(); } } }
+                VerticalLayout { alignment: center; Btn { text: Api.folder-shelf == "on" ? "Open" : "Show there"; fill: Theme.here; ink: Theme.on-here; clicked => { Api.show-shelf(); } } }
+            }
         }
         if Api.folder-cut && Api.folder-find != "" && Api.folder.length > 0: Txt { text: "There is more like this. Add a word to narrow it down."; color: Theme.muted; font-size: Theme.small; }
         if Api.folder-problem != "": Empty { vertical-stretch: 1; title: "Nothing to show yet"; hint: Api.folder-problem + "."; }
@@ -1455,12 +1482,14 @@ component Browser inherits Rectangle {
                 init => { Api.preview(e.name); }
                 changed name => { Api.preview(self.name); }
                 accessible-role: button;
-                accessible-label: (e.folder ? "Open folder " + e.title : "Get " + e.title) + (e.within != "" ? ", in " + e.within : "");
+                accessible-label: (e.folder ? "Open folder " + e.title : copies ? "Open " + e.title : "Get " + e.title) + (e.within != "" ? ", in " + e.within : "");
                 accessible-action-default => { Api.browse-into(e.name); }
                 Rectangle { width: parent.width - 12px; x: 0; border-radius: 14px; background: touch.has-hover || keys.has-focus ? Theme.surface : transparent; }
+                // Only then can it be opened without a copy.
+                property <bool> copies: !e.folder && Api.folder-shelf != "";
                 HorizontalLayout {
                     padding-left: 8px;
-                    padding-right: 24px;
+                    padding-right: copies ? 68px : 24px;
                     spacing: 14px;
                     VerticalLayout {
                         alignment: center;
@@ -1489,6 +1518,15 @@ component Browser inherits Rectangle {
                     }
                 }
                 touch := TouchArea { mouse-cursor: pointer; clicked => { Api.browse-into(e.name); } }
+                if copies: RoundBtn {
+                    x: parent.width - self.width - 20px;
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/down.svg");
+                    label: "Get a copy of " + e.title;
+                    ink: Theme.ink;
+                    opacity: touch.has-hover || self.meant ? 1 : 0.4;
+                    clicked => { Api.get-copy(e.name); }
+                }
             }
         }
     }

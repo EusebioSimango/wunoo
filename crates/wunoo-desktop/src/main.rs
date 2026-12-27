@@ -103,6 +103,10 @@ enum Cmd {
     /// Say on which side of this screen a device lies. Push the pointer over that edge, and mouse
     /// and keyboard go on working there. Without a side, no longer
     Beside { #[arg(long)] device: Option<String>, side: Option<linux::reach::Side> },
+    /// Open the folders of another device in the file manager. They stay there while it is near,
+    /// and every program can open what is in them
+    Folders { device: Option<String>, /// No longer
+        #[arg(long)] off: bool },
     /// Let all programs on this computer use the camera of a phone, for calls in the browser and
     /// such. The system asks for your password
     Camera { /// No longer
@@ -188,6 +192,7 @@ fn main() -> Result<()> {
         Cmd::Do { what, on } => Request::Do { what, on },
         Cmd::See { device, camera } => Request::See { device, camera },
         Cmd::Beside { device, side } => Request::Beside { side, device },
+        Cmd::Folders { device, off } => Request::Folders { device, off },
         Cmd::Camera { off } => Request::Camera { off },
         Cmd::Screen { to, call, stop } => Request::Screen { to, call, stop },
         Cmd::Quit => Request::Quit,

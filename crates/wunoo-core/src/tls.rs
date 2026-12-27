@@ -148,7 +148,8 @@ fn transport(warm: bool) -> Arc<quinn::TransportConfig> {
     t.initial_rtt(Duration::from_millis(100));
     t.max_idle_timeout(Some(Duration::from_secs(25).try_into().unwrap()));
     t.keep_alive_interval(Some(if warm { WARM } else { ASKS }));
-    t.max_concurrent_bidi_streams(4u32.into());
+    // A file manager looks at many files at once, see `far.rs`.
+    t.max_concurrent_bidi_streams(32u32.into());
     t.max_concurrent_uni_streams(64u32.into());
     Arc::new(t)
 }

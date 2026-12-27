@@ -16,6 +16,7 @@ systems are where it is going; see [the roadmap](docs/ROADMAP.md).
 | **Where you already look** | What plays elsewhere sits in Android's control centre and notifications, and in the sound menu and tray on Linux, with its cover, play and pause, and "Continue here". A home screen widget does the same, with the cover across all of it. Cards are blue for the device you hold and yellow for the others or, if you prefer, take the colours of the cover, and the rest of the app blends in. Each device's card has its volume; on some phones, Xiaomi's for one, the volume keys set it too while the other device plays. |
 | **Photos** | The latest photos and screenshots of your phones, on every other device. New ones turn up within seconds; one click gets and opens them. |
 | **Look through your devices** | Open the folders of a phone from another device, see what is in photos and videos, find a file by name, and get it or a whole folder. Phones share their files once you allow it; computers share nothing until you choose a folder. |
+| **Files where they are** | The folders of a phone, right in the file manager of the computer and in every window that opens a file; those of a computer, in every app of the phone that lets you choose one. Attach a photo that is still on the phone, or play a film that is on the computer: only what is read is sent, and a folder full of photos shows small ones first. Whatever you tap in Wunoo opens where it is, too, and one button gets a copy. |
 | **Continue anywhere** | Moves what is playing, with its position, to or from this device, or between two others. The first device pauses only once the second has opened it. |
 | **Files** | Drag them towards the edge of the screen: your devices come in there, each in its own shape, and the one you let go over gets them. That goes for a picture out of a page and for what came with a mail, too. A link opens there, and a text can be pasted there. Or send files from the app, the file manager, or Share on the phone, where each device has its own button. Resumes after a lost connection, waits for a device that is away, and goes on after a restart of the computer. Files sent from a phone need Wunoo to keep running on it until they arrive. |
 | **Messages** | WhatsApp, SMS, Telegram, Signal and any other app whose notifications have a Reply button. Tested with SMS and a stand-in chat app; with a real WhatsApp account, conversations come in and replies go out, but it is early days. |
@@ -95,6 +96,7 @@ The window is not needed; `wunoo --headless` runs without one.
     wunoo ls Documents               wunoo get Documents/notes.txt
     wunoo find invoice               wunoo status    # what was found
     wunoo share ~/Public             wunoo share          # stop sharing
+    wunoo folders "Pixel 9"          wunoo folders "Pixel 9" --off   # in the file manager
     wunoo see "Pixel 9"              wunoo screen --to "Pixel 9"    wunoo screen --stop
     wunoo screen --call              # to those you talk to in an app on the phone
     wunoo see --camera "Pixel 9"     wunoo camera         # for all programs on this computer

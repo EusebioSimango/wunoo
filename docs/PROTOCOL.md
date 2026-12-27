@@ -28,6 +28,14 @@ The code in `crates/wunoo-core/src/proto.rs` is the reference.
 - **Files:** offered in a message, then one stream each. The receiver says from which byte to
   continue; a BLAKE3 hash closes the file. Names are cleaned and can never leave the
   download folder.
+- **Files where they are:** `shares` says whether one lets the others look through `files`. Then a
+  two-way stream each asks for one thing, with its `place` in what is shared, separated by `/`, and
+  `what`: `Folder` for all that is in one, `Find` for what has these `words` in its name below it,
+  `Part` for `much` bytes of a file `from` there on, or `Small` for a JPEG of what is in it, at most
+  `side` wide and high. The answer is a frame that says whether it is `allowed`, an `error` if there
+  is one, or how large the file is (`size`). The bytes of a file or a picture follow it as they are,
+  and what is in a folder as one list, packed with Deflate. Each folder has a `mark`: whoever sends
+  the one it knows gets `same` if nothing has changed, and no list.
 - **Screens:** `screen_ask` with an id, which the other side answers by opening a two-way
   stream: a header with that id, then pictures, each after its length (`u32`), width and height
   (`u16`) and a byte of flags: 1 for one that stands alone, 2 for HEVC, which only those get who

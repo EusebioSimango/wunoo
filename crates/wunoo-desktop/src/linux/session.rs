@@ -6,14 +6,17 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use futures_util::StreamExt;
 use tokio::sync::{mpsc::UnboundedSender, oneshot};
-use zbus::{Connection, proxy, zvariant::OwnedObjectPath};
+use zbus::{Connection, proxy, zvariant::{OwnedFd, OwnedObjectPath}};
 
-use crate::app::Input;
+use crate::app::{Input, shelves::News};
 
 #[proxy(interface = "org.freedesktop.login1.Manager", default_service = "org.freedesktop.login1", default_path = "/org/freedesktop/login1")]
 trait Manager {
     fn can_suspend(&self) -> zbus::Result<String>;
     fn suspend(&self, interactive: bool) -> zbus::Result<()>;
+    fn inhibit(&self, what: &str, who: &str, why: &str, mode: &str) -> zbus::Result<OwnedFd>;
+    #[zbus(signal)]
+    fn prepare_for_sleep(&self, start: bool) -> zbus::Result<()>;
 }
 
 #[proxy(interface = "org.freedesktop.login1.User", default_service = "org.freedesktop.login1", default_path = "/org/freedesktop/login1/user/self")]
@@ -117,6 +120,29 @@ pub async fn watch(tx: UnboundedSender<Input>) -> Result<()> {
         last = Some(now);
         changes.next().await.context("logind is gone")?;
     }
+}
+
+/// Tells before this computer goes to sleep, and when it is awake again.
+pub async fn sleeps(tx: UnboundedSender<Input>) -> Result<()> {
+    let bus = system().await?;
+    let m = ManagerProxy::new(&bus).await?;
+    let mut all = m.receive_prepare_for_sleep().await?;
+    let tell = async |on| {
+        let (done, is_done) = oneshot::channel();
+        let _ = tx.send(Input::Shelves(News::Sleeps(on, done)));
+        let _ = tokio::time::timeout(PATIENCE, is_done).await;
+    };
+    let mut next = async || -> Result<bool> { Ok(all.next().await.context("logind is gone")?.args()?.start) };
+    while !tx.is_closed() {
+        // It waits for as long as somebody has this, but not for more than some seconds.
+        let wait = m.inhibit("sleep", "Wunoo", "Takes the folders of other devices away first", "delay").await?;
+        while !next().await? {}
+        tell(true).await;
+        drop(wait);
+        while next().await? {}
+        tell(false).await;
+    }
+    Ok(())
 }
 
 /// Locks it, or lets whoever is there go on.

@@ -499,6 +499,11 @@ pub enum Msg {
         #[serde(default)]
         error: Option<String>,
     },
+    /// Whether the others may look through the files here, and read them where they are, see `far.rs`.
+    /// With the sender, as soon as it is connected and whenever that changes.
+    Shares {
+        files: bool,
+    },
     /// A small picture of what is in a file, for those of `folders::has_preview`.
     PreviewAsk {
         path: String,

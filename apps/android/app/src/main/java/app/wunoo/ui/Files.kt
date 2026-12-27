@@ -58,7 +58,7 @@ import uniffi.wunoo.TransferUpdate
 
 @Composable
 fun FilesScreen(s: WunooState, modifier: Modifier = Modifier) {
-    s.folder?.takeIf { f -> s.paired.any { it.id == f.on } }?.let { return Browser(it, s.online.none { d -> d.id == it.on }, modifier) }
+    s.folder?.takeIf { f -> s.paired.any { it.id == f.on } }?.let { return Browser(it, s.online.none { d -> d.id == it.on }, it.on in s.lends, modifier) }
     val p = palette
     val context = LocalContext.current
     val send = { uris: List<Uri> -> Files.send(context, uris, null) }
@@ -123,9 +123,9 @@ fun FilesScreen(s: WunooState, modifier: Modifier = Modifier) {
     }
 }
 
-/** A folder on another device. */
+/** A folder on another device. Whoever [lends] its files lets them be opened where they are. */
 @Composable
-private fun Browser(f: WunooState.Folder, away: Boolean, modifier: Modifier) {
+private fun Browser(f: WunooState.Folder, away: Boolean, lends: Boolean, modifier: Modifier) {
     val p = palette
     val context = LocalContext.current
     val name = f.path.substringAfterLast('/')
@@ -148,6 +148,16 @@ private fun Browser(f: WunooState.Folder, away: Boolean, modifier: Modifier) {
             Pill("Done") { Wunoo.stopBrowsing() }
         }
         Field(typed, "Find a file or folder", Modifier.fillMaxWidth().padding(top = 8.dp), onDone = { focus.clearFocus(); Wunoo.findInFolder(typed) }) { typed = it }
+        if (lends && !away && name.isEmpty() && f.find.isEmpty()) Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(24.dp)).background(p.surface).padding(18.dp, 8.dp, 8.dp, 8.dp),
+            Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Txt("Also in the app Files", style = Type.strong)
+                Txt("And wherever an app lets you choose a file.", style = Type.small, color = p.muted)
+            }
+            Pill("Open there", fill = p.here, ink = p.onHere) { Wunoo.showInFiles(f.on) }
+        }
         val hint = when {
             f.entries == null && away -> "${Wunoo.nameOf(f.on)} is out of reach."
             f.problem != null -> "${f.problem}."
@@ -165,19 +175,25 @@ private fun Browser(f: WunooState.Folder, away: Boolean, modifier: Modifier) {
                 val image = remember(bytes) { bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap() }
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                        .clickable(onClickLabel = if (e.folder) "Open" else "Get it", role = Role.Button) { Wunoo.browseInto(e) }.padding(8.dp),
+                        .clickable(onClickLabel = if (e.folder || lends) "Open" else "Get it", role = Role.Button) { Wunoo.browseInto(e) }.padding(8.dp),
                     Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
                 ) {
                     Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(if (e.folder) p.there else p.surface), Alignment.Center) {
                         if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                         else Icon(painterResource(if (e.folder) R.drawable.ic_files else R.drawable.ic_file), null, Modifier.size(20.dp), if (e.folder) p.onThere else p.muted)
                     }
+                    val size = if (e.folder) "" else Formatter.formatShortFileSize(context, e.size.toLong())
                     Column(Modifier.weight(1f)) {
                         val within = e.name.substringBeforeLast('/', "")
                         Txt(e.name.substringAfterLast('/'), lines = 2)
-                        if (within.isNotEmpty()) Txt("In $within", style = Type.small, color = p.muted, lines = 1)
+                        val about = listOf(if (within.isEmpty()) "" else "In $within", if (lends) size else "").filter { it.isNotEmpty() }
+                        if (about.isNotEmpty()) Txt(about.joinToString(", "), style = Type.small, color = p.muted, lines = 1)
                     }
-                    if (!e.folder) Txt(Formatter.formatShortFileSize(context, e.size.toLong()), style = Type.small, color = p.muted)
+                    when {
+                        e.folder -> {}
+                        lends -> Round(R.drawable.ic_down, "Get a copy of ${e.name.substringAfterLast('/')}", p.ink) { Wunoo.fetch(e) }
+                        else -> Txt(size, style = Type.small, color = p.muted)
+                    }
                 }
             }
         }

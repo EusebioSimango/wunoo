@@ -108,6 +108,8 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         visible = true
         Wunoo.reconnect()
+        // They come back from the settings of Android with it, or without.
+        Wunoo.share()
         LinkService.update(this)
         // In a call they are to see that screen, and whoever comes back wants to show it.
         if (AppCalls.talking.value != null) Screens.seen.value?.let { startActivity(ScreenActivity.intent(this, it)) }
