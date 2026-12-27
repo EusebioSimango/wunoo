@@ -300,8 +300,9 @@ time for nobody. And once the file manager is closed that they were copied in, G
 its own, which must not take their place on the other devices.
 
 A phone has nowhere to paste files. There they are one more place in Android's list of places wherever an
-app lets somebody choose a file (`FarFolders.kt`), and Wunoo itself gets them on request. A picture can be
-pasted on a phone, though, so a file with one in it is also offered as such, to phones only.
+app lets somebody choose a file (`FarFolders.kt`), and Wunoo itself gets them on request. Android hides
+whatever has a name with a dot in front of it in its address there, so `.copied` never is in one. A picture
+can be pasted on a phone, though, so a file with one in it is also offered as such, to phones only.
 
 ## Dragged to the edge
 

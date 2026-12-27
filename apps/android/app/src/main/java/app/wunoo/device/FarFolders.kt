@@ -67,9 +67,12 @@ class FarFolders : DocumentsProvider() {
     /** Whether that device lets this one change what is there. */
     private fun changes(p: Place) = !p.copied && Wunoo.state.value.lends[p.on] == true
 
-    /** Where something is on another device. Its top has no name. */
+    /**
+     * Where something is on another device. Its top has no name. Android's own app for files hides
+     * whatever has a name with a dot in front of it anywhere in its [id], so `.copied` is not in it.
+     */
     private data class Place(val on: String, val path: String) {
-        val id get() = "$on/$path"
+        val id get() = if (copied) "$on:${path.removePrefix(COPIED)}" else "$on/$path"
         /** It is among those that were copied there, and nothing can be done with it but reading. */
         val copied get() = path.startsWith(COPIED)
         val isTop get() = path.isEmpty() || (copied && '/' !in path.removePrefix(COPIED))
@@ -79,7 +82,11 @@ class FarFolders : DocumentsProvider() {
         fun with(name: String) = Place(on, if (path.isEmpty()) name else "$path/$name")
     }
 
-    private fun place(id: String) = Place(id.substringBefore('/'), id.substringAfter('/', ""))
+    private fun place(id: String): Place {
+        val on = id.takeWhile { it != '/' && it != ':' }
+        val path = id.drop(on.length + 1)
+        return Place(on, if (id.startsWith("$on:")) COPIED + path else path)
+    }
 
     override fun isChildDocument(parent: String, id: String) = id.startsWith(parent.removeSuffix("/") + "/")
 
