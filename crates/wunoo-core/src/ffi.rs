@@ -1,14 +1,55 @@
 //! Free functions for the mobile apps. The rest of the API is exported where it is
 //! defined.
 
-use std::path::Path;
+use std::{
+    os::{
+        fd::{FromRawFd, OwnedFd},
+        unix::net::UnixStream,
+    },
+    path::Path,
+};
+
+use anyhow::Context;
+use socket2::Socket;
 
 use crate::{
     folders::{self, Look},
     handoff,
-    node::{FileSource, WunooError},
+    node::{FileSource, Node, WunooError},
+    store::InBluetooth,
     proto::{Handoff, Player},
 };
+
+#[uniffi::export]
+impl Node {
+    /// What that device has said about how Bluetooth knows it.
+    pub fn in_bluetooth(&self, peer: &str) -> Option<InBluetooth> {
+        self.called_in_bluetooth(peer)
+    }
+
+    /// See [`Node::through`]. `fd` is one end of a pair of sockets, and belongs to this node from now
+    /// on. It is closed once it has ended, or is of no more use.
+    pub fn link(&self, fd: i32, to: Option<String>) -> Result<(), WunooError> {
+        // SAFETY: whoever calls this gives it away.
+        let by = unsafe { Socket::from_raw_fd(fd) };
+        let by = (|| {
+            // What waits here is late there.
+            by.set_send_buffer_size(8 * 1024)?;
+            by.set_nonblocking(true)?;
+            std::io::Result::Ok(UnixStream::from(OwnedFd::from(by)))
+        })()
+        .context("a pair of sockets")?;
+        let me = self.inner().clone();
+        self.runtime().spawn(async move {
+            let end = match tokio::net::UnixStream::from_std(by) {
+                Ok(by) => me.through(by, to).await,
+                Err(e) => Err(e.into()),
+            };
+            tracing::debug!("a link by Bluetooth ended: {end:?}");
+        });
+        Ok(())
+    }
+}
 
 /// What is at `path` in the folder `root` that other devices may see, or what is called
 /// `find` below it.

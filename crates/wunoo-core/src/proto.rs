@@ -299,6 +299,11 @@ pub enum Msg {
     },
     /// Says nothing. That it gets there, and that this is confirmed, tells how the link is.
     Beat,
+    /// Where this device is to be found. Said to one that no network leads to, but something else.
+    Here {
+        #[serde(default)]
+        addrs: Vec<String>,
+    },
     Unpair,
     /// Who else belongs to the user. Pairing with one device pairs with all of them.
     Group {
@@ -469,6 +474,13 @@ pub enum Msg {
     },
     /// "Turn it on, so that they can talk here." Whoever holds the phone is led to the switch.
     BluetoothAsk,
+    /// How the sender is called in Bluetooth, and its `address` there if it knows that, which an
+    /// app on Android does not. By this it is found where no network leads to it.
+    InBluetooth {
+        name: String,
+        #[serde(default)]
+        address: String,
+    },
     CallDial {
         number: String,
     },

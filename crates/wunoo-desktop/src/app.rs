@@ -27,7 +27,7 @@ use crate::{
     ipc::{self, Reply, Request},
     kept::Still,
     linux::{
-        clipboard::{self, Clipboard}, drag::Goods, elsewhere::Elsewhere, handsfree, input::{self, Hands}, media, motion, news, notify::{Notifier, Popup}, paste::{Pasted, There}, power, programs, reach::Side, session, thumbs, tray,
+        clipboard::{self, Clipboard}, drag::Goods, elsewhere::Elsewhere, handsfree, input::{self, Hands}, lan, media, motion, news, notify::{Notifier, Popup}, paste::{Pasted, There}, power, programs, reach::Side, session, thumbs, tray,
         volume,
     },
     recent::Recent,
@@ -37,6 +37,7 @@ use crate::{
 };
 
 mod camera;
+mod near;
 mod radio;
 mod reach;
 mod screens;
@@ -362,6 +363,8 @@ struct App {
     recent: Recent,
     /// Names of the phones to keep a Bluetooth link to.
     near: tokio::sync::watch::Sender<Vec<String>>,
+    /// These are looked for by Bluetooth.
+    away: tokio::sync::watch::Sender<Vec<near::Away>>,
     /// Phones that went out of reach while their call was talked through here. Its sound
     /// comes by Bluetooth, so it goes on.
     lost_calls: Vec<String>,
@@ -510,6 +513,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         elsewhere: Elsewhere::new(tx.clone(), data_dir().join("covers")),
         recent: Recent::default(),
         near: tokio::sync::watch::Sender::new(vec![]),
+        away: tokio::sync::watch::Sender::new(vec![]),
         lost_calls: vec![],
         replies: vec![],
         reply_count: 0,
@@ -633,6 +637,17 @@ impl App {
             }
         });
         tokio::spawn(handsfree::stay_near(self.near.subscribe()));
+        tokio::spawn(near::look_for(self.node.clone(), self.away.subscribe()));
+        let node = self.node.clone();
+        std::thread::spawn(move || {
+            let tell = || {
+                node.addresses_changed();
+                true
+            };
+            if let Err(e) = lan::watch(tell) {
+                tracing::warn!("nobody tells about a changed network: {e}");
+            }
+        });
         if let Some(ui) = self.ui.clone() {
             tokio::spawn(async move {
                 if let Err(e) = motion::watch(|on| ui.set_moves(on)).await {
@@ -708,6 +723,7 @@ impl App {
             }
             self.show_elsewhere().await;
             self.stay_near();
+            self.look_for_lost();
             self.let_hear();
             self.still_asks();
             self.stay_awake();
@@ -731,7 +747,9 @@ impl App {
 
     /// For calls, the phones that are around are kept within reach.
     fn stay_near(&self) {
-        let names: Vec<_> = phones(&self.peers).filter(|p| is_online(p)).map(|p| p.name.clone()).collect();
+        // What comes by Bluetooth is within reach.
+        let here = phones(&self.peers).filter(|p| is_online(p) && !p.bluetooth);
+        let names: Vec<_> = here.map(|p| p.name.clone()).collect();
         self.near.send_if_modified(|now| *now != names && { *now = names; true });
     }
 
@@ -1365,6 +1383,7 @@ impl App {
             Event::Connected { peer } => {
                 // It may be another network than before.
                 self.look_at_radio();
+                self.say_how_bluetooth_knows_me(peer.clone());
                 if let Some(percent) = self.volume {
                     self.node.send(peer.clone(), Msg::Volume { percent });
                 }
@@ -3053,6 +3072,7 @@ impl App {
             charging: p.charging,
             signal: p.signal.as_ref().map(|s| (s.bars, s.kind.clone())),
             camera: p.camera,
+            bluetooth: p.bluetooth,
             volume: self.volumes.get(&p.id).copied(),
             abilities: self.abilities.get(&p.id).cloned().unwrap_or_default(),
             side: self.settings.beside.get(&p.id).copied(),
@@ -3420,7 +3440,7 @@ mod tests {
     use super::*;
 
     fn peer(name: &str, kind: DeviceKind, status: PeerStatus) -> Peer {
-        Peer { id: format!("id-{name}"), name: name.into(), kind, os: String::new(), status, battery: None, charging: false, signal: None, camera: false }
+        Peer { id: format!("id-{name}"), name: name.into(), kind, os: String::new(), status, battery: None, charging: false, signal: None, camera: false, bluetooth: false }
     }
 
     fn home() -> Vec<Peer> {

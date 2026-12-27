@@ -1591,3 +1591,149 @@ fn writing_on() {
         }
     });
 }
+
+// Without a network
+
+/// Two that know each other, but nothing leads from one to the other any more.
+fn apart() -> (Dev, Dev) {
+    let (a, b) = paired();
+    let again = |d: Dev| {
+        d.node.shutdown();
+        let (name, dir, port) = (d.name.clone(), d.dir.clone(), d.node.port());
+        drop(d);
+        let file = dir.path().join("data/peers.json");
+        let mut known: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        for p in known.as_object_mut().unwrap().values_mut() {
+            p["addrs"] = serde_json::json!([]);
+        }
+        fs::write(&file, known.to_string()).unwrap();
+        Dev::at(&name, dir, port)
+    };
+    (again(a), again(b))
+}
+
+/// Carries bytes between two devices as Bluetooth does, `pace` per second in each direction, until
+/// it is told to stop.
+fn air(a: &Dev, b: &Dev, pace: usize) -> (tokio::task::AbortHandle, [mpsc::Receiver<()>; 2]) {
+    use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, duplex, split};
+    async fn flow(mut from: impl AsyncRead + Unpin, mut to: impl AsyncWrite + Unpin, pace: usize) {
+        let mut b = [0; 990];
+        while let Ok(n @ 1..) = from.read(&mut b).await {
+            tokio::time::sleep(Duration::from_secs_f64(n as f64 / pace as f64)).await;
+            if to.write_all(&b[..n]).await.is_err() {
+                break;
+            }
+        }
+    }
+    let ((x, near), (y, far)) = (duplex(8192), duplex(8192));
+    let rt = a.node.runtime();
+    let carry = rt.spawn(async move {
+        let ((nr, nw), (fr, fw)) = (split(near), split(far));
+        tokio::select! { _ = flow(nr, fw, pace) => {} _ = flow(fr, nw, pace) => {} }
+    });
+    let ends = [(a, x, Some(b.node.id())), (b, y, None)].map(|(d, by, to)| {
+        let ((tx, rx), node) = (mpsc::channel(), d.node.clone());
+        rt.spawn(async move {
+            let r = node.through(by, to).await;
+            tracing::debug!("it has ended: {r:?}");
+            let _ = tx.send(());
+        });
+        rx
+    });
+    (carry.abort_handle(), ends)
+}
+
+fn by_bluetooth(d: &Dev) -> Option<bool> {
+    d.node.peers().first().filter(|p| p.status == PeerStatus::Connected).map(|p| p.bluetooth)
+}
+
+fn until(what: &str, f: impl Fn() -> bool) {
+    let end = Instant::now() + WAIT;
+    while !f() {
+        assert!(Instant::now() < end, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn where_there_is_no_network_something_slower_will_do() {
+    let (a, b) = apart();
+    let (stop, _ends) = air(&a, &b, 150_000);
+    a.wait_connected();
+    b.wait_connected();
+    assert_eq!((by_bluetooth(&a), by_bluetooth(&b)), (Some(true), Some(true)));
+    assert_eq!(a.node.way_to(&b.node.id()), None);
+
+    // A file takes its time, but nobody has to wait for that.
+    let f = a.dir.path().join("photo.jpg");
+    let data: Vec<u8> = (0..600_000u32).map(|i| (i ^ (i >> 7)) as u8).collect();
+    fs::write(&f, &data).unwrap();
+    a.node.send_files(b.node.id(), sources_from_paths(&[f]).unwrap()).unwrap();
+    let mut asked = None;
+    let (mut took, mut saved) = (None, None);
+    b.wait("the file, and what was said meanwhile", |e| {
+        match e {
+            Event::Transfer { update: u } if u.state == TransferState::Done => saved = u.saved.first().cloned(),
+            Event::Transfer { update: u } if u.done_bytes > 100_000 && asked.is_none() => {
+                asked = Some(Instant::now());
+                assert!(a.node.send(b.node.id(), Msg::Clipboard { text: "olá".into() }));
+            }
+            Event::Message { msg: Msg::Clipboard { .. }, .. } => took = asked.map(|t: Instant| t.elapsed()),
+            _ => {}
+        }
+        (saved.is_some() && took.is_some()).then_some(())
+    });
+    assert!(fs::read(saved.unwrap()).unwrap() == data);
+    assert!(took.unwrap() < Duration::from_millis(1500), "it took {took:?}");
+
+    // Another network does not matter to it.
+    a.node.network_changed();
+    a.node.addresses_changed();
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!((by_bluetooth(&a), by_bluetooth(&b)), (Some(true), Some(true)));
+
+    // They walk away from each other.
+    let t = Instant::now();
+    stop.abort();
+    for d in [&a, &b] {
+        d.wait("its end", |e| matches!(e, Event::Disconnected { .. }).then_some(()));
+    }
+    assert!(t.elapsed() < Duration::from_secs(5), "that was only noticed after {:?}", t.elapsed());
+}
+
+#[test]
+fn a_network_takes_over_from_something_slower() {
+    let (a, b) = apart();
+    let (_stop, ends) = air(&a, &b, 150_000);
+    a.wait_connected();
+    b.wait_connected();
+    // Now there is a way, and this is where it leads.
+    assert!(a.node.send(b.node.id(), Msg::Here { addrs: vec![a.addr()] }));
+    until("the network", || (by_bluetooth(&a), by_bluetooth(&b)) == (Some(false), Some(false)));
+    // The other one is of no more use.
+    for e in ends {
+        e.recv_timeout(Duration::from_secs(20)).unwrap();
+    }
+    assert_eq!((by_bluetooth(&a), by_bluetooth(&b)), (Some(false), Some(false)));
+
+    // It comes too late, and nobody needs it.
+    while a.events.try_recv().is_ok() {}
+    let (_stop, ends) = air(&a, &b, 150_000);
+    for e in ends {
+        e.recv_timeout(Duration::from_secs(30)).unwrap();
+    }
+    assert!(!a.events.try_iter().any(|e| matches!(e, Event::Connected { .. } | Event::Disconnected { .. })));
+    assert_eq!((by_bluetooth(&a), by_bluetooth(&b)), (Some(false), Some(false)));
+}
+
+#[test]
+fn a_new_address_does_not_end_what_goes_through_the_others() {
+    let (a, b) = paired();
+    a.node.addresses_changed();
+    b.node.addresses_changed();
+    std::thread::sleep(Duration::from_millis(700));
+    for d in [&a, &b] {
+        assert!(!d.events.try_iter().any(|e| matches!(e, Event::Disconnected { .. })));
+        assert_eq!(by_bluetooth(d), Some(false));
+    }
+}

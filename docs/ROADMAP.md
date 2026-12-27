@@ -63,3 +63,6 @@ as a screen instead, as in 2.
 ## Later
 - HarmonyOS: ArkTS interface over the core through N-API.
 - Reach devices outside the home network, with an encrypted relay or a VPN.
+- Without a common network large files take long by Bluetooth. One device could open a network of its
+  own for them, and hand the way into it to the other one by Bluetooth.
+- Two phones that are near each other but not paired by Bluetooth, through Bluetooth Low Energy.

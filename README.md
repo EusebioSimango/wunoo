@@ -13,6 +13,7 @@ systems are where it is going; see [the roadmap](docs/ROADMAP.md).
 | | |
 |---|---|
 | **All devices in one place** | Pair once: a new device joins all the ones you have. Every device shows what every other one plays, as it happens. |
+| **Also without a network** | If no network leads from one device to the other, because there is no Wi-Fi or each is in another one, they stay together by Bluetooth: messages, calls, the clipboard, even screens, only slower. It takes over by itself, and gives way as soon as there is a network again. The two have to be paired by Bluetooth once. |
 | **Where you already look** | What plays elsewhere sits in Android's control centre and notifications, and in the sound menu and tray on Linux, with its cover, play and pause, and "Continue here". A home screen widget does the same, with the cover across all of it. Cards are blue for the device you hold and yellow for the others or, if you prefer, take the colours of the cover, and the rest of the app blends in. Each device's card has its volume; on some phones, Xiaomi's for one, the volume keys set it too while the other device plays. |
 | **Photos** | The latest photos and screenshots of your phones, on every other device. New ones turn up within seconds; one click gets and opens them. |
 | **Look through your devices** | Open the folders of a phone from another device, see what is in photos and videos, find a file by name, and get it or a whole folder. Phones share their files once you allow it; computers share nothing until you choose a folder. |
@@ -78,7 +79,8 @@ A firewall on the computer is normally fine: while the pairing code is shown, an
 reconnect, the computer calls the phone. If pairing still fails, or reconnecting is slow,
 allow it: `sudo ufw allow 47474/udp`.
 
-To talk on the computer, pair the phone with it in the system's Bluetooth settings, once.
+To talk on the computer, and to stay connected where the two share no network, pair the phone
+with it in the system's Bluetooth settings, once.
 Wunoo connects the sound of the two only for the call: the phone keeps the rest, unless you choose the computer as its speaker in Settings. The Calls page says what is still missing. The computer needs PipeWire for its sound.
 
 Xiaomi phones stop apps in the background unless Autostart is on for them; Wunoo's settings

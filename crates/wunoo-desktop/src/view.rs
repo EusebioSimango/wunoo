@@ -60,6 +60,8 @@ pub struct Device {
     pub signal: Option<(u8, String)>,
     /// One can look through it from here.
     pub camera: bool,
+    /// It is there, but only by Bluetooth.
+    pub bluetooth: bool,
     /// What it plays.
     pub media: Option<Media>,
     /// How loud it is, of 100.

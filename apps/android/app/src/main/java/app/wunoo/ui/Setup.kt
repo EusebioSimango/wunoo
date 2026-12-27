@@ -70,6 +70,7 @@ import app.wunoo.HomeWidget
 import app.wunoo.device.Autostart
 import app.wunoo.device.Folders
 import app.wunoo.device.Hands
+import app.wunoo.device.Near
 import app.wunoo.device.Photos
 import app.wunoo.device.Visits
 import kotlinx.coroutines.delay
@@ -233,6 +234,10 @@ private val abilities: List<Ability> = buildList {
         Ability("Use this phone from other devices", "Touch and type on it from the device that sees its screen. Some banking apps do not open while this is on.",
             { Hands.on }, Ask.Screen { HandsActivity.intent(it, null) }, extra = true, end = { Hands.off() }),
     )
+    if (Build.VERSION.SDK_INT >= 31) add(
+        Ability("Near without Wi-Fi", "Goes on by Bluetooth where this phone and a computer share no network. The two have to be paired by Bluetooth, too.",
+            { Near.may(it) }, Ask.Permissions(permission.BLUETOOTH_CONNECT), exists = { Near.exists(it) }),
+    )
     add(
         Ability("Stay connected", "Keeps the connection while the phone sleeps.",
             { it.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(it.packageName) },
@@ -260,6 +265,7 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         visit++
         Photos.permissionChanged(context)
+        Near.open(context)
     }
 
     Column(
@@ -340,7 +346,7 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Txt(d.name, style = Type.strong, lines = 1)
-                    Txt(if (d.status == PeerStatus.CONNECTED) "Connected" else "Out of reach", style = Type.small, color = p.muted)
+                    Txt(if (d.bluetooth) "Connected by Bluetooth" else if (d.status == PeerStatus.CONNECTED) "Connected" else "Out of reach", style = Type.small, color = p.muted)
                 }
                 Pill("Ring", fill = p.surface, icon = R.drawable.ic_bell, enabled = d.status == PeerStatus.CONNECTED) {
                     Wunoo.send(uniffi.wunoo.Msg.Ring(true), d.id)

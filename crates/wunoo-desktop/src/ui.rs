@@ -1260,6 +1260,7 @@ impl Screen {
             media: media.or_else(|| self.last.get(&d.id).cloned()).unwrap_or_default(),
             volume: d.volume.map_or(-1, i32::from),
             camera: d.camera,
+            bluetooth: d.bluetooth,
             abilities: self.abilities(d),
             side: d.side.map_or("", Side::name).into(),
         }

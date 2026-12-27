@@ -156,13 +156,14 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
             device = d.name,
             status = d.status(),
             signal = d.signal.takeIf { d.isOnline },
+            near = d.bluetooth,
             online = d.isOnline,
             player = remote?.players?.let { all -> all.find { it.playing } ?: all.firstOrNull() },
             readAt = remote?.at ?: 0,
             empty = when {
                 several -> null
                 d.isOnline -> "Nothing playing there" to "Start a video there and pick it up here."
-                else -> "Waiting for ${d.name}" to "It connects by itself when both devices are on the same network."
+                else -> "Waiting for ${d.name}" to "It connects by itself when both devices are on the same network, or near each other and paired by Bluetooth."
             },
             moveLabel = "Continue here",
             canMove = d.isOnline,
@@ -257,6 +258,8 @@ private fun Slab(
     status: String,
     /** The mobile network that it hears, if it says. */
     signal: Signal? = null,
+    /** It is only there by Bluetooth. */
+    near: Boolean = false,
     online: Boolean,
     player: Player?,
     readAt: Long,
@@ -440,9 +443,10 @@ private fun Slab(
                     Txt(device, style = Type.title, color = ink, lines = 1)
                     val word = if (guest != null && !begun) "Opening it ${if (there) "there" else "here"}"
                     else if (fills || !online) status else status.ifEmpty { "Nothing playing" }
-                    if (word.isNotEmpty()) Row(Modifier, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                        Txt(word, Modifier.weight(1f, false), Type.small, ink, 1)
+                    if (word.isNotEmpty() || near) Row(Modifier, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                        if (word.isNotEmpty()) Txt(word, Modifier.weight(1f, false), Type.small, ink, 1)
                         if (signal != null && word == status) Network(signal, ink)
+                        if (near) Icon(painterResource(R.drawable.ic_bluetooth), "By Bluetooth", Modifier.size(14.dp), ink)
                     }
                 }
                 if (more) Icon(painterResource(R.drawable.ic_opens), null, Modifier.size(20.dp).graphicsLayer { rotationZ = 180 * tray }, ink)

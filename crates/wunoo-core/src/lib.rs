@@ -20,6 +20,7 @@ pub mod net;
 pub mod node;
 pub mod pairing;
 mod pictures;
+mod pipe;
 pub mod proto;
 pub mod screen;
 pub mod store;

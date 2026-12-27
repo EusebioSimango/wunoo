@@ -26,6 +26,7 @@ import androidx.core.content.ContextCompat
 import app.wunoo.device.Bluetooth
 import app.wunoo.device.Calls
 import app.wunoo.device.Elsewhere
+import app.wunoo.device.Near
 import app.wunoo.device.Notices
 import app.wunoo.device.Reception
 import uniffi.wunoo.Msg
@@ -42,6 +43,12 @@ class LinkService : Service() {
             network = n
             if (first) Wunoo.reconnect() else Wunoo.networkChanged()
         }
+
+        override fun onLost(n: Network) {
+            if (n != network) return
+            network = null
+            Wunoo.addressesChanged()
+        }
     }
 
     private val screen = object : BroadcastReceiver() {
@@ -50,11 +57,17 @@ class LinkService : Service() {
                 Intent.ACTION_SCREEN_ON -> {
                     listen(true)
                     Wunoo.reconnect()
+                    Near.look(c, true)
                 }
                 Intent.ACTION_SCREEN_OFF -> listen(false)
                 Intent.ACTION_BATTERY_CHANGED -> PhoneState.battery(i)
                 TelephonyManager.ACTION_PHONE_STATE_CHANGED -> Calls.onPhoneState(c, i)
-                BluetoothAdapter.ACTION_STATE_CHANGED -> Bluetooth.changed(c)
+                BluetoothAdapter.ACTION_STATE_CHANGED -> {
+                    Bluetooth.changed(c)
+                    Near.open(c)
+                }
+                // The hotspot of this phone comes or goes.
+                HOTSPOT -> Wunoo.addressesChanged()
             }
         }
     }
@@ -90,6 +103,7 @@ class LinkService : Service() {
             addAction(Intent.ACTION_BATTERY_CHANGED)
             addAction(TelephonyManager.ACTION_PHONE_STATE_CHANGED)
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+            addAction(HOTSPOT)
         }
         // These are all sent by the system.
         ContextCompat.registerReceiver(this, screen, filter, ContextCompat.RECEIVER_EXPORTED)
@@ -98,6 +112,7 @@ class LinkService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Calls.listen(this)
         Reception.listen(this)
+        Near.open(this)
         Notices.updateLink(this, Wunoo.state.value)
         return START_STICKY
     }
@@ -114,6 +129,7 @@ class LinkService : Service() {
 
     companion object {
         private var shown: Any? = null
+        private const val HOTSPOT = "android.net.wifi.WIFI_AP_STATE_CHANGED"
 
         /** Starts, refreshes or stops the service to match what is paired. Any thread. */
         fun update(context: Context) = main.post { refresh(context) }

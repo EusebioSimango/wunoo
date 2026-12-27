@@ -16,12 +16,12 @@ use zbus::{
 };
 
 /// What a phone offers, and what this computer has to be.
-const PHONE: &str = "0000111f-0000-1000-8000-00805f9b34fb";
+pub(super) const PHONE: &str = "0000111f-0000-1000-8000-00805f9b34fb";
 const UNIT: &str = "0000111e-0000-1000-8000-00805f9b34fb";
 /// The other thing a phone offers: all else that sounds on it.
 const MEDIA: &str = "0000110a-0000-1000-8000-00805f9b34fb";
 
-type Interfaces = HashMap<String, HashMap<String, OwnedValue>>;
+pub(super) type Interfaces = HashMap<String, HashMap<String, OwnedValue>>;
 
 struct Found {
     path: OwnedObjectPath,
@@ -29,15 +29,15 @@ struct Found {
     connected: bool,
 }
 
-fn text(p: &HashMap<String, OwnedValue>, k: &str) -> String {
+pub(super) fn text(p: &HashMap<String, OwnedValue>, k: &str) -> String {
     p.get(k).and_then(|v| v.downcast_ref::<String>().ok()).unwrap_or_default()
 }
 
-fn flag(p: &HashMap<String, OwnedValue>, k: &str) -> bool {
+pub(super) fn flag(p: &HashMap<String, OwnedValue>, k: &str) -> bool {
     p.get(k).and_then(|v| v.downcast_ref::<bool>().ok()).unwrap_or(false)
 }
 
-fn offers(p: &HashMap<String, OwnedValue>, uuid: &str) -> bool {
+pub(super) fn offers(p: &HashMap<String, OwnedValue>, uuid: &str) -> bool {
     let list = p.get("UUIDs").and_then(|v| v.try_clone().ok()).and_then(|v| Vec::<String>::try_from(v).ok());
     list.is_some_and(|l| l.iter().any(|u| u == uuid))
 }
@@ -283,7 +283,7 @@ async fn stay_near_one(name: String) {
 }
 
 /// `/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF`, in the order the radio wants.
-fn address(path: &str) -> Option<[u8; 6]> {
+pub(super) fn address(path: &str) -> Option<[u8; 6]> {
     let bytes: Option<Vec<u8>> =
         path.rsplit_once("/dev_")?.1.split('_').rev().map(|b| u8::from_str_radix(b, 16).ok()).collect();
     bytes?.try_into().ok()

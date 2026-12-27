@@ -18,6 +18,7 @@ import app.wunoo.device.Calls
 import app.wunoo.device.Copies
 import app.wunoo.device.Elsewhere
 import app.wunoo.device.Media
+import app.wunoo.device.Near
 import app.wunoo.device.News
 import app.wunoo.device.Notices
 import app.wunoo.device.FarFolders
@@ -421,6 +422,18 @@ object Wunoo {
 
     fun networkChanged() {
         node?.networkChanged()
+    }
+
+    /** This phone may have got or lost an address. */
+    fun addressesChanged() {
+        node?.addressesChanged()
+    }
+
+    fun inBluetooth(peer: String) = node?.inBluetooth(peer)
+
+    /** See [Near]. The node closes [fd]. */
+    fun link(fd: Int, peer: String?) {
+        node?.link(fd, peer) ?: ParcelFileDescriptor.adoptFd(fd).close()
     }
 
     private fun goodsOf(item: Handoff) = if (item.playing || item.positionMs != null) Goods.Plays else Goods.Page
@@ -835,6 +848,7 @@ object Wunoo {
                 Reception.send(e.peer)
                 // Before a call, as that may want to move.
                 Bluetooth.send(context, e.peer)
+                Near.tell(context, e.peer)
                 Calls.send(e.peer)
                 if (looking) send(Msg.PhotosAsk, e.peer)
                 // It may have changed, or its answer got lost.
@@ -858,6 +872,7 @@ object Wunoo {
                 Visits.lost(context, e.peer)
                 Cameras.lost(context, e.peer)
                 Ringer.stop(context, e.peer)
+                Near.look(context, false)
             }
             is Event.PairCode -> {
                 _state.update { it.copy(code = WunooState.PairCode(e.peer, e.name, e.code), pairing = true) }

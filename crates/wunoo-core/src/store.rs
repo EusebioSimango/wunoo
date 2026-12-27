@@ -30,6 +30,17 @@ pub struct TrustedPeer {
     /// When another device introduced it, while the two have not met yet. Until then it
     /// may not know us either, which is no reason to forget it.
     pub introduced: Option<u64>,
+    pub in_bluetooth: Option<InBluetooth>,
+}
+
+/// How a device is called in Bluetooth, which is often not what it is called here.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct InBluetooth {
+    pub name: String,
+    /// Such as "AA:BB:CC:DD:EE:FF", or empty if it does not know that itself.
+    pub address: String,
 }
 
 impl TrustedPeer {

@@ -5,8 +5,8 @@
 //! from any UI thread and through bindings. Results arrive as [`Event`]s.
 
 use std::{
-    collections::HashMap,
-    net::SocketAddr,
+    collections::{HashMap, HashSet},
+    net::{IpAddr, SocketAddr},
     path::PathBuf,
     sync::{Arc, atomic::{AtomicU64, Ordering::Relaxed}},
     time::{Duration, Instant},
@@ -14,7 +14,13 @@ use std::{
 
 use anyhow::{Context, Result, anyhow, bail};
 use parking_lot::Mutex;
-use tokio::{runtime::Runtime, sync::{Notify, mpsc}, task::JoinSet, time::timeout};
+use tokio::{
+    io::{AsyncRead, AsyncWrite},
+    runtime::Runtime,
+    sync::{Notify, mpsc},
+    task::JoinSet,
+    time::timeout,
+};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -22,12 +28,14 @@ use crate::{
     copied::Copies,
     discovery::{Discovery, Found},
     far::Shared,
+    flow::Calm,
     identity::{DeviceId, Identity, validate_id},
     net,
     pairing::{CodePairing, OpenLink, PairLink},
     pictures::Pictures,
+    pipe::Pipe,
     proto::*,
-    store::{MAX_ADDRS, Store, TrustedPeer},
+    store::{InBluetooth, MAX_ADDRS, Store, TrustedPeer},
     tls,
     transfer::{TransferUpdate, Transfers},
 };
@@ -36,6 +44,8 @@ const HANDSHAKE: Duration = Duration::from_secs(8);
 /// How long an unpaired device may stay connected.
 const UNPAIRED_LIMIT: Duration = Duration::from_secs(180);
 const MAX_UNPAIRED: usize = 8;
+/// So many links without a network at a time.
+const MAX_PIPES: usize = 8;
 /// Two connections this close together mean both sides dialled at once.
 const SIMULTANEOUS: Duration = Duration::from_secs(3);
 /// How long a connection that gave way to another may take to deliver what was said on it.
@@ -96,6 +106,8 @@ pub struct Peer {
     pub signal: Option<Signal>,
     /// It is connected, and its camera can be asked for.
     pub camera: bool,
+    /// It is connected, but no network leads there, only something slower such as Bluetooth.
+    pub bluetooth: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -150,6 +162,10 @@ struct Live {
     tx: mpsc::UnboundedSender<Msg>,
     dialed: bool,
     since: Instant,
+    /// It goes through something else than a network, see `pipe.rs`.
+    pipe: bool,
+    /// The address of this device that it uses.
+    from: Option<IpAddr>,
     /// Both sides trust each other; feature messages flow.
     active: bool,
     /// The app knows that it is connected.
@@ -173,9 +189,26 @@ impl Node {
         &self.inner
     }
 
-    /// The name of what leads to that device from here, such as "wlan0", while it is there.
+    /// The name of what leads to that device from here, such as "wlan0", while it is there. `None`
+    /// also if that is no network.
     pub fn way_to(&self, peer: &str) -> Option<String> {
-        crate::net::way_to(self.inner.connection(peer)?.remote_address())
+        let to = {
+            let s = self.inner.state.lock();
+            s.live.get(peer).filter(|l| l.active && !l.pipe)?.conn.remote_address()
+        };
+        crate::net::way_to(to)
+    }
+
+    /// What that device has said about how Bluetooth knows it.
+    pub fn called_in_bluetooth(&self, peer: &str) -> Option<InBluetooth> {
+        self.inner.state.lock().store.peers.get(peer)?.in_bluetooth.clone()
+    }
+
+    /// Where no network leads to a device, something else may, such as Bluetooth: `stream` carries
+    /// bytes in both directions. `to` is the device it leads to, if this side has opened it. Returns
+    /// once it has ended, or is of no more use, as there is something better by now.
+    pub async fn through(&self, stream: impl AsyncRead + AsyncWrite, to: Option<String>) -> Result<()> {
+        self.inner.clone().through(stream, to).await
     }
 
     /// Listens for `time`, while something tiny goes to that device again and again, and says how
@@ -215,6 +248,32 @@ impl Node {
     /// As [`Self::copied`], without anybody waiting for it at an empty place.
     pub async fn fetch_copied(&self, peer: &str, name: &[u8]) -> Result<Vec<u8>> {
         self.inner.fetch_copied(peer, name, false).await
+    }
+}
+
+/// A link that needs no network, see `pipe.rs`, for as long as it is there.
+struct Opened<'a> {
+    inner: &'a Inner,
+    /// Its end here.
+    port: u16,
+}
+
+impl Opened<'_> {
+    fn conns(&self) -> Vec<quinn::Connection> {
+        let s = self.inner.state.lock();
+        let through = |l: &&Live| l.pipe && l.conn.remote_address().port() == self.port;
+        s.live.values().filter(through).map(|l| l.conn.clone()).collect()
+    }
+}
+
+impl Drop for Opened<'_> {
+    fn drop(&mut self) {
+        // In this order, see `establish`.
+        self.inner.pipes.lock().remove(&self.port);
+        // It would take long until anybody noticed that nothing comes any more.
+        for c in self.conns() {
+            c.close(0u32.into(), b"gone");
+        }
     }
 }
 
@@ -266,6 +325,8 @@ pub(crate) struct Inner {
     wake: Notify,
     seq: AtomicU64,
     discovery: Mutex<Option<Discovery>>,
+    /// The ports here by which others come in without a network.
+    pipes: Mutex<HashSet<u16>>,
     stop: CancellationToken,
 }
 
@@ -432,7 +493,7 @@ impl Node {
         let conns: Vec<_> = {
             let mut s = self.inner.state.lock();
             s.nearby.clear();
-            s.live.values().map(|l| l.conn.clone()).collect()
+            s.live.values().filter(|l| !l.pipe).map(|l| l.conn.clone()).collect()
         };
         for c in conns {
             c.close(0u32.into(), b"network changed");
@@ -440,6 +501,31 @@ impl Node {
         let inner = self.inner.clone();
         self.handle.spawn_blocking(move || inner.restart_discovery());
         self.reconnect();
+        let inner = self.inner.clone();
+        self.handle.spawn(async move {
+            // It may take a moment until this device has got its new address.
+            for after in [0, 4] {
+                tokio::time::sleep(Duration::from_secs(after)).await;
+                inner.say_where(None);
+            }
+        });
+    }
+
+    /// Call when this device has got or lost an address. Unlike after [`Self::network_changed`],
+    /// only what went through one that is gone has ended.
+    pub fn addresses_changed(&self) {
+        let Ok(all) = if_addrs::get_if_addrs() else { return };
+        let gone = |ip: IpAddr| !all.iter().any(|i| i.ip() == ip);
+        let conns: Vec<_> = {
+            let s = self.inner.state.lock();
+            s.live.values().filter(|l| !l.pipe && l.from.is_some_and(gone)).map(|l| l.conn.clone()).collect()
+        };
+        tracing::debug!("this device has got other addresses, and {} links were lost", conns.len());
+        for c in conns {
+            c.close(0u32.into(), b"network changed");
+        }
+        self.reconnect();
+        self.inner.say_where(None);
     }
 
     /// Try to reach every offline paired device now.
@@ -548,6 +634,7 @@ impl Node {
             wake: Notify::new(),
             seq: AtomicU64::new(0),
             discovery: Mutex::new(None),
+            pipes: Mutex::default(),
             stop: CancellationToken::new(),
             cfg,
         });
@@ -597,6 +684,7 @@ impl Inner {
                     charging: live.and_then(|l| l.battery).is_some_and(|b| b.1),
                     signal: live.and_then(|l| l.signal.clone()),
                     camera: live.is_some_and(|l| l.camera),
+                    bluetooth: live.is_some_and(|l| l.pipe),
                 }
             })
             .collect();
@@ -610,6 +698,7 @@ impl Inner {
             charging: false,
             signal: None,
             camera: false,
+            bluetooth: false,
         }));
         let rank = |p: &Peer| match p.status {
             PeerStatus::Connected => 0,
@@ -681,8 +770,9 @@ impl Inner {
         {
             let mut s = self.state.lock();
             s.nearby.insert(id.clone(), f);
-            let offline = !s.live.contains_key(&id);
-            if offline && let Some(r) = s.redial.get_mut(&id) {
+            // Or it is only there by something slower.
+            let wanted = s.live.get(&id).is_none_or(|l| l.pipe);
+            if wanted && let Some(r) = s.redial.get_mut(&id) {
                 r.attempts = 0;
                 r.next = Instant::now();
             }
@@ -717,7 +807,7 @@ impl Inner {
                 let mut s = self.state.lock();
                 let State { store, nearby, live, redial, .. } = &mut *s;
                 for (id, r) in redial.iter_mut() {
-                    if r.busy || live.get(id).is_some_and(|l| l.active) {
+                    if r.busy || live.get(id).is_some_and(|l| l.active && !l.pipe) {
                         continue;
                     }
                     if r.next > now {
@@ -820,6 +910,83 @@ impl Inner {
         Err(last.context("Could not reach the device. Check that both are on the same network, and that no firewall blocks UDP port 47474"))
     }
 
+    pub(crate) async fn through(self: Arc<Self>, stream: impl AsyncRead + AsyncWrite, to: Option<DeviceId>) -> Result<()> {
+        let pipe = Pipe::new(self.port)?;
+        let at = pipe.address()?;
+        {
+            let mut p = self.pipes.lock();
+            if p.len() >= MAX_PIPES {
+                bail!("too many links without a network");
+            }
+            p.insert(at.port());
+        }
+        let opened = Opened { inner: &self, port: at.port() };
+        let used = async {
+            if let Some(id) = to {
+                if self.is_active(&id) {
+                    return anyhow::Ok(());
+                }
+                self.dial(Some(id), vec![at], false).await?;
+            }
+            let since = Instant::now();
+            let conn = loop {
+                if let Some(c) = opened.conns().pop() {
+                    break c;
+                }
+                if since.elapsed() > HANDSHAKE {
+                    bail!("nobody came");
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            };
+            // Nobody knows yet what it can carry, but it is not much.
+            let _calm = Calm::on(&conn);
+            tracing::debug!(peer = %&tls::peer_id(&conn)?[..8], "connected without a network");
+            conn.closed().await;
+            // The other side has to hear of that, too.
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            Ok(())
+        };
+        tokio::select! {
+            r = pipe.carry(stream) => r.map_err(Into::into),
+            r = used => r,
+            _ = self.stop.cancelled() => Ok(()),
+        }
+    }
+
+    /// To a device that no network leads to, or to all of them: maybe one does by now, and it does
+    /// not know how to find this one there.
+    fn say_where(&self, to: Option<&str>) {
+        if !self.cfg.discovery {
+            return;
+        }
+        let addrs: Vec<_> = net::local_addrs().into_iter().take(MAX_ADDRS).map(|ip| SocketAddr::new(ip, self.port).to_string()).collect();
+        let s = self.state.lock();
+        for (id, l) in &s.live {
+            if l.active && l.pipe && to.is_none_or(|t| t == id) && !addrs.is_empty() {
+                let _ = l.tx.send(Msg::Here { addrs: addrs.clone() });
+            }
+        }
+    }
+
+    fn on_where(&self, id: &str, addrs: &[String]) {
+        let addrs: Vec<SocketAddr> = addrs.iter().filter_map(|a| a.parse().ok()).take(MAX_ADDRS).collect();
+        let mut s = self.state.lock();
+        let State { store, live, redial, .. } = &mut *s;
+        // As long as there is something better, that knows best.
+        if !live.get(id).is_some_and(|l| l.active && l.pipe) {
+            return;
+        }
+        if let (Some(p), Some(r)) = (store.peers.get_mut(id), redial.get_mut(id)) {
+            p.addrs.retain(|a| !addrs.contains(a));
+            p.addrs.splice(0..0, addrs);
+            p.addrs.truncate(MAX_ADDRS);
+            r.attempts = 0;
+            r.next = Instant::now();
+        }
+        drop(s);
+        self.wake.notify_one();
+    }
+
     /// Exchanges hellos and registers the session. Returns once it is usable.
     async fn establish(self: Arc<Self>, conn: quinn::Connection, dialed: bool, by_hand: bool) -> Result<DeviceId> {
         let id = tls::peer_id(&conn)?;
@@ -877,6 +1044,9 @@ impl Inner {
 
         let remote = conn.remote_address();
         let ip = remote.ip().to_canonical();
+        let is_pipe = |port| self.pipes.lock().contains(&port);
+        let pipe = ip.is_loopback() && is_pipe(remote.port());
+        let from = conn.local_ip().map(|ip| ip.to_canonical()).or_else(|| net::own_address(remote));
         let callback = SocketAddr::new(ip, if dialed || port == 0 { remote.port() } else { port });
 
         let (tx, mut rx) = mpsc::unbounded_channel::<Msg>();
@@ -889,6 +1059,9 @@ impl Inner {
                 conn.close(0u32.into(), b"unpaired");
                 bail!("removed while it was connecting");
             }
+            if pipe && !is_pipe(remote.port()) {
+                bail!("the way there has just ended");
+            }
             active = trusted || paired_since(&s);
             if let Some(old) = s.live.get_mut(&id)
                 && old.conn.close_reason().is_none()
@@ -896,7 +1069,10 @@ impl Inner {
                 // Both ends apply the same rule, so they keep the same connection: the one
                 // dialled by the smaller id. When one dials twice, it has most likely lost the
                 // first one. But not if somebody pairs it just as it looks for the other by itself.
-                let loses = if old.dialed != dialed {
+                let loses = if old.pipe != pipe {
+                    // A network is better than anything else.
+                    pipe
+                } else if old.dialed != dialed {
                     dialed != (self.id < id)
                 } else {
                     !active && mark(&conn) < mark(&old.conn)
@@ -929,6 +1105,8 @@ impl Inner {
                     tx,
                     dialed,
                     since: Instant::now(),
+                    pipe,
+                    from,
                     // From the start, for messages still arriving on the one it replaces.
                     active,
                     announced: false,
@@ -1161,7 +1339,8 @@ impl Inner {
             p.name = l.name.clone();
             p.kind = l.kind;
             p.os = l.os.clone();
-            let moved = p.remember(l.callback);
+            let pipe = l.pipe;
+            let moved = !pipe && p.remember(l.callback);
             // Others may be looking for it where it used to be.
             new |= moved;
             if changed || moved || !known {
@@ -1177,6 +1356,7 @@ impl Inner {
             l.announced = true;
         }
         self.emit_peers();
+        self.say_where(Some(id));
         self.tell_shares(id);
         self.resume_transfers(id);
         if new { self.share_group() } else { self.introduce_to(id) }
@@ -1199,7 +1379,7 @@ impl Inner {
         let s = self.state.lock();
         let Some(l) = s.live.get(id).filter(|l| l.active) else { return };
         // An address on this machine means something else on another one.
-        let near = l.conn.remote_address().ip().to_canonical().is_loopback();
+        let near = !l.pipe && l.conn.remote_address().ip().to_canonical().is_loopback();
         let members: Vec<_> = s
             .store
             .peers
@@ -1259,7 +1439,7 @@ impl Inner {
                 let addrs = m.addrs.iter().filter_map(|a| a.parse::<SocketAddr>().ok());
                 if let Some(p) = store.peers.get_mut(&m.id) {
                     p.since = p.since.max(since);
-                    if live.get(&m.id).is_some_and(|l| l.active) {
+                    if live.get(&m.id).is_some_and(|l| l.active && !l.pipe) {
                         continue;
                     }
                     let fresh: Vec<_> = addrs.filter(|a| !p.addrs.contains(a)).take(MAX_ADDRS).collect();
@@ -1289,6 +1469,7 @@ impl Inner {
                         addrs: addrs.take(MAX_ADDRS).collect(),
                         since,
                         introduced: Some(now_ms()),
+                        in_bluetooth: None,
                     },
                 );
                 redial.insert(m.id.clone(), Redial { attempts: 0, next: Instant::now(), busy: false });
@@ -1370,6 +1551,17 @@ impl Inner {
         match msg {
             Msg::Hello { .. } | Msg::Beat | Msg::Unknown => {}
             Msg::Group { members, removed } => self.on_group(id, members, removed),
+            Msg::Here { addrs } => self.on_where(id, &addrs),
+            Msg::InBluetooth { name, address } => {
+                let new = InBluetooth { name: name.chars().take(250).collect(), address: address.chars().take(17).collect() };
+                let mut s = self.state.lock();
+                if let Some(p) = s.store.peers.get_mut(id)
+                    && p.in_bluetooth.as_ref() != Some(&new)
+                {
+                    p.in_bluetooth = Some(new);
+                    s.store.save();
+                }
+            }
             Msg::Unpair => {
                 // We are no longer in its group, so none of its other devices know us.
                 let (all, conns): (Vec<_>, Vec<_>) = {

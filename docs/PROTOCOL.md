@@ -5,6 +5,12 @@ The code in `crates/wunoo-core/src/proto.rs` is the reference.
 - **Transport:** QUIC over UDP, port 47474 by default, ALPN `wunoo/1`. A link on which nothing
   was heard for 25 seconds is lost. Computers keep it warm for phones, and between two phones the
   one that dialled does.
+- **Without a network:** the same packets go over a Bluetooth connection (RFCOMM). Whoever can be reached
+  offers a service with the id `8a6e2c1f-5b0d-4f53-9c67-77756e6f6f01`. Both sides begin with the eight
+  bytes `wunoo`, 0, 0, 1; then come the packets, each after its length (`u16`, little-endian), none
+  larger than 2048 bytes. `in_bluetooth` says beforehand how a device is called there, with its `name`
+  and, if it knows it, its `address`. `here` tells the other one the `addrs` at which the sender is to be found, for
+  as long as there is nothing but such a connection.
 - **How the link is:** `beat` says nothing, and goes in datagrams. Whoever wants to know how often a
   link falls silent sends one every few milliseconds, and looks when the confirmations come.
 - **Security:** TLS 1.3 with a certificate on both sides, post-quantum key exchange preferred.

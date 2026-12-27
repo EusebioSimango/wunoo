@@ -21,6 +21,7 @@ worth sharing, is shared.
 | `discovery` | mDNS, last known addresses, and addresses in pairing links. |
 | `net`, `node` | One QUIC connection per pair, kept alive and re-established. `Node` is the whole API: calls in, events out. |
 | `pairing` | One-time link, or a six-digit code compared by eye. |
+| `pipe` | Makes anything that carries bytes pass for a network, such as Bluetooth. |
 | `pictures` | Lets each cover, face or sign of a program go over once, however often it is part of a message. |
 | `transfer` | A stream per file, checked with BLAKE3, resumed from what is on disk. The sender keeps its queue in `sending.json` and the receiver notes what arrived under `arriving/`, so either may restart. Files handed over as open descriptors (Android) cannot be opened again and are not kept. |
 | `handoff` | Turns "this player, this title" into a link others can open at a position. |
@@ -35,6 +36,30 @@ us is tried for a day, then dropped.
 
 This means every device in the group can add another one. Remove a lost device from any of
 the others; those that are off hear of it when they return.
+
+## Where no network leads
+
+The phone is no longer the hotspot of the computer, each is in another network, or there is none at
+all. Then Bluetooth takes over. All it has to do is to carry bytes: `pipe` sends the packets of the
+connection through it, one after the other. For everything else that is a connection like any other,
+with the same keys and the same messages. Bluetooth is not trusted with anything, and does not
+decide who belongs to the group.
+
+- **Who looks for whom.** Whoever is away is looked for over the network as ever, and by Bluetooth
+  besides. A computer begins after three seconds and takes ever longer breaks, up to two minutes. A
+  phone waits a little longer, and up to ten minutes later on, but looks at once when its display is
+  turned on. Trying takes a radio five seconds; on a computer that went through 5 GHz meanwhile
+  nothing on its way there was held up by it. Bluetooth finds only those that are paired by it, too.
+  An app on Android does not get to know the address of its own phone, so devices go by their names.
+  Where there is only one phone, or on a phone only one computer, that is the one.
+- **Back to the network.** It is always better. So both go on looking for each other there, and each
+  says at which addresses it is to be found, also when these change (`here`). As soon as there is a
+  connection over a network it takes the place of the other one, like any that replaces another.
+- **Nothing waits for long.** Between an app and the air there is room for seconds of data. How much
+  Bluetooth can carry shows in how long everything takes, and `flow` stays below that, as on any slow
+  link.
+- **New addresses.** A device hears of it when it gets an address or loses one. A connection that
+  went through a lost one is over at once, and not only when nothing has come for 25 seconds.
 
 ## What plays elsewhere
 

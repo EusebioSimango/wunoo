@@ -42,14 +42,19 @@ pub fn local_addrs() -> Vec<IpAddr> {
     v
 }
 
-/// The name of what leads to that address, such as "wlan0".
-pub fn way_to(to: SocketAddr) -> Option<String> {
+/// The address of this device that is used on the way to that one.
+pub fn own_address(to: SocketAddr) -> Option<IpAddr> {
     let to = SocketAddr::new(to.ip().to_canonical(), to.port());
     let any: IpAddr = if to.is_ipv4() { Ipv4Addr::UNSPECIFIED.into() } else { Ipv6Addr::UNSPECIFIED.into() };
     let s = UdpSocket::bind((any, 0)).ok()?;
     // This sends nothing. It only chooses the way.
     s.connect(to).ok()?;
-    let from = s.local_addr().ok()?.ip();
+    Some(s.local_addr().ok()?.ip())
+}
+
+/// The name of what leads to that address, such as "wlan0".
+pub fn way_to(to: SocketAddr) -> Option<String> {
+    let from = own_address(to)?;
     if_addrs::get_if_addrs().ok()?.into_iter().find(|i| i.ip() == from).map(|i| i.name)
 }
 
