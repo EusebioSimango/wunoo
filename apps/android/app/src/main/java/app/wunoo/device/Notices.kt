@@ -279,16 +279,17 @@ object Notices {
             b.setContentText(
                 when (u.state) {
                     TransferState.WAITING -> "Starts when $peer is back"
-                    TransferState.PAUSED -> "Paused, resumes by itself"
+                    TransferState.PAUSED -> if (percent > 0) "Paused at $percent%, resumes by itself" else "Paused, resumes by itself"
                     else -> if (u.outgoing) "Sending to $peer" else "Receiving from $peer"
                 },
             )
-                .setStyle(NotificationCompat.ProgressStyle().setProgress(percent).setProgressIndeterminate(u.state == TransferState.WAITING))
+                // Folded together, there is room for either that or the words.
+                .setStyle(if (goes) NotificationCompat.ProgressStyle().setProgress(percent) else null)
                 .addAction(0, "Cancel", PendingIntent.getBroadcast(c, id, cancel, FLAGS))
                 .setSilent(true)
                 .setOngoing(goes)
                 // Newer phones then show it in the status bar, too, and on the locked screen.
-                .setShortCriticalText("$percent%")
+                .setShortCriticalText(if (goes) "$percent%" else null)
                 .setRequestPromotedOngoing(lasts)
             manager(c).notify(id, b.build())
             return
