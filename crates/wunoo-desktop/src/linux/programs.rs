@@ -6,7 +6,7 @@ use std::{
     env,
     ffi::OsStr,
     fs, io,
-    os::unix::process::CommandExt,
+    os::unix::{ffi::OsStrExt, process::CommandExt},
     path::{Path, PathBuf},
     process::Stdio,
     time::{Duration, Instant},
@@ -229,13 +229,24 @@ pub fn picture_of(name: &str) -> Option<Vec<u8>> {
 
 /// Addresses have signs like `%20` for what must not be in them.
 fn written_out(address: &str) -> String {
+    String::from_utf8_lossy(&written(address)).into_owned()
+}
+
+/// The same for names of files, in which there may be anything.
+pub fn written(address: &str) -> Vec<u8> {
     let (mut out, mut rest) = (vec![], address.as_bytes());
     while let Some((&b, more)) = rest.split_first() {
         let sign = (b == b'%').then(|| more.get(..2)).flatten().and_then(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok());
         out.push(sign.unwrap_or(b));
         rest = if sign.is_some() { &more[2..] } else { more };
     }
-    String::from_utf8_lossy(&out).into_owned()
+    out
+}
+
+/// The address of a file.
+pub fn address(path: &Path) -> String {
+    let sign = |b: &u8| if b.is_ascii_alphanumeric() || b"/-._~".contains(b) { char::from(*b).to_string() } else { format!("%{b:02X}") };
+    format!("file://{}", path.as_os_str().as_bytes().iter().map(sign).collect::<String>())
 }
 
 /// The set of this desktop, those it is made from, and the one that every program can count on.
@@ -338,6 +349,13 @@ mod tests {
             let text = text.replace("[Desktop Action", &format!("{more}\n[Desktop Action"));
             assert_eq!(read("n.desktop", &text, &wanted()), None, "{more}");
         }
+    }
+
+    #[test]
+    fn addresses_lead_back_to_the_file() {
+        let path = "/a b/\u{e7}%;.png";
+        assert_eq!(address(Path::new(path)), "file:///a%20b/%C3%A7%25%3B.png");
+        assert_eq!(written(&address(Path::new(path))), format!("file://{path}").as_bytes());
     }
 
     #[test]

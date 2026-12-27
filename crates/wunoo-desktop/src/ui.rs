@@ -26,6 +26,7 @@ use crate::{
 mod flights;
 mod keys;
 mod programs;
+mod tray;
 
 pub use flights::{Crossing, What};
 
@@ -509,6 +510,7 @@ fn show_shown(names: &[String], heard: bool, used: bool, tx: &UnboundedSender<In
 
 impl Window {
     pub fn new(tx: UnboundedSender<Input>) -> Result<Self> {
+        slint::BackendSelector::new().with_winit_window_attributes_hook(tray::attributes).select()?;
         let _ = slint::set_xdg_app_id("wunoo");
         let win = MainWindow::new()?;
         color_emoji();
@@ -516,6 +518,7 @@ impl Window {
         SCREEN.with_borrow_mut(|s| {
             s.tx = Some(tx.clone());
             let api = win.global::<Api>();
+            api.set_can_take(!portal::is_needed());
             // With Wayland the desktop has a way of its own for this, which is still to come.
             if !portal::is_needed() && let Ok(((_, _, w, h), _)) = reach::desk() {
                 api.set_can_reach(true);
@@ -719,6 +722,7 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_toggle_tell_news, || Action::ToggleTellNews);
     on!(on_toggle_pause_on_call, || Action::TogglePauseOnCall);
     on!(on_toggle_low_batteries, || Action::ToggleLowBatteries);
+    on!(on_toggle_take_drags, || Action::ToggleTakeDrags);
     on!(on_toggle_unlock_by_phone, || Action::ToggleUnlockByPhone);
     on!(on_let_start, |id, name| Action::LetStart(Start { id: id.into(), name: name.into(), command: None }));
     on!(on_let_run, |name, line| Action::LetStart(Start { id: name.clone().into(), name: name.into(), command: Some(line.into()) }));
@@ -1494,6 +1498,10 @@ impl Screen {
         api.set_tell_news(s.tell_news);
         api.set_pause_on_call(s.pause_on_call);
         api.set_low_batteries(s.low_batteries);
+        api.set_take_drags(s.take_drags);
+        if let Some(tx) = self.tx.as_ref().filter(|_| api.get_can_take()) {
+            tray::set(s.take_drags, w, tx);
+        }
         api.set_unlock_by_phone(s.unlock_by_phone);
         api.set_phone_speaker(s.phone_speaker);
         api.set_cover_colors(s.cover_colors);

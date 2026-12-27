@@ -1,0 +1,125 @@
+import { Theme, Txt, Icon } from "theme.slint";
+
+// What is dragged.
+export enum Sign { file, files, page, text }
+
+// A device at the edge of the screen, as the window has it when all of it is to be seen.
+export struct Berth { name: string, kind: string, x: length, y: length, w: length, h: length }
+
+// It has the shape of the device, so that one sees at a glance which one it is.
+component Host inherits Rectangle {
+    in property <Berth> b;
+    in property <Sign> sign;
+    in property <string> says;
+    // What is dragged is above it, or was let go there.
+    in property <bool> lit;
+    in property <bool> got;
+    property <bool> held: b.kind == "phone" || b.kind == "tablet";
+    property <length> frame: held ? 7px : 8px;
+    property <length> foot: held ? 0px : 10px;
+    property <length> grows: lit ? 5px : 0px;
+    animate grows { duration: Theme.quick; easing: ease-out; }
+
+    // What a laptop stands on, or the foot of a monitor.
+    if !held: Rectangle {
+        width: parent.width * (b.kind == "laptop" ? 1.0 : 0.42) + root.grows * 2;
+        height: 7px;
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height + root.grows;
+        border-radius: 3.5px;
+        background: Theme.there;
+        drop-shadow-blur: 14px;
+        drop-shadow-offset-y: 4px;
+        drop-shadow-color: #12152a.with-alpha(0.3);
+    }
+    Rectangle {
+        property <length> side: b.kind == "laptop" ? 12px : 0px;
+        x: side - root.grows;
+        y: -root.grows;
+        width: parent.width - side * 2 + root.grows * 2;
+        height: parent.height - root.foot + root.grows * 2;
+        border-radius: root.held ? 20px : 13px;
+        background: Theme.there;
+        drop-shadow-blur: 22px;
+        drop-shadow-offset-y: 6px;
+        drop-shadow-color: #12152a.with-alpha(0.34);
+        Rectangle {
+            x: root.frame;
+            y: root.frame;
+            width: parent.width - root.frame * 2;
+            height: parent.height - root.frame * 2;
+            border-radius: root.held ? 14px : 7px;
+            background: root.lit ? Theme.here-bright : Theme.there.mix(#ffffff, 0.68);
+            animate background { duration: Theme.quick; }
+            clip: true;
+            VerticalLayout {
+                padding: root.held ? 9px : 12px;
+                spacing: 4px;
+                Icon {
+                    source: root.got ? @image-url("icons/check.svg") : root.sign == Sign.file ? @image-url("icons/file.svg")
+                        : root.sign == Sign.files ? @image-url("icons/files.svg") : root.sign == Sign.page ? @image-url("icons/web.svg")
+                        : @image-url("icons/text.svg");
+                    tint: root.lit ? Theme.on-here : Theme.on-there;
+                    width: 24px;
+                    height: 24px;
+                }
+                Rectangle { vertical-stretch: 1; }
+                Txt {
+                    text: root.b.name;
+                    font-weight: 700;
+                    font-size: Theme.body;
+                    color: root.lit ? Theme.on-here : Theme.on-there;
+                    wrap: root.held ? word-wrap : no-wrap;
+                    max-height: root.held ? 60px : 20px;
+                }
+                Txt {
+                    text: root.says;
+                    font-size: Theme.small;
+                    color: root.lit ? Theme.on-here : Theme.on-there.with-alpha(0.8);
+                    wrap: root.held ? word-wrap : no-wrap;
+                    max-height: root.held ? 34px : 18px;
+                }
+            }
+        }
+    }
+}
+
+// While something is dragged with the mouse, the devices look in from an edge of the screen,
+// and come in as soon as the pointer gets near.
+export component TrayWindow inherits Window {
+    in property <[Berth]> berths;
+    // The edge they come from.
+    in property <string> side;
+    // How far they stand from it, once they are here.
+    in property <length> gap;
+    in property <bool> here;
+    in property <bool> near;
+    // The one below the pointer, and the one that got it.
+    in property <int> over: -1;
+    in property <int> got: -1;
+    in property <Sign> sign;
+    in property <string> says;
+    in property <string> done;
+    title: "Wunoo";
+    no-frame: true;
+    background: transparent;
+    default-font-family: Theme.font;
+
+    for b[i] in root.berths: Host {
+        property <bool> comes: root.got == i || (root.got < 0 && root.here && root.near);
+        property <bool> looks: root.got < 0 && root.here;
+        // So much of it has come in over the edge.
+        property <length> size: root.side == "left" || root.side == "right" ? b.w : b.h;
+        property <length> much: comes ? size + root.gap : looks ? 13px : -30px;
+        animate much { duration: Theme.moves ? 260ms : 0ms; easing: comes ? ease-out-back : ease-in-out; }
+        b: b;
+        sign: root.sign;
+        says: self.got ? root.done : root.says;
+        lit: self.got || (root.over == i && comes);
+        got: root.got == i;
+        width: b.w;
+        height: b.h;
+        x: root.side == "left" ? much - b.w : root.side == "right" ? root.width - much : b.x;
+        y: root.side == "above" ? much - b.h : root.side == "below" ? root.height - much : b.y;
+    }
+}

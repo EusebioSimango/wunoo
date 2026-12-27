@@ -299,6 +299,7 @@ pub struct SettingsView {
     pub tell_news: bool,
     pub pause_on_call: bool,
     pub low_batteries: bool,
+    pub take_drags: bool,
     pub unlock_by_phone: bool,
     pub phone_speaker: bool,
     pub cover_colors: bool,

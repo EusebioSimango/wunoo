@@ -20,6 +20,8 @@ pub struct Settings {
     pub pause_on_call: bool,
     /// Says when the battery of another device runs low.
     pub low_batteries: bool,
+    /// While something is dragged, the devices that could take it are at the edge of the screen.
+    pub take_drags: bool,
     /// Someone who shows on a phone that it is theirs may go on here without a password.
     pub unlock_by_phone: bool,
     /// Whatever sounds on a phone sounds here, as Bluetooth has it. Otherwise it stays there.
@@ -60,6 +62,7 @@ impl Default for Settings {
             tell_news: true,
             pause_on_call: true,
             low_batteries: true,
+            take_drags: true,
             unlock_by_phone: false,
             phone_speaker: false,
             hear_screens: false,

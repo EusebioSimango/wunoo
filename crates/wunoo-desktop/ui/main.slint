@@ -1,8 +1,9 @@
 import { ScrollView, ListView } from "std-widgets.slint";
 import { Theme, Txt, Icon, Btn, Field, Writer, Toggle, RoundBtn, PlayBtn, KindIcon } from "theme.slint";
 import { ScreenWindow, ShownWindow } from "screen.slint";
+import { TrayWindow, Berth, Sign } from "tray.slint";
 import { Air, Flyer, Dock, Card, Row } from "air.slint";
-export { Theme, ScreenWindow, ShownWindow, Air }
+export { Theme, ScreenWindow, ShownWindow, TrayWindow, Berth, Sign, Air }
 
 export struct Media {
     id: string, app: string, title: string, artist: string, playing: bool,
@@ -130,6 +131,9 @@ export global Api {
     in property <bool> tell-news;
     in property <bool> pause-on-call;
     in property <bool> low-batteries;
+    // What is dragged with the mouse is noticed, and devices may take it.
+    in property <bool> can-take;
+    in property <bool> take-drags;
     in property <bool> unlock-by-phone;
     in property <bool> phone-speaker;
     in property <bool> cover-colors;
@@ -222,6 +226,7 @@ export global Api {
     callback toggle-tell-news();
     callback toggle-pause-on-call();
     callback toggle-low-batteries();
+    callback toggle-take-drags();
     callback toggle-unlock-by-phone();
     // What other devices may start here, and all there is.
     in property <[ProgramRow]> starts;
@@ -1983,6 +1988,7 @@ component SettingsPage inherits Rectangle {
             }
             Rectangle { height: 14px; }
             Toggle { label: "Share the clipboard"; hint: "Copy on one device, paste on the others. Passwords from password managers are never sent."; on: Api.sync-clipboard; toggled => { Api.toggle-clipboard(); } }
+            if Api.can-take: Toggle { label: "Devices at the edge while you drag"; hint: "Drag a file, a link or a text to the edge of the screen, and let go over the device that should get it."; on: Api.take-drags; toggled => { Api.toggle-take-drags(); } }
             Toggle { label: "Show phone notifications"; hint: "Pop up on this computer as they arrive."; on: Api.show-notifications; toggled => { Api.toggle-notifications(); } }
             Toggle { label: "Tell your phones what comes in here"; hint: "While nobody is at this computer, on the phones where you have switched that on."; on: Api.tell-news; toggled => { Api.toggle-tell-news(); } }
             Toggle { label: "Tell me when a battery runs low"; hint: "That of another device, before it goes off."; on: Api.low-batteries; toggled => { Api.toggle-low-batteries(); } }

@@ -149,6 +149,29 @@ What a screen shows stays exactly as it is, as PNG. A photo, in which hardly any
 beside it, becomes a JPEG (`copies.rs`), and what is larger than 16 MB even so becomes smaller. Nothing of
 this is written to a disk.
 
+## Dragged to the edge
+
+Whoever drags something with the mouse owns the selection `XdndSelection` meanwhile, in every program
+of X11. XFixes tells when that begins and ends, so nobody has to look for it (`linux/drag.rs`), and the
+program says what it is, as it would to any window below the pointer: files, a page or a text. If it is
+something else, such as a tab of a browser or a part of a drawing, nothing happens.
+
+Then the devices within reach look in from the edge (`ui/tray.rs`, `tray.slint`), at the side where they
+lie if somebody has said that for the pointer, and otherwise at the right. They come in as the pointer
+gets near, and all of them leave when it is over. The window they are drawn in lets everything through.
+What takes the drop are windows that nobody sees, one for each device, which are only there while the
+devices are. They reach up to the edge of the screen, as hands throw things right against it. None of them
+gets the focus, so the drag goes on in the program it comes from. Without a compositor the window would
+not be transparent, and so nothing is shown.
+
+A picture out of a page, or what came with a mail, is no file yet. It becomes one when it is let go: the
+program is told where to put it (`XdndDirectSave0`), or it hands over the bytes. That place is a folder of
+its own beside the received files, since a browser may write there even if it is shut in. It is there for
+that moment only. The file is opened and its name taken away before it is sent, so nothing of it is left.
+
+With Wayland no program learns of what is dragged in another one. There things are dropped on the window
+of Wunoo, which works everywhere.
+
 ## The latest photos
 
 A device asks once and is told about new pictures until it disconnects. What travels is a

@@ -9,6 +9,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+use super::programs;
+
 /// A broken file must not keep a helper busy forever.
 const PATIENCE: Duration = Duration::from_secs(12);
 
@@ -60,18 +62,10 @@ fn exec_line(entry: &str, kinds: &[&str]) -> Option<String> {
 }
 
 fn arguments(line: &str, file: &Path, out: &Path) -> Vec<String> {
-    let path = file.to_string_lossy();
-    let uri: String = path
-        .bytes()
-        .map(|b| match b {
-            b'/' | b'-' | b'.' | b'_' | b'~' | b'0'..=b'9' | b'a'..=b'z' | b'A'..=b'Z' => (b as char).to_string(),
-            b => format!("%{b:02X}"),
-        })
-        .collect();
     line.split_whitespace()
         .map(|w| match w.trim_matches('"') {
-            "%u" => format!("file://{uri}"),
-            "%i" => path.to_string(),
+            "%u" => programs::address(file),
+            "%i" => file.to_string_lossy().into_owned(),
             "%o" => out.to_string_lossy().into_owned(),
             "%s" => "256".into(),
             w => w.replace("%%", "%"),

@@ -3,6 +3,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
+    os::fd::IntoRawFd,
     path::{Path, PathBuf},
     sync::{
         Arc, OnceLock,
@@ -15,7 +16,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use wunoo_core::{
-    Ability, CallPhase, DeviceKind, Direction, Entry, Event, EventSink, Handoff, MediaAction, Msg, Node,
+    Ability, CallPhase, DeviceKind, Direction, Entry, Event, EventSink, FileSource, Handoff, MediaAction, Msg, Node,
     NodeConfig, Notification, Peer, PeerStatus, Player, TransferState, TransferUpdate,
     folders, handoff, transfer::sources_from_paths,
 };
@@ -26,7 +27,7 @@ use crate::{
     ipc::{self, Reply, Request},
     kept::Still,
     linux::{
-        clipboard::{self, Clipboard}, elsewhere::Elsewhere, handsfree, input::{self, Hands}, media, motion, news, notify::{Notifier, Popup}, power, programs, reach::Side, session, thumbs, tray,
+        clipboard::{self, Clipboard}, drag::Goods, elsewhere::Elsewhere, handsfree, input::{self, Hands}, media, motion, news, notify::{Notifier, Popup}, power, programs, reach::Side, session, thumbs, tray,
         volume,
     },
     recent::Recent,
@@ -76,6 +77,8 @@ pub enum Action {
     UsePhone { id: String },
     /// Wherever `to` is missing and several devices would do, the user is asked.
     SendPaths { paths: Vec<PathBuf>, to: Option<String> },
+    /// It was dragged to that device.
+    Give { to: String, goods: Goods },
     PickFiles { to: Option<String> },
     PickFolder { to: Option<String> },
     ContinueThere { player: Option<String>, to: Option<String> },
@@ -144,6 +147,7 @@ pub enum Action {
     ToggleNotifications,
     TogglePauseOnCall,
     ToggleLowBatteries,
+    ToggleTakeDrags,
     ToggleTellNews,
     ToggleUnlockByPhone,
     /// Other devices may start it from now on.
@@ -2309,7 +2313,10 @@ impl App {
     }
 
     fn send_paths(&mut self, peer: String, paths: Vec<PathBuf>) -> Result<String> {
-        let files = sources_from_paths(&paths)?;
+        self.send_sources(peer, sources_from_paths(&paths)?)
+    }
+
+    fn send_sources(&mut self, peer: String, files: Vec<FileSource>) -> Result<String> {
         let id = self.node.send_files(peer.clone(), files)?;
         // Otherwise they wait here until it can be reached.
         if self.online().any(|p| p.id == peer) {
@@ -2332,6 +2339,16 @@ impl App {
             Action::Quit => {}
             Action::UsePhone { id } => self.chosen_phone = Some(id),
             Action::SendPaths { paths, to } => self.offer(Parcel::Files { paths }, to)?,
+            Action::Give { to, goods } => match goods {
+                Goods::Files(paths) => self.deliver(Parcel::Files { paths }, to)?,
+                Goods::Page { url, title } => self.deliver(Parcel::Page { url, title }, to)?,
+                Goods::Text(text) => self.send(&to, Msg::Clipboard { text })?,
+                Goods::Made(m) => {
+                    let (size, fd) = (m.file.metadata()?.len(), m.file.try_clone()?.into_raw_fd());
+                    self.send_sources(to, vec![FileSource { name: m.name, size, path: None, fd: Some(fd) }])?;
+                }
+                Goods::Promise => {}
+            },
             Action::PickFiles { ref to } | Action::PickFolder { ref to } => {
                 self.paired().next().context("Pair a device first")?;
                 let (tx, folder, to) = (self.tx.clone(), matches!(a, Action::PickFolder { .. }), to.clone());
@@ -2633,6 +2650,7 @@ impl App {
             Action::ToggleNotifications => self.toggle(|s| &mut s.show_notifications),
             Action::TogglePauseOnCall => self.toggle(|s| &mut s.pause_on_call),
             Action::ToggleLowBatteries => self.toggle(|s| &mut s.low_batteries),
+            Action::ToggleTakeDrags => self.toggle(|s| &mut s.take_drags),
             Action::ToggleTellNews => {
                 self.toggle(|s| &mut s.tell_news);
                 self.listen_for_news();
@@ -2982,6 +3000,7 @@ impl App {
                 tell_news: self.settings.tell_news,
                 pause_on_call: self.settings.pause_on_call,
                 low_batteries: self.settings.low_batteries,
+                take_drags: self.settings.take_drags,
                 unlock_by_phone: self.settings.unlock_by_phone,
                 phone_speaker: self.settings.phone_speaker,
                 cover_colors: self.settings.cover_colors,
