@@ -12,7 +12,7 @@ use std::{
 use tempfile::TempDir;
 use wunoo_core::{
     DeviceKind, Entry, Event, EventSink, Keeper, Msg, Node, NodeConfig, Notification, PeerStatus, Picture, Player,
-    PointerShape, TransferState, TransferUpdate, Unread, Viewer, Watched, Why, transfer::sources_from_paths,
+    PointerShape, TransferState, TransferUpdate, Unread, Viewer, Watched, Why, copied_place, transfer::sources_from_paths,
 };
 
 struct Sink(parking_lot::Mutex<mpsc::Sender<Event>>);
@@ -793,7 +793,7 @@ fn a_copied_picture_comes_once_somebody_pastes_it() {
     paired_over(port, &a, &b);
     let hears = || {
         b.wait("something copied", |e| match e {
-            Event::Message { msg: Msg::Copied { name, kind, size, wide, high, glimpse }, .. } => {
+            Event::Message { msg: Msg::Copied { name, kind, size, wide, high, glimpse, .. }, .. } => {
                 assert_eq!((kind.as_str(), wide, high, glimpse.len()), ("image/png", 1920, 1080, 900));
                 Some((name, size))
             }
@@ -818,6 +818,57 @@ fn a_copied_picture_comes_once_somebody_pastes_it() {
     assert!(b.node.copied(from.clone(), other.clone(), 100).unwrap_err().to_string().contains("too long"));
     assert!(b.node.copied(from, other, 60_000).unwrap() == second);
     assert_eq!(a.node.copy("image/png".into(), 1, 1, vec![1; 17 << 20], vec![]), 0);
+}
+
+#[test]
+fn copied_files_are_read_where_they_are_and_only_those() {
+    let (a, b, c) = (Dev::new("laptop"), Dev::new("desktop"), Dev::new("stranger"));
+    paired_over(a.node.port(), &a, &b);
+    let dir = a.dir.path().join("work");
+    fs::create_dir_all(dir.join(".git")).unwrap();
+    let film = cover(700_000);
+    for (name, is) in [("film.mp4", &film[..]), (".git/head", b"main"), ("secret", b"s")] {
+        fs::write(dir.join(name), is).unwrap();
+    }
+    fs::write(a.dir.path().join("beside"), "b").unwrap();
+    assert_eq!(a.node.copy_files(&[a.dir.path().join("none")]), None);
+    let id = a.node.copy_files(&[dir.join("film.mp4"), dir.join(".git")]).unwrap();
+    let heard = b.wait("copied files", |e| match e {
+        Event::Message { msg: Msg::CopiedFiles { id, count, name }, .. } => Some((id, count, name)),
+        _ => None,
+    });
+    assert_eq!(heard, (id.clone(), 2, "film.mp4".into()));
+
+    // Nothing is shared there, but this can be read.
+    let (on, wait) = (a.node.id(), b.node.runtime());
+    let at = |rest: &str| format!("{}{rest}", copied_place(&id));
+    let look = |place: &str| wait.block_on(b.node.look_there(&on, place, 0, WAIT)).map(|s| s.unwrap().entries);
+    let names = |place: &str| -> Vec<String> { look(&at(place)).unwrap().into_iter().map(|e| e.name).collect() };
+    assert_eq!((names(""), names("/.git")), (vec!["film.mp4".to_string(), ".git".into()], vec!["head".to_string()]));
+    let read = |place: &str| wait.block_on(b.node.open_there(&on, &at(place)).read_within(0, 1_000_000, WAIT));
+    assert!(read("/film.mp4").unwrap() == film);
+    assert_eq!(read("/.git/head").unwrap(), b"main");
+    for place in ["/secret", "/.git/../secret", "/film.mp4/..", "/beside", ""] {
+        assert!(read(place).is_err(), "{place}");
+    }
+    assert_eq!(look(""), Err(Unread::Refused));
+    // Nor can it be changed.
+    assert_eq!(wait.block_on(b.node.remove_there(&on, &at("/film.mp4"), false, WAIT)), Err(Unread::Refused));
+    assert!(wait.block_on(b.node.make_there(&on, &at("/.git/new"), false, WAIT)).is_err());
+    assert!(dir.join("film.mp4").exists() && !dir.join(".git/new").exists());
+    // Nobody else gets to know of it.
+    assert!(!c.node.reaches(&on));
+    // Or it is sent as files are, if that is what the other device wants.
+    let sent = |place: &str| a.node.pick_copied(place).unwrap().map(|f| f.into_iter().map(|f| f.name).collect::<Vec<_>>());
+    assert_eq!(sent(&at("")).unwrap(), ["film.mp4", ".git/head"]);
+    assert_eq!(sent(&at("/.git")).unwrap(), [".git/head"]);
+    assert!(sent(&at("/secret")).is_err() && a.node.pick_copied("film.mp4").is_none());
+
+    // The next ones do not take the place of these for whoever still reads them.
+    let next = a.node.copy_files(&[a.dir.path().join("beside")]).unwrap();
+    assert!(next != id && read("/film.mp4").unwrap() == film);
+    fs::remove_file(dir.join("film.mp4")).unwrap();
+    assert!(matches!(read("/film.mp4"), Err(Unread::No(Why::Gone, _))));
 }
 
 /// Lets the others look through a folder with a film in it, and says what is in that.

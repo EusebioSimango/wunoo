@@ -107,14 +107,14 @@ impl App {
         self.shelves.count += 1;
         let (n, node, tx) = (self.shelves.count, self.node.clone(), self.tx.clone());
         let changes = self.shelves.lend.get(&id).is_some_and(|c| *c);
-        let d = Device { id: id.clone(), name: p.name.clone(), sign, changes };
+        let d = Device { id: id.clone(), name: p.name.clone(), sign, changes, top: String::new() };
         self.shelves.all.insert(id.clone(), Shelf { n, changes, mount: None, lost: None });
         tokio::task::spawn_blocking(move || {
             // The new one has the same place.
             drop(old);
             let (peer, news) = (id.clone(), tx.clone());
             let gone = move || drop(news.send(Input::Shelves(News::Gone(peer, n))));
-            let m = shelves_dir().and_then(|within| Mount::new(node, d, &within, gone));
+            let m = dir().and_then(|within| Mount::new(node, d, &within, gone));
             let _ = tx.send(Input::Shelves(News::There(id, n, m)));
         });
     }
@@ -177,7 +177,9 @@ impl App {
             }
             News::Sleeps(on, done) => {
                 self.shelves.asleep = on;
-                let down: Vec<_> = if on { self.shelves.all.drain().map(|(_, f)| take_down(f.mount)).collect() } else { vec![] };
+                let mut down: Vec<_> = if on { self.shelves.all.drain().map(|(_, f)| take_down(f.mount)).collect() } else { vec![] };
+                let pasted = self.pasted.clone();
+                down.push(tokio::task::spawn_blocking(move || pasted.sleeps(on)));
                 self.shelves.failed.clear();
                 tokio::spawn(async move {
                     for d in down {
@@ -282,7 +284,10 @@ impl App {
     }
 
     pub(super) async fn clear_shelves(&mut self) {
-        for d in self.shelves.all.drain().map(|(_, f)| take_down(f.mount)).collect::<Vec<_>>() {
+        let mut down: Vec<_> = self.shelves.all.drain().map(|(_, f)| take_down(f.mount)).collect();
+        let pasted = self.pasted.clone();
+        down.push(tokio::task::spawn_blocking(move || pasted.sleeps(true)));
+        for d in down {
             let _ = d.await;
         }
     }
@@ -290,7 +295,7 @@ impl App {
 
 /// File managers show in their sidebars only what is in the user's own folder. A second instance
 /// for development has one of its own.
-fn shelves_dir() -> Result<PathBuf> {
+pub fn dir() -> Result<PathBuf> {
     let within = match std::env::var_os("WUNOO_HOME") {
         Some(d) => Some(PathBuf::from(d)),
         None => dirs::home_dir(),

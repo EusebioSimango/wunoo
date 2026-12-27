@@ -1,3 +1,5 @@
+//! What came from another device and can be pasted here: pictures, and files, see `paste.rs`.
+//!
 //! Large things in the clipboard, which is what pictures are. X11 hands them over in parts, the
 //! next one as soon as the other program has taken the last. Whoever waits for them, or takes
 //! them, has to be patient with it, as arboard is not.
@@ -5,6 +7,7 @@
 use std::{
     collections::HashMap,
     os::fd::AsRawFd,
+    path::PathBuf,
     sync::Arc,
     thread,
     time::{Duration, Instant},
@@ -26,6 +29,8 @@ use x11rb::{
     wrapper::ConnectionExt as _,
 };
 
+use super::{drag, programs};
+
 /// More than this goes over in parts, which are as large as this.
 const PART: usize = 1 << 20;
 /// So long another program may take for each of them.
@@ -44,22 +49,68 @@ x11rb::atom_manager! {
         TARGETS,
         INCR,
         PNG: b"image/png",
+        FILES: b"text/uri-list",
+        // The same for file managers, which want to know whether they were copied or cut.
+        COPIED: b"x-special/gnome-copied-files",
         WUNOO_DATA,
     }
 }
 
-/// A picture that can be pasted into any program here.
+impl Atoms {
+    /// The kind that says where files are, among those that `there` are.
+    pub fn files(&self, there: &[u32]) -> Option<u32> {
+        [self.FILES, self.COPIED].into_iter().find(|k| there.contains(k))
+    }
+}
+
+/// Says where they are, as soon as somebody wants to know.
+pub type Files = Arc<dyn Fn() -> Result<Vec<PathBuf>> + Send + Sync>;
+
+/// What can be pasted into any program here.
+#[derive(Clone)]
+pub enum Has {
+    /// As PNG.
+    Picture(Arc<Vec<u8>>),
+    Files(Files),
+}
+
+impl Has {
+    fn kinds(&self, a: &Atoms) -> Vec<u32> {
+        // No text says where files are: the desktop would read it each time, to keep it.
+        if let Has::Files(_) = self { vec![a.TARGETS, a.COPIED, a.FILES] } else { vec![a.TARGETS, a.PNG] }
+    }
+
+    /// The same as `kind`, if there is any.
+    fn read(&self, kind: u32, a: &Atoms) -> Option<Arc<Vec<u8>>> {
+        let files = match self {
+            Has::Picture(png) => return (kind == a.PNG).then(|| png.clone()),
+            Has::Files(f) if kind == a.COPIED || kind == a.FILES => f,
+            Has::Files(_) => return None,
+        };
+        let files = files().inspect_err(|e| tracing::warn!("what was copied elsewhere cannot be pasted: {e:#}")).ok()?;
+        let files = files.iter().map(|f| programs::address(f));
+        let list = if kind == a.FILES {
+            files.map(|f| f + "\r\n").collect()
+        } else {
+            [String::from("copy")].into_iter().chain(files).collect::<Vec<_>>().join("\n")
+        };
+        Some(Arc::new(list.into_bytes()))
+    }
+}
+
+/// Has the clipboard for as long as nothing else is copied.
 pub struct Offer {
     conn: Arc<RustConnection>,
     win: u32,
     atoms: Atoms,
-    now: Arc<Mutex<Option<Arc<Vec<u8>>>>>,
+    now: Arc<Mutex<Option<Has>>>,
 }
 
 /// What is on its way to another program, by its window and the place where it wants to have it.
 type Leaving = HashMap<(u32, u32), Rest>;
 
 struct Rest {
+    kind: u32,
     all: Arc<Vec<u8>>,
     done: usize,
 }
@@ -77,7 +128,7 @@ impl Offer {
             let mut leaving = Leaving::new();
             while let Ok(e) = c.wait_for_event() {
                 if let Err(e) = serve(&c, win, &atoms, &n, &mut leaving, e) {
-                    tracing::debug!("cannot hand over a picture: {e:#}");
+                    tracing::debug!("cannot hand over what was copied: {e:#}");
                 }
             }
         })?;
@@ -89,23 +140,29 @@ impl Offer {
         self.win
     }
 
+    /// What is there to be pasted now, if nothing else was copied since.
+    pub fn has(&self) -> Option<Has> {
+        let owner = self.conn.get_selection_owner(self.atoms.CLIPBOARD).ok()?.reply().ok()?.owner;
+        self.now.lock().clone().filter(|_| owner == self.win)
+    }
+
     /// From now on until something else is copied.
-    pub fn put(&self, png: Arc<Vec<u8>>) -> Result<()> {
-        *self.now.lock() = Some(png);
+    pub fn put(&self, has: Has) -> Result<()> {
+        *self.now.lock() = Some(has);
         self.conn.set_selection_owner(self.win, self.atoms.CLIPBOARD, CURRENT_TIME)?;
         self.conn.flush()?;
         Ok(())
     }
 }
 
-fn serve(conn: &RustConnection, win: u32, a: &Atoms, now: &Mutex<Option<Arc<Vec<u8>>>>, leaving: &mut Leaving, e: Event) -> Result<()> {
+fn serve(conn: &RustConnection, win: u32, a: &Atoms, now: &Mutex<Option<Has>>, leaving: &mut Leaving, e: Event) -> Result<()> {
     match e {
         Event::SelectionRequest(r) => answer(conn, a, now, leaving, &r)?,
         // The last part was taken.
         Event::PropertyNotify(p) if p.state == Property::DELETE => {
             let Some(rest) = leaving.get_mut(&(p.window, p.atom)) else { return Ok(()) };
             let part = &rest.all[rest.done..(rest.done + PART).min(rest.all.len())];
-            conn.change_property8(PropMode::REPLACE, p.window, p.atom, a.PNG, part)?;
+            conn.change_property8(PropMode::REPLACE, p.window, p.atom, rest.kind, part)?;
             rest.done += part.len();
             // An empty one says that this was all.
             if part.is_empty() {
@@ -128,27 +185,25 @@ fn serve(conn: &RustConnection, win: u32, a: &Atoms, now: &Mutex<Option<Arc<Vec<
     Ok(())
 }
 
-fn answer(conn: &RustConnection, a: &Atoms, now: &Mutex<Option<Arc<Vec<u8>>>>, leaving: &mut Leaving, r: &SelectionRequestEvent) -> Result<()> {
+fn answer(conn: &RustConnection, a: &Atoms, now: &Mutex<Option<Has>>, leaving: &mut Leaving, r: &SelectionRequestEvent) -> Result<()> {
     let property = if r.property == NONE { r.target } else { r.property };
-    let picture = now.lock().clone();
-    let there = match picture {
-        Some(_) if r.target == a.TARGETS => {
-            conn.change_property32(PropMode::REPLACE, r.requestor, property, AtomEnum::ATOM, &[a.TARGETS, a.PNG])?;
-            true
+    let has = now.lock().clone();
+    let there = if r.target == a.TARGETS && let Some(h) = &has {
+        conn.change_property32(PropMode::REPLACE, r.requestor, property, AtomEnum::ATOM, &h.kinds(a))?;
+        true
+    } else if let Some(all) = has.and_then(|h| h.read(r.target, a)) {
+        if all.len() <= PART {
+            conn.change_property8(PropMode::REPLACE, r.requestor, property, r.target, &all)?;
+        } else {
+            // It is told whenever that program has taken a part, or is gone.
+            let told = EventMask::PROPERTY_CHANGE | EventMask::STRUCTURE_NOTIFY;
+            conn.change_window_attributes(r.requestor, &ChangeWindowAttributesAux::new().event_mask(told))?;
+            conn.change_property32(PropMode::REPLACE, r.requestor, property, a.INCR, &[all.len() as u32])?;
+            leaving.insert((r.requestor, property), Rest { kind: r.target, all, done: 0 });
         }
-        Some(p) if r.target == a.PNG => {
-            if p.len() <= PART {
-                conn.change_property8(PropMode::REPLACE, r.requestor, property, a.PNG, &p)?;
-            } else {
-                // It is told whenever that program has taken a part, or is gone.
-                let told = EventMask::PROPERTY_CHANGE | EventMask::STRUCTURE_NOTIFY;
-                conn.change_window_attributes(r.requestor, &ChangeWindowAttributesAux::new().event_mask(told))?;
-                conn.change_property32(PropMode::REPLACE, r.requestor, property, a.INCR, &[p.len() as u32])?;
-                leaving.insert((r.requestor, property), Rest { all: p, done: 0 });
-            }
-            true
-        }
-        _ => false,
+        true
+    } else {
+        false
     };
     let told = SelectionNotifyEvent {
         response_type: SELECTION_NOTIFY_EVENT,
@@ -310,16 +365,18 @@ pub fn kinds(bytes: &[u8]) -> Vec<u32> {
 /// What can be pasted.
 #[derive(Default)]
 pub struct Had {
+    /// A text beside them only says where they are.
+    pub files: Vec<PathBuf>,
     pub text: Option<String>,
-    /// If it is no text.
+    /// If it is neither.
     pub picture: Option<Vec<u8>>,
     /// With the middle button.
     pub marked: Option<String>,
 }
 
 impl Had {
-    /// Now, while somebody types and waits for it.
-    pub fn now() -> Result<Self> {
+    /// Now, while somebody types and waits for it. If only `marked` counts, no more than that.
+    pub fn now(marked: bool) -> Result<Self> {
         let (conn, screen) = x11rb::connect(None)?;
         let r = Reader { answers: &SOON, ..Reader::new(conn, screen)? };
         let get = |from: u32, kind: u32| -> Result<Option<Vec<u8>>> {
@@ -334,13 +391,19 @@ impl Had {
             let Some(kind) = r.known.text(there) else { return Ok(None) };
             Ok(get(from, kind)?.map(|t| r.known.read(kind, t)))
         };
-        let (copied, marked) = (r.atoms.CLIPBOARD, AtomEnum::PRIMARY.into());
-        let kinds = there(copied)?;
-        let mut had = Self { text: text(copied, &kinds)?, ..Self::default() };
-        if had.text.is_none() && let Some(kind) = r.known.picture(&kinds) {
+        let (copied, primary) = (r.atoms.CLIPBOARD, AtomEnum::PRIMARY.into());
+        let kinds = if marked { vec![] } else { there(copied)? };
+        let mut had = Self::default();
+        if let Some(kind) = r.atoms.files(&kinds) && let Some(list) = get(copied, kind)? {
+            had.files = drag::files_of(&list);
+        }
+        if had.files.is_empty() {
+            had.text = text(copied, &kinds)?;
+        }
+        if had.files.is_empty() && had.text.is_none() && let Some(kind) = r.known.picture(&kinds) {
             had.picture = get(copied, kind)?;
         }
-        had.marked = there(marked).and_then(|kinds| text(marked, &kinds)).ok().flatten();
+        had.marked = there(primary).and_then(|kinds| text(primary, &kinds)).ok().flatten();
         Ok(had)
     }
 }
@@ -378,7 +441,7 @@ mod tests {
         // Nothing, one part, exactly two, and far more than one request of X11 can hold.
         for size in [0, 1000, 2 * PART, 40_000_000] {
             let all: Vec<u8> = (0..size).map(|i| (i ^ (i >> 9)) as u8).collect();
-            offer.put(Arc::new(all.clone())).unwrap();
+            offer.put(Has::Picture(Arc::new(all.clone()))).unwrap();
             let owner = r.conn.get_selection_owner(r.atoms.CLIPBOARD).unwrap().reply().unwrap().owner;
             assert_eq!(owner, offer.window());
             let since = Instant::now();
@@ -395,6 +458,37 @@ mod tests {
         thread::sleep(Duration::from_millis(100));
         assert!(offer.now.lock().is_none());
     }
+
+    #[test]
+    #[ignore]
+    fn where_files_are_is_asked_only_once_somebody_wants_to_know() {
+        let offer = Offer::new().unwrap();
+        let (conn, screen) = x11rb::connect(None).unwrap();
+        let r = Reader::new(conn, screen).unwrap();
+        let get = |kind: u32| match r.fetch(r.atoms.CLIPBOARD, kind, MOST).unwrap() {
+            Fetched::All(all) => Some(all),
+            _ => None,
+        };
+        let (asked, there) = (Arc::new(Mutex::new(0)), vec![PathBuf::from("/tmp/a b"), "/tmp/\u{e7}".into()]);
+        let (a, t) = (asked.clone(), there.clone());
+        offer
+            .put(Has::Files(Arc::new(move || {
+                *a.lock() += 1;
+                Ok(t.clone())
+            })))
+            .unwrap();
+        assert_eq!(kinds(&get(r.atoms.TARGETS).unwrap()), [r.atoms.TARGETS, r.atoms.COPIED, r.atoms.FILES]);
+        assert!(get(r.atoms.PNG).is_none() && *asked.lock() == 0);
+        assert_eq!(get(r.atoms.FILES).unwrap(), b"file:///tmp/a%20b\r\nfile:///tmp/%C3%A7\r\n");
+        assert_eq!(get(r.atoms.COPIED).unwrap(), b"copy\nfile:///tmp/a%20b\nfile:///tmp/%C3%A7");
+        let had = Had::now(false).unwrap();
+        assert!(matches!(offer.has(), Some(Has::Files(_))) && Had::now(true).unwrap().files.is_empty());
+        assert!(had.files == there && had.text.is_none() && had.picture.is_none());
+        // They are gone by now.
+        offer.put(Has::Files(Arc::new(|| bail!("gone")))).unwrap();
+        assert!(get(r.atoms.FILES).is_none());
+    }
+
     /// As `xclip` does it: whoever asks while another is served hears nothing.
     #[test]
     #[ignore]
@@ -407,7 +501,7 @@ mod tests {
         c.set_selection_owner(win, a.CLIPBOARD, CURRENT_TIME).unwrap();
         c.flush().unwrap();
         thread::spawn(move || {
-            let (now, mut leaving, mut asked) = (Mutex::new(Some(Arc::new(vec![7; 3 * PART]))), Leaving::new(), 0);
+            let (now, mut leaving, mut asked) = (Mutex::new(Some(Has::Picture(Arc::new(vec![7; 3 * PART])))), Leaving::new(), 0);
             while let Ok(e) = c.wait_for_event() {
                 // Others look at what was copied as well.
                 asked += i32::from(matches!(&e, Event::SelectionRequest(r) if r.target == a.PNG));

@@ -35,7 +35,7 @@ pub fn look(root: &Path, path: &str, find: &str) -> Result<Look> {
         let entries = list(root, path)?;
         return Ok(Look { more: entries.len() >= MAX_ENTRIES, entries });
     }
-    search(&inside(root, path)?, find)
+    search(&inside(root, path, false)?, find)
 }
 
 /// The way people type a name: capitals and accents do not matter.
@@ -99,14 +99,15 @@ pub(crate) fn entry(at: &Path) -> Option<Entry> {
     Some(described(&at.symlink_metadata().ok()?, at.file_name()?.to_str()?.into()))
 }
 
-/// `path` is relative and `/`-separated; empty is the folder itself.
-fn inside(root: &Path, path: &str) -> Result<PathBuf> {
+/// `path` is relative and `/`-separated; empty is the folder itself. It leads to something `hidden`
+/// only if that is wanted.
+pub(crate) fn inside(root: &Path, path: &str, hidden: bool) -> Result<PathBuf> {
     let gone = |text: &str| Because(Why::Gone, text.into());
     let root = fs::canonicalize(root).map_err(|_| gone("the shared folder is gone"))?;
     let path = Path::new(path);
     for c in path.components() {
         match c {
-            Component::Normal(n) if !n.to_string_lossy().starts_with('.') => {}
+            Component::Normal(n) if hidden || !n.to_string_lossy().starts_with('.') => {}
             _ => bail!("that is not in the shared folder"),
         }
     }
@@ -126,17 +127,27 @@ fn list(root: &Path, path: &str) -> Result<Vec<Entry>> {
 
 /// What is in that folder: folders first, then files, both by name. Hidden ones stay hidden.
 pub fn all(root: &Path, path: &str) -> Result<Vec<Entry>> {
-    let dir = inside(root, path)?;
+    read(&inside(root, path, false)?, None)
+}
+
+/// What is in that folder. If somebody wants to have all of the folder `whole`, in which it is, that
+/// is also what is hidden, and what links lead to if it is a file in there.
+pub(crate) fn read(dir: &Path, whole: Option<&Path>) -> Result<Vec<Entry>> {
     let mut all: Vec<Entry> = fs::read_dir(dir)
         .map_err(|_| anyhow!("this folder cannot be read"))?
         .flatten()
         .filter_map(|e| {
-            let name = e.file_name().into_string().ok().filter(|n| !n.starts_with('.'))?;
-            let kind = e.file_type().ok()?;
-            if !kind.is_dir() && !kind.is_file() {
-                return None;
-            }
-            Some(described(&e.metadata().ok()?, name))
+            let name = e.file_name().into_string().ok().filter(|n| whole.is_some() || !n.starts_with('.'))?;
+            let (kind, about) = (e.file_type().ok()?, e.metadata().ok()?);
+            let about = match whole {
+                // Those that lead to folders may go around in circles.
+                Some(w) if kind.is_symlink() => {
+                    let to = fs::canonicalize(e.path()).ok().filter(|to| to.starts_with(w))?;
+                    to.metadata().ok().filter(fs::Metadata::is_file)?
+                }
+                _ => about,
+            };
+            (about.is_dir() || about.is_file()).then(|| described(&about, name))
         })
         .collect();
     all.sort_by_cached_key(|e| (!e.folder, e.name.to_lowercase()));
@@ -154,7 +165,7 @@ pub fn has_preview(name: &str) -> bool {
 
 /// Where the file at `path` is on this device.
 pub fn file(root: &Path, path: &str) -> Result<PathBuf> {
-    let full = inside(root, path)?;
+    let full = inside(root, path, false)?;
     if !full.is_file() {
         bail!("that is not a file");
     }
@@ -166,7 +177,7 @@ pub(crate) fn known_place(root: &Path, path: &str) -> Result<PathBuf> {
     if Path::new(path).components().next().is_none() {
         bail!("that is the shared folder itself");
     }
-    inside(root, path)
+    inside(root, path, false)
 }
 
 /// How much room there is for files, and how much of it is free. Zero if nobody knows.
@@ -186,7 +197,7 @@ pub(crate) fn new_place(root: &Path, path: &str) -> Result<PathBuf> {
     if name.is_empty() || name.starts_with('.') || name.contains(['\0', '\\']) || name.len() > 255 {
         bail!("it cannot be called so");
     }
-    Ok(inside(root, within)?.join(name))
+    Ok(inside(root, within, false)?.join(name))
 }
 
 /// The file or folder at `path`, ready to be sent.
@@ -194,7 +205,7 @@ pub fn pick(root: &Path, path: &str) -> Result<Vec<FileSource>> {
     if path.is_empty() {
         bail!("choose something in the folder");
     }
-    sources_from_paths(&[inside(root, path)?])
+    sources_from_paths(&[inside(root, path, false)?])
 }
 
 #[cfg(test)]

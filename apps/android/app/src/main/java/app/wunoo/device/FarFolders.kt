@@ -24,6 +24,7 @@ import android.util.LruCache
 import android.webkit.MimeTypeMap
 import app.wunoo.R
 import app.wunoo.Wunoo
+import app.wunoo.WunooState
 import java.io.FileNotFoundException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -50,16 +51,28 @@ class FarFolders : DocumentsProvider() {
                     .add(Root.COLUMN_DOCUMENT_ID, Place(d.id, "").id)
                     .add(Root.COLUMN_TITLE, d.name)
                     .add(Root.COLUMN_ICON, R.mipmap.ic_launcher)
-                    .add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_SEARCH or Root.FLAG_SUPPORTS_IS_CHILD or (if (changes(d.id)) Root.FLAG_SUPPORTS_CREATE else 0))
+                    .add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_SEARCH or Root.FLAG_SUPPORTS_IS_CHILD or (if (changes(Place(d.id, ""))) Root.FLAG_SUPPORTS_CREATE else 0))
+            }
+            copied(s)?.let { c ->
+                val top = Place(c.on, c.place)
+                newRow().add(Root.COLUMN_ROOT_ID, top.id)
+                    .add(Root.COLUMN_DOCUMENT_ID, top.id)
+                    .add(Root.COLUMN_TITLE, "Copied on ${Wunoo.nameOf(c.on)}")
+                    .add(Root.COLUMN_SUMMARY, c.all)
+                    .add(Root.COLUMN_ICON, R.mipmap.ic_launcher)
+                    .add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_IS_CHILD)
             }
         }
 
-    /** Whether that device lets this one change its files. */
-    private fun changes(on: String) = Wunoo.state.value.lends[on] == true
+    /** Whether that device lets this one change what is there. */
+    private fun changes(p: Place) = !p.copied && Wunoo.state.value.lends[p.on] == true
 
     /** Where something is on another device. Its top has no name. */
     private data class Place(val on: String, val path: String) {
         val id get() = "$on/$path"
+        /** It is among those that were copied there, and nothing can be done with it but reading. */
+        val copied get() = path.startsWith(COPIED)
+        val isTop get() = path.isEmpty() || (copied && '/' !in path.removePrefix(COPIED))
         val name get() = path.substringAfterLast('/')
         val folder get() = Place(on, path.substringBeforeLast('/', ""))
         fun of(e: Entry) = with(e.name)
@@ -73,11 +86,11 @@ class FarFolders : DocumentsProvider() {
     override fun queryDocument(id: String, projection: Array<out String>?): Cursor {
         val p = place(id)
         val all = MatrixCursor(projection ?: DOCUMENT)
-        if (p.path.isEmpty()) {
+        if (p.isTop) {
             all.newRow().add(Document.COLUMN_DOCUMENT_ID, id)
-                .add(Document.COLUMN_DISPLAY_NAME, Wunoo.nameOf(p.on))
+                .add(Document.COLUMN_DISPLAY_NAME, if (p.copied) "Copied on ${Wunoo.nameOf(p.on)}" else Wunoo.nameOf(p.on))
                 .add(Document.COLUMN_MIME_TYPE, Document.MIME_TYPE_DIR)
-                .add(Document.COLUMN_FLAGS, if (changes(p.on)) Document.FLAG_DIR_SUPPORTS_CREATE else 0)
+                .add(Document.COLUMN_FLAGS, if (changes(p)) Document.FLAG_DIR_SUPPORTS_CREATE else 0)
         } else {
             all.add(p, entry(p))
         }
@@ -114,8 +127,8 @@ class FarFolders : DocumentsProvider() {
 
     private fun MatrixCursor.add(p: Place, e: Entry) {
         val type = if (e.folder) Document.MIME_TYPE_DIR else type(p.name)
-        var can = if (!e.folder && hasPreview(p.name)) Document.FLAG_SUPPORTS_THUMBNAIL else 0
-        if (changes(p.on)) {
+        var can = if (!e.folder && !p.copied && hasPreview(p.name)) Document.FLAG_SUPPORTS_THUMBNAIL else 0
+        if (changes(p)) {
             can = can or Document.FLAG_SUPPORTS_DELETE or Document.FLAG_SUPPORTS_RENAME or Document.FLAG_SUPPORTS_MOVE or
                 (if (e.folder) Document.FLAG_DIR_SUPPORTS_CREATE else Document.FLAG_SUPPORTS_WRITE)
         }
@@ -328,6 +341,8 @@ class FarFolders : DocumentsProvider() {
         private const val ANY = "application/octet-stream"
 
         private const val AUTHORITY = "app.wunoo.folders"
+        /** As the places of what was copied begin, see `copied.rs` in the core. */
+        private const val COPIED = ".copied/"
         /** Nobody wants to wait any longer for a device that does not answer. */
         private const val PATIENCE = 10_000u
         private const val FRESH = 60_000_000_000L
@@ -336,15 +351,18 @@ class FarFolders : DocumentsProvider() {
         private const val TOGETHER = 256 * 1024
         private const val MOMENT = 300L
 
-        private val ROOT = arrayOf(Root.COLUMN_ROOT_ID, Root.COLUMN_DOCUMENT_ID, Root.COLUMN_TITLE, Root.COLUMN_ICON, Root.COLUMN_FLAGS)
+        private val ROOT = arrayOf(Root.COLUMN_ROOT_ID, Root.COLUMN_DOCUMENT_ID, Root.COLUMN_TITLE, Root.COLUMN_SUMMARY, Root.COLUMN_ICON, Root.COLUMN_FLAGS)
         private val DOCUMENT = arrayOf(
             Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE,
             Document.COLUMN_LAST_MODIFIED, Document.COLUMN_FLAGS,
         )
 
+        /** Files that were copied on a device that is there. */
+        private fun copied(s: WunooState) = s.copied?.takeIf { c -> s.online.any { it.id == c.on } }
+
         /** Android asks again whenever there are others. */
         suspend fun watch(c: Context) =
-            Wunoo.state.map { s -> s.online.filter { it.id in s.lends }.map { Triple(it.id, it.name, s.lends[it.id]) } }.distinctUntilChanged()
+            Wunoo.state.map { s -> s.online.filter { it.id in s.lends }.map { Triple(it.id, it.name, s.lends[it.id]) } to copied(s) }.distinctUntilChanged()
                 .collect { c.contentResolver.notifyChange(DocumentsContract.buildRootsUri(AUTHORITY), null) }
     }
 }

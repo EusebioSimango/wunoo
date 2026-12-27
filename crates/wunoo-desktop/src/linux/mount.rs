@@ -65,6 +65,9 @@ pub struct Device {
     pub sign: &'static str,
     /// Its files can be changed from here.
     pub changes: bool,
+    /// Only this is to be seen, with all that is hidden in it, see `paste.rs`. If it says nothing, it
+    /// is what the others may look through there.
+    pub top: String,
 }
 
 /// It is there as long as this is.
@@ -80,7 +83,7 @@ impl Mount {
     /// somebody else takes it away, such as a file manager.
     /// Whether it can be changed is up to the other device.
     pub fn new(node: Arc<Node>, d: Device, within: &Path, gone: impl FnOnce() + Send + 'static) -> Result<Self> {
-        let Device { id, name, sign, changes } = d;
+        let Device { id, name, sign, changes, top } = d;
         let at = place(within, &name)?;
         let (channel, helper) = fuse::mount(&at, changes).inspect_err(|_| tidy(&at))?;
         let label = format!("[Volume Info]\nName={}\nIcon={sign}\n", name.replace(['\n', '\r'], " "));
@@ -88,6 +91,7 @@ impl Mount {
             node,
             peer: id,
             changes,
+            top,
             channel,
             label,
             since: now(),
@@ -182,6 +186,7 @@ struct Shelf {
     node: Arc<Node>,
     peer: String,
     changes: bool,
+    top: String,
     channel: Channel,
     label: String,
     /// When it was put there.
@@ -222,9 +227,11 @@ impl Listing {
         Self { entries, names, mark: seen.mark }
     }
 
-    fn about(&self, name: &str, changes: bool) -> Option<About> {
+    /// Nobody can write there if nothing can be changed, whatever this says. But a copy that somebody
+    /// makes of it is like this, too, and theirs.
+    fn about(&self, name: &str) -> Option<About> {
         let e = &self.entries[*self.names.get(name)?];
-        Some(About { folder: e.folder, size: e.size, modified_ms: e.modified_ms, changes, own: false })
+        Some(About { folder: e.folder, size: e.size, modified_ms: e.modified_ms, changes: true, own: false })
     }
 
     /// What has that name is like this now, or gone. The other device marks the folder the same way
@@ -428,13 +435,26 @@ impl Shelf {
         self.channel.answer(id, said.as_deref().map_err(|e| *e));
     }
 
+    /// Where that is on the other device.
+    fn there(&self, place: &str) -> String {
+        match (self.top.as_str(), place) {
+            ("", p) | (p, "") => p.into(),
+            (top, p) => format!("{top}/{p}"),
+        }
+    }
+
+    /// Whether it is only on this computer, because a program has hidden it.
+    fn is_hidden(&self, place: &str) -> bool {
+        self.top.is_empty() && own::is_hidden(place)
+    }
+
     /// The file at that place, open to read it or also to write into it.
     fn hold(&self, node: u64, place: String, writes: bool) -> Said<Open> {
-        if own::is_hidden(&place) {
+        if self.is_hidden(&place) {
             // What is in the bin is no longer to be had.
             return if let Some(Thing::File(f)) = self.own.get(&place) { Ok(Open::Own(node, f)) } else { Err(libc::ENOENT) };
         }
-        let reads = (self.written(node), Arc::new(self.node.open_there(&self.peer, &place)));
+        let reads = (self.written(node), Arc::new(self.node.open_there(&self.peer, &self.there(&place))));
         let writes = writes.then(|| self.node.write_there(&self.peer, &place));
         Ok(Open::File(Arc::new(Held { node, place, reads: Mutex::new(reads), writes })))
     }
@@ -627,7 +647,7 @@ impl Shelf {
         let written = self.written(h.node);
         if h.reads.lock().0 != written {
             self.settle(&h.place).await?;
-            *h.reads.lock() = (written, Arc::new(self.node.open_there(&self.peer, &h.place)));
+            *h.reads.lock() = (written, Arc::new(self.node.open_there(&self.peer, &self.there(&h.place))));
         }
         Ok(h.reads.lock().1.clone())
     }
@@ -699,7 +719,7 @@ impl Shelf {
             (true, false) => self.bring_over(from, to, over).await?,
             (false, true) if own::is_bin(to) => {
                 self.settle(from).await?;
-                let was = self.list(split(from).0).await?.about(split(from).1, true).ok_or(libc::ENOENT)?;
+                let was = self.list(split(from).0).await?.about(split(from).1).ok_or(libc::ENOENT)?;
                 let bin = self.node.bin_there(&self.peer, from, PATIENCE).await.map_err(|e| match e {
                     // Then file managers ask whether it is to go for good.
                     Unread::No(Why::Other, _) => libc::EXDEV,
@@ -761,7 +781,7 @@ impl Shelf {
     /// Opens it for somebody who only wants to show what is in it.
     async fn small(&self, node: u64, side: u32) -> Said<Vec<u8>> {
         let (place, size) = self.tree.lock().nodes.get(&node).map(|k| (k.place.clone(), k.about.size)).ok_or(libc::ESTALE)?;
-        if folders::has_preview(&place) && !own::is_hidden(&place) {
+        if folders::has_preview(&place) && self.top.is_empty() && !own::is_hidden(&place) {
             let mut small = self.node.small_there(&self.peer, &place, side, PATIENCE).await.map_err(|e| number(&e))?;
             if !small.is_empty() {
                 small.resize(small.len().max(LEAST), 0);
@@ -776,19 +796,19 @@ impl Shelf {
 
     async fn look(&self, node: u64, name: &OsStr) -> Said<Vec<u8>> {
         let folder = self.tree.lock().place(node)?;
-        if node == TOP && name == LABEL {
+        if node == TOP && name == LABEL && self.top.is_empty() {
             return Ok(fuse::found(LABEL_NODE, self.about(LABEL_NODE).await?, 3600));
         }
         let Some(name) = name.to_str() else { return Ok(fuse::not_found(3600)) };
         let place = join(&folder, name);
-        let about = if own::is_hidden(&place) {
+        let about = if self.is_hidden(&place) {
             // Programs look for such files in every folder, and the other device tells of none.
             let Some(t) = self.own.get(&place) else { return Ok(fuse::not_found(3600)) };
             t.about()
         } else if let Some(k) = self.written_now(&place) {
             k
         } else {
-            let Some(about) = self.list(&folder).await?.about(name, self.changes) else { return Ok(fuse::not_found(VALID)) };
+            let Some(about) = self.list(&folder).await?.about(name) else { return Ok(fuse::not_found(VALID)) };
             about
         };
         let node = self.tree.lock().tell(place, about);
@@ -806,7 +826,7 @@ impl Shelf {
 
     async fn about(&self, node: u64) -> Said<About> {
         match node {
-            TOP => return Ok(About { folder: true, size: 0, modified_ms: self.since, changes: self.changes, own: false }),
+            TOP => return Ok(About { folder: true, size: 0, modified_ms: self.since, changes: true, own: false }),
             LABEL_NODE => {
                 let size = self.label.len() as u64;
                 return Ok(About { folder: false, size, modified_ms: self.since, changes: false, own: false });
@@ -814,7 +834,7 @@ impl Shelf {
             _ => {}
         }
         let (place, known) = self.tree.lock().nodes.get(&node).map(|k| (k.place.clone(), k.about)).ok_or(libc::ESTALE)?;
-        if own::is_hidden(&place) {
+        if self.is_hidden(&place) {
             return self.own.get(&place).map(|t| t.about()).ok_or(libc::ENOENT);
         }
         if let Some(k) = self.written_now(&place) {
@@ -823,7 +843,7 @@ impl Shelf {
         let (folder, name) = split(&place);
         // If nobody can say how it is now, it is as it was.
         let Ok(l) = self.list(folder).await else { return Ok(known) };
-        let about = l.about(name, self.changes).ok_or(libc::ENOENT)?;
+        let about = l.about(name).ok_or(libc::ENOENT)?;
         if let Some(k) = self.tree.lock().nodes.get_mut(&node) {
             k.about = about;
         }
@@ -832,7 +852,7 @@ impl Shelf {
 
     /// What is in that folder, as of a moment ago.
     async fn list(&self, place: &str) -> Said<Arc<Listing>> {
-        if own::is_hidden(place) {
+        if self.is_hidden(place) {
             let entry = |(name, a): (String, About)| Entry { name, folder: a.folder, size: a.size, modified_ms: a.modified_ms };
             return Ok(Arc::new(Listing::new(Seen { entries: self.own.list(place).into_iter().map(entry).collect(), mark: 0 })));
         }
@@ -851,7 +871,7 @@ impl Shelf {
             return Ok(k.listing.clone());
         }
         let mark = kept.as_ref().map_or(0, |k| k.listing.mark);
-        let listing = match (self.node.look_there(&self.peer, place, mark, PATIENCE).await, &*kept) {
+        let listing = match (self.node.look_there(&self.peer, &self.there(place), mark, PATIENCE).await, &*kept) {
             (Ok(Some(seen)), _) => Arc::new(Listing::new(seen)),
             (Ok(None), Some(k)) => k.listing.clone(),
             (Ok(None), None) => return Err(libc::EIO),
@@ -867,7 +887,7 @@ impl Shelf {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::{
         io::{Read, Seek, SeekFrom, Write},
         os::unix::process::CommandExt,
@@ -924,7 +944,7 @@ mod tests {
     }
 
     /// A laptop and a phone that know each other, and the phone shares the folder `shared`.
-    fn two(t: &Path, changes: bool) -> (Arc<Node>, Arc<Node>) {
+    pub fn two(t: &Path, changes: bool) -> (Arc<Node>, Arc<Node>) {
         let ((a, heard), (b, _b)) = (device(t, "laptop"), device(t, "phone"));
         fs::create_dir(t.join("bin")).unwrap();
         b.share(t.join("shared"), Arc::new(Keeps(t.join("bin"))), changes);
@@ -934,7 +954,7 @@ mod tests {
     }
 
     fn phone(b: &Node, changes: bool) -> Device {
-        Device { id: b.id(), name: "Ana's phone".into(), sign: "phone", changes }
+        Device { id: b.id(), name: "Ana's phone".into(), sign: "phone", changes, top: String::new() }
     }
 
     fn film() -> Vec<u8> {
@@ -993,6 +1013,9 @@ mod tests {
         }
         assert!(Command::new("cp").arg(at.join("DCIM/film.mp4")).arg(t.join("copy")).status().unwrap().success());
         assert!(Command::new("cmp").arg(t.join("copy")).arg(shared.join("DCIM/film.mp4")).status().unwrap().success());
+        // Nobody can write there, but into a copy of it.
+        assert!(fs::write(at.join("DCIM/film.mp4"), "").is_err() && fs::write(at.join("new"), "").is_err());
+        assert!(!fs::metadata(t.join("copy")).unwrap().permissions().readonly());
 
         // A helper of a file manager gets what is worth showing, and nobody else gets that then.
         let helper = t.join("film-thumbnailer");

@@ -250,6 +250,22 @@ What a screen shows stays exactly as it is, as PNG. A photo, in which hardly any
 beside it, becomes a JPEG (`copies.rs`), and what is larger than 16 MB even so becomes smaller. Nothing of
 this is written to a disk.
 
+Files that somebody copies in a file manager stay where they are, too. The other devices get to know that
+there is something, and a name for it (`CopiedFiles`). Under that name they can read these files, in the
+same way as those of a folder that is shared (`far.rs`), but nothing beside them, and nothing of it can be
+changed from there (`copied.rs`). What is hidden in a folder comes along: whoever copies one wants all of
+it. Another computer says that it has files to paste. Only when a program wants to know which ones are
+they put up as a folder, in a place where no file manager shows it (`linux/paste.rs`), and the file manager
+copies them from there as it copies any others. They stay until nobody has had one open for half a day,
+whatever else is copied meanwhile: a mail program with one of them in a mail reads it when the mail is sent.
+No text says where they are: GNOME reads every text as soon as it is copied, and they would be put up each
+time for nobody. And once the file manager is closed that they were copied in, GNOME only has that text of
+its own, which must not take their place on the other devices.
+
+A phone has nowhere to paste files. There they are one more place in Android's list of places wherever an
+app lets somebody choose a file (`FarFolders.kt`), and Wunoo itself gets them on request. A picture can be
+pasted on a phone, though, so a file with one in it is also offered as such, to phones only.
+
 ## Dragged to the edge
 
 Whoever drags something with the mouse owns the selection `XdndSelection` meanwhile, in every program

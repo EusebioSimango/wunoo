@@ -7,6 +7,7 @@
 //! Start at [`node::Node`].
 
 mod change;
+mod copied;
 pub mod discovery;
 mod far;
 #[cfg(feature = "ffi")]
@@ -27,6 +28,7 @@ pub mod tls;
 pub mod transfer;
 
 pub use change::FarWriter;
+pub use copied::copied_place;
 pub use far::{FarFile, Keeper, Seen, Unread, Why, mark};
 pub use pictures::MOST_COPIED;
 pub use node::{Event, EventSink, FileSource, Node, NodeConfig, Peer, PeerStatus, Signal};

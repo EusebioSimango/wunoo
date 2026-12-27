@@ -27,11 +27,11 @@ use crate::{
     ipc::{self, Reply, Request},
     kept::Still,
     linux::{
-        clipboard::{self, Clipboard}, drag::Goods, elsewhere::Elsewhere, handsfree, input::{self, Hands}, media, motion, news, notify::{Notifier, Popup}, power, programs, reach::Side, session, thumbs, tray,
+        clipboard::{self, Clipboard}, drag::Goods, elsewhere::Elsewhere, handsfree, input::{self, Hands}, media, motion, news, notify::{Notifier, Popup}, paste::{Pasted, There}, power, programs, reach::Side, session, thumbs, tray,
         volume,
     },
     recent::Recent,
-    settings::{Settings, Start, data_dir},
+    settings::{self, Settings, Start, data_dir},
     ui::{self, Crossing, What},
     view::{self, *},
 };
@@ -214,6 +214,7 @@ pub enum Input {
     Clipboard(String),
     /// How wide and high it is, and its dots.
     CopiedPicture((u32, u32), Vec<u8>),
+    CopiedFiles(Vec<PathBuf>),
     /// Something else was, such as a password, which stays here.
     CopiedHere,
     /// The one of another device is here, as PNG, with the number of `copies` when it was asked for.
@@ -410,6 +411,7 @@ struct App {
     copies: Arc<AtomicU64>,
     /// The latest one, on its way here.
     coming: Option<tokio::task::AbortHandle>,
+    pasted: Arc<Pasted>,
     /// The same for [`Hands`].
     lender: Arc<OnceLock<clipboard::Lender>>,
     hands: Hands,
@@ -534,6 +536,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         clipboard: None,
         copies: Arc::default(),
         coming: None,
+        pasted: Pasted::new(node.clone(), settings::pasted_dir()),
         lender,
         hands,
         notifier: None,
@@ -930,6 +933,42 @@ impl App {
         });
     }
 
+    /// Other computers read them from here once somebody pastes them there. Phones can only make
+    /// something of a picture.
+    fn copied_files(&mut self, files: Vec<PathBuf>) {
+        let n = self.copied_anew();
+        // All of what is on another device would come here for it, and go on from here.
+        let elsewhere = shelves::dir().is_ok_and(|d| files.iter().any(|f| f.starts_with(&d)));
+        if elsewhere || !self.settings.sync_clipboard || self.online().next().is_none() {
+            return;
+        }
+        let (node, latest) = (self.node.clone(), self.copies.clone());
+        tokio::task::spawn_blocking(move || {
+            let (Some(id), [file, others @ ..]) = (node.copy_files(&files), &files[..]) else { return };
+            if !others.is_empty() {
+                return;
+            }
+            match copies::pack_file(file) {
+                Ok(_) if latest.load(Relaxed) != n => {}
+                Ok(Some(p)) => drop(node.copy_from(p.kind.into(), p.size.0, p.size.1, p.bytes, p.glimpse, id)),
+                Ok(None) => {}
+                Err(e) => tracing::debug!("the picture in a copied file cannot be seen: {e:#}"),
+            }
+        });
+    }
+
+    /// File managers here can paste them from now on, and until something else is copied.
+    fn copied_there(&mut self, peer: String, id: String) {
+        if !self.settings.sync_clipboard || self.clipboard.is_none() {
+            return;
+        }
+        self.copied_anew();
+        let (pasted, there) = (self.pasted.clone(), There { device: self.name_of(&peer), peer, id });
+        if let Some(c) = &self.clipboard {
+            c.set_files(Arc::new(move || pasted.files(&there)));
+        }
+    }
+
     /// Programs here want to have it at once when they paste, so it comes over now.
     fn fetch_copied(&mut self, peer: String, name: Vec<u8>) {
         if !self.settings.sync_clipboard || self.clipboard.is_none() {
@@ -1252,6 +1291,7 @@ impl App {
             }
             Input::Browser(m) => self.on_browser(m),
             Input::CopiedPicture(size, dots) => self.copied_picture(size, dots),
+            Input::CopiedFiles(files) => self.copied_files(files),
             Input::CopiedHere => drop(self.copied_anew()),
             Input::CopiedThere(n, png) => {
                 if n == self.copies.load(Relaxed) && let Some(c) = &self.clipboard {
@@ -1404,6 +1444,9 @@ impl App {
                     self.copied_anew();
                 }
             }
+            Msg::CopiedFiles { id, .. } => self.copied_there(peer, id),
+            // The file itself can be pasted here, see above.
+            Msg::Copied { of, .. } if !of.is_empty() => {}
             Msg::Copied { name, .. } => self.fetch_copied(peer, name),
             Msg::Media { players } => {
                 let at = Instant::now();
@@ -1442,10 +1485,11 @@ impl App {
                 });
             }
             Msg::FileWant { path } => {
-                let Some(root) = self.settings.shared_folder.clone() else { return };
-                let node = self.node.clone();
+                let (root, node) = (self.settings.shared_folder.clone(), self.node.clone());
                 tokio::task::spawn_blocking(move || {
-                    let sent = folders::pick(&root, &path).and_then(|f| Ok(node.send_files(peer.clone(), f)?));
+                    let picked = node.pick_copied(&path).or_else(|| Some(folders::pick(&root?, &path)));
+                    let Some(picked) = picked else { return };
+                    let sent = picked.and_then(|f| Ok(node.send_files(peer.clone(), f)?));
                     if let Err(e) = sent {
                         node.send(peer, Msg::Problem { text: capital(&format!("{e:#}")) });
                     }

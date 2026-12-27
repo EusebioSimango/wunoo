@@ -33,7 +33,7 @@ says all the time that it is being shown.
    camera of a real phone. Still to come: its microphone, and the same on other systems.
 4. Done: use the shown device with mouse, keyboard and touch. A phone allows that once, in
    Android's settings for accessibility. To be tried on a real phone. Files dropped on its window
-   are sent to it. Still to come: more than one finger at a time on a phone.
+   are sent to it. Still to come: two fingers on a touchpad with Wayland.
 
 The other way around, the camera of the computer inside WhatsApp on the phone, is not something an
 ordinary app can offer: a virtual camera takes permissions of the system. Its picture can be shared

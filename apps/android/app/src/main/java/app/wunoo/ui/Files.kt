@@ -97,6 +97,20 @@ fun FilesScreen(s: WunooState, modifier: Modifier = Modifier) {
                 }
             }
         }
+        s.copied?.takeIf { c -> s.online.any { it.id == c.on } }?.let { c ->
+            item(key = "copied") {
+                Row(
+                    Modifier.animateItem().fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(24.dp)).background(p.surface).padding(18.dp, 8.dp, 8.dp, 8.dp),
+                    Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Txt(c.all, style = Type.strong, lines = 1)
+                        Txt("Copied on ${Wunoo.nameOf(c.on)}. Any app that lets you choose a file has it, too.", style = Type.small, color = p.muted)
+                    }
+                    Pill("Get it", fill = p.here, ink = p.onHere) { Wunoo.fetch(c) }
+                }
+            }
+        }
         if (s.online.isNotEmpty()) item {
             Row(Modifier.fillMaxWidth().padding(top = 10.dp).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 Txt("Look through", Modifier.padding(start = 8.dp), color = p.muted)

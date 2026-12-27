@@ -47,6 +47,10 @@ The code in `crates/wunoo-core/src/proto.rs` is the reference.
   where it belongs (`at`) and how long it is (`much`). Each is answered once it is in the file. `Whole` is
   followed by all of a file, which takes the place of the old one in one step, and `Space` asks how much
   room there is. None of this reaches anything hidden, or anything outside of what is shared.
+- **Copied files:** `copied_files` with an `id` says that some were copied, how many (`count`), and the
+  `name` of the first. A `place` of `.copied/<id>` is all of them, and `.copied/<id>/<name>/…` what is in
+  one: `Folder` and `Part` answer for those, whether or not anything is shared, and nothing else does.
+  A `copied` picture that belongs to one of them says so with `of`.
 - **Screens:** `screen_ask` with an id, which the other side answers by opening a two-way
   stream: a header with that id, then pictures, each after its length (`u32`), width and height
   (`u16`) and a byte of flags: 1 for one that stands alone, 2 for HEVC, which only those get who
@@ -70,7 +74,8 @@ The code in `crates/wunoo-core/src/proto.rs` is the reference.
   asleep, and get what comes next a fifth of a second late.
 - **Using what is seen:** the shown device says with `screen_hands` whether it can be used by the
   one that sees it, and `screen_hands_ask` asks its owner to allow that. Then `screen_touch`,
-  `screen_move` (in datagrams), `screen_pull`, `screen_wheel`, `screen_type` and `screen_key` say
+  `screen_move` (in datagrams), `screen_fingers` (two at once), `screen_pull`, `screen_wheel`,
+  `screen_type` and `screen_key` say
   what is done there. Places are in parts of the picture. A touch that ends says how fast it was
   (`vx`, `vy`, per second), as that is lost on the way. All of this only counts while that screen
   is shown, and only from the device it is shown to.

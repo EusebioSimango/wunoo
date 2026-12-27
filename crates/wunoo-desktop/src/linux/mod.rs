@@ -22,6 +22,7 @@ pub mod mount;
 pub mod news;
 pub mod notify;
 mod own;
+pub mod paste;
 pub mod pinch;
 pub mod portal;
 pub mod power;

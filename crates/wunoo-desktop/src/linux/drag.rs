@@ -642,13 +642,21 @@ fn without_edges(m: Area, free: &[Area]) -> Area {
 
 /// A line for each, with addresses of files or of pages.
 fn of_list(all: &[u8]) -> Option<Goods> {
-    let all = String::from_utf8_lossy(all);
-    let lines = || all.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'));
-    let files: Vec<PathBuf> = lines().filter_map(file).collect();
+    let files = files_of(all);
     if !files.is_empty() {
         return Some(Goods::Files(files));
     }
-    lines().find(|l| is_page(l)).map(|l| Goods::Page { url: l.into(), title: String::new() })
+    let all = String::from_utf8_lossy(all);
+    lines(&all).find(|l| is_page(l)).map(|l| Goods::Page { url: l.into(), title: String::new() })
+}
+
+/// Those of them that are files on this computer.
+pub fn files_of(list: &[u8]) -> Vec<PathBuf> {
+    lines(&String::from_utf8_lossy(list)).filter_map(file).collect()
+}
+
+fn lines(list: &str) -> impl Iterator<Item = &str> {
+    list.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'))
 }
 
 /// If it is an address and nothing else, it is meant as one.

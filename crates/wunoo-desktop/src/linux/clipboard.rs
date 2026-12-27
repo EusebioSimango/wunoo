@@ -4,6 +4,7 @@
 //! sees what the compositor mirrors there.
 
 use std::{
+    path::PathBuf,
     sync::{Arc, mpsc::{self, RecvTimeoutError}},
     time::{Duration, Instant},
 };
@@ -21,8 +22,8 @@ use x11rb::{
     },
 };
 
-use super::{loan::{Lent, Loans}, offer::{self, Fetched, Had, Offer, Reader}, portal};
-use crate::{app::Input, copies};
+use super::{drag, loan::{Lent, Loans}, offer::{self, Fetched, Files, Had, Has, Offer, Reader}, portal};
+use crate::{app::Input, copies, settings};
 
 /// Longer than anything a person copies on purpose, and well under the frame limit.
 const MAX_TEXT: usize = 512 * 1024;
@@ -43,6 +44,7 @@ enum Copied {
     Picture(Vec<u8>),
     /// The same, that is still to be made of so many dots.
     Dots((u32, u32), Arc<Vec<u8>>),
+    Files(Files),
     /// Only for a moment. Says so once it is there, unless nobody takes notice of it.
     Lent(String, mpsc::Sender<Lent>),
 }
@@ -57,22 +59,27 @@ fn mark(dots: &[u8]) -> u64 {
 /// What was there before something was lent.
 struct Before {
     lent: String,
+    /// What came from another device.
+    ours: Option<Has>,
+    /// What else there was.
     had: Had,
     until: Instant,
 }
 
 impl Before {
     fn of(c: &mut arboard::Clipboard, offer: &Option<Offer>) -> Self {
+        let ours = offer.as_ref().and_then(Offer::has);
         let had = match offer {
-            Some(_) => Had::now().inspect_err(|e| tracing::debug!("nobody says what was copied before: {e:#}")).unwrap_or_default(),
+            Some(_) => Had::now(ours.is_some()).inspect_err(|e| tracing::debug!("nobody says what was copied before: {e:#}")).unwrap_or_default(),
             None => {
-                let text = c.get_text().ok();
-                let picture = if text.is_some() { None } else { c.get_image().ok() };
+                let files = c.get().file_list().unwrap_or_default();
+                let text = if files.is_empty() { c.get_text().ok() } else { None };
+                let picture = if files.is_empty() && text.is_none() { c.get_image().ok() } else { None };
                 let picture = picture.and_then(|i| copies::png((i.width as u32, i.height as u32), &i.bytes).ok());
-                Had { text, picture, marked: c.get().clipboard(Primary).text().ok() }
+                Had { files, text, picture, marked: c.get().clipboard(Primary).text().ok() }
             }
         };
-        Self { lent: String::new(), had, until: Instant::now() }
+        Self { lent: String::new(), ours, had, until: Instant::now() }
     }
 
     /// Unless something else was copied since. Whoever remembers what was copied knows it already,
@@ -85,19 +92,25 @@ impl Before {
         if !still {
             return;
         }
-        let r = match (self.had.text, self.had.picture) {
-            (Some(t), _) => {
-                *ours.lock() = Some(t.clone());
-                c.set().exclude_from_history().text(t)
+        let files = self.had.files;
+        let r = match (self.had.text, self.had.picture, self.ours) {
+            (.., Some(has)) => offer.as_ref().map_or(Ok(()), |o| o.put(has)),
+            _ if !files.is_empty() => {
+                put_files(offer, c, Arc::new(move || Ok(files.clone())));
+                Ok(())
             }
-            (None, Some(p)) => {
+            (Some(t), ..) => {
+                *ours.lock() = Some(t.clone());
+                c.set().exclude_from_history().text(t).map_err(Into::into)
+            }
+            (None, Some(p), _) => {
                 put(offer, c, our_picture, copies::as_png(p));
                 Ok(())
             }
-            (None, None) => c.clear(),
+            (None, None, _) => c.clear().map_err(Into::into),
         };
         if let Err(e) = r {
-            tracing::debug!("the clipboard did not get back what it had: {e}");
+            tracing::debug!("the clipboard did not get back what it had: {e:#}");
         }
         match (self.had.marked, loans) {
             // Something else was marked since.
@@ -175,6 +188,11 @@ impl Clipboard {
                         put(&offer, &mut writer, &op, copies::png(size, &dots));
                         Ok(())
                     }
+                    Copied::Files(files) => {
+                        before = None;
+                        put_files(&offer, &mut writer, files);
+                        Ok(())
+                    }
                     Copied::Lent(text, there) => {
                         let b = before.get_or_insert_with(|| Before::of(&mut writer, &offer));
                         *until.lock() = Instant::now() + LENT + HEARD;
@@ -247,6 +265,15 @@ impl Clipboard {
                         *ours.lock() = None;
                         tx.send(Input::CopiedPicture(size, dots))
                     }
+                    // From another device, such as from a program that remembers what was copied.
+                    Ok(Some(Found::Files(files, _))) if files.iter().any(|f| f.starts_with(settings::pasted_dir())) => continue,
+                    Ok(Some(Found::Files(files, text))) => {
+                        // This is all that some desktops keep of it once the file manager is
+                        // closed. The other devices still have the files.
+                        *ours.lock() = text;
+                        *our_picture.lock() = None;
+                        tx.send(Input::CopiedFiles(files))
+                    }
                     Err(e) => {
                         tracing::warn!("what was copied stays here: {e:#}");
                         Ok(())
@@ -272,6 +299,10 @@ impl Clipboard {
         let _ = self.set.send(Copied::Picture(png));
     }
 
+    pub fn set_files(&self, files: Files) {
+        let _ = self.set.send(Copied::Files(files));
+    }
+
     /// `dots`: four bytes for each.
     pub fn set_dots(&self, size: (u32, u32), dots: Arc<Vec<u8>>) {
         let _ = self.set.send(Copied::Dots(size, dots));
@@ -282,6 +313,8 @@ enum Found {
     Text(String),
     /// Four bytes for each dot.
     Picture((u32, u32), Vec<u8>),
+    /// In a file manager, which may also say in a text where they are.
+    Files(Vec<PathBuf>, Option<String>),
 }
 
 /// Sees what is copied here.
@@ -312,7 +345,16 @@ impl Watch {
             return Ok(None);
         }
         // Nothing is asked for that is not there: some hand over what they have, whatever it is.
-        if let Some(kind) = known.text(&there) {
+        let text = known.text(&there);
+        if let Some(kind) = atoms.files(&there) {
+            let Some(list) = get(kind, offer::MOST)? else { return Ok(None) };
+            let files = drag::files_of(&list);
+            if !files.is_empty() {
+                let text = text.and_then(|kind| Some(known.read(kind, get(kind, MAX_TEXT).ok()??)));
+                return Ok(Some(Found::Files(files, text)));
+            }
+        }
+        if let Some(kind) = text {
             let Some(text) = get(kind, MAX_TEXT)? else { return Ok(None) };
             if !text.is_empty() {
                 return Ok(Some(Found::Text(known.read(kind, text))));
@@ -328,7 +370,7 @@ impl Watch {
 /// `ours`: to know it again, if arboard has it.
 fn put(offer: &Option<Offer>, writer: &mut arboard::Clipboard, ours: &Mutex<Option<u64>>, png: Result<Vec<u8>>) {
     let r = png.and_then(|png| match offer {
-        Some(o) => o.put(Arc::new(png)),
+        Some(o) => o.put(Has::Picture(Arc::new(png))),
         None => {
             let ((w, h), dots) = copies::unpack(&png)?;
             *ours.lock() = Some(mark(&dots));
@@ -337,5 +379,15 @@ fn put(offer: &Option<Offer>, writer: &mut arboard::Clipboard, ours: &Mutex<Opti
     });
     if let Err(e) = r {
         tracing::warn!("cannot put a picture into the clipboard: {e:#}");
+    }
+}
+
+fn put_files(offer: &Option<Offer>, writer: &mut arboard::Clipboard, files: Files) {
+    let r = match offer {
+        Some(o) => o.put(Has::Files(files)),
+        None => files().and_then(|f| Ok(writer.set().file_list(&f)?)),
+    };
+    if let Err(e) = r {
+        tracing::warn!("cannot put files into the clipboard: {e:#}");
     }
 }

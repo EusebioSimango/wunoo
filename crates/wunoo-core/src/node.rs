@@ -19,12 +19,13 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     change::Done,
+    copied::Copies,
     discovery::{Discovery, Found},
     far::Shared,
     identity::{DeviceId, Identity, validate_id},
     net,
     pairing::{CodePairing, OpenLink, PairLink},
-    pictures::{MOST_COPIED, Pictures},
+    pictures::Pictures,
     proto::*,
     store::{MAX_ADDRS, Store, TrustedPeer},
     tls,
@@ -216,6 +217,8 @@ pub(crate) struct Inner {
     pub(crate) download_dir: Mutex<PathBuf>,
     /// The folder that other devices may look through, see `far.rs`.
     pub(crate) shared: Mutex<Option<Shared>>,
+    /// Files that were copied here.
+    pub(crate) copies: Copies,
     /// What the others have changed there.
     pub(crate) done: Arc<Done>,
     wake: Notify,
@@ -274,11 +277,7 @@ impl Node {
 
     /// A picture was copied here. The others are told, and get it when somebody pastes it there.
     pub fn copy(&self, kind: String, wide: u32, high: u32, picture: Vec<u8>, glimpse: Vec<u8>) -> u32 {
-        if picture.is_empty() || picture.len() > MOST_COPIED {
-            return 0;
-        }
-        let size = picture.len() as u64;
-        self.broadcast(Msg::Copied { name: self.inner.pictures.copy(picture), kind, size, wide, high, glimpse })
+        self.copy_from(kind, wide, high, picture, glimpse, String::new())
     }
 
     /// The picture that was copied on `peer`, see [`Msg::Copied`]. Waits for it, for `patience`
@@ -500,6 +499,7 @@ impl Node {
             pictures: Default::default(),
             download_dir: Mutex::new(PathBuf::from(&cfg.download_dir)),
             shared: Mutex::new(None),
+            copies: Copies::default(),
             done: Arc::new(Done::new(PathBuf::from(&cfg.data_dir).join("parts"))),
             wake: Notify::new(),
             seq: AtomicU64::new(0),

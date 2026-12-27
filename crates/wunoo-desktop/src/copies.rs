@@ -1,6 +1,10 @@
 //! Pictures that were copied, on their way to the clipboards of the other devices and from them.
 
-use std::io::Cursor;
+use std::{
+    fs::File,
+    io::{Cursor, Read},
+    path::Path,
+};
 
 use anyhow::{Context, Result, ensure};
 use image::{
@@ -15,6 +19,8 @@ const SHARP: usize = 2 << 20;
 const GLIMPSE: u32 = 256;
 /// Nobody has a screen or a camera that makes more dots.
 const MOST: u32 = 20_000;
+/// Nor does anybody paste a file that is larger.
+const MOST_READ: u64 = 100 << 20;
 
 pub struct Packed {
     pub kind: &'static str,
@@ -35,6 +41,36 @@ fn is_photo(p: &RgbaImage) -> bool {
 /// `dots`: four bytes for each.
 pub fn pack(size: (u32, u32), dots: Vec<u8>) -> Result<Packed> {
     pack_within(MOST_COPIED, size, dots)
+}
+
+/// None if there is something else in that file.
+pub fn pack_file(path: &Path) -> Result<Option<Packed>> {
+    // It may be something that is no file, and never ends.
+    let there = std::fs::metadata(path)?;
+    if !there.is_file() || there.len() > MOST_READ {
+        return Ok(None);
+    }
+    let (mut from, mut bytes) = (File::open(path)?, vec![]);
+    from.by_ref().take(64).read_to_end(&mut bytes)?;
+    let Ok(format) = image::guess_format(&bytes) else { return Ok(None) };
+    from.take(MOST_READ).read_to_end(&mut bytes)?;
+    let (size, dots) = unpack(&bytes)?;
+    let kind = match format {
+        ImageFormat::Png => "image/png",
+        ImageFormat::Jpeg => "image/jpeg",
+        _ => return pack(size, dots).map(Some),
+    };
+    if bytes.len() > SHARP {
+        return pack(size, dots).map(Some);
+    }
+    // Every device knows it as it is.
+    let all = RgbaImage::from_raw(size.0, size.1, dots).context("a picture without all of its dots")?;
+    Ok(Some(Packed { kind, size, bytes, glimpse: glimpse(all.into())? }))
+}
+
+fn glimpse(p: DynamicImage) -> Result<Vec<u8>> {
+    let small = if p.width().max(p.height()) > GLIMPSE { p.thumbnail(GLIMPSE, GLIMPSE) } else { p };
+    pressed(&small, 70)
 }
 
 fn pack_within(most: usize, size: (u32, u32), dots: Vec<u8>) -> Result<Packed> {
@@ -58,9 +94,7 @@ fn pack_within(most: usize, size: (u32, u32), dots: Vec<u8>) -> Result<Packed> {
         all = all.thumbnail(all.width() * 3 / 4, all.height() * 3 / 4);
         (bytes, kind) = (pressed(&all, 88)?, "image/jpeg");
     }
-    let size = all.dimensions();
-    let small = if size.0.max(size.1) > GLIMPSE { all.thumbnail(GLIMPSE, GLIMPSE) } else { all };
-    Ok(Packed { kind, size, bytes, glimpse: pressed(&small, 70)? })
+    Ok(Packed { kind, size: all.dimensions(), bytes, glimpse: glimpse(all)? })
 }
 
 /// On white, where one can see through it.
@@ -124,6 +158,31 @@ mod tests {
         assert_eq!(p.kind, "image/jpeg");
         assert_eq!(unpack(&p.bytes).unwrap().0, (1600, 1200));
         assert!(pack((10, 10), vec![0; 12]).is_err() && unpack(b"no picture").is_err());
+    }
+
+    #[test]
+    fn a_file_with_a_picture_goes_as_it_is() {
+        let folder = std::env::temp_dir().join(format!("wunoo-copies-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = |name: &str, bytes: &[u8]| {
+            let f = folder.join(name);
+            std::fs::write(&f, bytes).unwrap();
+            f
+        };
+        let dots: Vec<u8> = (0..300 * 200).flat_map(|i| [(i / 300) as u8, (i % 300) as u8, 90, 255]).collect();
+        let shot = png((300, 200), &dots).unwrap();
+        // Whatever its name says.
+        let p = pack_file(&file("shot.txt", &shot)).unwrap().unwrap();
+        assert_eq!((p.kind, p.size, p.bytes == shot), ("image/png", (300, 200), true));
+        assert_eq!(unpack(&p.glimpse).unwrap().0, (256, 171));
+        let mut bmp = Cursor::new(vec![]);
+        RgbaImage::from_raw(300, 200, dots).unwrap().write_to(&mut bmp, ImageFormat::Bmp).unwrap();
+        assert_ne!(pack_file(&file("old.bmp", bmp.get_ref())).unwrap().unwrap().kind, "image/bmp");
+        // Something else, nothing, a folder, and what only looks like one.
+        assert!(pack_file(&file("letter.png", b"Dear all")).unwrap().is_none());
+        assert!(pack_file(&file("empty.png", b"")).unwrap().is_none() && pack_file(&folder).unwrap().is_none());
+        assert!(pack_file(&file("half.png", &shot[..300])).is_err() && pack_file(&folder.join("none")).is_err());
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

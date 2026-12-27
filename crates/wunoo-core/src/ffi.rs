@@ -71,6 +71,12 @@ fn is_safe_to_open(url: String) -> bool {
     handoff::is_safe_to_open(&url)
 }
 
+/// Where files that were copied on another device are there.
+#[uniffi::export]
+fn copied_place(id: String) -> String {
+    crate::copied_place(&id)
+}
+
 /// Sends log messages to logcat.
 #[uniffi::export]
 fn enable_logging(debug: bool) {

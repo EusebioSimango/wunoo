@@ -76,6 +76,7 @@ import uniffi.wunoo.Show
 import uniffi.wunoo.Viewer
 import uniffi.wunoo.Watched
 import uniffi.wunoo.WunooException
+import uniffi.wunoo.copiedPlace
 import uniffi.wunoo.enableLogging
 import uniffi.wunoo.handoffFromLink
 import uniffi.wunoo.handoffFromPlayer
@@ -111,6 +112,8 @@ data class WunooState(
     val photos: Map<String, List<Photo>?> = emptyMap(),
     /** The folder on another device that is open here. */
     val folder: Folder? = null,
+    /** Files that were copied on another device last, unless something else was since. */
+    val copied: Copied? = null,
     val code: PairCode? = null,
     val pairing: Boolean = false,
     val pairError: String? = null,
@@ -128,6 +131,12 @@ data class WunooState(
     val shownTo: String? = null,
 ) {
     data class Remote(val players: List<Player>, val at: Long)
+    /** So many of them, and what the first is called. */
+    data class Copied(val on: String, val id: String, val name: String, val count: Int) {
+        /** Where they are on that device. */
+        val place get() = copiedPlace(id)
+        val all get() = if (count > 1) "$name and ${count - 1} more" else name
+    }
     /** [entries] is null until the device has answered. */
     data class Folder(
         val on: String,
@@ -485,6 +494,11 @@ object Wunoo {
         val f = _state.value.folder ?: return
         trySend(Msg.FileWant(f.full(e)), f.on)
         toast("Getting ${e.name.substringAfterLast('/')} from ${nameOf(f.on)}")
+    }
+
+    fun fetch(c: WunooState.Copied) {
+        trySend(Msg.FileWant(c.place), c.on)
+        toast("Getting ${c.all} from ${nameOf(c.on)}")
     }
 
     /** A file of the folder that is open came into view. */
@@ -904,8 +918,17 @@ object Wunoo {
             is Msg.VisitEnd -> Visits.onEnd(context, peer, msg.id)
             is Msg.ScreenSound -> Screens.onSound(context, peer, msg.id, msg.may, msg.on)
             is Msg.ScreenSoundAsk -> Screens.onSoundAsk(context, peer, msg.id, msg.on)
-            is Msg.Clipboard -> if (_state.value.syncClipboard) setClipboard(msg.text)
-            is Msg.Copied -> if (_state.value.syncClipboard) Copies.take(context, peer, msg)
+            is Msg.Clipboard -> if (_state.value.syncClipboard) {
+                _state.update { it.copy(copied = null) }
+                setClipboard(msg.text)
+            }
+            is Msg.Copied -> if (_state.value.syncClipboard) {
+                _state.update { s -> s.copy(copied = s.copied?.takeIf { it.id == msg.of }) }
+                Copies.take(context, peer, msg)
+            }
+            is Msg.CopiedFiles -> if (_state.value.syncClipboard) {
+                _state.update { it.copy(copied = WunooState.Copied(peer, msg.id, msg.name, msg.count.toInt())) }
+            }
             is Msg.Media -> _state.update {
                 it.copy(there = it.there + (peer to WunooState.Remote(msg.players, Media.clock())))
             }

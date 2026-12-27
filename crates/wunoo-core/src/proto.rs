@@ -355,6 +355,19 @@ pub enum Msg {
         /// It in small, for whoever has to choose what to paste.
         #[serde(default, with = "serde_bytes", skip_serializing_if = "Vec::is_empty")]
         glimpse: Vec<u8>,
+        /// It is what is in the file that was copied with this id, see [`Msg::CopiedFiles`].
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        of: String,
+    },
+    /// Files or folders were copied. They stay where they are, too, and whoever pastes them reads
+    /// them from there, see `copied.rs`.
+    CopiedFiles {
+        id: String,
+        /// So many of them, and what the first one is called.
+        #[serde(default)]
+        count: u32,
+        #[serde(default)]
+        name: String,
     },
     Media {
         players: Vec<Player>,

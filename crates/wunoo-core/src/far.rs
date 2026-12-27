@@ -29,6 +29,7 @@ use tokio::{
 
 use crate::{
     change::{self, Change, Done, Whole},
+    copied::Files,
     folders::{self, Look},
     handoff::new_id,
     identity::DeviceId,
@@ -207,17 +208,10 @@ impl Inner {
         // The news goes first, and what is on a screen.
         let after = if let What::Part { after, .. } = want.what { after } else { 0 };
         let _ = send.set_priority(-1 - i32::from(after));
-        let shared = self.shared.lock().clone();
-        let said = match (shared, want.what) {
-            (None, _) => write_frame(&mut send, &Found::default()).await,
-            (Some(s), What::Folder { mark }) => tell_list(move || s.folder(&want.place, mark), &mut send).await,
-            (Some(s), What::Find { words }) => tell_list(move || s.find(&want.place, &words), &mut send).await,
-            (Some(s), What::Part { from, much, .. }) => tell_part(s.root, want.place, from, much, &mut send).await,
-            (Some(s), What::Small { side }) => tell_small(s, want.place, side, &mut send).await,
-            (Some(s), What::Change(c)) => s.change_here(want.name, want.place, c, &mut send).await,
-            (Some(s), What::Write) => s.write_here(want.place, &mut send, &mut recv).await,
-            (Some(s), What::Whole(w)) => s.take_here(want.name, want.place, w, &mut send, &mut recv).await,
-            (Some(s), What::Space) => tell_space(s.root, &mut send).await,
+        let said = if let Some(copied) = self.copies.at(&want.place) {
+            tell_copied(copied, want.what, &mut send).await
+        } else {
+            self.tell_shared(want, &mut send, &mut recv).await
         };
         if let Err(e) = said {
             tracing::debug!("not all of it was told: {e:#}");
@@ -228,6 +222,21 @@ impl Inner {
         // What is still to go would go all the same if nobody wants it any more.
         if let Ok(Some(_)) = send.stopped().await {
             let _ = send.reset(0u32.into());
+        }
+    }
+
+    async fn tell_shared(&self, want: Want, mut send: &mut quinn::SendStream, mut recv: &mut quinn::RecvStream) -> Result<()> {
+        let shared = self.shared.lock().clone();
+        match (shared, want.what) {
+            (None, _) => write_frame(&mut send, &Found::default()).await,
+            (Some(s), What::Folder { mark }) => tell_list(move || s.folder(&want.place, mark), &mut send).await,
+            (Some(s), What::Find { words }) => tell_list(move || s.find(&want.place, &words), &mut send).await,
+            (Some(s), What::Part { from, much, .. }) => tell_part(move || folders::file(&s.root, &want.place), from, much, &mut send).await,
+            (Some(s), What::Small { side }) => tell_small(s, want.place, side, &mut send).await,
+            (Some(s), What::Change(c)) => s.change_here(want.name, want.place, c, &mut send).await,
+            (Some(s), What::Write) => s.write_here(want.place, &mut send, &mut recv).await,
+            (Some(s), What::Whole(w)) => s.take_here(want.name, want.place, w, &mut send, &mut recv).await,
+            (Some(s), What::Space) => tell_space(s.root, &mut send).await,
         }
     }
 
@@ -283,9 +292,22 @@ async fn tell_list(look: impl FnOnce() -> Result<(Found, Vec<Entry>)> + Send + '
     }
 }
 
-async fn tell_part(root: PathBuf, place: String, from: u64, much: u64, send: &mut quinn::SendStream) -> Result<()> {
+/// It can be read, and nothing else.
+async fn tell_copied(from: Result<(Arc<Files>, String)>, what: What, send: &mut quinn::SendStream) -> Result<()> {
+    let (files, place) = match from {
+        Ok(f) => f,
+        Err(e) => return write_frame(send, &no(&e)).await,
+    };
+    match what {
+        What::Folder { mark } => tell_list(move || files.folder(&place, mark), send).await,
+        What::Part { from, much, .. } => tell_part(move || files.file(&place), from, much, send).await,
+        _ => write_frame(send, &Found::default()).await,
+    }
+}
+
+async fn tell_part(file: impl FnOnce() -> Result<PathBuf> + Send + 'static, from: u64, much: u64, send: &mut quinn::SendStream) -> Result<()> {
     let open = move || -> Result<(File, u64)> {
-        let mut f = File::open(folders::file(&root, &place)?)?;
+        let mut f = File::open(file()?)?;
         let size = f.metadata()?.len();
         f.seek(SeekFrom::Start(from))?;
         Ok((f, size))

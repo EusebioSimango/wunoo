@@ -95,6 +95,14 @@ pub fn socket_path() -> PathBuf {
     }
 }
 
+/// For files that were copied on another device, see `linux/paste.rs`. Nothing stays there.
+pub fn pasted_dir() -> PathBuf {
+    match std::env::var_os("WUNOO_HOME") {
+        Some(d) => PathBuf::from(d).join("pasted"),
+        None => dirs::runtime_dir().unwrap_or_else(data_dir).join("wunoo"),
+    }
+}
+
 impl Settings {
     pub fn load(dir: &Path) -> Self {
         match std::fs::read(dir.join("settings.json")) {
