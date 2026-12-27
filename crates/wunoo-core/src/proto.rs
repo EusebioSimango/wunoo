@@ -292,7 +292,13 @@ pub enum Msg {
         /// It keeps the pictures it has seen, and knows them by name, see `pictures.rs`.
         #[serde(default)]
         names: bool,
+        /// Somebody is about to pair the two by hand. So nobody waits any longer until the other
+        /// one hears from a third device that they belong together.
+        #[serde(default)]
+        pairing: bool,
     },
+    /// Says nothing. That it gets there, and that this is confirmed, tells how the link is.
+    Beat,
     Unpair,
     /// Who else belongs to the user. Pairing with one device pairs with all of them.
     Group {
@@ -802,6 +808,7 @@ impl Msg {
                 | Msg::ScreenMove { .. }
                 | Msg::ScreenFingers { down: true, .. }
                 | Msg::Sound { .. }
+                | Msg::Beat
         )
     }
 

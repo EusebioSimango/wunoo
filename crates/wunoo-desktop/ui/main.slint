@@ -139,6 +139,9 @@ export global Api {
     // What is dragged with the mouse is noticed, and devices may take it.
     in property <bool> can-take;
     in property <bool> take-drags;
+    // The Wi-Fi radio does not sleep to save power.
+    in property <bool> has-wifi;
+    in property <bool> wifi-awake;
     in property <bool> unlock-by-phone;
     in property <bool> phone-speaker;
     in property <bool> cover-colors;
@@ -237,6 +240,7 @@ export global Api {
     callback toggle-pause-on-call();
     callback toggle-low-batteries();
     callback toggle-take-drags();
+    callback toggle-wifi-awake();
     callback toggle-unlock-by-phone();
     // What other devices may start here, and all there is.
     in property <[ProgramRow]> starts;
@@ -2065,6 +2069,7 @@ component SettingsPage inherits Rectangle {
             Toggle { label: "Pause media during calls"; hint: "Playback here stops when the phone rings and picks up afterwards."; on: Api.pause-on-call; toggled => { Api.toggle-pause-on-call(); } }
             Toggle { label: "Unlock with a phone"; hint: "It asks for your finger or your code first. Your devices can always lock this computer."; on: Api.unlock-by-phone; toggled => { Api.toggle-unlock-by-phone(); } }
             Toggle { label: "Use this computer as the phone's speaker"; hint: "Over Bluetooth, for everything that sounds on it. Calls move here only when you say so, either way."; on: Api.phone-speaker; toggled => { Api.toggle-phone-speaker(); } }
+            if Api.has-wifi: Toggle { label: "Keep Wi-Fi awake"; hint: "Nothing gets stuck on its way to your other devices. Takes a little more of the battery."; on: Api.wifi-awake; toggled => { Api.toggle-wifi-awake(); } }
             Toggle { label: "Colors from the cover"; hint: "What plays gives its color to the card, instead of blue for this computer and yellow for other devices."; on: Api.cover-colors; toggled => { Api.toggle-cover-colors(); } }
             Rectangle { height: 14px; }
             Txt { text: "A phone as the camera of this computer"; font-weight: 600; }

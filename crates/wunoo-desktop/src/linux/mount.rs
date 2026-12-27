@@ -1199,7 +1199,7 @@ pub(super) mod tests {
         l.note("c", Some(e("c", 5)));
         l.note("none", None);
         assert_eq!(l.mark, mark(&[e("b", 2), e("c", 5), e("d", 4)]));
-        assert_eq!((l.about("c", true).unwrap().size, l.about("d", true).unwrap().size, l.about("a", true)), (5, 4, None));
+        assert_eq!((l.about("c").unwrap().size, l.about("d").unwrap().size, l.about("a")), (5, 4, None));
     }
 
     #[test]
@@ -1248,8 +1248,8 @@ pub(super) mod tests {
         let all = ["a.txt", "..", "a/b", "", ".", "x\0y", "\u{e7}\u{e3}o"];
         let l = Listing::new(Seen { entries: all.iter().map(|n| e(n)).collect(), mark: 1 });
         assert_eq!(l.entries.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["a.txt", "\u{e7}\u{e3}o"]);
-        assert_eq!(l.about("\u{e7}\u{e3}o", false).unwrap().size, 5);
-        assert_eq!(l.about("..", false), None);
+        assert_eq!(l.about("\u{e7}\u{e3}o").unwrap().size, 5);
+        assert_eq!(l.about(".."), None);
     }
 
     #[test]

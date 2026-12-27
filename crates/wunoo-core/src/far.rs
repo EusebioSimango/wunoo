@@ -399,7 +399,9 @@ impl Inner {
     }
 
     /// Waits for an answer for as long as that device is there. Over a slow link all takes its
-    /// time, so only silence counts: `patience` is how long the first sign of life may take.
+    /// time, so only silence counts: `patience` is how long the first sign of life may take. A
+    /// device that has been away for longer than that already is not waited for once more, or a
+    /// program that reads a hundred files there would wait a hundred times.
     pub(crate) async fn patiently<T>(&self, peer: &str, patience: Duration, answer: impl Future<Output = Result<T, Unread>>) -> Result<T, Unread> {
         self.patiently_for(peer, patience, LONG, answer).await
     }
@@ -414,7 +416,7 @@ impl Inner {
     ) -> Result<T, Unread> {
         let sign = || self.connection(peer).map(|c| (c.stable_id(), c.stats().udp_rx.datagrams));
         let begun = Instant::now();
-        let (mut last, mut since, mut quiet) = (sign(), begun, patience);
+        let (mut last, mut since, mut quiet) = (sign(), self.away_since(peer).unwrap_or(begun), patience);
         tokio::pin!(answer);
         loop {
             if let Ok(r) = timeout(SOON, &mut answer).await {

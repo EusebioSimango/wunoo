@@ -27,6 +27,7 @@ pub mod pinch;
 pub mod portal;
 pub mod power;
 pub mod programs;
+pub mod radio;
 pub mod reach;
 pub mod screen;
 pub mod session;

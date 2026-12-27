@@ -37,6 +37,7 @@ use crate::{
 };
 
 mod camera;
+mod radio;
 mod reach;
 mod screens;
 pub mod shelves;
@@ -159,6 +160,7 @@ pub enum Action {
     TogglePauseOnCall,
     ToggleLowBatteries,
     ToggleTakeDrags,
+    ToggleWifiAwake,
     ToggleTellNews,
     ToggleUnlockByPhone,
     /// Other devices may start it from now on.
@@ -268,6 +270,8 @@ pub enum Input {
     Pictures(HashMap<String, Arc<Vec<u8>>>),
     /// About the camera of a phone for the programs here.
     Camera(camera::News),
+    /// About what the Wi-Fi radio does besides.
+    Radio(radio::News),
 }
 
 struct Sink(UnboundedSender<Input>, Hands);
@@ -339,6 +343,7 @@ struct App {
     screens: Screens,
     camera: Camera,
     reaching: Reaching,
+    radio: radio::Radio,
     shelves: Shelves,
     code_peer: Option<String>,
     toast: Option<(u64, String)>,
@@ -493,6 +498,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         screens: Screens::default(),
         camera: Camera::default(),
         reaching: Reaching::default(),
+        radio: Default::default(),
         shelves: Shelves::default(),
         code_peer: None,
         toast: None,
@@ -604,6 +610,7 @@ impl App {
             Err(e) => tracing::warn!("clipboard sync is off: {e:#}"),
         }
         self.open_webcam();
+        self.look_at_radio();
         self.share();
         tokio::task::spawn_blocking(volume::undo_silence);
         match Notifier::start(self.tx.clone()).await {
@@ -705,6 +712,7 @@ impl App {
             self.still_asks();
             self.stay_awake();
             self.look_beside();
+            self.mind_the_radio();
             self.keep_shelves();
             self.render(false);
         }
@@ -818,6 +826,11 @@ impl App {
 
     fn peer_named(&self, name: Option<&str>) -> Result<String> {
         named(&self.peers, name)
+    }
+
+    /// Or a tablet: something for fingers.
+    fn is_phone(&self, id: &str) -> bool {
+        self.peers.iter().any(|p| p.id == id && matches!(p.kind, DeviceKind::Phone | DeviceKind::Tablet))
     }
 
     fn name_of(&self, id: &str) -> String {
@@ -1222,6 +1235,7 @@ impl App {
             Input::Keep(s) => self.keep(s),
             Input::Hands(n) => self.on_hands(n),
             Input::Reach(n) => self.on_reach(n),
+            Input::Radio(n) => self.on_radio(n),
             Input::VisitDue(id) => self.visit_due(&id),
             Input::VisitSilent(id) => self.visit_silent(&id),
             Input::Shelves(n) => self.on_shelves(n),
@@ -1349,6 +1363,8 @@ impl App {
             }
             Event::Joined { name, through, .. } => self.toast(format!("{name} joined your devices, through {through}")),
             Event::Connected { peer } => {
+                // It may be another network than before.
+                self.look_at_radio();
                 if let Some(percent) = self.volume {
                     self.node.send(peer.clone(), Msg::Volume { percent });
                 }
@@ -1496,9 +1512,9 @@ impl App {
                 });
             }
             Msg::Folder { path, find, allowed, entries, more, error } => {
+                let phone = self.is_phone(&peer);
                 // Only the answer to the last question counts.
                 let Some(f) = self.folder.as_mut().filter(|f| f.on == peer && f.path == path && f.find == find) else { return };
-                let phone = self.peers.iter().any(|p| p.id == peer && matches!(p.kind, DeviceKind::Phone | DeviceKind::Tablet));
                 f.problem = match (allowed, phone) {
                     (true, _) => error,
                     (false, true) => Some(format!("Allow \"All files\" in Wunoo's settings on {} first", f.device)),
@@ -2001,6 +2017,16 @@ impl App {
                 self.let_go_over();
                 Ok(())
             }
+            "radio" => {
+                if action == "close" {
+                    self.close_settings();
+                }
+                Ok(())
+            }
+            "sleeps" => {
+                self.on_sleeps(&action);
+                Ok(())
+            }
             _ => {
                 let Some((peer, key)) = tag.strip_prefix("n:").and_then(|t| t.split_once('|')) else {
                     if tag.starts_with("t:") && action != "default" {
@@ -2332,7 +2358,7 @@ impl App {
 
     fn do_here(&self, peer: String, id: String) {
         let (node, me) = (self.node.clone(), self.settings.name.clone());
-        let phone = self.peers.iter().any(|p| p.id == peer && matches!(p.kind, DeviceKind::Phone | DeviceKind::Tablet));
+        let phone = self.is_phone(&peer);
         if id == "unlock" && !(self.settings.unlock_by_phone && phone) {
             node.send(peer, Msg::Problem { text: format!("Turn on \"Unlock with a phone\" in Wunoo's settings on {me} first") });
             return;
@@ -2772,6 +2798,7 @@ impl App {
             Action::TogglePauseOnCall => self.toggle(|s| &mut s.pause_on_call),
             Action::ToggleLowBatteries => self.toggle(|s| &mut s.low_batteries),
             Action::ToggleTakeDrags => self.toggle(|s| &mut s.take_drags),
+            Action::ToggleWifiAwake => self.keep_awake(self.radio.awake != Some(true)),
             Action::ToggleTellNews => {
                 self.toggle(|s| &mut s.tell_news);
                 self.listen_for_news();
@@ -3132,6 +3159,7 @@ impl App {
                 unlock_by_phone: self.settings.unlock_by_phone,
                 phone_speaker: self.settings.phone_speaker,
                 cover_colors: self.settings.cover_colors,
+                wifi_awake: self.radio.awake,
                 shared_folder: self.settings.shared_folder.as_ref().map(|d| d.display().to_string()),
                 shared_changes: self.settings.shared_changes,
                 may: self.reaching.may,

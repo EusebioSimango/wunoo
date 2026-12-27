@@ -307,6 +307,8 @@ pub struct SettingsView {
     pub unlock_by_phone: bool,
     pub phone_speaker: bool,
     pub cover_colors: bool,
+    /// Whether the Wi-Fi radio stays awake, if there is one.
+    pub wifi_awake: Option<bool>,
     pub shared_folder: Option<String>,
     pub shared_changes: bool,
     /// Whether the desktop lets the pointer leave this screen.

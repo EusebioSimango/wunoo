@@ -88,6 +88,27 @@ pub(super) struct Screens {
     seen: Vec<Seen>,
 }
 
+impl Screens {
+    /// The device that sees this screen, or whose screen is seen here.
+    pub(super) fn with(&self) -> Option<&str> {
+        let seen = self.seen_now().map(|s| s.peer.as_str());
+        self.shown.iter().map(|s| s.peer.as_str()).chain(seen).next()
+    }
+
+    /// The windows in which there is one of another device to be seen.
+    pub(super) fn windows(&self) -> Vec<&str> {
+        self.seen_now().map(|s| s.id.as_str()).collect()
+    }
+
+    pub(super) fn sees(&self, peer: &str) -> bool {
+        self.seen_now().any(|s| s.peer == peer)
+    }
+
+    fn seen_now(&self) -> impl Iterator<Item = &Seen> {
+        self.seen.iter().filter(|s| s.begun && !s.over)
+    }
+}
+
 /// Whoever holds a device is asked to let it be seen here.
 fn asking(id: &str, camera: bool) -> Msg {
     let (id, hevc) = (id.to_string(), Eyes::know_hevc());

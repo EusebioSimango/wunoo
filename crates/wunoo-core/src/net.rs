@@ -42,6 +42,17 @@ pub fn local_addrs() -> Vec<IpAddr> {
     v
 }
 
+/// The name of what leads to that address, such as "wlan0".
+pub fn way_to(to: SocketAddr) -> Option<String> {
+    let to = SocketAddr::new(to.ip().to_canonical(), to.port());
+    let any: IpAddr = if to.is_ipv4() { Ipv4Addr::UNSPECIFIED.into() } else { Ipv6Addr::UNSPECIFIED.into() };
+    let s = UdpSocket::bind((any, 0)).ok()?;
+    // This sends nothing. It only chooses the way.
+    s.connect(to).ok()?;
+    let from = s.local_addr().ok()?.ip();
+    if_addrs::get_if_addrs().ok()?.into_iter().find(|i| i.ip() == from).map(|i| i.name)
+}
+
 /// Binds dual-stack, falling back to IPv4 and then to any free port.
 pub fn bind(port: u16) -> Result<UdpSocket> {
     let v6 = |p| bind_one(SocketAddr::from((Ipv6Addr::UNSPECIFIED, p)));
@@ -82,6 +93,13 @@ mod tests {
         assert_eq!(parse_addr("10.0.0.2:9").unwrap().port(), 9);
         assert!(parse_addr("fe80::1").is_some());
         assert!(parse_addr("nonsense").is_none());
+    }
+
+    #[test]
+    fn the_way_has_a_name() {
+        let way = way_to((Ipv4Addr::LOCALHOST, 9).into()).unwrap();
+        assert!(way.starts_with("lo"), "{way}");
+        assert_eq!(way_to("[::ffff:127.0.0.1]:9".parse().unwrap()), Some(way));
     }
 
     #[test]

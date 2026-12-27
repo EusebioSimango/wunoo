@@ -173,6 +173,45 @@ impl Node {
         &self.inner
     }
 
+    /// The name of what leads to that device from here, such as "wlan0", while it is there.
+    pub fn way_to(&self, peer: &str) -> Option<String> {
+        crate::net::way_to(self.inner.connection(peer)?.remote_address())
+    }
+
+    /// Listens for `time`, while something tiny goes to that device again and again, and says how
+    /// long nothing at all came back, each time that this took longer than it should. On a good
+    /// link that hardly ever happens. `None` if there was no link, or not until the end.
+    pub async fn silences(&self, peer: &str, time: Duration) -> Option<Vec<Duration>> {
+        /// The other side confirms every second one at once.
+        const EVERY: Duration = Duration::from_millis(8);
+        const LONG: Duration = Duration::from_millis(50);
+        let conn = self.inner.connection(peer)?;
+        let came = || conn.stats().udp_rx.datagrams;
+        let (begun, mut all) = (Instant::now(), vec![]);
+        let (mut heard, mut count) = (begun, came());
+        while begun.elapsed() < time {
+            if conn.close_reason().is_some() {
+                return None;
+            }
+            self.send(peer.into(), Msg::Beat);
+            let before = Instant::now();
+            tokio::time::sleep(EVERY).await;
+            let (now, n) = (Instant::now(), came());
+            // Or this device was busy with something else, and did not listen.
+            let slept = now - before > LONG / 2;
+            if n != count && !slept && now - heard > LONG {
+                all.push(now - heard);
+            }
+            if n != count || slept {
+                (heard, count) = (now, n);
+            }
+        }
+        if heard.elapsed() > LONG {
+            all.push(heard.elapsed());
+        }
+        Some(all)
+    }
+
     /// As [`Self::copied`], without anybody waiting for it at an empty place.
     pub async fn fetch_copied(&self, peer: &str, name: &[u8]) -> Result<Vec<u8>> {
         self.inner.fetch_copied(peer, name, false).await
@@ -197,6 +236,9 @@ struct State {
     nearby: HashMap<DeviceId, Found>,
     live: HashMap<DeviceId, Live>,
     redial: HashMap<DeviceId, Redial>,
+    /// When each device was here last, and since when it is looked for the others.
+    left: HashMap<DeviceId, Instant>,
+    begun: Instant,
     link: Option<OpenLink>,
     name: String,
 }
@@ -489,6 +531,8 @@ impl Node {
                 nearby: HashMap::new(),
                 live: HashMap::new(),
                 redial,
+                left: HashMap::new(),
+                begun: now,
                 link: None,
                 name: cfg.name.clone(),
             }),
@@ -594,6 +638,13 @@ impl Inner {
         self.state.lock().live.get(peer).filter(|l| l.active).map(|l| l.conn.clone())
     }
 
+    /// Since when nothing leads to that device, if it is not there.
+    pub(crate) fn away_since(&self, peer: &str) -> Option<Instant> {
+        let s = self.state.lock();
+        let here = s.live.get(peer).is_some_and(|l| l.active);
+        (!here).then(|| s.left.get(peer).copied().unwrap_or(s.begun))
+    }
+
     fn restart_discovery(self: &Arc<Self>) {
         let mut slot = self.discovery.lock();
         slot.take();
@@ -648,7 +699,7 @@ impl Inner {
             tokio::spawn(async move {
                 let r = async {
                     let conn = timeout(HANDSHAKE, incoming).await??;
-                    me.clone().establish(conn, false).await
+                    me.clone().establish(conn, false, false).await
                 };
                 if let Err(e) = r.await {
                     tracing::debug!("incoming connection dropped: {e:#}");
@@ -693,7 +744,7 @@ impl Inner {
                 let me = self.clone();
                 tokio::spawn(async move {
                     tracing::debug!(me = %&me.id[..8], peer = %&id[..8], "dialling {addrs:?}");
-                    if let Err(e) = me.dial(Some(id.clone()), addrs).await {
+                    if let Err(e) = me.dial(Some(id.clone()), addrs, false).await {
                         tracing::debug!(peer = %&id[..8], "dial failed: {e:#}");
                     }
                     if let Some(r) = me.state.lock().redial.get_mut(&id) {
@@ -726,7 +777,7 @@ impl Inner {
             for f in around {
                 let me = self.clone();
                 tokio::spawn(async move {
-                    if let Err(e) = me.dial(Some(f.id.clone()), f.addrs).await {
+                    if let Err(e) = me.dial(Some(f.id.clone()), f.addrs, true).await {
                         tracing::debug!(peer = %&f.id[..8], "greeting failed: {e:#}");
                     }
                 });
@@ -746,8 +797,9 @@ impl Inner {
         !self.cfg.on_battery || !matches!(id.and_then(kind), Some(DeviceKind::Laptop | DeviceKind::Desktop))
     }
 
-    /// Races all addresses; the first to complete a handshake wins.
-    async fn dial(self: &Arc<Self>, id: Option<DeviceId>, addrs: Vec<SocketAddr>) -> Result<DeviceId> {
+    /// Races all addresses; the first to complete a handshake wins. `by_hand`: somebody wants to
+    /// pair the two.
+    async fn dial(self: &Arc<Self>, id: Option<DeviceId>, addrs: Vec<SocketAddr>, by_hand: bool) -> Result<DeviceId> {
         if addrs.is_empty() {
             bail!("no known address for this device");
         }
@@ -761,7 +813,7 @@ impl Inner {
         let mut last = anyhow!("could not reach the device");
         while let Some(r) = attempts.join_next().await {
             match r? {
-                Ok(conn) => return self.clone().establish(conn, true).await,
+                Ok(conn) => return self.clone().establish(conn, true, by_hand).await,
                 Err(e) => last = e,
             }
         }
@@ -769,7 +821,7 @@ impl Inner {
     }
 
     /// Exchanges hellos and registers the session. Returns once it is usable.
-    async fn establish(self: Arc<Self>, conn: quinn::Connection, dialed: bool) -> Result<DeviceId> {
+    async fn establish(self: Arc<Self>, conn: quinn::Connection, dialed: bool, by_hand: bool) -> Result<DeviceId> {
         let id = tls::peer_id(&conn)?;
         if id == self.id {
             conn.close(0u32.into(), b"self");
@@ -795,9 +847,10 @@ impl Inner {
             port: self.port,
             camera: self.cfg.camera,
             names: true,
+            pairing: by_hand,
         };
         write_frame(&mut send, &hello).await?;
-        let Msg::Hello { name, kind, os, trusts_you, port, camera, names, .. } =
+        let Msg::Hello { name, kind, os, trusts_you, port, camera, names, pairing, .. } =
             timeout(HANDSHAKE, read_frame(&mut recv)).await??
         else {
             bail!("peer did not say hello");
@@ -806,8 +859,9 @@ impl Inner {
 
         let forgotten = trusted && !trusts_you && !paired_since(&self.state.lock());
         if forgotten {
-            // It was unpaired on the other side while we were away.
-            let unmet = self.state.lock().store.peers.get(&id).is_some_and(|p| {
+            // It was unpaired on the other side while we were away. Or nobody has told it of us yet,
+            // but then it is no use to wait for that if somebody pairs the two right now.
+            let unmet = !by_hand && !pairing && self.state.lock().store.peers.get(&id).is_some_and(|p| {
                 p.introduced.is_some_and(|at| now_ms().saturating_sub(at) < UNMET_LIMIT.as_millis() as u64)
             });
             if unmet {
@@ -1008,6 +1062,7 @@ impl Inner {
             let mut s = self.state.lock();
             if s.live.get(&id).is_some_and(|l| l.seq == seq) {
                 let l = s.live.remove(&id).unwrap();
+                s.left.insert(id.clone(), Instant::now());
                 if let Some(r) = s.redial.get_mut(&id) {
                     r.attempts = 0;
                     r.next = Instant::now() + Duration::from_millis(500);
@@ -1313,7 +1368,7 @@ impl Inner {
             return;
         }
         match msg {
-            Msg::Hello { .. } | Msg::Unknown => {}
+            Msg::Hello { .. } | Msg::Beat | Msg::Unknown => {}
             Msg::Group { members, removed } => self.on_group(id, members, removed),
             Msg::Unpair => {
                 // We are no longer in its group, so none of its other devices know us.
@@ -1382,7 +1437,7 @@ impl Inner {
 
     async fn pair_by_secret(self: &Arc<Self>, l: &PairLink, addrs: Vec<SocketAddr>) -> Result<()> {
         if !self.is_there(&l.id) {
-            self.dial(Some(l.id.clone()), addrs).await?;
+            self.dial(Some(l.id.clone()), addrs, true).await?;
         }
         if self.is_active(&l.id) {
             self.pair_succeeded(&l.id);
@@ -1403,7 +1458,7 @@ impl Inner {
         let connected = id.clone().filter(|id| self.is_there(id));
         let id = match connected {
             Some(id) => id,
-            None => self.dial(id, addrs).await?,
+            None => self.dial(id, addrs, true).await?,
         };
         validate_id(&id)?;
         if self.is_active(&id) {

@@ -441,6 +441,39 @@ fn one_that_was_forgotten_while_it_was_away_pairs_again_at_once() {
     }
 }
 
+/// One of them was told by a third device that they belong together, and the other one was not. It
+/// may have been removed there, or have lost all it knew.
+#[test]
+fn one_that_was_introduced_to_somebody_who_does_not_know_it_can_be_paired_by_hand() {
+    for by_link in [true, false] {
+        let (a, b) = paired();
+        let (dir, port) = (a.dir.clone(), a.node.port());
+        a.node.shutdown();
+        drop(a);
+        b.wait("it to be gone", |e| matches!(e, Event::Disconnected { .. }).then_some(()));
+        let c = Dev::new("tablet");
+        c.node.pair_with_link(b.link()).unwrap();
+        assert_eq!(group(&c, 2, false), ["laptop", "phone"]);
+        // From now on nobody can tell the first one who the new one is.
+        b.node.shutdown();
+        drop(b);
+        let a = Dev::at("laptop", dir, port);
+        std::thread::sleep(Duration::from_millis(1500));
+        assert_eq!((a.node.peers().len(), c.node.peers().len()), (1, 2), "nobody has forgotten anybody");
+        if by_link {
+            c.node.pair_with_link(a.link()).unwrap();
+        } else {
+            a.node.pair_address(c.addr()).unwrap();
+            for d in [&a, &c] {
+                let peer = d.wait("a code", |e| match e { Event::PairCode { peer, .. } => Some(peer), _ => None });
+                d.node.pair_confirm(peer, true);
+            }
+        }
+        assert_eq!((finished(&a), finished(&c)), ((true, String::new()), (true, String::new())), "by link: {by_link}");
+        assert!(a.node.peers().iter().any(|p| p.name == "tablet" && p.status == PeerStatus::Connected));
+    }
+}
+
 /// Stops a device as if its computer was switched off, and starts it again.
 fn restarted(d: Dev) -> Dev {
     let (name, port, dir) = (d.name.clone(), d.node.port(), d.dir.clone());
@@ -667,6 +700,33 @@ fn way(to: u16) -> (u16, Arc<AtomicBool>) {
         }
     });
     (port, open)
+}
+
+/// As the radio of a computer does that sleeps again and again to save power.
+#[test]
+fn a_link_that_falls_silent_again_and_again_is_noticed() {
+    let (a, b) = (Dev::new("laptop"), Dev::new("phone"));
+    let (port, open) = way(a.node.port());
+    paired_over(port, &a, &b);
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let silences = |ms| rt.block_on(b.node.silences(&a.node.id(), Duration::from_millis(ms))).unwrap();
+    // On a busy computer there may be one that nobody made.
+    let quiet = silences(1000);
+    assert!(quiet.len() < 2, "{quiet:?}");
+    let blocks = std::thread::spawn(move || {
+        for _ in 0..6 {
+            std::thread::sleep(Duration::from_millis(150));
+            open.store(false, Relaxed);
+            std::thread::sleep(Duration::from_millis(100));
+            open.store(true, Relaxed);
+        }
+    });
+    let sleepy = silences(1700);
+    blocks.join().unwrap();
+    // The same goes for those that somebody did make: it does not count what it slept through.
+    assert!((4..=8).contains(&sleepy.len()), "{sleepy:?}");
+    assert!(sleepy.iter().filter(|s| (60..250).contains(&s.as_millis())).count() >= 4, "{sleepy:?}");
+    assert!(rt.block_on(b.node.silences("nobody", WAIT)).is_none());
 }
 
 /// Pairs them over the way that begins at this port.
@@ -1264,8 +1324,10 @@ fn a_slow_link_is_no_reason_to_give_up() {
     assert_eq!(wait.block_on(f.read_within(0, 10, PATIENCE)).unwrap(), film[..10]);
     let other = a.node.open_there(&on, "a.txt");
     assert_eq!(wait.block_on(other.read_within(0, 10, PATIENCE)), Err(Unread::Away));
-    assert_eq!(wait.block_on(a.node.look_there(&on, "", 0, PATIENCE)), Err(Unread::Away));
-    assert!(start.elapsed() < 4 * PATIENCE, "{:?}", start.elapsed());
+    for _ in 0..5 {
+        assert_eq!(wait.block_on(a.node.look_there(&on, "", 0, PATIENCE)), Err(Unread::Away));
+    }
+    assert!(start.elapsed() < 3 * PATIENCE, "{:?}", start.elapsed());
 }
 
 #[test]

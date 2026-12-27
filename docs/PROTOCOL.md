@@ -5,6 +5,8 @@ The code in `crates/wunoo-core/src/proto.rs` is the reference.
 - **Transport:** QUIC over UDP, port 47474 by default, ALPN `wunoo/1`. A link on which nothing
   was heard for 25 seconds is lost. Computers keep it warm for phones, and between two phones the
   one that dialled does.
+- **How the link is:** `beat` says nothing, and goes in datagrams. Whoever wants to know how often a
+  link falls silent sends one every few milliseconds, and looks when the confirmations come.
 - **Security:** TLS 1.3 with a certificate on both sides, post-quantum key exchange preferred.
   Certificates are self-signed; what counts is the key. Device id: base32 of the SHA-256 of
   the public key, 52 characters. An unpaired device can only ask to pair.
@@ -70,8 +72,9 @@ The code in `crates/wunoo-core/src/proto.rs` is the reference.
   ask for one that stands alone. (Older versions return 3 and 1 instead of 4 and 5, and no
   times.) So whoever shows knows what the link carries, however far away the other side is and
   however often a radio pauses, and makes pictures that fit it: what one sees is always recent.
-  A viewer that has had nothing to say for 40 ms returns 6. Otherwise its radio would fall
-  asleep, and get what comes next a fifth of a second late.
+  A viewer that has had nothing to say for 40 ms returns 6. Otherwise many radios would fall
+  asleep, and get what comes next a fifth of a second late. (Some do even so, see
+  `ARCHITECTURE.md`.)
 - **Using what is seen:** the shown device says with `screen_hands` whether it can be used by the
   one that sees it, and `screen_hands_ask` asks its owner to allow that. Then `screen_touch`,
   `screen_move` (in datagrams), `screen_fingers` (two at once), `screen_pull`, `screen_wheel`,
@@ -103,6 +106,10 @@ The code in `crates/wunoo-core/src/proto.rs` is the reference.
 `group` carries the members (id, name, kind, addresses, when they joined) and the removals
 (id, when). Only a paired device is listened to. The receiver merges, keeps the later of
 joining and removal, and passes on what was news to it. At most 64 members.
+
+A device may hear of another one before that one has heard of it. It is refused there and tries again
+for a day. If somebody pairs the two by hand meanwhile, by link or code, `hello` says `pairing`, and
+they do as two that have never heard of each other.
 
 ## Pairing
 

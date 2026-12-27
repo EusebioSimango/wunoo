@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- It is told nothing about what is on the screen or what is typed, and asks for none of it. -->
+<!-- It hears of nothing but that Android's list of files comes to the front, and looks only there for
+     what somebody clicks on, see Hands.kt. Which windows there are tells whether something else is in
+     front of that. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityFlags="flagInputMethodEditor"
+    android:accessibilityFlags="flagInputMethodEditor|flagRetrieveInteractiveWindows"
     android:canPerformGestures="true"
-    android:canRetrieveWindowContent="false"
+    android:canRetrieveWindowContent="true"
     android:description="@string/hands_description"
+    android:packageNames="com.google.android.documentsui,com.android.documentsui"
     android:summary="@string/hands_summary" />

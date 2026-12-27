@@ -34,6 +34,19 @@ pub(super) struct Reaching {
     _said: Option<Until>,
 }
 
+impl Reaching {
+    /// Whether this pointer is there now.
+    pub(super) fn is_on(&self, peer: &str) -> bool {
+        self.over.iter().any(|o| o.there && o.peer == peer)
+    }
+
+    /// The device that this pointer is on, or whose pointer is here.
+    pub(super) fn with(&self) -> Option<&str> {
+        let here = self.here.iter().filter(|g| !g.waits).map(|g| g.peer.as_str());
+        self.over.iter().filter(|o| o.there).map(|o| o.peer.as_str()).chain(here).next()
+    }
+}
+
 /// The pointer of another computer.
 struct Guest {
     peer: String,
@@ -214,7 +227,7 @@ impl App {
                 let _ = tx.send(Input::VisitSilent(what));
             });
             o._heard = Some(Until(silent.abort_handle()));
-            let fingers = self.peers.iter().any(|p| p.id == peer && matches!(p.kind, DeviceKind::Phone | DeviceKind::Tablet));
+            let fingers = self.is_phone(peer);
             r.go(Visit { id: id.clone(), hand: self.node.visit(peer.into(), id), size, fingers });
         } else {
             self.reaching.over = None;

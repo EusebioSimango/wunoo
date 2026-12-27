@@ -22,7 +22,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use wunoo_core::{Hand, MediaAction, MouseButton, Viewer, screen::hand};
 
 use crate::{
-    app::{Action, Input}, kept::Still, linux::{pinch, portal, reach::{self, May, Side}, screen::{Eyes, Glass, Shot}}, settings::Start,
+    app::{Action, Input}, kept::Still, linux::{notify::Popup, pinch, portal, reach::{self, May, Side}, screen::{Eyes, Glass, Shot}}, settings::Start,
     view::{self, Needs, View},
 };
 
@@ -166,7 +166,7 @@ impl Handle {
                 Err(e) => return tracing::warn!("no window for a screen: {e}"),
             };
             win.global::<Theme>().set_moves(w.global::<Theme>().get_moves());
-            let (whose, keep) = (s.device.clone(), tx.clone());
+            let (whose, keep, answer) = (s.device.clone(), tx.clone(), tx.clone());
             win.set_device(s.device.into());
             win.set_kind(s.kind.into());
             win.set_camera(s.camera);
@@ -197,6 +197,10 @@ impl Handle {
                 if let Some(still) = now.borrow().as_ref().and_then(|p| still(p, &id, &whose, s.camera)) {
                     let _ = keep.send(Input::Keep(still));
                 }
+            });
+            let weak = win.as_weak();
+            win.on_chosen(move |action| if let Some(w) = weak.upgrade() {
+                let _ = answer.send(Input::PopupAction { tag: w.get_hint_tag().into(), action: action.into() });
             });
             let _ = win.show();
             if !s.camera {
@@ -246,6 +250,30 @@ impl Handle {
                 win.set_kept(Image::from_rgba8(SharedPixelBuffer::clone_from_slice(p.as_raw(), p.width(), p.height())));
                 win.set_kept_path(path.into());
                 win.invoke_was_kept();
+            })
+        });
+    }
+
+    /// Says in that window what would be a message of the desktop otherwise.
+    pub fn hint(&self, id: &str, p: &Popup) {
+        let (id, p) = (id.to_string(), p.clone());
+        let _ = slint::invoke_from_event_loop(move || {
+            OPEN.with_borrow(|o| if let Some(Open { win, .. }) = o.get(&id) {
+                win.set_hint_tag(p.tag.into());
+                win.set_hint_title(p.title.into());
+                win.set_hint_text(p.body.into());
+                let choices = p.actions.into_iter().map(|(id, label)| Choice { id: id.into(), label: label.into() });
+                win.set_choices(ModelRc::new(choices.collect::<VecModel<_>>()));
+                win.set_hinted(true);
+            })
+        });
+    }
+
+    pub fn no_hint(&self, tag: &str) {
+        let tag = tag.to_string();
+        let _ = slint::invoke_from_event_loop(move || {
+            OPEN.with_borrow(|o| for Open { win, .. } in o.values().filter(|o| o.win.get_hint_tag() == tag.as_str()) {
+                win.set_hinted(false);
             })
         });
     }
@@ -760,6 +788,7 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_toggle_pause_on_call, || Action::TogglePauseOnCall);
     on!(on_toggle_low_batteries, || Action::ToggleLowBatteries);
     on!(on_toggle_take_drags, || Action::ToggleTakeDrags);
+    on!(on_toggle_wifi_awake, || Action::ToggleWifiAwake);
     on!(on_toggle_unlock_by_phone, || Action::ToggleUnlockByPhone);
     on!(on_let_start, |id, name| Action::LetStart(Start { id: id.into(), name: name.into(), command: None }));
     on!(on_let_run, |name, line| Action::LetStart(Start { id: name.clone().into(), name: name.into(), command: Some(line.into()) }));
@@ -1540,6 +1569,8 @@ impl Screen {
         api.set_pause_on_call(s.pause_on_call);
         api.set_low_batteries(s.low_batteries);
         api.set_take_drags(s.take_drags);
+        api.set_has_wifi(s.wifi_awake.is_some());
+        api.set_wifi_awake(s.wifi_awake == Some(true));
         if let Some(tx) = self.tx.as_ref().filter(|_| api.get_can_take()) {
             tray::set(s.take_drags, w, tx);
         }

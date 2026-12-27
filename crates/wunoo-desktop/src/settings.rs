@@ -30,6 +30,8 @@ pub struct Settings {
     pub hear_screens: bool,
     /// Cards take the colour of the cover, not of where it plays.
     pub cover_colors: bool,
+    /// Somebody was asked whether the Wi-Fi radio should stay awake, and does not mind if it sleeps.
+    pub wifi_sleeps: bool,
     /// Your other devices may look through it and take files. Nothing unless chosen.
     pub shared_folder: Option<PathBuf>,
     /// They may also change what is in it.
@@ -71,6 +73,7 @@ impl Default for Settings {
             phone_speaker: false,
             hear_screens: false,
             cover_colors: false,
+            wifi_sleeps: false,
             shared_folder: None,
             shared_changes: false,
             starts: vec![],

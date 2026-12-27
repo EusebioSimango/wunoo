@@ -171,6 +171,43 @@ text, so that the next letter never comes too early. Desktops other than GNOME t
 window, but let a program set the clipboard in a way of their own. It does not tell when, so it waits
 a moment there. Nobody has tried that yet.
 
+## What the Wi-Fi radio does besides
+
+Even between two devices next to each other, on 5 GHz with hardly any traffic, things got stuck for a
+tenth to half a second, again and again. It was the radio of the computer, for two reasons (measured
+with a Qualcomm QCA6174 and a phone as its hotspot):
+
+- **It sleeps.** Ubuntu and others let it, to save power. What comes meanwhile waits for one of the
+  next beacons, 102.4 ms from one to the other. Packets in both directions every 10 ms did not keep it
+  awake. In 24 of 100 half-seconds nothing came through for more than 60 ms; when it was not allowed to
+  sleep, it was 4 of 100.
+- **It looks for networks.** Wherever a list of them is open, such as the Wi-Fi page of GNOME's
+  settings, it goes through all channels every 15 seconds. That takes 7 seconds each time, in which
+  packets take 60 ms and some 170, instead of 3.
+
+So while a screen or a camera is seen, or the pointer is on another device, somebody listens
+(`app/radio.rs`, `linux/radio.rs`). NetworkManager tells about each search. The third in a row is worth a
+word, or the second if the settings are open. The kernel says whether the radio may sleep, and whether
+that does any harm here is measured: for ten seconds something tiny goes out every 8 ms, and it is
+counted how often nothing at all came back for 50 ms (`Node::silences`). If that was seven times or
+more, it is said as well.
+
+It is said in the window with the other screen, because the desktop shows no messages above one that
+fills the screen, and there is a button that puts it right. It closes the settings, or has
+NetworkManager keep the radio awake in this network, which takes effect once it connects anew. That
+needs no password on most computers. Then it is measured once more, and undone if it made no
+difference: a radio that stays awake costs some of the battery.
+
+## Touches from elsewhere
+
+On a phone only a service for accessibility may touch the screen (`device/Hands.kt`). Android marks
+what it does as the touch of an unknown tool. Most apps do not care, but Android's own list of files
+does, which opens wherever an app lets one be chosen: it could be scrolled, and a tap did nothing. It
+does listen to services for people who cannot see. So if that list is in front, what is at the place
+of a tap is looked up and clicked, and there is no touch. Android tells the service of nothing but
+that this list has come to the front, and in which window. So in no other app anybody looks at what is
+on the screen, only which window is uppermost at that place: a question may be in front of the list.
+
 ## One pointer for all devices
 
 A device lies at a side of the screen, which is said once in Devices, for both of them: the other one is

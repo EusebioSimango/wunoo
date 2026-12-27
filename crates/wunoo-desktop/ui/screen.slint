@@ -1,5 +1,8 @@
 import { Theme, Txt, Icon, Btn, RoundBtn, KindIcon } from "theme.slint";
 
+// What can be done about something that is said.
+export struct Choice { id: string, label: string }
+
 // The screen of another device. Nothing but that screen, so that it can be shared in a call.
 export component ScreenWindow inherits Window {
     in property <string> device;
@@ -62,6 +65,13 @@ export component ScreenWindow inherits Window {
     callback see-kept();
     in property <image> kept;
     in property <string> kept-path;
+    // Something on this computer gets in the way of it, and what can be done about that.
+    in-out property <bool> hinted;
+    in property <string> hint-tag;
+    in property <string> hint-title;
+    in property <string> hint-text;
+    in property <[Choice]> choices;
+    callback chosen(string);
     property <bool> flash;
     property <bool> keeps;
     public function was-kept() { root.keeps = true; gone.restart(); }
@@ -263,6 +273,50 @@ export component ScreenWindow inherits Window {
                 alignment: center;
                 Txt { text: "Picture kept"; color: Theme.on-there; font-weight: 700; min-width: 0px; }
                 Txt { text: "Click to open it, or paste it"; color: Theme.on-there; font-size: Theme.small; font-weight: 500; min-width: 0px; }
+            }
+        }
+    }
+    // Nobody has to answer what cannot be answered.
+    Timer { interval: 12s; running: root.hinted && root.choices.length == 0; triggered => { root.hinted = false; } }
+    Rectangle {
+        property <float> here: root.hinted && root.seen ? 1 : 0;
+        animate here { duration: Theme.calm; easing: ease-out; }
+        x: root.edge;
+        y: root.height - self.height - root.edge + (1 - self.here) * 20px - note.here * (note.height + 8px);
+        width: min(root.width - 2 * root.edge, 400px);
+        height: says.preferred-height;
+        visible: self.here > 0;
+        opacity: self.here;
+        border-radius: 22px;
+        background: Theme.here;
+        // Nothing of it is meant for what is below.
+        TouchArea { }
+        says := VerticalLayout {
+            padding: 16px;
+            padding-left: 18px;
+            HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Txt { text: root.hint-title; color: Theme.on-here; font-weight: 700; wrap: word-wrap; overflow: clip; }
+                    Txt { text: root.hint-text; color: Theme.on-here.with-alpha(0.88); font-size: Theme.small; font-weight: 500; wrap: word-wrap; overflow: clip; }
+                }
+                VerticalLayout {
+                    alignment: start;
+                    RoundBtn { width: 32px; icon: @image-url("icons/close.svg"); label: "Close this"; ink: Theme.on-here; clicked => { root.hinted = false; keys.focus(); } }
+                }
+            }
+            if root.choices.length > 0: HorizontalLayout {
+                padding-top: 12px;
+                alignment: start;
+                spacing: 8px;
+                for c[i] in root.choices: Btn {
+                    text: c.label;
+                    fill: i == 0 ? Theme.on-here : Theme.on-here.with-alpha(0.16);
+                    ink: i == 0 ? #2b47d9 : Theme.on-here;
+                    clicked => { root.hinted = false; keys.focus(); root.chosen(c.id); }
+                }
             }
         }
     }

@@ -19,7 +19,10 @@ import android.view.KeyEvent
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import app.wunoo.Wunoo
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.hypot
@@ -30,7 +33,7 @@ import uniffi.wunoo.Msg
 /**
  * Does on this phone what is done on the device that sees its screen, if whoever holds it has
  * allowed that. Android lets no other app touch the screen than a service for accessibility. This
- * one is told nothing about what is on the screen or what is typed here.
+ * one is not told what is on the screen or what is typed here, but for one place, see [pick].
  */
 class Hands : AccessibilityService() {
     private val thread = HandlerThread("hands", Process.THREAD_PRIORITY_DISPLAY)
@@ -67,7 +70,12 @@ class Hands : AccessibilityService() {
         Abilities.tell()
     }
 
-    override fun onAccessibilityEvent(e: AccessibilityEvent?) = Unit
+    /** Android tells of nothing but that its list of files has come to the front, see hands.xml. */
+    override fun onAccessibilityEvent(e: AccessibilityEvent?) {
+        if (lists.size > MANY) lists.clear()
+        lists += e?.windowId ?: return
+    }
+
     override fun onInterrupt() = Unit
 
     /** Turned, or unfolded. */
@@ -203,10 +211,17 @@ class Hands : AccessibilityService() {
         if (down) {
             begun = to
             moved = false
-            return add(Step(Do.DOWN, to))
+            leave()
+            file = pick(to) ?: return add(Step(Do.DOWN, to))
+            handler.postAtTime(holds, came + ViewConfiguration.getLongPressTimeout())
+            return
         }
         notice(to)
-        if (!moved) return add(Step(Do.LIFT, to))
+        if (!moved) {
+            leave()?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: add(Step(Do.LIFT, to))
+            return
+        }
+        grasp()
         // On its way here the movement has got uneven. What Android thinks of the end of it is up
         // to the last piece: that one is as fast as the finger was.
         add(Step(Do.MOVE, to, QUICK, true))
@@ -217,6 +232,57 @@ class Hands : AccessibilityService() {
         val part = minOf(1f, room(to.x, by.first, size.width()), room(to.y, by.second, size.height()))
         val end = Place((to.x + by.first * part).roundToInt(), (to.y + by.second * part).roundToInt())
         add(Step(Do.LIFT, end, (THROW * part).toLong().coerceAtLeast(1)))
+    }
+
+    /** The windows that Android's list of files has or had, by their numbers. */
+    private val lists = ConcurrentHashMap.newKeySet<Int>()
+    /** Android tells when one comes to the front, but not of one that was there before this service. */
+    private var isNew = true
+    /** What the finger is on in it. Unless it moves, no touch comes of that. */
+    private var file: AccessibilityNodeInfo? = null
+    /** When that came which is done now. To look something up takes a while. */
+    private var came = 0L
+
+    /** It stays on it for so long that it is more than a click. */
+    private val holds = Runnable { leave()?.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK) }
+
+    private fun leave(): AccessibilityNodeInfo? {
+        handler.removeCallbacks(holds)
+        return file.also { file = null }
+    }
+
+    /**
+     * Android's list of files, which every app opens to have one chosen, takes no notice of a touch
+     * that is not a real finger's. It does listen to whoever cannot see the screen, though. So
+     * there, and nowhere else, it is looked up what is at that place.
+     */
+    private fun pick(at: Place): AccessibilityNodeInfo? {
+        if (lists.isEmpty() && !isNew) return null
+        val room = Rect()
+        // The uppermost one comes first. A question in front of the list is not the list.
+        val top = windows.firstOrNull {
+            it.getBoundsInScreen(room)
+            it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY && room.contains(at.x, at.y)
+        } ?: return null
+        if (isNew) {
+            isNew = false
+            // Only whose window it is, and nothing of what is in it.
+            if (Build.VERSION.SDK_INT >= 33 && top.getRoot(0)?.packageName?.toString() in LISTS) lists += top.id
+        }
+        val whole = (if (top.id in lists) top.root else null) ?: return null
+        val list = whole.findAccessibilityNodeInfosByViewId("${whole.packageName}:id/dir_list").firstOrNull() ?: return null
+        fun AccessibilityNodeInfo.isThere(): Boolean {
+            getBoundsInScreen(room)
+            return room.contains(at.x, at.y)
+        }
+        val found = (0 until list.childCount).firstNotNullOfOrNull { i -> list.getChild(i)?.takeIf { it.isThere() } }
+        // What Android remembers of it may be from before the list was moved.
+        return found?.takeIf { it.refresh() && it.isThere() }
+    }
+
+    /** It moves the list, after all, and for that it has to be a finger. */
+    private fun grasp() {
+        if (leave() != null) add(Step(Do.DOWN, begun))
     }
 
     /**
@@ -236,6 +302,8 @@ class Hands : AccessibilityService() {
     private fun move(n: UInt, to: Place) {
         if (isLate(n) || !held || two) return
         notice(to)
+        if (file != null && !moved) return
+        grasp()
         add(Step(Do.MOVE, to, QUICK))
     }
 
@@ -245,6 +313,7 @@ class Hands : AccessibilityService() {
     private fun both(n: UInt, to: Place, other: Place, down: Boolean) {
         if (isLate(n) && down) return
         letLoose()
+        grasp()
         if (down) {
             add(Step(if (held) Do.MOVE else Do.DOWN, to, QUICK, must = !two, other = other))
             moved = true
@@ -257,7 +326,8 @@ class Hands : AccessibilityService() {
 
     private fun drop() {
         letLoose()
-        if (held) add(Step(Do.LIFT, at))
+        // On a file there is no finger yet.
+        if (leave() == null && held) add(Step(Do.LIFT, at))
         held = false
         two = false
         latest = null
@@ -505,6 +575,9 @@ class Hands : AccessibilityService() {
         /** Whoever wants to go on needs the finger, face or code of its owner. */
         fun lock() = now?.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) == true
 
+        /** Whose list of files it is: Google's, or that of phones without Google. */
+        private val LISTS = setOf("com.google.android.documentsui", "com.android.documentsui")
+        private const val MANY = 100
         /** A piece that only follows, and one that goes as fast as a page should. */
         private const val QUICK = 4L
         private const val ROLL = 50L
@@ -555,7 +628,9 @@ class Hands : AccessibilityService() {
             val h = now ?: return true
             val by = Visits.Guest(id, peer)
             val guest = Visits.guest == by
+            val time = SystemClock.uptimeMillis()
             if (guest || Screens.shown?.let { it.id == id && it.peer == peer } == true) h.handler.post {
+                h.came = time
                 // It may say what makes no sense, such as a place that is no number.
                 runCatching { h.act(msg, by, guest) }.onFailure { Log.w("wunoo", "cannot do what another device wants", it) }
             }

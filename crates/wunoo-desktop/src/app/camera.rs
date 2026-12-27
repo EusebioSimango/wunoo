@@ -62,6 +62,11 @@ impl Camera {
         }
     }
 
+    /// The phone whose pictures come.
+    pub(super) fn with(&self) -> Option<&str> {
+        self.live.as_ref().filter(|l| l.begun.is_some()).map(|l| l.peer.as_str())
+    }
+
     /// Whether programs can choose it, and whether that is about to change.
     pub(super) fn set_up(&self) -> (bool, bool) {
         (self.device.is_some(), self.busy)

@@ -65,8 +65,8 @@ const HERE: u8 = 6;
 
 /// To save power, the radio of a computer sleeps as soon as it has had nothing to do for a tenth
 /// of a second, and looks only now and then whether there is something for it. So whatever begins
-/// to move would be seen a fifth of a second late, each time. It stays awake as long as it has
-/// something to say this often.
+/// to move would be seen a fifth of a second late, each time. Many stay awake as long as they have
+/// something to say this often. Others do not, and then it takes the user to change that.
 const AWAKE: Duration = Duration::from_millis(40);
 /// Once in a while that is not worth the power.
 const AWAKE_FOR: Duration = Duration::from_secs(30);
@@ -508,6 +508,45 @@ impl Answers<'_> {
     }
 }
 
+/// How a screen comes in, for the log.
+struct Seen {
+    since: Instant,
+    pictures: u32,
+    bytes: usize,
+    /// So long the slowest of them took to come in, and so long it took until the next one began,
+    /// of those that belong to the same movement.
+    slowest: Duration,
+    stop: Duration,
+}
+
+impl Seen {
+    fn new() -> Self {
+        Self { since: Instant::now(), pictures: 0, bytes: 0, slowest: Duration::ZERO, stop: Duration::ZERO }
+    }
+
+    fn count(&mut self, bytes: usize, took: Duration, stop: Duration, conn: &quinn::Connection) {
+        self.pictures += 1;
+        self.bytes += bytes;
+        self.slowest = self.slowest.max(took);
+        if stop < Duration::from_secs(1) {
+            self.stop = self.stop.max(stop);
+        }
+        let time = self.since.elapsed();
+        if time > Duration::from_secs(10) {
+            tracing::debug!(
+                "seen: {} pictures and {} KB in {:.0} s, the slowest took {} ms, the longest stop {} ms; {} ms there and back",
+                self.pictures,
+                self.bytes / 1000,
+                time.as_secs_f64(),
+                self.slowest.as_millis(),
+                self.stop.as_millis(),
+                conn.rtt().as_millis()
+            );
+            *self = Self::new();
+        }
+    }
+}
+
 async fn receive_pictures(
     w: &Watching,
     wants: &Header,
@@ -553,7 +592,7 @@ async fn receive_pictures(
     // As many as come before the one that is being looked at is done with.
     let (tx, mut rx) = mpsc::channel(pace::MOST_WAITING);
     let arriving = async {
-        let (mut before, mut gaps) = (Instant::now(), Gaps::default());
+        let (mut before, mut gaps, mut seen) = (Instant::now(), Gaps::default(), Seen::new());
         loop {
             let mut head = [0; 9];
             recv.read_exact(&mut head).await?;
@@ -584,6 +623,7 @@ async fn receive_pictures(
                 answer.extend(us(took));
                 answer.extend(us(first - before));
             }
+            seen.count(len, all - first, first - before, conn);
             before = all;
             *came.lock() = all;
             news.notify_one();

@@ -147,8 +147,8 @@ pub struct State {
 const PATIENCE: Duration = Duration::from_secs(3);
 
 /// Where one asks about it. A second instance for development must not lock or suspend the
-/// computer it is tried on, so it needs a bus of its own for this.
-async fn system() -> Result<Connection> {
+/// computer it is tried on, nor change its network, so it needs a bus of its own for this.
+pub async fn system() -> Result<Connection> {
     if std::env::var_os("WUNOO_HOME").is_some() && std::env::var_os("DBUS_SYSTEM_BUS_ADDRESS").is_none() {
         bail!("this is only a second instance");
     }
