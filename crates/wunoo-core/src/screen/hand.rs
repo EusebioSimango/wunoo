@@ -49,7 +49,10 @@ struct Now {
     moved: bool,
     pulled: (f32, f32),
     turned: (f32, f32),
+    parted: bool,
     held: Vec<MouseButton>,
+    /// Where two fingers are, if there are two.
+    both: Option<[f32; 4]>,
     /// Keys that are held meanwhile.
     with: u8,
     /// Where it was lately.
@@ -67,7 +70,9 @@ impl Hand {
             moved: false,
             pulled: (0.0, 0.0),
             turned: (0.0, 0.0),
+            parted: false,
             held: vec![],
+            both: None,
             with: 0,
             way: VecDeque::new(),
             // Long ago.
@@ -120,8 +125,28 @@ impl Hand {
         self.0.touch((x, y), MouseButton::Left, false, Some((vx, vy)));
     }
 
+    /// Two fingers are there at once now, on what is made for them. One of them may have been
+    /// down before, and does not go up on its own any more.
+    pub fn both(&self, x: f32, y: f32, x2: f32, y2: f32) {
+        self.0.soon(|now, _| {
+            now.held.clear();
+            now.both = Some([x, y, x2, y2]);
+            now.parted = true;
+        });
+    }
+
+    /// They go up where they are.
+    pub fn both_up(&self) {
+        let mut now = self.0.now.lock();
+        if let Some(at) = now.both {
+            self.0.fingers(&mut now, at, false);
+            (now.both, now.parted) = (None, false);
+        }
+    }
+
     /// Nothing is held any more, whatever else has been said of it. Nothing flies on, either.
     pub fn let_go(&self) {
+        self.both_up();
         let (at, held) = { let now = self.0.now.lock(); (now.at, now.held.clone()) };
         held.into_iter().for_each(|b| self.0.touch(at, b, false, Some((0.0, 0.0))));
     }
@@ -196,10 +221,10 @@ impl Inner {
     fn soon(self: &Arc<Self>, what: impl FnOnce(&mut Now, bool)) {
         let mut now = self.now.lock();
         what(&mut now, self.visits || !self.fingers);
-        if now.due || !(now.moved || now.pulled != (0.0, 0.0) || now.turned != (0.0, 0.0)) {
+        if now.due || !(now.moved || now.parted || now.pulled != (0.0, 0.0) || now.turned != (0.0, 0.0)) {
             return;
         }
-        let every = if now.held.is_empty() && !self.visits { EVERY } else { EVERY_IF_HELD };
+        let every = if now.held.is_empty() && now.both.is_none() && !self.visits { EVERY } else { EVERY_IF_HELD };
         let wait = every.saturating_sub(now.said.elapsed());
         if wait.is_zero() {
             return self.say(&mut now);
@@ -227,7 +252,7 @@ impl Inner {
         if (dx, dy) != (0.0, 0.0) {
             (self.send)(Msg::ScreenWheel { id: id(), x, y, dx, dy, with: now.with });
         }
-        if !std::mem::take(&mut now.moved) {
+        if !(std::mem::take(&mut now.moved) | std::mem::take(&mut now.parted)) {
             return;
         }
         self.place(now);
@@ -242,8 +267,16 @@ impl Inner {
     }
 
     fn place(&self, now: &mut Now) {
+        if let Some(at) = now.both {
+            return self.fingers(now, at, true);
+        }
         now.n = now.n.wrapping_add(1);
         (self.send)(Msg::ScreenMove { id: self.id.clone(), n: now.n, x: now.at.0, y: now.at.1 });
+    }
+
+    fn fingers(&self, now: &mut Now, [x, y, x2, y2]: [f32; 4], down: bool) {
+        now.n = now.n.wrapping_add(1);
+        (self.send)(Msg::ScreenFingers { id: self.id.clone(), n: now.n, x, y, x2, y2, down });
     }
 }
 
@@ -407,6 +440,27 @@ mod tests {
         h.touch(0.1, 0.5, MouseButton::Left, true);
         h.go(0.2, 0.5);
         assert_eq!(after(30, &said).await.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn two_fingers_go_up_together() {
+        let (h, said) = hand(true);
+        let two = |n, x2, down| Msg::ScreenFingers { id: "s".into(), n, x: 0.4, y: 0.5, x2, y2: 0.5, down };
+        // The first one was there a moment before.
+        h.touch(0.4, 0.5, MouseButton::Left, true);
+        assert_eq!(after(20, &said).await.len(), 1);
+        h.both(0.4, 0.5, 0.6, 0.5);
+        assert_eq!(after(0, &said).await, [two(2, 0.6, true)]);
+        // Only the last place counts, and it is said twice, as it may have got lost.
+        (61..=80).for_each(|i| h.both(0.4, 0.5, i as f32 / 100.0, 0.5));
+        assert_eq!(after(150, &said).await, [two(3, 0.8, true), two(4, 0.8, true)]);
+        h.both_up();
+        h.let_go();
+        assert_eq!(after(100, &said).await, [two(5, 0.8, false)]);
+        // Whatever becomes of the window.
+        h.both(0.4, 0.5, 0.6, 0.5);
+        h.let_go();
+        assert_eq!(after(100, &said).await, [two(6, 0.6, true), two(7, 0.6, false)]);
     }
 
     #[test]

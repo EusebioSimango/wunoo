@@ -13,13 +13,16 @@ use anyhow::Result;
 use slint::{
     ComponentHandle, GraphicsAPI, Image, Model, ModelRc, RenderingState, Rgba8Pixel, SharedPixelBuffer, SharedString,
     Timer, TimerMode, VecModel, Weak,
-    LogicalSize, winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent},
+    LogicalSize, winit_030::{
+        EventResult, WinitWindowAccessor,
+        winit::{self, event::WindowEvent, raw_window_handle::{HasWindowHandle, RawWindowHandle}},
+    },
 };
 use tokio::sync::mpsc::UnboundedSender;
 use wunoo_core::{Hand, MediaAction, MouseButton, Viewer, screen::hand};
 
 use crate::{
-    app::{Action, Input}, kept::Still, linux::{portal, reach::{self, May, Side}, screen::{Eyes, Glass, Shot}}, settings::Start,
+    app::{Action, Input}, kept::Still, linux::{pinch, portal, reach::{self, May, Side}, screen::{Eyes, Glass, Shot}}, settings::Start,
     view::{self, Needs, View},
 };
 
@@ -196,6 +199,9 @@ impl Handle {
                 }
             });
             let _ = win.show();
+            if !s.camera {
+                hear_pinches(win.as_weak());
+            }
             OPEN.with_borrow_mut(|o| o.insert(s.id, Open { win, glass, held }));
         })?;
         Ok(std::sync::Arc::new(look))
@@ -301,6 +307,32 @@ fn use_from(win: &ScreenWindow, by: &std::sync::Arc<Hand>) {
     on!(on_back, |h| h.press(hand::BACK, 0));
     on!(on_home, |h| h.press(hand::HOME, 0));
     on!(on_apps, |h| h.press(hand::APPS, 0));
+}
+
+/// Two fingers on a touchpad bring closer what is on that device, or take it further away.
+fn hear_pinches(win: Weak<ScreenWindow>) {
+    let _ = slint::spawn_local(async move {
+        let Some(w) = win.upgrade() else { return };
+        let Some(id) = w.window().winit_window().await.ok().and_then(|w| number(&w)) else { return };
+        let r = pinch::watch(id, move |x, y, by| {
+            let _ = win.upgrade_in_event_loop(move |w| {
+                let one = w.window().scale_factor();
+                w.invoke_pinched(x / one, y / one, by);
+            });
+        });
+        if let Err(e) = r {
+            tracing::debug!("two fingers on a touchpad do nothing: {e:#}");
+        }
+    });
+}
+
+/// By which X11 knows the window. With Wayland there is none.
+fn number(w: &winit::window::Window) -> Option<u32> {
+    match w.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Xlib(h) => Some(h.window as u32),
+        RawWindowHandle::Xcb(h) => Some(h.window.get()),
+        _ => None,
+    }
 }
 
 /// The newest picture, until the window gets to it.

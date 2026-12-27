@@ -111,6 +111,15 @@ export component ScreenWindow inherits Window {
     // Shows where everything is, and folds away.
     changed usable => { if (root.usable) { near(); root.open = true; } }
 
+    // Two fingers move apart on a touchpad, or together. It is worth so many clicks of the wheel with Ctrl.
+    public function pinched(x: length, y: length, by: float) {
+        if (root.seen && root.usable && !root.quiet) {
+            root.near();
+            root.hold(2);
+            root.turn(root.part-x(x), root.part-y(y), 0, by);
+        }
+    }
+
     forward-focus: keys;
     keys := FocusScope {
         changed has-focus => { if (!self.has-focus) { root.let-go(); } }

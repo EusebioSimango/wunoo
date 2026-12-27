@@ -41,6 +41,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
@@ -63,14 +64,15 @@ import uniffi.wunoo.Hand
 import uniffi.wunoo.MouseButton
 
 /**
- * The picture of another device. With a [hand], what is done on it is done there; two fingers
- * always bring it closer here. [phone]: that device is made for fingers, too.
+ * The picture of another device. With a [hand], what is done on it is done there. [phone]: that
+ * device is made for fingers, too. [two]: two fingers are two fingers there. Otherwise they bring
+ * the picture closer here.
  *
  * [onTouch] is told when something was done there, and [onTap] of a tap that is meant for nothing
  * but this app.
  */
 @Composable
-fun Sight(size: Pair<Int, Int>, eyes: Eyes, label: String, hand: Hand?, phone: Boolean, onTouch: () -> Unit, onTap: () -> Unit) {
+fun Sight(size: Pair<Int, Int>, eyes: Eyes, label: String, hand: Hand?, phone: Boolean, two: Boolean, onTouch: () -> Unit, onTap: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize(), Alignment.Center) {
         val room = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
         val scale = minOf(room.width / size.first, room.height / size.second)
@@ -114,8 +116,8 @@ fun Sight(size: Pair<Int, Int>, eyes: Eyes, label: String, hand: Hand?, phone: B
             val haptic = LocalHapticFeedback.current
             // It stays the same when this phone is turned.
             val last = remember { mutableStateOf<Offset?>(null) }
-            val fingers = remember(look, hand, phone) {
-                Fingers(look, hand, phone, last, scope, { haptic.performHapticFeedback(HapticFeedbackType.LongPress) }, { touched() }, { tapped() })
+            val fingers = remember(look, hand, phone, two) {
+                Fingers(look, hand, phone, two, last, scope, { haptic.performHapticFeedback(HapticFeedbackType.LongPress) }, { touched() }, { tapped() })
             }
             // The keyboard comes up over the picture. What was touched last stays in sight.
             val keys = WindowInsets.ime
@@ -204,6 +206,7 @@ private class Fingers(
     private val look: Look,
     private val hand: Hand,
     private val phone: Boolean,
+    private val two: Boolean,
     /** What was touched last, in parts of the picture. */
     last: MutableState<Offset?>,
     private val scope: CoroutineScope,
@@ -212,7 +215,7 @@ private class Fingers(
     /** Somebody tapped beside the picture. */
     private val beside: () -> Unit,
 ) {
-    private enum class Does { NOTHING_YET, RESTS, HOLDS, PULLS, ZOOMS }
+    private enum class Does { NOTHING_YET, RESTS, HOLDS, PULLS, ZOOMS, BOTH }
 
     var last by last
         private set
@@ -254,6 +257,8 @@ private class Fingers(
         // What two fingers did so far, until it is clear that they mean it.
         var (pan, zoom) = Offset.Zero to 1f
         var sure = false
+        // Those that are two there.
+        var pair = emptyList<PointerId>()
         try {
             while (true) {
                 val rest = first.uptimeMillis + (if (phone) SOON else LONG) - time
@@ -270,6 +275,20 @@ private class Fingers(
                 }
                 time = e.changes.first().uptimeMillis
                 val down = e.changes.filter { it.pressed }
+                if (two && (down.size > 1 || does == Does.BOTH)) {
+                    does = Does.BOTH
+                    e.changes.forEach { it.consume() }
+                    val now = down.take(2)
+                    if (now.map { it.id } != pair) hand.bothUp()
+                    pair = now.map { it.id }
+                    if (now.size > 1) {
+                        val (a, b) = now.map { look.part(it.position) }
+                        hand.both(a.x, a.y, b.x, b.y)
+                        last = (a + b) / 2f
+                    }
+                    if (down.isEmpty()) break
+                    continue
+                }
                 if (down.size > 1 && does != Does.HOLDS) does = Does.ZOOMS
                 if (does == Does.ZOOMS) {
                     e.changes.forEach { it.consume() }
@@ -298,7 +317,7 @@ private class Fingers(
                         Does.RESTS -> click(from, time, 0f, MouseButton.RIGHT)
                         Does.HOLDS -> { part(fast).let { hand.fling(now.x, now.y, it.x, it.y) }; last = now }
                         Does.PULLS -> fly(from, Offset(fast.x * ways.x, fast.y * ways.y))
-                        Does.ZOOMS -> Unit
+                        Does.ZOOMS, Does.BOTH -> Unit
                     }
                     does = Does.NOTHING_YET
                     break
@@ -321,7 +340,7 @@ private class Fingers(
             }
         } finally {
             // Whatever ends this, nothing stays held there.
-            if (does == Does.HOLDS) hand.letGo()
+            if (does == Does.HOLDS || does == Does.BOTH) hand.letGo()
         }
     }
 

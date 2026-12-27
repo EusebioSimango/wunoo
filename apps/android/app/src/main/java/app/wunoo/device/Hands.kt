@@ -21,6 +21,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import app.wunoo.Wunoo
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sign
@@ -90,8 +91,11 @@ class Hands : AccessibilityService() {
         when (m) {
             is Msg.ScreenTouch -> touch(m.n, Place(x(m.x), y(m.y)), m.down, m.vx * size.width(), m.vy * size.height(), size)
             is Msg.ScreenMove -> move(m.n, Place(x(m.x), y(m.y)))
+            is Msg.ScreenFingers -> both(m.n, Place(x(m.x), y(m.y)), Place(x(m.x2), y(m.y2)), m.down)
             is Msg.ScreenPull -> roll(Place(x(m.x), y(m.y)), m.dx * size.width(), m.dy * size.height(), size.height())
-            is Msg.ScreenWheel -> {
+            is Msg.ScreenWheel -> if (m.with.toInt() and CTRL != 0) {
+                pinch(Place(x(m.x), y(m.y)), if (m.dy != 0f) m.dy else m.dx, size)
+            } else {
                 // As far as Android goes for a click of a wheel.
                 val click = 64 * resources.displayMetrics.density
                 roll(Place(x(m.x), y(m.y)), m.dx * click, m.dy * click, size.height())
@@ -163,14 +167,16 @@ class Hands : AccessibilityService() {
 
     /**
      * [time]: how long it takes, in milliseconds, after a [rest]. [must]: no later one can take
-     * its place.
+     * its place. [other]: the same for a second finger, if there is one.
      */
-    private class Step(val what: Do, val to: Place, val time: Long = 1, val must: Boolean = false, val rest: Long = 0)
+    private class Step(val what: Do, val to: Place, val time: Long = 1, val must: Boolean = false, val rest: Long = 0, val other: Place? = null)
 
     private val steps = ArrayDeque<Step>()
-    /** What the finger did last, if it is down. */
+    /** What the finger did last, if it is down, and a second one. */
     private var stroke: StrokeDescription? = null
+    private var second: StrokeDescription? = null
     private var at = Place(0, 0)
+    private var at2 = Place(0, 0)
     private var since = 0L
     /** Android is at work on a piece. */
     private var busy = false
@@ -191,8 +197,9 @@ class Hands : AccessibilityService() {
     /** [vx], [vy]: how fast it was at the end, in pixels per second. */
     private fun touch(n: UInt, to: Place, down: Boolean, vx: Float, vy: Float, size: Rect) {
         isLate(n)
-        endRoll(false)
+        letLoose()
         held = down
+        two = false
         if (down) {
             begun = to
             moved = false
@@ -216,7 +223,10 @@ class Hands : AccessibilityService() {
      * Lets go after a [rest]. A hand is never quite still: of a finger that is, Android only knows
      * how fast it was before, and what it held would fly on.
      */
-    private fun calm(at: Place, rest: Long = 0) = Step(Do.LIFT, at.copy(x = if (at.x > 0) at.x - 1 else 1), TREMBLE, rest = rest)
+    private fun calm(at: Place, rest: Long = 0, other: Place? = null): Step {
+        fun beside(p: Place) = p.copy(x = if (p.x > 0) p.x - 1 else 1)
+        return Step(Do.LIFT, beside(at), TREMBLE, rest = rest, other = other?.let(::beside))
+    }
 
     private fun notice(to: Place) {
         val slop = ViewConfiguration.get(this).scaledTouchSlop
@@ -224,16 +234,38 @@ class Hands : AccessibilityService() {
     }
 
     private fun move(n: UInt, to: Place) {
-        if (isLate(n) || !held) return
+        if (isLate(n) || !held || two) return
         notice(to)
         add(Step(Do.MOVE, to, QUICK))
     }
 
+    /** There are two fingers. The first of them may have been there before. */
+    private var two = false
+
+    private fun both(n: UInt, to: Place, other: Place, down: Boolean) {
+        if (isLate(n) && down) return
+        letLoose()
+        if (down) {
+            add(Step(if (held) Do.MOVE else Do.DOWN, to, QUICK, must = !two, other = other))
+            moved = true
+        } else if (two) {
+            add(calm(to, other = other))
+        }
+        held = down
+        two = down
+    }
+
     private fun drop() {
-        endRoll(false)
+        letLoose()
         if (held) add(Step(Do.LIFT, at))
         held = false
+        two = false
         latest = null
+    }
+
+    private fun letLoose() {
+        endRoll(false)
+        endPinch(false)
     }
 
     private fun add(s: Step) {
@@ -249,25 +281,34 @@ class Hands : AccessibilityService() {
             val before = stroke.takeIf { s.what != Do.DOWN }
             // Whoever holds the phone has touched it, and that goes first.
             if (before == null && s.what != Do.DOWN) continue
-            if (s.what == Do.MOVE && s.to == at) continue
-            val from = if (before == null) s.to else at
-            val path = Path().apply {
-                moveTo(from.x.toFloat(), from.y.toFloat())
-                if (s.to != from) lineTo(s.to.x.toFloat(), s.to.y.toFloat())
-            }
+            val before2 = second.takeIf { before != null }
+            if (s.what == Do.MOVE && s.to == at && s.other == at2.takeIf { before2 != null }) continue
             val stays = s.what != Do.LIFT
             val now = SystemClock.uptimeMillis()
             if (s.what == Do.DOWN) since = now
             // Some take what is shorter for a mistake.
             val time = if (stays) s.time else maxOf(s.time, since + TAP - now)
+            fun piece(before: StrokeDescription?, at: Place, to: Place, stays: Boolean): StrokeDescription {
+                val from = if (before == null) to else at
+                val path = Path().apply {
+                    moveTo(from.x.toFloat(), from.y.toFloat())
+                    if (to != from) lineTo(to.x.toFloat(), to.y.toFloat())
+                }
+                return before?.continueStroke(path, s.rest, time, stays) ?: StrokeDescription(path, s.rest, time, stays)
+            }
             runCatching {
-                val piece = before?.continueStroke(path, s.rest, time, stays) ?: StrokeDescription(path, s.rest, time, stays)
-                busy = dispatchGesture(GestureDescription.Builder().addStroke(piece).build(), done, handler)
-                stroke = piece.takeIf { stays && busy }
+                val one = piece(before, at, s.to, stays)
+                // If nothing is said of it any more, it goes up where it is.
+                val other = if (s.other != null) piece(before2, at2, s.other, stays) else before2?.let { piece(it, at2, at2, false) }
+                busy = dispatchGesture(GestureDescription.Builder().addStroke(one).apply { if (other != null) addStroke(other) }.build(), done, handler)
+                stroke = one.takeIf { stays && busy }
+                second = other.takeIf { stays && busy && s.other != null }
                 at = s.to
+                s.other?.let { at2 = it }
             }.onFailure {
                 Log.w("wunoo", "cannot touch the screen", it)
                 stroke = null
+                second = null
             }
         }
     }
@@ -281,6 +322,7 @@ class Hands : AccessibilityService() {
         override fun onCancelled(g: GestureDescription?) {
             busy = false
             stroke = null
+            second = null
             next()
         }
     }
@@ -292,6 +334,7 @@ class Hands : AccessibilityService() {
 
     private fun roll(from: Place, dx: Float, dy: Float, high: Int) {
         if (held) return
+        endPinch(false)
         handler.removeCallbacks(rest)
         val room = high / 10..high - high / 10
         val by = Place(dx.roundToInt(), dy.roundToInt())
@@ -319,6 +362,66 @@ class Hands : AccessibilityService() {
         val on = rolls ?: return
         rolls = null
         add(if (calm) calm(on) else Step(Do.LIFT, on))
+    }
+
+    // Ctrl and the wheel, or two fingers on a touchpad, bring closer what is there. Here it takes
+    // two fingers for that, which move apart or together on both sides of it.
+
+    /** [away]: how far each of them is from the [middle], which can be from [least] to [most]. */
+    private class Pinch(val middle: Place, val upright: Boolean, val least: Float, val most: Float, var away: Float) {
+        fun finger(side: Int) = (side * away).roundToInt().let { if (upright) middle.copy(y = middle.y + it) else middle.copy(x = middle.x + it) }
+    }
+
+    private var pinch: Pinch? = null
+
+    /** More than 0 [clicks] are closer. */
+    private fun pinch(at: Place, clicks: Float, size: Rect) {
+        if (held) return
+        endRoll(false)
+        handler.removeCallbacks(parted)
+        var by = exp(clicks.coerceIn(-9f, 9f) * CLOSER)
+        // If they are as far apart as they can be, a hand would let go, too, and begin anew.
+        repeat(5) {
+            if (abs(by - 1) < .003f) return@repeat
+            val p = pinch ?: grip(at, by > 1, size)
+            val to = p.away * by
+            p.away = to.coerceIn(p.least, p.most)
+            add(Step(Do.MOVE, p.finger(-1), PART, other = p.finger(1)))
+            by = to / p.away
+            if (by != 1f) endPinch(false)
+        }
+        handler.postDelayed(parted, 3 * ROLL)
+    }
+
+    private fun grip(at: Place, closer: Boolean, size: Rect): Pinch {
+        val v = ViewConfiguration.get(this)
+        // Along the longer side there is more room, and at its ends are the gestures of the system.
+        val upright = size.height() >= size.width()
+        val (long, wide) = if (upright) size.height() to size.width() else size.width() to size.height()
+        val edge = long / 10
+        // Two fingers that are closer together than this are none that pinch.
+        val least = minOf(v.scaledMinimumScalingSpan * .53f, long * .2f)
+        val needs = (least * 1.7f).toInt()
+        val along = (if (upright) at.y else at.x).coerceIn(edge + needs, long - edge - needs)
+        val across = (if (upright) at.x else at.y).coerceIn(wide / 10, wide - wide / 10)
+        val most = minOf(along - edge, long - edge - along).toFloat()
+        val p = Pinch(if (upright) Place(across, along) else Place(along, across), upright, least, most, if (closer) least else most)
+        add(Step(Do.DOWN, p.finger(-1), other = p.finger(1)))
+        // Up to here Android takes them for fingers that tremble.
+        val slop = v.scaledTouchSlop + 2f
+        p.away += if (closer) slop else -slop
+        add(Step(Do.MOVE, p.finger(-1), QUICK, true, other = p.finger(1)))
+        pinch = p
+        return p
+    }
+
+    private val parted = Runnable { endPinch(true) }
+
+    private fun endPinch(calm: Boolean) {
+        handler.removeCallbacks(parted)
+        val p = pinch ?: return
+        pinch = null
+        add(if (calm) calm(p.finger(-1), other = p.finger(1)) else Step(Do.LIFT, p.finger(-1), other = p.finger(1)))
     }
 
     // Keys
@@ -405,6 +508,10 @@ class Hands : AccessibilityService() {
         /** A piece that only follows, and one that goes as fast as a page should. */
         private const val QUICK = 4L
         private const val ROLL = 50L
+        private const val PART = 32L
+        /** A click of the wheel brings it closer by a seventh. */
+        private const val CLOSER = .14f
+        private const val CTRL = 2
         /** How long a finger stays down at least. */
         private const val TAP = 40L
         /** After so long Android takes a finger for one that has stopped. */
@@ -438,6 +545,7 @@ class Hands : AccessibilityService() {
             val id = when (msg) {
                 is Msg.ScreenTouch -> msg.id
                 is Msg.ScreenMove -> msg.id
+                is Msg.ScreenFingers -> msg.id
                 is Msg.ScreenPull -> msg.id
                 is Msg.ScreenWheel -> msg.id
                 is Msg.ScreenType -> msg.id

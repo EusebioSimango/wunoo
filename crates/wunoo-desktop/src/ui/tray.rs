@@ -6,7 +6,6 @@ use slint::{
     PhysicalPosition,
     winit_030::winit::{
         platform::x11::{WindowAttributesExtX11, WindowType},
-        raw_window_handle::{HasWindowHandle, RawWindowHandle},
         window::WindowAttributes,
     },
 };
@@ -380,11 +379,7 @@ fn within(a: Area, at: (i32, i32)) -> bool {
 }
 
 fn id(w: &TrayWindow) -> Option<u32> {
-    w.window().with_winit_window(|w| match w.window_handle().ok()?.as_raw() {
-        RawWindowHandle::Xlib(h) => Some(h.window as u32),
-        RawWindowHandle::Xcb(h) => Some(h.window.get()),
-        _ => None,
-    })?
+    w.window().with_winit_window(super::number)?
 }
 
 /// Left, top, width and height, in the measure of the window.

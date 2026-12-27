@@ -651,6 +651,18 @@ pub enum Msg {
         x: f32,
         y: f32,
     },
+    /// Two fingers are there at once, or were until now if they are not `down`. Only for what is
+    /// made for fingers. One of them may have been there before, as a `ScreenTouch`, and is one
+    /// of these then.
+    ScreenFingers {
+        id: String,
+        n: u32,
+        x: f32,
+        y: f32,
+        x2: f32,
+        y2: f32,
+        down: bool,
+    },
     /// A finger pulls what is there by so much.
     ScreenPull {
         id: String,
@@ -660,7 +672,7 @@ pub enum Msg {
         dy: f32,
     },
     /// The wheel of a mouse turns there by so many clicks, or by parts of one. More than 0 is
-    /// up, or to the left.
+    /// up, or to the left. With Ctrl it brings closer what is there, or takes it further away.
     ScreenWheel {
         id: String,
         x: f32,
@@ -769,7 +781,15 @@ pub enum Msg {
 impl Msg {
     /// Losing one of these is invisible, and a late one is worse than none.
     pub fn is_ephemeral(&self) -> bool {
-        matches!(self, Msg::PointerMove { .. } | Msg::Scroll { .. } | Msg::ScreenPointer { .. } | Msg::ScreenMove { .. } | Msg::Sound { .. })
+        matches!(
+            self,
+            Msg::PointerMove { .. }
+                | Msg::Scroll { .. }
+                | Msg::ScreenPointer { .. }
+                | Msg::ScreenMove { .. }
+                | Msg::ScreenFingers { down: true, .. }
+                | Msg::Sound { .. }
+        )
     }
 
     /// The screen on which whoever sees it does something, if this says so.
@@ -777,6 +797,7 @@ impl Msg {
         match self {
             Msg::ScreenTouch { id, .. }
             | Msg::ScreenMove { id, .. }
+            | Msg::ScreenFingers { id, .. }
             | Msg::ScreenPull { id, .. }
             | Msg::ScreenWheel { id, .. }
             | Msg::ScreenType { id, .. }

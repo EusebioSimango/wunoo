@@ -238,7 +238,8 @@ class ScreenActivity : ComponentActivity() {
         }
         Box(Modifier.fillMaxSize().background(Night)) {
             size?.let {
-                Sight(it, e, if (r.camera) "$name's camera" else "$name's screen", hand, phone, { bar = false }, { bar = !bar })
+                val label = if (r.camera) "$name's camera" else "$name's screen"
+                Sight(it, e, label, hand, phone, peer?.kind == DeviceKind.PHONE, { bar = false }, { bar = !bar })
             }
             if (size == null) Column(
                 Modifier.align(Alignment.Center).padding(32.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally,
