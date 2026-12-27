@@ -4,6 +4,7 @@ pub mod bin;
 pub mod clipboard;
 pub mod drag;
 pub mod driver;
+mod edges;
 pub mod elsewhere;
 mod fuse;
 pub mod glow;

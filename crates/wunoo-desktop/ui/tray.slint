@@ -110,7 +110,9 @@ export component TrayWindow inherits Window {
         property <bool> looks: root.got < 0 && root.here;
         // So much of it has come in over the edge.
         property <length> size: root.side == "left" || root.side == "right" ? b.w : b.h;
-        property <length> much: comes ? size + root.gap : looks ? 13px : -30px;
+        // One should see what it is, and what a laptop stands on is wider than the rest of it.
+        property <length> hint: b.kind == "laptop" && (root.side == "left" || root.side == "right") ? 28px : 16px;
+        property <length> much: comes ? size + root.gap : looks ? hint : -30px;
         animate much { duration: Theme.moves ? 260ms : 0ms; easing: comes ? ease-out-back : ease-in-out; }
         b: b;
         sign: root.sign;

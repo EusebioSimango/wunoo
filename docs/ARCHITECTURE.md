@@ -176,15 +176,22 @@ a moment there. Nobody has tried that yet.
 A device lies at a side of the screen, which is said once in Devices, for both of them: the other one is
 told (`Beside`), and has this computer at its opposite side then. At that side a barrier of X11 holds the
 pointer and tells how hard it is pushed, and costs nothing as long as nobody does (`linux/reach.rs`).
-Whoever pushes on for a tenth of a second and some millimetres means it: a throw at a scroll bar is not
-enough. A mark grows out of the edge meanwhile, and stays there for as long as the pointer is away.
+Whoever pushes on for a sixth of a second and a finger's width means it, if the hand does not slow down.
+That tells a push from a throw at a scroll bar, which goes on beyond the edge for longer than that, but
+only gets slower there. A tenth of a second after that it counts anew, since a throw is over by then, and
+whoever is still pushing means it. So does whoever goes a hand's length beyond the edge at once. A computer
+that has a lot to do tells several movements at once, and the first of them looks like a hand that has
+nearly stopped. So what comes at once is taken as one. A mark grows out of the edge meanwhile, and stays
+there for as long as the pointer is away.
 
 `Visit` asks the device there, and `Visited` answers with the size of its display in millimetres, so
 that the pointer goes as far there as the hand is used to. After that it is what is done to a screen
 that one sees, with the same messages, only that no screen is sent. The pointer comes back when it is pushed
 over the side it came through, at that height, and when something here needs it: the lock screen, a
-shortcut of the desktop, the key with the logo, another window, or that device being out of reach. The
-keyboard is never taken away from the desktop, which could not lock the screen otherwise.
+shortcut of the desktop, the key with the logo, another window, or that device being out of reach. A
+connection waits much longer for a device that says nothing than somebody can do without a mouse. So
+nobody waits for more than two and a half seconds for an answer to what is done there (`falls_silent`).
+The keyboard is never taken away from the desktop, which could not lock the screen otherwise.
 
 A phone asks its owner once for each computer, as soon as somebody says there where the phone lies, and
 shows an arrow of its own (`Visits.kt`, `Arrow.kt`). Its display is turned on by it, and stays on for
@@ -195,8 +202,36 @@ same moment, neither goes: each would move the other one for ever.
 To a computer with Wayland the pointer can come, once somebody there has allowed it. Its desktop takes
 movements from a program that sees no screen, but no places, and does not say where the pointer is. So it
 is pushed into the lower right corner first, from where the way is known (`known_place`): in the upper left
-one GNOME opens its overview. From such a computer the pointer cannot go anywhere yet. The desktop has a way
-for that, too, the portal `InputCapture`.
+one GNOME opens its overview.
+
+From a computer with Wayland the pointer leaves in another way (`linux/edges.rs`), since no program sees it
+at the edge. The desktop itself watches there, through the portal `InputCapture`, and gives mouse and
+keyboard away as soon as the pointer arrives. That is too early. Whoever wants a scroll bar there is no
+different yet from whoever wants to go over, and GNOME does it even while a window is being pulled: if the
+button is let go then, that window never hears of it, and goes on hanging on the pointer. So both go back at
+once, within some milliseconds, and a window that nobody can see lies along the edge for a moment. The
+pointer only comes to it if nothing holds it. It goes away as soon as nobody pushes any more, or it would
+get the click that follows. After that they are kept the next time, and it is measured what is meant, as
+with X11. If it is something here, or the pointer rests for a moment, they go back, to where the pointer
+would be by then.
+
+It is the same with keys: the window here never hears that one was let go meanwhile. As long as a letter is
+held it comes again and again, and nothing goes over. Ctrl does not, and GNOME says nothing of it. But when it
+is let go, nobody has heard it being pressed, so Wunoo asks to press it once more, which sets it right.
+
+What is done on the other device does not count for GNOME as somebody being here. Its screen would get dark
+and lock in the middle of it, so it is asked not to, for as long as something is done there.
+
+Nobody is to be left without mouse and keyboard. If the desktop does not take them back, or if this program
+ends, the line to it is closed, and then they are back. With a locked screen they go nowhere.
+
+GNOME up to version 48 cannot remember what was allowed, so it asks after each login. A question that
+comes out of nowhere would frighten people, so a notification says first which device it is about, and
+the desktop asks after a press on it. The same versions tell nothing any more once their edges were changed.
+So there they are said once, for all sides at which a device lies, even if it is not within reach, and
+after an hour without any of them that is over. Another monitor ends it, too, and the portal keeps that to
+itself. GNOME and X11 tell of it, and the number that the portal gives to all monitors together is another
+one then.
 
 ## Copied here, pasted there
 

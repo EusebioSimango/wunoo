@@ -19,7 +19,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use wunoo_core::{Hand, MediaAction, MouseButton, Viewer, screen::hand};
 
 use crate::{
-    app::{Action, Input}, kept::Still, linux::{portal, reach::{self, Side}, screen::{Eyes, Glass, Shot}}, settings::Start,
+    app::{Action, Input}, kept::Still, linux::{portal, reach::{self, May, Side}, screen::{Eyes, Glass, Shot}}, settings::Start,
     view::{self, Needs, View},
 };
 
@@ -519,8 +519,8 @@ impl Window {
             s.tx = Some(tx.clone());
             let api = win.global::<Api>();
             api.set_can_take(!portal::is_needed());
-            // With Wayland the desktop has a way of its own for this, which is still to come.
-            if !portal::is_needed() && let Ok(((_, _, w, h), _)) = reach::desk() {
+            api.set_is_gnome(portal::is_gnome());
+            if let Ok(((_, _, w, h), _)) = reach::desk() {
                 api.set_can_reach(true);
                 api.set_shape((f32::from(w) / f32::from(h)).clamp(0.5, 3.6));
             }
@@ -717,6 +717,7 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_use_phone, |id| Action::UsePhone { id: id.into() });
     on!(on_unpair, |id| Action::Unpair { id: id.into() });
     on!(on_put_beside, |id, side| Action::PutBeside { id: id.into(), side: Side::named(&side) });
+    on!(on_let_go_over, || Action::LetGoOver);
     on!(on_ring, |id| Action::Ring { peer: Some(id.into()) });
     on!(on_do_there, |on, id| Action::Do { on: on.into(), id: id.into() });
     on!(on_set_name, |n| Action::SetName { name: n.into() });
@@ -1515,6 +1516,12 @@ impl Screen {
         api.set_cover_colors(s.cover_colors);
         api.set_shared_folder(s.shared_folder.clone().unwrap_or_default().into());
         api.set_shared_changes(s.shared_changes);
+        api.set_may(match s.may {
+            None | Some(May::Yes) => "",
+            Some(May::Asks | May::No) => "no",
+            Some(May::Asking) => "asking",
+            Some(May::Never) => "never",
+        }.into());
         if first || s.starts != old.settings.starts {
             let row = |p: &view::Start| ProgramRow {
                 id: (&p.id).into(),

@@ -1,27 +1,37 @@
 //! The pointer of this computer goes over to the device that lies beside it, see
 //! `linux/reach.rs`, and those of other computers come here.
 
-use super::*;
-use crate::linux::{input::Seat, portal, reach::{self, Reach, Side, Visit}};
+use super::{screens::Until, *};
+use crate::linux::{input::Seat, portal, reach::{self, May, Reach, Side, Visit}};
 
 /// Whoever holds a phone may have to say yes there first. After this, nobody waits any more.
 const PATIENCE: Duration = Duration::from_secs(2);
+/// What is said about the pointer is of use for so long.
+const SAID: Duration = Duration::from_secs(15);
 
 /// On its way to another device, or there.
 struct Over {
     id: String,
     peer: String,
     there: bool,
+    /// Whether that device still answers.
+    _heard: Option<Until>,
 }
 
 #[derive(Default)]
 pub(super) struct Reaching {
     reach: Option<Reach>,
-    /// The sides that lead somewhere now.
-    sides: Vec<Side>,
+    /// Where devices lie, and those of these sides that lead somewhere now.
+    sides: (Vec<Side>, Vec<Side>),
+    /// Whether the desktop lets the pointer leave this screen, once that is known.
+    pub(super) may: Option<May>,
+    /// Somebody was told that it has to be allowed.
+    told: bool,
     over: Option<Over>,
     /// Computers whose pointer is here, or wants to be.
     here: Vec<Guest>,
+    /// Something was said, and goes away again by itself.
+    _said: Option<Until>,
 }
 
 /// The pointer of another computer.
@@ -37,30 +47,57 @@ struct Guest {
 impl App {
     /// Only sides at which a device is within reach lead somewhere.
     pub(super) fn look_beside(&mut self) {
-        let mut sides: Vec<Side> = self.settings.beside.iter().filter(|(id, _)| self.online().any(|p| p.id == **id)).map(|(_, s)| *s).collect();
-        // Whoever comes from there wants to go back there, and not on from here.
-        if !self.reaching.here.is_empty() {
-            sides.clear();
+        let mut all: Vec<Side> = self.settings.beside.values().copied().collect();
+        let mut now: Vec<Side> = self.settings.beside.iter().filter(|(id, _)| self.online().any(|p| p.id == **id)).map(|(_, s)| *s).collect();
+        // Whoever comes from there wants to go back there, and not on from here. And whoever cannot
+        // unlock this one is not to use the others with it.
+        if !self.reaching.here.is_empty() || self.session.is_some_and(|s| s.locked) {
+            now.clear();
         }
-        sides.sort();
+        all.sort();
+        now.sort();
+        let sides = (all, now);
         if sides == self.reaching.sides {
             return;
         }
-        if self.reaching.reach.is_none() {
-            // With Wayland the desktop has a way of its own for this, which is still to come.
-            if portal::is_needed() {
-                return;
-            }
+        if self.reaching.reach.is_none() && !sides.1.is_empty() {
             let tx = self.tx.clone();
             match Reach::new(move |n| drop(tx.send(Input::Reach(n)))) {
                 Ok(r) => self.reaching.reach = Some(r),
                 Err(e) => return tracing::warn!("the pointer stays on this computer: {e:#}"),
             }
         }
+        self.reaching.sides = sides.clone();
         if let Some(r) = &self.reaching.reach {
-            r.sides(sides.clone());
+            r.sides(sides.0, sides.1);
         }
-        self.reaching.sides = sides;
+        self.tell_of_may();
+    }
+
+    /// With Wayland the desktop asks whether the pointer may leave this screen, and many of them do
+    /// so after each login. A question that comes out of nowhere would only frighten somebody.
+    fn tell_of_may(&mut self) {
+        let asks = self.reaching.may == Some(May::Asks) && !self.reaching.sides.1.is_empty();
+        if !asks || std::mem::replace(&mut self.reaching.told, true) {
+            return;
+        }
+        let there: Vec<&Peer> = self.online().filter(|p| self.settings.beside.contains_key(&p.id)).collect();
+        let whom = if let [p] = there[..] { p.name.clone() } else { "your other devices".into() };
+        self.popup(Popup {
+            tag: "may".into(),
+            title: format!("Share this mouse with {whom}?"),
+            body: "Your desktop wants to be asked again first.".into(),
+            actions: vec![("default".into(), "Share mouse".into()), ("may".into(), "Share mouse".into())],
+            ..Default::default()
+        });
+    }
+
+    /// Somebody sits here and wants the pointer to go over.
+    pub(super) fn let_go_over(&mut self) {
+        self.close_popup("may".into());
+        if let Some(r) = &self.reaching.reach {
+            r.ask();
+        }
     }
 
     /// Whoever sits here says where that device lies.
@@ -68,6 +105,13 @@ impl App {
         if self.settings.beside.get(peer).copied() != side {
             self.place(peer, side);
             self.node.send(peer.into(), Msg::Beside { side: side.map(Side::name).unwrap_or_default().into() });
+            // Whoever has just done that knows what the desktop asks about. It can wait until that
+            // device is there.
+            if side.is_some() && self.online().any(|p| p.id == peer) {
+                self.reaching.told = true;
+                self.look_beside();
+                self.let_go_over();
+            }
         }
     }
 
@@ -97,16 +141,33 @@ impl App {
         match news {
             reach::News::Pushed(side) => {
                 let peer = self.settings.beside.iter().find(|(id, s)| **s == side && self.online().any(|p| p.id == **id)).map(|(id, _)| id.clone());
-                let Some(peer) = peer else { return };
+                let Some(peer) = peer else {
+                    if let Some(r) = &self.reaching.reach {
+                        r.back(String::new());
+                    }
+                    return;
+                };
                 let id = handoff::new_id();
                 self.node.send(peer.clone(), Msg::Visit { id: id.clone() });
-                self.reaching.over = Some(Over { id: id.clone(), peer, there: false });
+                self.reaching.over = Some(Over { id: id.clone(), peer, there: false, _heard: None });
                 let tx = self.tx.clone();
                 tokio::spawn(async move {
                     tokio::time::sleep(PATIENCE).await;
                     let _ = tx.send(Input::VisitDue(id));
                 });
             }
+            reach::News::May(may) => {
+                // It was allowed, so the next time it is something new again.
+                if may == May::Yes {
+                    self.reaching.told = false;
+                }
+                self.reaching.may = Some(may);
+                self.tell_of_may();
+            }
+            reach::News::Stuck(key) => self.say_beside(match key {
+                Some(k) => format!("Press {k} once. This computer did not see you let go of it."),
+                None => "Press any key once. This computer did not see you let go of one.".into(),
+            }),
             reach::News::Back(id) => {
                 if let Some(o) = self.reaching.over.take_if(|o| o.id == id) {
                     self.node.send(o.peer, Msg::VisitEnd { id, why: String::new() });
@@ -120,6 +181,15 @@ impl App {
         if let Some(o) = self.reaching.over.take_if(|o| o.id == id && !o.there) {
             let name = self.name_of(&o.peer);
             self.say_beside(format!("{name} does not answer. It may need a newer Wunoo."));
+        }
+    }
+
+    /// The pointer is on a device that does not answer any more, and mouse and keyboard with it.
+    pub(super) fn visit_silent(&mut self, id: &str) {
+        if let Some(o) = self.reaching.over.as_ref().filter(|o| o.id == id) {
+            let name = self.name_of(&o.peer);
+            self.call_back();
+            self.say_beside(format!("{name} does not answer. Your mouse is back here."));
         }
     }
 
@@ -138,6 +208,12 @@ impl App {
         if on && there {
             r.size(id, size);
         } else if on {
+            let (node, tx, whom, what) = (self.node.clone(), self.tx.clone(), peer.to_owned(), id.clone());
+            let silent = tokio::spawn(async move {
+                node.falls_silent(&whom).await;
+                let _ = tx.send(Input::VisitSilent(what));
+            });
+            o._heard = Some(Until(silent.abort_handle()));
             let fingers = self.peers.iter().any(|p| p.id == peer && matches!(p.kind, DeviceKind::Phone | DeviceKind::Tablet));
             r.go(Visit { id: id.clone(), hand: self.node.visit(peer.into(), id), size, fingers });
         } else {
@@ -150,8 +226,17 @@ impl App {
     }
 
     /// Whoever has the mouse looks at the edge of the screen, and not at this window.
-    fn say_beside(&self, text: String) {
-        self.popup(Popup { tag: "beside".into(), title: text, ..Default::default() });
+    fn say_beside(&mut self, text: String) {
+        // The first line of a message is cut where there is no room for it.
+        let (title, body) = text.rsplit_once(". ").unwrap_or((&text, ""));
+        self.popup(Popup { tag: "beside".into(), title: title.into(), body: body.into(), ..Default::default() });
+        if let Some(n) = self.notifier.clone() {
+            let end = tokio::spawn(async move {
+                tokio::time::sleep(SAID).await;
+                n.close("beside").await;
+            });
+            self.reaching._said = Some(Until(end.abort_handle()));
+        }
     }
 
     /// The pointer of another computer wants to come here. It has the right to, as a phone that

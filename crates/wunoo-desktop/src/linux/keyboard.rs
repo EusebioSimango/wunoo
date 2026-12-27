@@ -4,6 +4,7 @@
 
 use std::{
     ffi::{CStr, CString, c_char, c_void},
+    fs,
     ptr::{null, null_mut},
 };
 
@@ -23,10 +24,14 @@ functions! {
         xkb_context_new(i32) -> Ptr;
         xkb_context_unref(Ptr) -> ();
         xkb_keymap_new_from_names(Ptr, *const Names, i32) -> Ptr;
+        xkb_keymap_new_from_string(Ptr, *const c_char, i32, i32) -> Ptr;
         xkb_keymap_unref(Ptr) -> ();
         xkb_state_new(Ptr) -> Ptr;
         xkb_state_unref(Ptr) -> ();
         xkb_state_update_mask(Ptr, u32, u32, u32, u32, u32, u32) -> i32;
+        xkb_state_update_key(Ptr, u32, i32) -> i32;
+        xkb_state_serialize_mods(Ptr, i32) -> u32;
+        xkb_state_serialize_layout(Ptr, i32) -> u32;
         xkb_state_key_get_one_sym(Ptr, u32) -> u32;
         xkb_keysym_to_utf32(u32) -> u32;
         xkb_keysym_to_lower(u32) -> u32;
@@ -57,6 +62,11 @@ pub struct Keyboard {
     context: Ptr,
     keymap: Ptr,
     state: Ptr,
+    /// What is held and locked, where nobody says so with each key.
+    now: Ptr,
+    down: Vec<u32>,
+    /// Somebody does say so.
+    told: bool,
     /// Both null where nobody knows how accents come about.
     accents: Ptr,
     accent: Ptr,
@@ -64,6 +74,31 @@ pub struct Keyboard {
 
 // SAFETY: nothing in the library belongs to a thread, and nobody else has these.
 unsafe impl Send for Keyboard {}
+
+/// `Shift` and the like together, and the layout in use, for `xkb_state_serialize_…`.
+const HELD: i32 = 1 << 3;
+const LAYOUT: i32 = 1 << 7;
+
+/// What people call a key that changes what the others do. `n`: as the kernel counts them.
+pub fn name(n: u32) -> Option<&'static str> {
+    Some(match n {
+        29 | 97 => "Ctrl",
+        42 | 54 => "Shift",
+        56 => "Alt",
+        100 => "the right Alt",
+        125 | 126 => "the key with the logo",
+        _ => return None,
+    })
+}
+
+/// Whether Caps Lock and Num Lock are on, as the lights of the keyboard say. With Wayland, nobody
+/// else does.
+pub fn locked() -> u32 {
+    let on = |name: &str| fs::read_dir("/sys/class/leds").is_ok_and(|d| d.flatten().any(|l| {
+        l.file_name().to_string_lossy().ends_with(name) && fs::read_to_string(l.path().join("brightness")).is_ok_and(|b| b.trim() != "0")
+    }));
+    u32::from(on("::capslock")) << 1 | u32::from(on("::numlock")) << 4
+}
 
 /// What the desktop has told the display about the keyboard.
 fn names(conn: &RustConnection, root: u32) -> Result<[CString; 5]> {
@@ -95,9 +130,26 @@ impl Keyboard {
     }
 
     fn of(names: [CString; 5]) -> Result<Self> {
+        let n = Names(std::array::from_fn(|i| if names[i].is_empty() { null() } else { names[i].as_ptr() }));
+        // SAFETY: the names are there until `make` is done with them.
+        let mut me = Self::make(|lib, context| unsafe {
+            let map = (lib.xkb_keymap_new_from_names)(context, &n, 0);
+            if map.is_null() { (lib.xkb_keymap_new_from_names)(context, null(), 0) } else { map }
+        })?;
+        me.names = names;
+        Ok(me)
+    }
+
+    /// `map`: all of it, as desktops with Wayland tell it.
+    pub fn from_text(map: &[u8]) -> Result<Self> {
+        let text = CString::new(map.split(|b| *b == 0).next().unwrap_or_default())?;
+        // SAFETY: the text is there until `make` is done with it. 1 is the only kind of text there is.
+        Self::make(|lib, context| unsafe { (lib.xkb_keymap_new_from_string)(context, text.as_ptr(), 1, 0) })
+    }
+
+    fn make(map: impl FnOnce(&Lib, Ptr) -> Ptr) -> Result<Self> {
         let lib = Lib::load()?;
-        let mut me = Self { lib, names, context: null_mut(), keymap: null_mut(), state: null_mut(), accents: null_mut(), accent: null_mut() };
-        let n = Names(std::array::from_fn(|i| if me.names[i].is_empty() { null() } else { me.names[i].as_ptr() }));
+        let mut me = Self { lib, names: Default::default(), context: null_mut(), keymap: null_mut(), state: null_mut(), now: null_mut(), down: vec![], told: false, accents: null_mut(), accent: null_mut() };
         let var = |n| std::env::var(n).ok().filter(|v| !v.is_empty());
         let locale = ["LC_ALL", "LC_CTYPE", "LANG"].into_iter().find_map(var).unwrap_or("C".into());
         // SAFETY: as the headers of the library say. Whatever is null is not used any further, and
@@ -105,13 +157,11 @@ impl Keyboard {
         unsafe {
             me.context = (me.lib.xkb_context_new)(0);
             anyhow::ensure!(!me.context.is_null(), "no context");
-            me.keymap = (me.lib.xkb_keymap_new_from_names)(me.context, &n, 0);
-            if me.keymap.is_null() {
-                me.keymap = (me.lib.xkb_keymap_new_from_names)(me.context, null(), 0);
-            }
+            me.keymap = map(&me.lib, me.context);
             anyhow::ensure!(!me.keymap.is_null(), "the layout is not known");
             me.state = (me.lib.xkb_state_new)(me.keymap);
-            anyhow::ensure!(!me.state.is_null(), "no state");
+            me.now = (me.lib.xkb_state_new)(me.keymap);
+            anyhow::ensure!(!me.state.is_null() && !me.now.is_null(), "no state");
             let locale = CString::new(locale).context("a strange locale")?;
             me.accents = (me.lib.xkb_compose_table_new_from_locale)(me.context, locale.as_ptr(), 0);
             if !me.accents.is_null() {
@@ -121,9 +171,51 @@ impl Keyboard {
         Ok(me)
     }
 
+    /// From here on it is `key` that is told what happens. Nothing is held yet. `locked` as X11
+    /// counts it, and the layout in use.
+    pub fn start(&mut self, locked: u32, layout: u32) {
+        self.told(0, 0, locked, layout);
+        self.told = false;
+        self.down.clear();
+        if !self.accent.is_null() {
+            // SAFETY: it is there as long as this is.
+            unsafe { (self.lib.xkb_compose_state_reset)(self.accent) };
+        }
+    }
+
+    /// Some desktops say themselves what is held, what will be let go with the next key and what is
+    /// locked, each time it changes. Then it is not worked out here.
+    pub fn told(&mut self, held: u32, latched: u32, locked: u32, layout: u32) {
+        self.told = true;
+        // SAFETY: the state is there as long as this is, and takes any numbers.
+        unsafe { (self.lib.xkb_state_update_mask)(self.now, held, latched, locked, 0, 0, layout) };
+    }
+
+    /// The keys that are held, as X11 says it.
+    pub fn held(&self) -> u16 {
+        // SAFETY: the state is there as long as this is.
+        let (held, layout) = unsafe { ((self.lib.xkb_state_serialize_mods)(self.now, HELD), (self.lib.xkb_state_serialize_layout)(self.now, LAYOUT)) };
+        (held & 0xff | (layout & 3) << 13) as u16
+    }
+
+    /// The key `code` goes down or up. One that is held goes down again and again.
+    pub fn key(&mut self, code: u32, down: bool) -> Option<Stroke> {
+        let stroke = if down { self.press(code, self.held()) } else { None };
+        // One that goes up here may have gone down on another device.
+        if !self.told && down != self.down.contains(&code) {
+            // SAFETY: the state is there as long as this is, and takes any number.
+            unsafe { (self.lib.xkb_state_update_key)(self.now, code, i32::from(down)) };
+        }
+        self.down.retain(|c| *c != code);
+        if down {
+            self.down.push(code);
+        }
+        stroke
+    }
+
     /// The key `code` was pressed, with those held that `held` names, both as X11 has them. None if
     /// nothing comes of it yet, as with Shift alone or an accent.
-    pub fn press(&mut self, code: u8, held: u16) -> Option<Stroke> {
+    pub fn press(&mut self, code: u32, held: u16) -> Option<Stroke> {
         let layout = u32::from(held >> 13 & 3);
         let sym = self.sym(code, held, layout);
         let bit = |b: u16, as_: u8| if held & 1 << b != 0 { as_ } else { 0 };
@@ -152,11 +244,11 @@ impl Keyboard {
         })
     }
 
-    fn sym(&self, code: u8, held: u16, layout: u32) -> u32 {
+    fn sym(&self, code: u32, held: u16, layout: u32) -> u32 {
         // SAFETY: the state is there as long as this is.
         unsafe {
             (self.lib.xkb_state_update_mask)(self.state, u32::from(held & 0xff), 0, 0, layout, 0, 0);
-            (self.lib.xkb_state_key_get_one_sym)(self.state, code.into())
+            (self.lib.xkb_state_key_get_one_sym)(self.state, code)
         }
     }
 
@@ -211,6 +303,7 @@ impl Drop for Keyboard {
                 (self.accent, self.lib.xkb_compose_state_unref),
                 (self.accents, self.lib.xkb_compose_table_unref),
                 (self.state, self.lib.xkb_state_unref),
+                (self.now, self.lib.xkb_state_unref),
                 (self.keymap, self.lib.xkb_keymap_unref),
                 (self.context, self.lib.xkb_context_unref),
             ] {
@@ -227,9 +320,9 @@ mod tests {
     use super::*;
 
     /// The numbers that X11 has for keys, on every keyboard for PCs.
-    const Q: u8 = 24;
-    const A: u8 = 38;
-    const C: u8 = 54;
+    const Q: u32 = 24;
+    const A: u32 = 38;
+    const C: u32 = 54;
     const SHIFT: u16 = 1;
     const CAPS: u16 = 2;
     const CTRL: u16 = 4;
@@ -264,6 +357,49 @@ mod tests {
     }
 
     #[test]
+    fn knows_by_itself_what_is_held() {
+        let Some(mut k) = keyboard("us,fr") else { return };
+        let text = |t: &str| Some(Stroke::Text(t.into()));
+        k.start(0, 0);
+        assert_eq!((k.key(Q, true), k.key(Q, false)), (text("q"), None));
+        // Shift, and a letter that is held for a while.
+        assert_eq!(k.key(50, true), None);
+        assert_eq!((k.key(Q, true), k.key(Q, true), k.key(Q, false)), (text("Q"), text("Q"), None));
+        assert_eq!(k.key(50, false), None);
+        assert_eq!(k.key(Q, true), text("q"));
+        // Ctrl was held as it began: then it goes up here, and nothing else happens.
+        assert_eq!((k.key(37, false), k.held()), (None, 0));
+        assert_eq!((k.key(37, true), k.held()), (None, CTRL));
+        assert_eq!(k.key(C, true), Some(Stroke::Key('c'.into(), 2)));
+        // Caps Lock and the second layout were on already.
+        k.start(u32::from(CAPS), 1);
+        assert_eq!((k.held(), k.key(Q, true)), (CAPS | 1 << 13, text("A")));
+        // And off again.
+        assert_eq!((k.key(66, true), k.key(66, false)), (None, None));
+        assert_eq!(k.key(Q, true), text("a"));
+    }
+
+    #[test]
+    fn takes_what_a_desktop_tells_of_it() {
+        assert!(Keyboard::from_text(b"nothing like it").is_err());
+        let text = b"xkb_keymap {\n xkb_keycodes { include \"evdev+aliases(qwerty)\" };\n xkb_types { include \"complete\" };\n xkb_compat { include \"complete\" };\n xkb_symbols { include \"pc+de+inet(evdev)\" };\n};\0 rest";
+        if keyboard("de").is_none() {
+            return;
+        }
+        let mut k = Keyboard::from_text(text).unwrap();
+        // Where others have a Y.
+        assert_eq!(k.key(29, true), Some(Stroke::Text("z".into())));
+        // This one says itself what is held, so only that counts.
+        k.start(0, 0);
+        k.told(0, 0, 0, 0);
+        assert_eq!((k.key(50, true), k.key(29, true)), (None, Some(Stroke::Text("z".into()))));
+        k.told(u32::from(SHIFT), 0, 0, 0);
+        assert_eq!((k.key(29, true), k.key(50, false), k.key(29, true)), (Some(Stroke::Text("Z".into())), None, Some(Stroke::Text("Z".into()))));
+        k.told(0, 0, 0, 0);
+        assert_eq!(k.key(29, true), Some(Stroke::Text("z".into())));
+    }
+
+    #[test]
     fn an_accent_waits_for_its_letter() {
         let Some(mut k) = keyboard("pt") else { return };
         if k.accent.is_null() {
@@ -276,5 +412,9 @@ mod tests {
         assert_eq!(k.press(A, SHIFT), Some(Stroke::Text("Â".into())));
         assert_eq!(k.press(47, 0), Some(Stroke::Text("ç".into())));
         assert_eq!(k.press(A, 0), Some(Stroke::Text("a".into())));
+        // Also while a desktop tells that Shift is let go.
+        assert_eq!(k.key(51, true), None);
+        k.told(0, 0, 0, 0);
+        assert_eq!(k.key(A, true), Some(Stroke::Text("ã".into())));
     }
 }

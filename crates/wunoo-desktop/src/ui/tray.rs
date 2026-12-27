@@ -25,7 +25,11 @@ const ROOM: f32 = 28.0;
 /// They come in when the pointer is so near to where they will be, and leave beyond the second.
 const NEAR: (f32, f32) = (110.0, 170.0);
 /// So much of them is to be seen before, and is enough to touch.
-const LOOKS: f32 = 20.0;
+const LOOKS: f32 = 28.0;
+/// Whoever pushes something against the edge of the screen means them, wherever that is. In dots.
+const PUSHED: i32 = 2;
+/// If another monitor is so close beyond it, that is only its way there.
+const BEYOND: i32 = 100;
 /// Whoever picks something up close to them has to come so much closer.
 const CLOSER: f32 = 40.0;
 /// How long it is to be seen that something is on its way.
@@ -57,6 +61,8 @@ struct Tray {
     /// The monitors, without what the desktop has at their edges, and the one they are on.
     rooms: Vec<Area>,
     room: Option<Area>,
+    /// The device that something was given to the last time.
+    last: Option<String>,
     /// Grows with each time that something is dragged, for what is to happen later.
     round: u32,
 }
@@ -74,6 +80,9 @@ struct Edge {
     near: bool,
     /// It was picked up so close to them.
     wary: Option<f32>,
+    /// The pointer was pushed against the edge at this height, or this far from the left. They wait
+    /// in the middle otherwise.
+    wanted: Option<i32>,
 }
 
 impl Edge {
@@ -114,7 +123,7 @@ impl Tray {
             for d in s.view.devices.iter().filter(|d| d.online) {
                 let side = d.side.unwrap_or(Side::Right);
                 let i = self.edges.iter().position(|e| e.side == side).unwrap_or_else(|| {
-                    self.edges.push(Edge { side, ids: vec![], kinds: vec![], at: vec![], takes: vec![], scale: 1.0, near: false, wary: None });
+                    self.edges.push(Edge { side, ids: vec![], kinds: vec![], at: vec![], takes: vec![], scale: 1.0, near: false, wary: None, wanted: None });
                     self.edges.len() - 1
                 });
                 self.edges[i].ids.push(d.id.clone());
@@ -182,7 +191,8 @@ impl Tray {
                     e.scale = w.window().scale_factor();
                     let of = |v: u16| f32::from(v) / e.scale;
                     let (size, all) = layout(e.side, &e.kinds, (of(room.2), of(room.3)));
-                    let (at, dots) = place(e.side, size, room, e.scale);
+                    let one = self.last.as_ref().and_then(|l| e.ids.iter().position(|id| id == l)).unwrap_or(0);
+                    let (at, dots) = place(e.side, size, room, e.scale, e.wanted.map(|w| w - (middle(e.side, all[one]) * e.scale) as i32));
                     w.window().set_size(LogicalSize::new(size.0, size.1));
                     w.window().set_position(PhysicalPosition::new(at.0, at.1));
                     let name = |id: &String| s.view.devices.iter().find(|d| d.id == *id).map(|d| (&d.name).into()).unwrap_or_default();
@@ -201,8 +211,15 @@ impl Tray {
 
     fn moved(&mut self, at: (i32, i32)) {
         let room = self.rooms.iter().copied().find(|r| within(*r, at)).or(self.room).or(self.rooms.first().copied());
-        if room != self.room {
-            self.room = room;
+        let mut moves = room != self.room;
+        self.room = room;
+        for e in self.edges.iter_mut().filter(|e| !e.near) {
+            if e.pushed(at, room, &self.rooms) && !e.touched(at, room) {
+                e.wanted = Some(if e.side.is_upright() { at.1 } else { at.0 });
+                moves = true;
+            }
+        }
+        if moves {
             self.stand();
         }
         let mut changed = false;
@@ -212,7 +229,11 @@ impl Tray {
             if d > NEAR.1 {
                 e.wary = None;
             }
-            let near = if e.near { d <= NEAR.1 } else { e.touched(at, room) || (d < NEAR.0 && e.wary.is_none_or(|w| d + CLOSER <= w)) };
+            let near = if e.near {
+                d <= NEAR.1
+            } else {
+                e.pushed(at, room, &self.rooms) || e.touched(at, room) || (d < NEAR.0 && e.wary.is_none_or(|w| d + CLOSER <= w))
+            };
             if near != e.near {
                 (e.near, changed) = (near, true);
                 w.set_near(near);
@@ -238,6 +259,7 @@ impl Tray {
     fn dropped(&mut self, place: Place, goods: Goods) {
         let mut all = self.edges.iter().flat_map(|e| e.ids.iter().enumerate().map(move |(i, id)| (e.name(i), e.side, i, id)));
         let Some((_, side, i, to)) = all.find(|p| p.0 == place) else { return };
+        self.last = Some(to.clone());
         if let Some(w) = self.windows.get(&side) {
             w.set_got(i as i32);
             let round = self.round;
@@ -286,6 +308,20 @@ impl Edge {
         let Some(a) = around(&self.at) else { return f32::MAX };
         let beyond = |v: i32, from: i32, to: i32| (from - v).max(v - to).max(0);
         beyond(at.0, a.0, a.2).max(beyond(at.1, a.1, a.3)) as f32 / self.scale
+    }
+
+    /// The pointer is pushed against the edge of the screen, wherever that is.
+    fn pushed(&self, at: (i32, i32), room: Option<Area>, rooms: &[Area]) -> bool {
+        let Some(room) = room.filter(|r| within(*r, at)) else { return false };
+        let (x, y) = (i32::from(room.0), i32::from(room.1));
+        let (right, below) = (x + i32::from(room.2), y + i32::from(room.3));
+        let (to_go, beyond) = match self.side {
+            Side::Left => (at.0 - x, (x - BEYOND, at.1)),
+            Side::Right => (right - 1 - at.0, (right + BEYOND, at.1)),
+            Side::Above => (at.1 - y, (at.0, y - BEYOND)),
+            Side::Below => (below - 1 - at.1, (at.0, below + BEYOND)),
+        };
+        to_go < PUSHED && !rooms.iter().any(|r| within(*r, beyond))
     }
 
     /// The pointer is on what is to be seen of them.
@@ -385,16 +421,22 @@ fn layout(side: Side, kinds: &[String], room: (f32, f32)) -> ((f32, f32), Vec<Be
     (if upright { (deep, long) } else { (long, deep) }, all)
 }
 
+/// How far the middle of it is from where the window begins.
+fn middle(side: Side, b: Berth4) -> f32 {
+    if side.is_upright() { b.1 + b.3 / 2.0 } else { b.0 + b.2 / 2.0 }
+}
+
 /// Where a window of this `size` stands on the monitor, in dots, and what turns a place in it into
-/// one on the screen.
-fn place(side: Side, size: (f32, f32), room: Area, scale: f32) -> ((i32, i32), impl Fn(Berth4) -> Area) {
+/// one on the screen. `from`: where along the edge it should begin, if not so that it is in the middle.
+fn place(side: Side, size: (f32, f32), room: Area, scale: f32, from: Option<i32>) -> ((i32, i32), impl Fn(Berth4) -> Area) {
     let (w, h) = ((size.0 * scale).round() as i32, (size.1 * scale).round() as i32);
     let (x, y, rw, rh) = (i32::from(room.0), i32::from(room.1), i32::from(room.2), i32::from(room.3));
+    let along = |begin: i32, spare: i32| from.map_or(begin + spare / 2, |f| f.clamp(begin, begin + spare.max(0)));
     let at = match side {
-        Side::Left => (x, y + (rh - h) / 2),
-        Side::Right => (x + rw - w, y + (rh - h) / 2),
-        Side::Above => (x + (rw - w) / 2, y),
-        Side::Below => (x + (rw - w) / 2, y + rh - h),
+        Side::Left => (x, along(y, rh - h)),
+        Side::Right => (x + rw - w, along(y, rh - h)),
+        Side::Above => (along(x, rw - w), y),
+        Side::Below => (along(x, rw - w), y + rh - h),
     };
     let dots = move |b: Berth4| {
         let dot = |v: f32| (v * scale).round();
@@ -412,9 +454,9 @@ mod tests {
     fn edge(side: Side, kinds: &[&str], scale: f32) -> Edge {
         let kinds: Vec<String> = kinds.iter().map(|k| k.to_string()).collect();
         let (size, all) = layout(side, &kinds, (1920.0 / scale, 1048.0 / scale));
-        let (_, dots) = super::place(side, size, ROOM_OF, scale);
+        let (_, dots) = super::place(side, size, ROOM_OF, scale, None);
         let at: Vec<Area> = all.iter().map(|b| dots(*b)).collect();
-        Edge { side, ids: kinds.clone(), takes: takes(side, &at, ROOM_OF), at, kinds, scale, near: false, wary: None }
+        Edge { side, ids: kinds.clone(), takes: takes(side, &at, ROOM_OF), at, kinds, scale, near: false, wary: None, wanted: None }
     }
 
     #[test]
@@ -467,7 +509,26 @@ mod tests {
         assert!(e.distance((3600, mid)) > NEAR.0 && e.distance((3640, mid)) < NEAR.0);
         // Up in the corner it is far from them.
         assert!(e.distance((3839, 40)) > NEAR.1);
-        assert!(e.touched((3839, mid), Some(ROOM_OF)) && !e.touched((3815, mid), Some(ROOM_OF)) && !e.touched((3839, 40), Some(ROOM_OF)));
+        assert!(e.touched((3839, mid), Some(ROOM_OF)) && !e.touched((3805, mid), Some(ROOM_OF)) && !e.touched((3839, 40), Some(ROOM_OF)));
+    }
+
+    #[test]
+    fn they_come_to_whoever_pushes_against_the_edge() {
+        let room = Some(ROOM_OF);
+        let e = edge(Side::Right, &["phone"], 1.0);
+        assert!(e.pushed((3839, 40), room, &[ROOM_OF]) && !e.pushed((3830, 40), room, &[ROOM_OF]));
+        // On what the desktop has there itself, or on the way to another monitor.
+        assert!(!e.pushed((3839, 20), room, &[ROOM_OF]));
+        assert!(!e.pushed((3839, 400), room, &[ROOM_OF, (3840, 300, 1280, 1024)]));
+        assert!(e.pushed((3839, 200), room, &[ROOM_OF, (3840, 300, 1280, 1024)]));
+        for (side, at) in [(Side::Left, (1920, 500)), (Side::Above, (2000, 32)), (Side::Below, (2000, 1079))] {
+            assert!(edge(side, &["phone"], 1.0).pushed(at, room, &[ROOM_OF]) && !e.pushed(at, room, &[ROOM_OF]), "{side:?}");
+        }
+        // The second one is below the pointer, but all of them stay on the monitor.
+        let (size, all) = layout(Side::Right, &["laptop".into(), "phone".into()], (1920.0, 1048.0));
+        let begins = |at: i32| super::place(Side::Right, size, ROOM_OF, 1.0, Some(at - middle(Side::Right, all[1]) as i32)).0.1;
+        assert_eq!(begins(600), 600 - middle(Side::Right, all[1]) as i32);
+        assert_eq!((begins(40), begins(1079)), (32, 1080 - size.1 as i32));
     }
 
     #[test]

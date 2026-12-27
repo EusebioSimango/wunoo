@@ -244,6 +244,10 @@ export global Api {
     in-out property <bool> picks-programs;
     // The pointer can go over the edge of this screen, to the devices that lie there.
     in property <bool> can-reach;
+    // Whether the desktop lets it: "" if so, or "no", "asking" while its question is there, "never".
+    in property <string> may;
+    in property <bool> is-gnome;
+    callback let-go-over();
     // The size of this screen, for a picture of it.
     in property <float> shape: 1.78;
     // Which device is to be put beside it.
@@ -383,7 +387,7 @@ component MoreBtn inherits RoundBtn {
                 rows := VerticalLayout {
                     padding: 8px;
                     if d.camera: MoreRow { sign: "camera"; text: "See its camera"; clicked => { Api.see-camera(d.id); list.close(); } }
-                    if Api.can-reach: MoreRow { sign: "pointer"; text: "Share mouse"; on: d.side != ""; clicked => { Api.put = d; Api.puts = true; list.close(); } }
+                    if Api.can-reach: MoreRow { sign: "pointer"; text: "Share mouse"; on: d.side != "" && (Api.may == "" || Api.may == "asking"); clicked => { Api.put = d; Api.puts = true; list.close(); } }
                     for a in d.abilities: MoreRow {
                         property <bool> asks;
                         sign: a.sign;
@@ -1706,7 +1710,7 @@ component DevicesPage inherits Rectangle {
                 if Api.can-reach: VerticalLayout {
                     alignment: center;
                     Btn {
-                        text: d.side == "" ? "Share mouse" : d.side == "left" ? "Mouse to the left" : d.side == "right" ? "Mouse to the right" : d.side == "above" ? "Mouse upwards" : "Mouse downwards";
+                        text: d.side == "" ? "Share mouse" : Api.may == "no" ? "Allow the mouse" : d.side == "left" ? "Mouse to the left" : d.side == "right" ? "Mouse to the right" : d.side == "above" ? "Mouse upwards" : "Mouse downwards";
                         icon: @image-url("icons/pointer.svg");
                         clicked => { Api.put = d; Api.puts = true; }
                     }
@@ -1790,8 +1794,9 @@ component PutSheet inherits Rectangle {
             reject
         }
         Rectangle {
+            property <bool> notes: root.side != "" && Api.may != "";
             width: 520px;
-            height: min(root.height - 32px, 590px);
+            height: min(root.height - 32px, notes ? 660px : 590px);
             y: (parent.height - self.height) / 2 + 28px * (1 - root.t);
             opacity: root.t;
             border-radius: 28px;
@@ -1877,6 +1882,27 @@ component PutSheet inherits Rectangle {
                     if root.side == "right": Goes { from-x: desk.mid-x - desk.p; from-y: desk.mid-y - desk.p; to-x: desk.right-x + desk.w / 2 - 2px; to-y: desk.mid-y + 12px; }
                     if root.side == "above": Goes { from-x: desk.mid-x - desk.p; from-y: desk.mid-y - desk.p; to-x: desk.mid-x - 2px; to-y: desk.above-y + desk.h / 2 + 12px; }
                     if root.side == "below": Goes { from-x: desk.mid-x - desk.p; from-y: desk.mid-y - desk.p; to-x: desk.mid-x - 2px; to-y: desk.below-y + desk.h / 2 + 12px; }
+                }
+                if notes: Rectangle {
+                    vertical-stretch: 0;
+                    border-radius: 16px;
+                    background: Theme.raised;
+                    HorizontalLayout {
+                        padding: 12px;
+                        padding-left: 16px;
+                        spacing: 12px;
+                        Txt {
+                            text: Api.may == "never" ? "This desktop does not let its mouse go anywhere else. The mouse of " + root.d.name + " can still come here."
+                                : Api.may == "no" ? "Your desktop has not allowed it yet."
+                                : Api.is-gnome ? "Your desktop is asking now. Turn on the switch in its question, then press Share."
+                                : "Your desktop is asking now whether the mouse may leave this screen.";
+                            wrap: word-wrap;
+                            overflow: clip;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        if Api.may == "no": Btn { text: "Allow"; fill: Theme.here; ink: Theme.on-here; clicked => { Api.let-go-over(); } }
+                    }
                 }
                 HorizontalLayout {
                     spacing: 10px;

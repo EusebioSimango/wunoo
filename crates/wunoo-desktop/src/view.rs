@@ -5,7 +5,7 @@ use std::{path::PathBuf, sync::Arc, time::Instant};
 
 use serde::Serialize;
 
-use crate::linux::reach::Side;
+use crate::linux::reach::{May, Side};
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct View {
@@ -309,6 +309,8 @@ pub struct SettingsView {
     pub cover_colors: bool,
     pub shared_folder: Option<String>,
     pub shared_changes: bool,
+    /// Whether the desktop lets the pointer leave this screen.
+    pub may: Option<May>,
     pub starts: Vec<Start>,
     pub browser_connected: bool,
     /// Programs here can choose the camera of a phone.

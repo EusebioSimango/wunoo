@@ -9,7 +9,7 @@ use std::{
 use parking_lot::Mutex;
 use tokio::runtime::Handle;
 
-use crate::proto::{MouseButton, Msg};
+use crate::{Node, proto::{MouseButton, Msg}};
 
 /// A mouse may say more often where it is than anyone can see.
 const EVERY: Duration = Duration::from_millis(16);
@@ -247,6 +247,48 @@ impl Inner {
     }
 }
 
+/// Whoever gets something answers sooner than this, even over a slow link.
+const SILENT: Duration = Duration::from_millis(2500);
+
+impl Node {
+    /// Waits until `peer` has not answered for a while. The connection lives on much longer without
+    /// it, for a device that will be back. But nobody can do without a mouse for so long.
+    pub async fn falls_silent(&self, peer: &str) {
+        let mut silence = Silence::default();
+        loop {
+            tokio::time::sleep(SILENT / 10).await;
+            let Some(c) = self.inner().connection(peer) else { return };
+            let s = c.stats();
+            // What has to be answered. The answers themselves get none.
+            let said = s.frame_tx.datagram + s.frame_tx.stream + s.frame_tx.ping;
+            if silence.is(Instant::now(), (c.stable_id(), s.udp_rx.datagrams), said) {
+                return;
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct Silence {
+    heard: (usize, u64),
+    said: u64,
+    /// The first time that something was said and nothing heard.
+    since: Option<Instant>,
+}
+
+impl Silence {
+    /// `heard`: on which connection, and how much by now. `said`: the same for the other way.
+    fn is(&mut self, now: Instant, heard: (usize, u64), said: u64) -> bool {
+        if self.heard != heard {
+            self.since = None;
+        } else if self.said != said {
+            self.since.get_or_insert(now);
+        }
+        (self.heard, self.said) = (heard, said);
+        self.since.is_some_and(|t| now.duration_since(t) >= SILENT)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -365,5 +407,20 @@ mod tests {
         h.touch(0.1, 0.5, MouseButton::Left, true);
         h.go(0.2, 0.5);
         assert_eq!(after(30, &said).await.len(), 2);
+    }
+
+    #[test]
+    fn only_who_does_not_answer_is_silent() {
+        let began = Instant::now();
+        let mut s = Silence::default();
+        let mut is = |ms: u64, heard, said| s.is(began + Duration::from_millis(ms), (1, heard), said);
+        // It answers a moment later. Then the pointer rests for long.
+        assert!(!is(0, 5, 10) && !is(250, 5, 11) && !is(500, 6, 11) && !is(60_000, 6, 11));
+        // Something is said, and again, and nothing comes back.
+        assert!(!is(60_250, 6, 12) && !is(61_000, 6, 15) && !is(62_500, 6, 15));
+        assert!(is(62_750, 6, 15));
+        // Another connection.
+        let mut is = |ms: u64, id, said| s.is(began + Duration::from_millis(ms), (id, 6), said);
+        assert!(!is(63_000, 2, 1) && !is(66_000, 2, 1));
     }
 }

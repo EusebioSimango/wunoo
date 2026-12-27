@@ -8,6 +8,7 @@ mod install;
 mod ipc;
 mod kept;
 mod linux;
+mod log;
 mod recent;
 mod settings;
 mod ui;
@@ -139,18 +140,19 @@ fn main() -> Result<()> {
             .build()?
             .block_on(ipc::native_host());
     }
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_env("WUNOO_LOG")
-                .unwrap_or_else(|_| "warn,wunoo=info,wunoo_core=info,mdns_sd=off".into()),
-        )
-        .with_writer(std::io::stderr)
-        .init();
     let cli = Cli::parse();
+    let log = tracing_subscriber::fmt().with_env_filter(
+        tracing_subscriber::EnvFilter::try_from_env("WUNOO_LOG")
+            .unwrap_or_else(|_| "warn,wunoo=info,wunoo_core=info,mdns_sd=off".into()),
+    );
     let Some(cmd) = cli.cmd else {
+        let lines = log::Log::to(std::io::stderr());
+        let _last = lines.last();
+        log.with_writer(move || lines.clone()).init();
         linux::driver::keep_pictures_whole();
         return app::run(cli.headless, cli.hidden);
     };
+    log.with_writer(std::io::stderr).init();
     // `wunoo status | head` ends quietly, like other commands.
     #[cfg(unix)]
     unsafe {

@@ -1,13 +1,24 @@
 //! Locks this computer, sends it to sleep and turns it off, when another device asks for it, and
 //! keeps it from locking itself while its screen is seen elsewhere.
 
-use std::time::Duration;
+use std::{
+    process::Stdio,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use anyhow::{Context, Result, bail};
 use futures_util::StreamExt;
-use tokio::sync::{mpsc::UnboundedSender, oneshot};
+use parking_lot::Mutex;
+use tokio::{
+    process::Command,
+    sync::{mpsc::UnboundedSender, oneshot},
+    task::JoinHandle,
+    time::timeout,
+};
 use zbus::{Connection, proxy, zvariant::{OwnedFd, OwnedObjectPath}};
 
+use super::portal::is_gnome;
 use crate::app::{Input, shelves::News};
 
 #[proxy(interface = "org.freedesktop.login1.Manager", default_service = "org.freedesktop.login1", default_path = "/org/freedesktop/login1")]
@@ -68,6 +79,61 @@ impl Awake {
         });
         Self(end)
     }
+}
+
+/// Somebody is busy here without the desktop noticing. The screen stays on until nothing has been
+/// done for as long as the desktop waits otherwise.
+pub struct Busy {
+    why: &'static str,
+    last: Arc<Mutex<Instant>>,
+    lasts: Option<JoinHandle<()>>,
+}
+
+impl Busy {
+    pub fn new(why: &'static str) -> Self {
+        Self { why, last: Arc::new(Mutex::new(Instant::now())), lasts: None }
+    }
+
+    /// Something was done.
+    pub fn now(&mut self) {
+        *self.last.lock() = Instant::now();
+        if self.lasts.as_ref().is_none_or(JoinHandle::is_finished) {
+            let (last, why) = (self.last.clone(), self.why);
+            self.lasts = Some(tokio::spawn(async move {
+                let (waits, _awake) = match gets_dark().await {
+                    Some(t) => (t, Some(Awake::begin(why.into()))),
+                    None => (USUAL, None),
+                };
+                loop {
+                    let end = *last.lock() + waits;
+                    if end <= Instant::now() {
+                        break;
+                    }
+                    tokio::time::sleep_until(end.into()).await;
+                }
+            }));
+        }
+    }
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        if let Some(l) = &self.lasts {
+            l.abort();
+        }
+    }
+}
+
+/// Most desktops wait that long.
+const USUAL: Duration = Duration::from_secs(300);
+
+/// How long nothing has to happen here until the screen gets dark. None if it never does.
+async fn gets_dark() -> Option<Duration> {
+    let ask = Command::new("gsettings").args(["get", "org.gnome.desktop.session", "idle-delay"]).stderr(Stdio::null()).kill_on_drop(true).output();
+    // As in `uint32 300`.
+    let said = timeout(PATIENCE, ask).await.ok().and_then(Result::ok).filter(|_| is_gnome());
+    let seconds = said.and_then(|o| String::from_utf8_lossy(&o.stdout).split_whitespace().last()?.parse().ok());
+    if seconds == Some(0) { None } else { Some(seconds.map_or(USUAL, Duration::from_secs)) }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]

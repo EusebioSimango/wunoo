@@ -175,6 +175,8 @@ pub enum Action {
     /// That device lies on this side of the screen, and the pointer goes over there. Or it does
     /// not any more.
     PutBeside { id: String, side: Option<Side> },
+    /// The desktop may ask now whether the pointer may leave this screen.
+    LetGoOver,
     /// Makes the camera of a phone one that all programs here can choose, or no longer.
     SetUpCamera { off: bool },
     /// For the program that wants it now.
@@ -258,6 +260,7 @@ pub enum Input {
     Shelves(shelves::News),
     /// By now that device should have said whether the pointer may come.
     VisitDue(String),
+    VisitSilent(String),
     /// What can be done with this computer now.
     Session(session::State),
     /// How the programs look that others may start, by their ids.
@@ -1181,6 +1184,7 @@ impl App {
             Input::Hands(n) => self.on_hands(n),
             Input::Reach(n) => self.on_reach(n),
             Input::VisitDue(id) => self.visit_due(&id),
+            Input::VisitSilent(id) => self.visit_silent(&id),
             Input::Shelves(n) => self.on_shelves(n),
             Input::Session(s) => {
                 if s.locked {
@@ -1947,6 +1951,10 @@ impl App {
             },
             "ring" => {
                 self.ringing = false;
+                Ok(())
+            }
+            "may" => {
+                self.let_go_over();
                 Ok(())
             }
             _ => {
@@ -2742,6 +2750,7 @@ impl App {
             Action::SeeScreen { on } => self.see_screen(on)?,
             Action::SeeCamera { on } => self.see_camera(on)?,
             Action::PutBeside { id, side } => self.put_beside(&id, side),
+            Action::LetGoOver => self.let_go_over(),
             Action::SetUpCamera { off } => self.set_up_camera(off, None),
             Action::CameraOn => self.camera_on(),
             Action::CameraOff => self.camera_off(),
@@ -3081,6 +3090,7 @@ impl App {
                 cover_colors: self.settings.cover_colors,
                 shared_folder: self.settings.shared_folder.as_ref().map(|d| d.display().to_string()),
                 shared_changes: self.settings.shared_changes,
+                may: self.reaching.may,
                 starts: self.settings.starts.iter().map(|s| view::Start {
                     id: s.id.clone(),
                     name: s.name.clone(),

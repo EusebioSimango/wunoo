@@ -46,7 +46,7 @@ as a screen instead, as in 2.
 - Copies within the folders of another device go through this one so far, there and back.
 - The folders of other devices in KDE's file manager, where nobody has tried them yet.
 - Wayland on desktops other than GNOME, where nobody has tried it yet: the clipboard while no window of
-  Wunoo is in front, and characters that the keyboard does not have.
+  Wunoo is in front, characters that the keyboard does not have, and the mouse that goes over from there.
 - With Wayland, a phone or a tablet as a second monitor: the desktop can make one for whoever asks.
 - Windows and macOS: the core and window are portable; media, notifications, clipboard and
   input each need a platform module next to `src/linux`.

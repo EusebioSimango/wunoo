@@ -31,7 +31,7 @@ impl Given {
 }
 
 /// Ends with this.
-struct Until(tokio::task::AbortHandle);
+pub(super) struct Until(pub(super) tokio::task::AbortHandle);
 
 impl Drop for Until {
     fn drop(&mut self) {
