@@ -24,9 +24,9 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import uniffi.wunoo.DeviceKind
 import uniffi.wunoo.Msg
 import uniffi.wunoo.Peer
@@ -49,8 +49,14 @@ object Near {
 
     private val work = Executors.newCachedThreadPool()
     private var door: BluetoothServerSocket? = null
-    private var looks: Job? = null
-    private var looked = 0L
+
+    /** When to look for one that is away, how long after the time before, and when that was. */
+    private class Turn(var at: Long, var wait: Long, var last: Long = 0)
+
+    /** Each has its own: another one may be away for good, and nobody is to wait for that one. */
+    private val turns = HashMap<String, Turn>()
+    private val news = Channel<Unit>(Channel.CONFLATED)
+    private var looks = false
 
     fun may(c: Context) = Build.VERSION.SDK_INT < 31 || c.checkSelfPermission(BLUETOOTH_CONNECT) == PERMISSION_GRANTED
 
@@ -86,22 +92,44 @@ object Near {
     /** Looks for those that are away, as long as there are any. [soon]: somebody is about to need them. */
     @Synchronized
     fun look(c: Context, soon: Boolean) {
-        if (Wunoo.state.value.paired.all { it.isOnline } || adapter(c) == null) return
-        val busy = looks?.isActive == true
-        if (busy && !(soon && SystemClock.elapsedRealtime() - looked > 10_000)) return
-        looks?.cancel()
-        looks = Wunoo.scope.launch(Dispatchers.IO) {
-            var wait = if (soon) NOW else FIRST
+        val now = SystemClock.elapsedRealtime()
+        val away = away()
+        val new = away.filter { d -> turns[d.id].let { it == null || soon && now - it.last > 10_000 } }
+        if (away.isEmpty() || new.isEmpty() && looks || adapter(c) == null) return
+        val first = if (soon) NOW else FIRST
+        for (d in new) turns[d.id] = Turn(now + first, first)
+        news.trySend(Unit)
+        if (looks) return
+        looks = true
+        Wunoo.scope.launch(Dispatchers.IO) {
             while (true) {
-                delay(wait)
-                val a = adapter(c) ?: return@launch
-                val away = Wunoo.state.value.paired.filter { !it.isOnline }
-                if (away.isEmpty()) return@launch
-                looked = SystemClock.elapsedRealtime()
-                for (d in away) dial(a, d)
-                wait = (wait * 2).coerceIn(FIRST, MOST)
+                val (a, d, wait) = next(c) ?: break
+                if (wait > 0) withTimeoutOrNull(wait) { news.receive() } else dial(a, d)
             }
         }
+    }
+
+    private fun away(): List<Peer> {
+        val away = Wunoo.state.value.paired.filter { !it.isOnline }
+        turns.keys.retainAll(away.mapTo(HashSet()) { it.id })
+        return away
+    }
+
+    /** Whom to look for next, and in how long. Nobody if all are there, or Bluetooth is off. */
+    @Synchronized
+    private fun next(c: Context): Triple<BluetoothAdapter, Peer, Long>? {
+        val a = adapter(c)
+        val (d, t) = away().mapNotNull { d -> turns[d.id]?.let { d to it } }.minByOrNull { it.second.at } ?: (null to null)
+        if (a == null || d == null || t == null) {
+            looks = false
+            return null
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (t.at > now) return Triple(a, d, t.at - now)
+        t.last = now
+        t.wait = (t.wait * 2).coerceIn(FIRST, MOST)
+        t.at = now + t.wait
+        return Triple(a, d, 0)
     }
 
     /**

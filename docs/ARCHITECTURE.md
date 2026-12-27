@@ -48,8 +48,9 @@ decide who belongs to the group.
 - **Who looks for whom.** Whoever is away is looked for over the network as ever, and by Bluetooth
   besides. A computer begins after three seconds and takes ever longer breaks, up to two minutes. A
   phone waits a little longer, and up to ten minutes later on, but looks at once when its display is
-  turned on. Trying takes a radio five seconds; on a computer that went through 5 GHz meanwhile
-  nothing on its way there was held up by it. Bluetooth finds only those that are paired by it, too.
+  turned on. Each device has a rhythm of its own, as some are away for good. Trying takes a radio
+  five seconds; on a computer that went through 5 GHz meanwhile nothing on its way there was held up
+  by it. Bluetooth finds only those that are paired by it, too.
   An app on Android does not get to know the address of its own phone, so devices go by their names.
   Where there is only one phone, or on a phone only one computer, that is the one.
 - **Back to the network.** It is always better. So both go on looking for each other there, and each

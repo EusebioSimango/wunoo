@@ -872,6 +872,7 @@ object Wunoo {
                 // Removed here or there. Nothing of it may stay in the shade.
                 val left = _state.value.paired
                 before.forEach { b -> if (left.none { it.id == b.id }) News.unpaired(context, b.id) }
+                Near.look(context, false)
                 LinkService.update(context)
                 ShareTargets.update(context, _state.value)
             }
@@ -906,7 +907,6 @@ object Wunoo {
                 Visits.lost(context, e.peer)
                 Cameras.lost(context, e.peer)
                 Ringer.stop(context, e.peer)
-                Near.look(context, false)
             }
             is Event.PairCode -> {
                 _state.update { it.copy(code = WunooState.PairCode(e.peer, e.name, e.code), pairing = true) }
