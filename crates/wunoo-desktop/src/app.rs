@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, OnceLock,
-        atomic::{AtomicBool, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -22,10 +22,12 @@ use wunoo_core::{
 
 use crate::{
     browser::{FromBrowser, ID_PREFIX},
+    copies,
     ipc::{self, Reply, Request},
     kept::Still,
     linux::{
-        clipboard::{self, Clipboard}, elsewhere::Elsewhere, handsfree, input::{self, Hands}, media, motion, news, notify::{Notifier, Popup}, power, programs, session, thumbs, tray, volume,
+        clipboard::{self, Clipboard}, elsewhere::Elsewhere, handsfree, input::{self, Hands}, media, motion, news, notify::{Notifier, Popup}, power, programs, reach::Side, session, thumbs, tray,
+        volume,
     },
     recent::Recent,
     settings::{Settings, Start, data_dir},
@@ -34,8 +36,10 @@ use crate::{
 };
 
 mod camera;
+mod reach;
 mod screens;
 use camera::Camera;
+use reach::Reaching;
 use screens::Screens;
 
 /// In place of a name, when the number is withheld.
@@ -153,6 +157,9 @@ pub enum Action {
     SeeScreen { on: String },
     /// Asks to see through its camera.
     SeeCamera { on: String },
+    /// That device lies on this side of the screen, and the pointer goes over there. Or it does
+    /// not any more.
+    PutBeside { id: String, side: Option<Side> },
     /// Makes the camera of a phone one that all programs here can choose, or no longer.
     SetUpCamera { off: bool },
     /// For the program that wants it now.
@@ -188,6 +195,12 @@ pub enum Input {
     BrowserDown(UnboundedSender<Value>),
     Browser(FromBrowser),
     Clipboard(String),
+    /// How wide and high it is, and its dots.
+    CopiedPicture((u32, u32), Vec<u8>),
+    /// Something else was, such as a password, which stays here.
+    CopiedHere,
+    /// The one of another device is here, as PNG, with the number of `copies` when it was asked for.
+    CopiedThere(u64, Vec<u8>),
     PopupAction { tag: String, action: String },
     PopupDismissed { tag: String },
     Ui(Action),
@@ -224,6 +237,10 @@ pub enum Input {
     Keep(Still),
     /// About others who use this computer.
     Hands(input::News),
+    /// The pointer goes to another device, or comes back.
+    Reach(crate::linux::reach::News),
+    /// By now that device should have said whether the pointer may come.
+    VisitDue(String),
     /// What can be done with this computer now.
     Session(session::State),
     /// How the programs look that others may start, by their ids.
@@ -300,6 +317,7 @@ struct App {
     pairing: Pairing,
     screens: Screens,
     camera: Camera,
+    reaching: Reaching,
     code_peer: Option<String>,
     toast: Option<(u64, String)>,
     toast_seq: u64,
@@ -367,6 +385,10 @@ struct App {
     /// Who asked for the page in front of the user.
     page_wanted_by: Option<String>,
     clipboard: Option<Clipboard>,
+    /// How often something was copied, here or there. Only the latest counts.
+    copies: Arc<AtomicU64>,
+    /// The latest one, on its way here.
+    coming: Option<tokio::task::AbortHandle>,
     /// The same for [`Hands`].
     lender: Arc<OnceLock<clipboard::Lender>>,
     hands: Hands,
@@ -447,6 +469,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         pairing: Pairing::default(),
         screens: Screens::default(),
         camera: Camera::default(),
+        reaching: Reaching::default(),
         code_peer: None,
         toast: None,
         toast_seq: 0,
@@ -487,6 +510,8 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         seek: None,
         page_wanted_by: None,
         clipboard: None,
+        copies: Arc::default(),
+        coming: None,
         lender,
         hands,
         notifier: None,
@@ -644,6 +669,7 @@ impl App {
             self.let_hear();
             self.still_asks();
             self.stay_awake();
+            self.look_beside();
             self.render(false);
         }
         self.quit().await;
@@ -829,6 +855,48 @@ impl App {
         }
     }
 
+    /// Something was copied, here or on another device. Nobody pastes what was copied before, and
+    /// on a slow link it would be in the way for a long time.
+    fn copied_anew(&mut self) -> u64 {
+        if let Some(c) = self.coming.take().filter(|c| !c.is_finished()) {
+            tracing::debug!("nobody waits any more for what was copied before");
+            c.abort();
+        }
+        self.copies.fetch_add(1, Relaxed) + 1
+    }
+
+    /// Whoever pastes it on another device gets it then.
+    fn copied_picture(&mut self, size: (u32, u32), dots: Vec<u8>) {
+        let n = self.copied_anew();
+        if !self.settings.sync_clipboard || self.online().next().is_none() {
+            return;
+        }
+        let (node, latest) = (self.node.clone(), self.copies.clone());
+        tokio::task::spawn_blocking(move || match copies::pack(size, dots) {
+            // Something else was copied while this was packed.
+            Ok(_) if latest.load(Relaxed) != n => {}
+            Ok(p) => drop(node.copy(p.kind.into(), p.size.0, p.size.1, p.bytes, p.glimpse)),
+            Err(e) => tracing::warn!("a copied picture stays here: {e:#}"),
+        });
+    }
+
+    /// Programs here want to have it at once when they paste, so it comes over now.
+    fn fetch_copied(&mut self, peer: String, name: Vec<u8>) {
+        if !self.settings.sync_clipboard || self.clipboard.is_none() {
+            return;
+        }
+        let (n, node, tx) = (self.copied_anew(), self.node.clone(), self.tx.clone());
+        let coming = tokio::spawn(async move {
+            let p = node.fetch_copied(&peer, &name).await;
+            let p = tokio::task::spawn_blocking(move || p.and_then(copies::as_png)).await;
+            match p.map_err(Into::into).flatten() {
+                Ok(png) => drop(tx.send(Input::CopiedThere(n, png))),
+                Err(e) => tracing::warn!("a picture that was copied elsewhere did not come: {e:#}"),
+            }
+        });
+        self.coming = Some(coming.abort_handle());
+    }
+
     fn toast(&mut self, text: impl Into<String>) {
         self.toast_seq += 1;
         let (seq, tx) = (self.toast_seq, self.tx.clone());
@@ -858,7 +926,7 @@ impl App {
     /// Into a file, and to be pasted.
     fn keep(&mut self, s: Still) {
         if let Some(c) = &self.clipboard {
-            c.set_picture(s.size, s.dots.clone());
+            c.set_dots(s.size, s.dots.clone());
         }
         let (tx, ui, dir) = (self.tx.clone(), self.ui.clone(), self.settings.download_dir.clone());
         tokio::task::spawn_blocking(move || match (s.write(&dir, &ui::moment()), ui) {
@@ -1064,7 +1132,12 @@ impl App {
             Input::NoSound(id, why) => self.no_sound(&id, why),
             Input::Keep(s) => self.keep(s),
             Input::Hands(n) => self.on_hands(n),
+            Input::Reach(n) => self.on_reach(n),
+            Input::VisitDue(id) => self.visit_due(&id),
             Input::Session(s) => {
+                if s.locked {
+                    self.call_back();
+                }
                 self.session = Some(s);
                 self.locked.store(s.locked, Relaxed);
                 self.tell_offered();
@@ -1126,7 +1199,15 @@ impl App {
                 }
             }
             Input::Browser(m) => self.on_browser(m),
+            Input::CopiedPicture(size, dots) => self.copied_picture(size, dots),
+            Input::CopiedHere => drop(self.copied_anew()),
+            Input::CopiedThere(n, png) => {
+                if n == self.copies.load(Relaxed) && let Some(c) = &self.clipboard {
+                    c.set_picture(png);
+                }
+            }
             Input::Clipboard(text) => {
+                self.copied_anew();
                 if self.settings.sync_clipboard {
                     self.node.broadcast(Msg::Clipboard { text });
                 }
@@ -1216,6 +1297,7 @@ impl App {
                 self.passing.remove(&peer);
                 self.no_bluetooth.remove(&peer);
                 self.screens_lost(&peer);
+                self.visits_lost(&peer);
                 while let Some(i) = self.replies.iter().position(|r| r.peer == peer) {
                     self.reply_lost(i);
                 }
@@ -1265,8 +1347,10 @@ impl App {
             Msg::Clipboard { text } => {
                 if self.settings.sync_clipboard && let Some(c) = &self.clipboard {
                     c.set(text);
+                    self.copied_anew();
                 }
             }
+            Msg::Copied { name, .. } => self.fetch_copied(peer, name),
             Msg::Media { players } => {
                 let at = Instant::now();
                 self.recent.update(&peer, players.iter().map(|p| (p.id.as_str(), p.playing)), at);
@@ -1492,6 +1576,10 @@ impl App {
             Msg::ScreenHands { id, on } => self.on_screen_hands(&peer, &id, on),
             Msg::ScreenSound { id, may, on } => self.on_screen_sound(&peer, &id, may, on),
             Msg::ScreenSoundAsk { id, on } => self.on_sound_ask(&peer, &id, on),
+            Msg::Beside { side } => self.on_beside(&peer, &side),
+            Msg::Visit { id } => self.on_visit(peer, id),
+            Msg::Visited { id, on, wide, high, why } => self.on_visited(&peer, id, on, (wide, high), why),
+            Msg::VisitEnd { id, why } => self.on_visit_end(&peer, &id, why),
             _ => {}
         }
     }
@@ -2380,6 +2468,7 @@ impl App {
             }
             Action::Unpair { id } => {
                 self.node.unpair(id.clone());
+                self.put_beside(&id, None);
                 self.chats.retain(|c| c.peer != id);
                 self.calls.retain(|c| c.0 != id);
                 self.alerts.retain(|(p, _)| *p != id);
@@ -2565,6 +2654,7 @@ impl App {
             Action::ToggleCoverColors => self.toggle(|s| &mut s.cover_colors),
             Action::SeeScreen { on } => self.see_screen(on)?,
             Action::SeeCamera { on } => self.see_camera(on)?,
+            Action::PutBeside { id, side } => self.put_beside(&id, side),
             Action::SetUpCamera { off } => self.set_up_camera(off, None),
             Action::CameraOn => self.camera_on(),
             Action::CameraOff => self.camera_off(),
@@ -2721,6 +2811,7 @@ impl App {
                 }
                 Request::See { device, camera: false } => Action::SeeScreen { on: self.peer_named(device.as_deref())? },
                 Request::See { device, camera: true } => Action::SeeCamera { on: self.peer_named(device.as_deref())? },
+                Request::Beside { side, device } => Action::PutBeside { id: self.peer_named(device.as_deref())?, side },
                 Request::Screen { stop: true, .. } => Action::StopShowing,
                 Request::Screen { call: true, .. } => Action::ShowInCall,
                 Request::Screen { to, .. } => {
@@ -2793,6 +2884,7 @@ impl App {
             camera: p.camera,
             volume: self.volumes.get(&p.id).copied(),
             abilities: self.abilities.get(&p.id).cloned().unwrap_or_default(),
+            side: self.settings.beside.get(&p.id).copied(),
             media: self
                 .there
                 .get(&p.id)
@@ -2989,8 +3081,10 @@ fn named(peers: &[Peer], name: Option<&str>) -> Result<String> {
             }
         };
     };
+    // Two of them may have the same name, such as an old phone and the one after it.
     paired(peers)
-        .find(|p| p.name.eq_ignore_ascii_case(n) || p.id == n)
+        .filter(|p| p.name.eq_ignore_ascii_case(n) || p.id == n)
+        .max_by_key(|p| is_online(p))
         .map(|p| p.id.clone())
         .with_context(|| format!("No paired device is called {n}"))
 }

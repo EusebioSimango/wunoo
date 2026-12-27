@@ -785,6 +785,40 @@ fn a_face_that_comes_late_is_no_new_message() {
 }
 
 #[test]
+fn a_copied_picture_comes_once_somebody_pastes_it() {
+    let (a, b) = (Dev::new("laptop"), Dev::new("phone"));
+    let (port, gone) = slow_way(a.node.port(), 4_000_000);
+    paired_over(port, &a, &b);
+    let hears = || {
+        b.wait("something copied", |e| match e {
+            Event::Message { msg: Msg::Copied { name, kind, size, wide, high, glimpse }, .. } => {
+                assert_eq!((kind.as_str(), wide, high, glimpse.len()), ("image/png", 1920, 1080, 900));
+                Some((name, size))
+            }
+            _ => None,
+        })
+    };
+    // Larger than any message may be.
+    let (first, second) = (cover(3_000_000), cover(2_500_000));
+    let before = gone.load(Relaxed);
+    assert_eq!(a.node.copy("image/png".into(), 1920, 1080, first.clone(), vec![7; 900]), 1);
+    let (name, size) = hears();
+    assert_eq!(size, 3_000_000);
+    // Until then it costs next to nothing.
+    assert!(gone.load(Relaxed) - before < 10_000);
+    let from = a.node.id();
+    assert!(b.node.copied(from.clone(), name.clone(), 60_000).unwrap() == first);
+
+    a.node.copy("image/png".into(), 1920, 1080, second.clone(), vec![7; 900]);
+    let (other, _) = hears();
+    // The first one is no longer to be had, and a tenth of a second is too short for the other.
+    assert!(b.node.copied(from.clone(), name, 60_000).unwrap_err().to_string().contains("something else"));
+    assert!(b.node.copied(from.clone(), other.clone(), 100).unwrap_err().to_string().contains("too long"));
+    assert!(b.node.copied(from, other, 60_000).unwrap() == second);
+    assert_eq!(a.node.copy("image/png".into(), 1, 1, vec![1; 17 << 20], vec![]), 0);
+}
+
+#[test]
 fn pictures_come_again_for_one_that_was_restarted() {
     let (a, b) = paired();
     let art = cover(50_000);
@@ -865,7 +899,9 @@ fn how_a_device_is_doing_outlives_a_change_of_network() {
         e => matches!(e, Event::Connected { .. }).then_some(()),
     });
     assert!(whole(&laptop.node.peers()[0]));
-    // Without a card, or as an airplane: nothing to show.
+    // Without a card, or as an airplane: nothing to show. Before the phone knows of its new
+    // connection as well, it would still say so on the old one.
+    phone.wait_connected();
     phone.node.send(to, Msg::Signal { bars: 0, kind: String::new() });
     sees("no signal", &|p| p.signal.is_none() && p.battery == Some(100));
 }

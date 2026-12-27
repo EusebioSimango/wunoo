@@ -338,6 +338,24 @@ pub enum Msg {
     Clipboard {
         text: String,
     },
+    /// A picture was copied. It stays where it is until somebody wants to paste it, and asks for it
+    /// by its name, see `Node::copied`.
+    Copied {
+        #[serde(with = "serde_bytes")]
+        name: Vec<u8>,
+        /// Such as `image/png`.
+        kind: String,
+        /// In bytes, and in dots.
+        #[serde(default)]
+        size: u64,
+        #[serde(default)]
+        wide: u32,
+        #[serde(default)]
+        high: u32,
+        /// It in small, for whoever has to choose what to paste.
+        #[serde(default, with = "serde_bytes", skip_serializing_if = "Vec::is_empty")]
+        glimpse: Vec<u8>,
+    },
     Media {
         players: Vec<Player>,
     },
@@ -614,6 +632,9 @@ pub enum Msg {
         vx: f32,
         #[serde(default)]
         vy: f32,
+        /// Keys that are held meanwhile, as in `ScreenKey`.
+        #[serde(default)]
+        with: u8,
     },
     /// Where it is now.
     ScreenMove {
@@ -638,6 +659,8 @@ pub enum Msg {
         y: f32,
         dx: f32,
         dy: f32,
+        #[serde(default)]
+        with: u8,
     },
     ScreenType {
         id: String,
@@ -651,6 +674,40 @@ pub enum Msg {
         key: u32,
         #[serde(default)]
         with: u8,
+    },
+
+    // The pointer of a computer can go on to the device that lies beside it, and mouse and
+    // keyboard with it. No picture is needed for that. What they do there is said as if its screen
+    // was seen, with the `id` of the visit.
+    /// Whoever sits there has said where this device lies: at that side of their screen, "left",
+    /// "right", "above" or "below", or no longer at any. Whoever holds it can say at once whether
+    /// the pointer may come, and a computer knows where the other one lies.
+    Beside {
+        side: String,
+    },
+    /// "Can my pointer come over?"
+    Visit {
+        id: String,
+    },
+    /// Whether it can. Also said again if the display was turned.
+    Visited {
+        id: String,
+        on: bool,
+        /// How large the display is, in millimetres: the pointer should go as far there as it
+        /// would here.
+        #[serde(default)]
+        wide: f32,
+        #[serde(default)]
+        high: f32,
+        /// If it cannot, or not yet: in words for whoever has the mouse.
+        #[serde(default)]
+        why: String,
+    },
+    /// It is back, or it has to go. From either side.
+    VisitEnd {
+        id: String,
+        #[serde(default)]
+        why: String,
     },
 
     // Something the user asked for did not work, in words they can act on.

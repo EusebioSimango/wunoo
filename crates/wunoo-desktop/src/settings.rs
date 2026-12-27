@@ -1,6 +1,11 @@
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 use serde::{Deserialize, Serialize};
+
+use crate::linux::reach::Side;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -27,6 +32,8 @@ pub struct Settings {
     pub shared_folder: Option<PathBuf>,
     /// What your other devices may start here. Nothing unless chosen.
     pub starts: Vec<Start>,
+    /// Devices that lie beside this one: the pointer goes over there.
+    pub beside: HashMap<String, Side>,
 }
 
 /// A program of the menu, or a command.
@@ -59,6 +66,7 @@ impl Default for Settings {
             cover_colors: false,
             shared_folder: None,
             starts: vec![],
+            beside: HashMap::new(),
         }
     }
 }

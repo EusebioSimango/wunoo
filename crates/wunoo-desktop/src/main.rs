@@ -3,6 +3,7 @@ compile_error!("Only Linux is implemented so far. See docs/ROADMAP.md for macOS 
 
 mod app;
 mod browser;
+mod copies;
 mod install;
 mod ipc;
 mod kept;
@@ -99,6 +100,9 @@ enum Cmd {
     /// See the screen of another device here, once someone agrees there
     See { device: Option<String>, /// Through its camera instead
         #[arg(long)] camera: bool },
+    /// Say on which side of this screen a device lies. Push the pointer over that edge, and mouse
+    /// and keyboard go on working there. Without a side, no longer
+    Beside { #[arg(long)] device: Option<String>, side: Option<linux::reach::Side> },
     /// Let all programs on this computer use the camera of a phone, for calls in the browser and
     /// such. The system asks for your password
     Camera { /// No longer
@@ -183,6 +187,7 @@ fn main() -> Result<()> {
         Cmd::Ring { device, off } => Request::Ring { device, off },
         Cmd::Do { what, on } => Request::Do { what, on },
         Cmd::See { device, camera } => Request::See { device, camera },
+        Cmd::Beside { device, side } => Request::Beside { side, device },
         Cmd::Camera { off } => Request::Camera { off },
         Cmd::Screen { to, call, stop } => Request::Screen { to, call, stop },
         Cmd::Quit => Request::Quit,

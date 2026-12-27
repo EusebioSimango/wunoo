@@ -15,7 +15,7 @@ use tokio::{
     sync::{mpsc, oneshot},
 };
 
-use crate::{app::Input, settings::socket_path};
+use crate::{app::Input, linux::reach::Side, settings::socket_path};
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
@@ -49,6 +49,7 @@ pub enum Request {
     Ring { device: Option<String>, off: bool },
     Do { what: String, on: Option<String> },
     See { device: Option<String>, camera: bool },
+    Beside { side: Option<Side>, device: Option<String> },
     Camera { off: bool },
     Screen { to: Option<String>, call: bool, stop: bool },
     Quit,

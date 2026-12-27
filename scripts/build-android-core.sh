@@ -15,6 +15,7 @@ host=$(ls "$ndk/toolchains/llvm/prebuilt" | head -1)
 bin="$ndk/toolchains/llvm/prebuilt/$host/bin"
 api=30
 out=apps/android/app/build/generated/wunoo
+built=${CARGO_TARGET_DIR:-target}
 dir=$profile; flags=(); [ "$profile" = release ] && flags=(--release)
 
 # One from an earlier build would no longer fit to the rest.
@@ -39,11 +40,10 @@ for abi in "${abis[@]}"; do
   export "CARGO_TARGET_$(tr a-z A-Z <<<"$env_target")_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384"
   cargo build -p wunoo-core --lib --features ffi --target "$target" ${flags[@]+"${flags[@]}"}
   mkdir -p "$out/jniLibs/$abi"
-  cp "target/$target/$dir/libwunoo_core.so" "$out/jniLibs/$abi/"
-  # Bindings come from the library's metadata, which release builds strip away.
-  lib="target/$target/$dir/libwunoo_core.so"
+  cp "$built/$target/$dir/libwunoo_core.so" "$out/jniLibs/$abi/"
 done
 
+# Bindings come from the library's metadata, which release builds strip away.
 cargo build -p wunoo-core --lib --features ffi
 cargo run -q -p wunoo-core --features bindgen --bin uniffi-bindgen -- \
-  generate --library target/debug/libwunoo_core.so --language kotlin --no-format --out-dir "$out/kotlin"
+  generate --library "$built/debug/libwunoo_core.so" --language kotlin --no-format --out-dir "$out/kotlin"

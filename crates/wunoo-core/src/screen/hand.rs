@@ -13,7 +13,7 @@ use crate::proto::{MouseButton, Msg};
 
 /// A mouse may say more often where it is than anyone can see.
 const EVERY: Duration = Duration::from_millis(16);
-/// The same while it pulls or draws something.
+/// The same while it pulls or draws something, or is on its own there, without any pictures.
 const EVERY_IF_HELD: Duration = Duration::from_millis(8);
 /// The last place is said twice, as it may have got lost.
 const AGAIN: Duration = Duration::from_millis(60);
@@ -33,8 +33,10 @@ pub struct Hand(Arc<Inner>);
 
 struct Inner {
     id: String,
-    /// It is made for fingers, and has no pointer.
+    /// It is made for fingers, and has none of the buttons that a mouse has.
     fingers: bool,
+    /// The pointer itself is over there, see [`Msg::Visit`].
+    visits: bool,
     send: Box<dyn Fn(Msg) + Send + Sync>,
     runtime: Handle,
     now: Mutex<Now>,
@@ -48,6 +50,8 @@ struct Now {
     pulled: (f32, f32),
     turned: (f32, f32),
     held: Vec<MouseButton>,
+    /// Keys that are held meanwhile.
+    with: u8,
     /// Where it was lately.
     way: VecDeque<(Instant, (f32, f32))>,
     said: Instant,
@@ -56,7 +60,7 @@ struct Now {
 }
 
 impl Hand {
-    pub(crate) fn new(id: String, fingers: bool, runtime: Handle, send: impl Fn(Msg) + Send + Sync + 'static) -> Self {
+    pub(crate) fn new(id: String, fingers: bool, visits: bool, runtime: Handle, send: impl Fn(Msg) + Send + Sync + 'static) -> Self {
         let now = Now {
             n: 0,
             at: (0.5, 0.5),
@@ -64,23 +68,37 @@ impl Hand {
             pulled: (0.0, 0.0),
             turned: (0.0, 0.0),
             held: vec![],
+            with: 0,
             way: VecDeque::new(),
             // Long ago.
             said: Instant::now().checked_sub(EVERY).unwrap_or_else(Instant::now),
             due: false,
         };
-        Self(Arc::new(Inner { id, fingers, send: Box::new(send), runtime, now: Mutex::new(now) }))
+        Self(Arc::new(Inner { id, fingers, visits, send: Box::new(send), runtime, now: Mutex::new(now) }))
     }
 }
 
 #[cfg_attr(feature = "ffi", uniffi::export)]
 impl Hand {
+    /// Which keys are held while something is clicked, or the wheel turned, as in
+    /// [`Msg::ScreenKey`].
+    pub fn hold(&self, with: u8) {
+        let mut now = self.0.now.lock();
+        if now.with != with {
+            // What was turned before was turned without them.
+            if now.turned != (0.0, 0.0) {
+                self.0.say(&mut now);
+            }
+            now.with = with;
+        }
+    }
+
     /// The mouse, or the finger, is there now.
     pub fn go(&self, x: f32, y: f32) {
-        self.0.soon(|now, fingers| {
+        self.0.soon(|now, everywhere| {
             now.go((x, y));
             // A finger that is not down is nowhere.
-            now.moved |= !fingers || !now.held.is_empty();
+            now.moved |= everywhere || !now.held.is_empty();
         });
     }
 
@@ -171,17 +189,17 @@ impl Inner {
         }
         let (vx, vy) = if down { (0.0, 0.0) } else { speed.unwrap_or_else(|| now.speed()) };
         now.n = now.n.wrapping_add(1);
-        (self.send)(Msg::ScreenTouch { id: self.id.clone(), n: now.n, x: at.0, y: at.1, button, down, vx, vy });
+        (self.send)(Msg::ScreenTouch { id: self.id.clone(), n: now.n, x: at.0, y: at.1, button, down, vx, vy, with: now.with });
     }
 
     /// Remembers what happened, and says it as soon as it is worth it.
     fn soon(self: &Arc<Self>, what: impl FnOnce(&mut Now, bool)) {
         let mut now = self.now.lock();
-        what(&mut now, self.fingers);
+        what(&mut now, self.visits || !self.fingers);
         if now.due || !(now.moved || now.pulled != (0.0, 0.0) || now.turned != (0.0, 0.0)) {
             return;
         }
-        let every = if now.held.is_empty() { EVERY } else { EVERY_IF_HELD };
+        let every = if now.held.is_empty() && !self.visits { EVERY } else { EVERY_IF_HELD };
         let wait = every.saturating_sub(now.said.elapsed());
         if wait.is_zero() {
             return self.say(&mut now);
@@ -207,7 +225,7 @@ impl Inner {
         }
         let (dx, dy) = std::mem::take(&mut now.turned);
         if (dx, dy) != (0.0, 0.0) {
-            (self.send)(Msg::ScreenWheel { id: id(), x, y, dx, dy });
+            (self.send)(Msg::ScreenWheel { id: id(), x, y, dx, dy, with: now.with });
         }
         if !std::mem::take(&mut now.moved) {
             return;
@@ -238,7 +256,7 @@ mod tests {
     fn hand(fingers: bool) -> (Hand, Said) {
         let said = Said::default();
         let to = said.clone();
-        (Hand::new("s".into(), fingers, Handle::current(), move |m| to.lock().push(m)), said)
+        (Hand::new("s".into(), fingers, false, Handle::current(), move |m| to.lock().push(m)), said)
     }
 
     async fn after(ms: u64, said: &Said) -> Vec<Msg> {
@@ -269,13 +287,36 @@ mod tests {
         h.go(0.2, 0.5);
         h.touch(0.3, 0.5, MouseButton::Left, true);
         let all = after(100, &said).await;
-        let touch = Msg::ScreenTouch { id: "s".into(), n: 1, x: 0.3, y: 0.5, button: MouseButton::Left, down: true, vx: 0.0, vy: 0.0 };
+        let touch = Msg::ScreenTouch { id: "s".into(), n: 1, x: 0.3, y: 0.5, button: MouseButton::Left, down: true, vx: 0.0, vy: 0.0, with: 0 };
         assert!(matches!(all[..2], [Msg::ScreenPull { dy: 0.1, .. }, Msg::ScreenPull { dy: 0.2, .. }]), "{all:?}");
         assert_eq!(all[2..], [touch]);
         // Whatever becomes of the window.
         h.let_go();
         h.let_go();
         assert!(matches!(after(0, &said).await[..], [Msg::ScreenTouch { n: 2, down: false, .. }]));
+    }
+
+    #[tokio::test]
+    async fn a_wheel_that_is_turned_with_ctrl_is_not_mixed_with_one_that_is_not() {
+        let (h, said) = hand(false);
+        // The first one is said at once, and the next ones wait a moment.
+        h.turn(0.1, 0.5, 0.0, 1.0);
+        h.turn(0.1, 0.5, 0.0, 1.0);
+        h.hold(2);
+        h.turn(0.1, 0.5, 0.0, 1.0);
+        h.turn(0.1, 0.5, 0.0, 1.0);
+        h.touch(0.1, 0.5, MouseButton::Left, true);
+        h.hold(0);
+        h.touch(0.1, 0.5, MouseButton::Left, false);
+        let told = after(50, &said).await.into_iter().map(|m| match m {
+            Msg::ScreenWheel { dy, with, .. } => (dy, with),
+            Msg::ScreenTouch { down, with, .. } => (if down { 10.0 } else { -10.0 }, with),
+            other => panic!("{other:?}"),
+        });
+        let told = told.collect::<Vec<_>>();
+        let sum = |w: u8| told.iter().filter(|t| t.0.abs() < 10.0 && t.1 == w).map(|t| t.0).sum::<f32>();
+        assert_eq!((sum(0), sum(2)), (2.0, 2.0), "{told:?}");
+        assert_eq!(told[told.len() - 2..], [(10.0, 2), (-10.0, 0)]);
     }
 
     #[tokio::test]

@@ -46,6 +46,11 @@ export component ScreenWindow inherits Window {
     // right and the middle one; `with` is 1 for Shift, 2 for Ctrl, 4 for Alt, 8 for the logo.
     callback go(float, float);
     callback touch(float, float, int, bool);
+    // Keys that are held while something is clicked, or the wheel turned.
+    callback hold(int);
+    pure function held(m: KeyboardModifiers) -> int {
+        return (m.shift ? 1 : 0) + (m.control ? 2 : 0) + (m.alt ? 4 : 0) + (m.meta ? 8 : 0);
+    }
     callback turn(float, float, float, float);
     callback let-go();
     callback key(string, int);
@@ -113,7 +118,7 @@ export component ScreenWindow inherits Window {
             if (e.text == Key.F11) { root.full = !root.full; return accept; }
             if (root.seen && root.usable && root.quiet) { return accept; }
             if (root.seen && root.usable) {
-                root.key(e.text, (e.modifiers.shift ? 1 : 0) + (e.modifiers.control ? 2 : 0) + (e.modifiers.alt ? 4 : 0) + (e.modifiers.meta ? 8 : 0));
+                root.key(e.text, root.held(e.modifiers));
                 return accept;
             }
             if (e.text == Key.Escape) {
@@ -157,6 +162,7 @@ export component ScreenWindow inherits Window {
                     root.let-go();
                 } else if (e.button == PointerEventButton.left || e.button == PointerEventButton.right || e.button == PointerEventButton.middle) {
                     keys.focus();
+                    root.hold(root.held(e.modifiers));
                     root.touch(root.part-x(self.mouse-x), root.part-y(self.mouse-y),
                         e.button == PointerEventButton.left ? 0 : e.button == PointerEventButton.right ? 1 : 2, e.kind == PointerEventKind.down);
                 }
@@ -164,6 +170,7 @@ export component ScreenWindow inherits Window {
         }
         scroll-event(e) => {
             if (!root.usable) { return reject; }
+            root.hold(root.held(e.modifiers));
             // A click of the wheel is that much.
             root.turn(root.part-x(self.mouse-x), root.part-y(self.mouse-y), e.delta-x / 60px, e.delta-y / 60px);
             accept

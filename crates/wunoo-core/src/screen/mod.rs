@@ -333,12 +333,12 @@ impl Node {
     /// To use `peer` by its screen, which is seen here as `id`. It says with
     /// [`Msg::ScreenHands`] whether it can be used.
     pub fn use_screen(&self, peer: String, id: String) -> Arc<Hand> {
-        let fingers = self.peers().iter().any(|p| p.id == peer && matches!(p.kind, DeviceKind::Phone | DeviceKind::Tablet));
-        let inner = self.inner().clone();
-        let runtime = inner.runtime.clone();
-        Arc::new(Hand::new(id, fingers, runtime, move |m| {
-            inner.send(&peer, m);
-        }))
+        self.hand(peer, id, false)
+    }
+
+    /// The pointer of this device goes on to `peer`, see [`Msg::Visit`].
+    pub fn visit(&self, peer: String, id: String) -> Arc<Hand> {
+        self.hand(peer, id, true)
     }
 
     /// Lets `peer` see pictures of this screen. The user must have agreed. `None` if it is not
@@ -421,6 +421,17 @@ async fn send_pictures(
         }
     };
     tokio::select! { r = pictures => r, r = answers => r }
+}
+
+impl Node {
+    fn hand(&self, peer: String, id: String, visits: bool) -> Arc<Hand> {
+        let fingers = self.peers().iter().any(|p| p.id == peer && matches!(p.kind, DeviceKind::Phone | DeviceKind::Tablet));
+        let inner = self.inner().clone();
+        let runtime = inner.runtime.clone();
+        Arc::new(Hand::new(id, fingers, visits, runtime, move |m| {
+            inner.send(&peer, m);
+        }))
+    }
 }
 
 impl Inner {

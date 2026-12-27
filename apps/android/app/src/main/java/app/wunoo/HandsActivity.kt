@@ -63,7 +63,10 @@ class HandsActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (!Hands.on) return
-        Wunoo.toast("Your other devices can use this phone while they see its screen")
+        Wunoo.toast(
+            if (intent.getBooleanExtra("visit", false)) "Now push the pointer over the edge once more"
+            else "Your other devices can use this phone while they see its screen",
+        )
         finish()
     }
 
@@ -80,7 +83,8 @@ class HandsActivity : ComponentActivity() {
             Spacer(Modifier.height(8.dp))
             Txt("Use this phone from ${name ?: "your other devices"}?", style = Type.display.copy(textAlign = TextAlign.Center), color = Color.White)
             Txt(
-                "What you touch and type there is done here, as long as this screen is shown there. You allow that once in Android.",
+                if (intent.getBooleanExtra("visit", false)) "Then its mouse and keyboard work here while the pointer is on this phone. You allow that once in Android."
+                else "What you touch and type there is done here, as long as this screen is shown there. You allow that once in Android.",
                 Modifier.widthIn(max = 420.dp), Type.body.copy(textAlign = TextAlign.Center), Pale,
             )
             Spacer(Modifier.height(6.dp))
@@ -134,8 +138,8 @@ class HandsActivity : ComponentActivity() {
         private val Slate = Color(0xFF272C54)
         private val Pale = Color(0xFFC3C8E2)
 
-        /** [peer]: the device that wants to use it, if it is about one. */
-        fun intent(c: Context, peer: String?): Intent =
-            Intent(c, HandsActivity::class.java).putExtra("peer", peer).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        /** [peer]: the device that wants to use it, if it is about one. [visit]: with its own pointer. */
+        fun intent(c: Context, peer: String?, visit: Boolean = false): Intent =
+            Intent(c, HandsActivity::class.java).putExtra("peer", peer).putExtra("visit", visit).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 }

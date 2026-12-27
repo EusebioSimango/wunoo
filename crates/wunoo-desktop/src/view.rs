@@ -5,6 +5,8 @@ use std::{sync::Arc, time::Instant};
 
 use serde::Serialize;
 
+use crate::linux::reach::Side;
+
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct View {
     /// Everything paired, reachable ones first.
@@ -64,6 +66,8 @@ pub struct Device {
     pub volume: Option<u8>,
     /// What else can be done with it from here.
     pub abilities: Vec<Ability>,
+    /// Where it lies beside this screen, if the pointer goes over to it.
+    pub side: Option<Side>,
 }
 
 /// See [`wunoo_core::Ability`].

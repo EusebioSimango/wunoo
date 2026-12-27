@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.accessibilityservice.GestureDescription.StrokeDescription
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
@@ -59,6 +60,7 @@ class Hands : AccessibilityService() {
 
     private fun gone() {
         if (now !== this) return
+        Visits.handsGone()
         now = null
         Screens.tellHands()
         Abilities.tell()
@@ -67,7 +69,20 @@ class Hands : AccessibilityService() {
     override fun onAccessibilityEvent(e: AccessibilityEvent?) = Unit
     override fun onInterrupt() = Unit
 
-    private fun act(m: Msg) {
+    /** Turned, or unfolded. */
+    override fun onConfigurationChanged(c: Configuration) {
+        super.onConfigurationChanged(c)
+        Visits.turned()
+    }
+
+    /** Who does something here now. */
+    private var who: Visits.Guest? = null
+
+    /** [guest]: it is the pointer of a computer, and not a finger on the picture of this screen. */
+    private fun act(m: Msg, by: Visits.Guest, guest: Boolean) {
+        // Each of them counts its own movements.
+        if (who?.id != by.id) latest = null
+        who = by
         val size by lazy { getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds }
         // Whole pixels, so that a movement goes on exactly where it was.
         fun x(v: Float) = (v * size.width()).roundToInt().coerceIn(0, size.width() - 1)
@@ -85,6 +100,59 @@ class Hands : AccessibilityService() {
             is Msg.ScreenKey -> press(m.key.toInt(), m.with.toInt())
             else -> Unit
         }
+        if (!guest) return
+        Visits.use()
+        when (m) {
+            is Msg.ScreenTouch -> point(Place(x(m.x), y(m.y)), m.down)
+            is Msg.ScreenMove -> point(Place(x(m.x), y(m.y)), held)
+            // Whoever types there does not need the keyboard here, which hides half of everything.
+            is Msg.ScreenType, is Msg.ScreenKey -> quiet(true)
+            else -> Unit
+        }
+    }
+
+    // The pointer of a computer
+
+    @Volatile private var arrow: Arrow? = null
+    /** Where it is, which may be known before there is an arrow. */
+    @Volatile private var points: Place? = null
+    private var quiet = false
+
+    private fun visit(on: Boolean) {
+        points = null
+        handler.post {
+            drop()
+            quiet(false)
+        }
+        mainExecutor.execute {
+            arrow?.hide()
+            arrow = null
+            if (on) Arrow(this).let {
+                arrow = it
+                it.show(points?.x ?: -1000, points?.y ?: -1000)
+            }
+        }
+    }
+
+    private fun point(at: Place, down: Boolean) {
+        points = at
+        arrow?.to(at.x, at.y, down)
+    }
+
+    private fun quiet(on: Boolean) {
+        if (on == quiet) return
+        quiet = on
+        runCatching { softKeyboardController.showMode = if (on) SHOW_MODE_HIDDEN else SHOW_MODE_AUTO }
+    }
+
+    /** In millimetres. */
+    private fun millimetres(): Pair<Float, Float> {
+        val b = getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
+        val m = resources.displayMetrics
+        val usual = m.densityDpi.toFloat()
+        // Some phones say anything there.
+        fun mm(dots: Int, dpi: Float) = 25.4f * dots / if (dpi in usual * .6f..usual * 1.7f) dpi else usual
+        return mm(b.width(), m.xdpi) to mm(b.height(), m.ydpi)
     }
 
     // The finger. Android takes a movement in pieces: each one begins where the last one ended,
@@ -314,7 +382,7 @@ class Hands : AccessibilityService() {
 
     /** Said once, or every letter would say it. */
     private fun cannot(why: String) {
-        val r = Screens.shown ?: return
+        val r = who ?: return
         if (said == r.id) return
         said = r.id
         Wunoo.send(Msg.Problem(why), r.peer)
@@ -362,7 +430,10 @@ class Hands : AccessibilityService() {
             0xff63 to KeyEvent.KEYCODE_INSERT,
         )
 
-        /** Whether [msg] is about using this phone. It only counts from whoever sees its screen. */
+        /**
+         * Whether [msg] is about using this phone. It only counts from whoever sees its screen, or
+         * whose pointer is here.
+         */
         fun take(peer: String, msg: Msg): Boolean {
             val id = when (msg) {
                 is Msg.ScreenTouch -> msg.id
@@ -374,12 +445,22 @@ class Hands : AccessibilityService() {
                 else -> return false
             }
             val h = now ?: return true
-            if (Screens.shown?.let { it.id == id && it.peer == peer } == true) h.handler.post {
+            val by = Visits.Guest(id, peer)
+            val guest = Visits.guest == by
+            if (guest || Screens.shown?.let { it.id == id && it.peer == peer } == true) h.handler.post {
                 // It may say what makes no sense, such as a place that is no number.
-                runCatching { h.act(msg) }.onFailure { Log.w("wunoo", "cannot do what another device wants", it) }
+                runCatching { h.act(msg, by, guest) }.onFailure { Log.w("wunoo", "cannot do what another device wants", it) }
             }
             return true
         }
+
+        /** The pointer of a computer comes, or goes. */
+        fun visit(on: Boolean) {
+            now?.visit(on)
+        }
+
+        /** Of the display, in millimetres. */
+        fun size() = now?.millimetres()
 
         /** Whoever held something with it no longer sees this phone. */
         fun letGo() {

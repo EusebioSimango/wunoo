@@ -17,7 +17,8 @@ export struct Clock { progress: float, elapsed: string }
 export struct Ability { id: string, title: string, sign: string, on: bool, sure: bool, picture: image }
 /* A program of this computer. `on` if other devices may start it. `detail` is the command, if it is one. */
 export struct ProgramRow { id: string, title: string, detail: string, picture: image, on: bool }
-export struct Device { id: string, name: string, kind: string, online: bool, status: string, bars: int, network: string, has-media: bool, media: Media, volume: int, camera: bool, abilities: [Ability] }
+/* `side`: where it lies beside this screen, "left", "right", "above" or "below", if the pointer goes over to it. */
+export struct Device { id: string, name: string, kind: string, online: bool, status: string, bars: int, network: string, has-media: bool, media: Media, volume: int, camera: bool, abilities: [Ability], side: string }
 /* `name` is for asking, with the folders above it. */
 export struct FolderRow { name: string, title: string, within: string, folder: bool, detail: string, seen: bool, preview: image }
 export struct PhotoRow { on: string, device: string, id: string, name: string, thumb: image }
@@ -226,6 +227,14 @@ export global Api {
     in property <[ProgramRow]> starts;
     in property <[ProgramRow]> programs;
     in-out property <bool> picks-programs;
+    // The pointer can go over the edge of this screen, to the devices that lie there.
+    in property <bool> can-reach;
+    // The size of this screen, for a picture of it.
+    in property <float> shape: 1.78;
+    // Which device is to be put beside it.
+    in-out property <bool> puts;
+    in-out property <Device> put;
+    callback put-beside(string, string);
     callback look-for-programs();
     callback find-program(string);
     callback let-start(string, string);
@@ -314,7 +323,8 @@ component MoreRow inherits Rectangle {
                 source: root.sign == "lock" ? @image-url("icons/lock.svg") : root.sign == "unlock" ? @image-url("icons/unlock.svg")
                     : root.sign == "sleep" ? @image-url("icons/sleep.svg") : root.sign == "off" ? @image-url("icons/off.svg")
                     : root.sign == "light" ? @image-url("icons/light.svg") : root.sign == "ring" ? @image-url("icons/bell.svg")
-                    : root.sign == "camera" ? @image-url("icons/camera.svg") : @image-url("icons/app.svg");
+                    : root.sign == "camera" ? @image-url("icons/camera.svg") : root.sign == "pointer" ? @image-url("icons/pointer.svg")
+                    : @image-url("icons/app.svg");
             }
         }
         Txt { text: root.text; font-weight: 600; horizontal-stretch: 1; }
@@ -358,6 +368,7 @@ component MoreBtn inherits RoundBtn {
                 rows := VerticalLayout {
                     padding: 8px;
                     if d.camera: MoreRow { sign: "camera"; text: "See its camera"; clicked => { Api.see-camera(d.id); list.close(); } }
+                    if Api.can-reach: MoreRow { sign: "pointer"; text: "Share mouse"; on: d.side != ""; clicked => { Api.put = d; Api.puts = true; list.close(); } }
                     for a in d.abilities: MoreRow {
                         property <bool> asks;
                         sign: a.sign;
@@ -1644,6 +1655,14 @@ component DevicesPage inherits Rectangle {
                     Txt { text: d.name; font-weight: 700; font-size: 17px; }
                     Doing { status: d.status == "" ? "Connected" : d.status; bars: d.bars; network: d.network; ink: Theme.muted; }
                 }
+                if Api.can-reach: VerticalLayout {
+                    alignment: center;
+                    Btn {
+                        text: d.side == "" ? "Share mouse" : d.side == "left" ? "Mouse to the left" : d.side == "right" ? "Mouse to the right" : d.side == "above" ? "Mouse upwards" : "Mouse downwards";
+                        icon: @image-url("icons/pointer.svg");
+                        clicked => { Api.put = d; Api.puts = true; }
+                    }
+                }
                 VerticalLayout { alignment: center; Btn { text: "Ring"; icon: @image-url("icons/bell.svg"); enabled: d.online; clicked => { Api.ring(d.id); } } }
                 VerticalLayout {
                     property <bool> sure;
@@ -1654,6 +1673,172 @@ component DevicesPage inherits Rectangle {
         }
         HorizontalLayout { alignment: start; Btn { height: 48px; border-radius: 24px; text: "Pair another device"; fill: Theme.here; ink: Theme.on-here; clicked => { Api.start-pairing(); } } }
         Rectangle { vertical-stretch: 1; }
+    }
+}
+
+// A device as it lies on the desk, in the color of all others.
+component Lies inherits Rectangle {
+    in property <string> kind;
+    in property <bool> faint;
+    border-radius: kind == "phone" ? 11px : 9px;
+    background: faint ? Theme.there.with-alpha(0.32) : Theme.there;
+    KindIcon { kind: root.kind; tint: root.faint ? Theme.ink.with-alpha(0.5) : Theme.on-there; width: 24px; height: 24px; }
+}
+
+// A place beside the screen, to be chosen.
+component Spot inherits Rectangle {
+    in property <string> name;
+    in property <bool> taken;
+    out property <bool> meant: touch.has-hover || keys.has-focus;
+    callback chosen();
+    border-radius: 12px;
+    border-width: 2px;
+    border-color: meant && !taken ? Theme.there : Theme.line;
+    background: meant && !taken ? Theme.there.with-alpha(0.22) : Theme.raised;
+    animate border-color, background { duration: Theme.quick; }
+    accessible-role: button;
+    accessible-label: name;
+    accessible-action-default => { chosen(); }
+    keys := FocusScope {
+        key-pressed(e) => { if (e.text == Key.Return || e.text == Key.Space) { root.chosen(); return accept; } reject }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.chosen(); } }
+}
+
+// Goes once from the middle of this screen to the device: that is what the pointer will do.
+component Goes inherits Icon {
+    in property <length> to-x;
+    in property <length> to-y;
+    in property <length> from-x;
+    in property <length> from-y;
+    property <float> t: 0;
+    init => { t = 1; }
+    animate t { duration: Theme.moves ? 900ms : 0ms; easing: ease-in-out; delay: Theme.calm; }
+    source: @image-url("icons/pointer.svg");
+    width: 26px;
+    height: 26px;
+    x: from-x + (to-x - from-x) * t;
+    y: from-y + (to-y - from-y) * t;
+    tint: t > 0.62 ? Theme.on-there : Theme.on-here;
+}
+
+// Where a device lies beside this screen, so that the pointer can go over there.
+component PutSheet inherits Rectangle {
+    in property <float> t;
+    property <Device> d: Api.put;
+    property <string> side: Api.put.side;
+    function done() { Api.puts = false; }
+    function choose(s: string) { root.side = s; Api.put-beside(root.d.id, s); }
+    background: #12152a.with-alpha(0.55 * t);
+    TouchArea { clicked => { root.done(); } }
+    FocusScope {
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if (e.text == Key.Escape || e.text == Key.Return) { root.done(); return accept; }
+            if (e.text == Key.LeftArrow) { root.choose("left"); return accept; }
+            if (e.text == Key.RightArrow) { root.choose("right"); return accept; }
+            if (e.text == Key.UpArrow) { root.choose("above"); return accept; }
+            if (e.text == Key.DownArrow) { root.choose("below"); return accept; }
+            reject
+        }
+        Rectangle {
+            width: 520px;
+            height: min(root.height - 32px, 590px);
+            y: (parent.height - self.height) / 2 + 28px * (1 - root.t);
+            opacity: root.t;
+            border-radius: 28px;
+            background: Theme.surface;
+            TouchArea { }
+            VerticalLayout {
+                padding: 26px;
+                spacing: 10px;
+                Txt { text: "Where does " + root.d.name + " lie?"; font-size: 22px; font-weight: 700; vertical-stretch: 0; }
+                Txt {
+                    text: "Push the pointer over that edge of the screen, and this mouse and keyboard work on " + root.d.name + ". Pull it back or press the Windows key, and they work here again.";
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                    overflow: clip;
+                    vertical-stretch: 0;
+                }
+                desk := Rectangle {
+                    vertical-stretch: 1;
+                    min-height: 316px;
+                    property <length> screen-w: min(196px, 122px * Api.shape);
+                    property <length> screen-h: screen-w / Api.shape;
+                    // As large as a device is beside it.
+                    pure function wide(kind: string) -> length { return kind == "phone" ? 46px : kind == "tablet" ? 66px : 112px; }
+                    pure function tall(kind: string) -> length { return kind == "phone" || kind == "tablet" ? 84px : 70px; }
+                    property <length> w: wide(root.d.kind);
+                    property <length> h: tall(root.d.kind);
+                    property <length> gap: 14px;
+                    property <length> mid-x: self.width / 2;
+                    property <length> mid-y: self.height / 2;
+                    property <length> left-x: mid-x - screen-w / 2 - gap - w;
+                    property <length> right-x: mid-x + screen-w / 2 + gap;
+                    property <length> above-y: mid-y - screen-h / 2 - gap - h;
+                    property <length> below-y: mid-y + screen-h / 2 + gap;
+                    property <length> x0: mid-x - w / 2;
+                    property <length> y0: mid-y - h / 2;
+                    Rectangle {
+                        width: desk.screen-w;
+                        height: desk.screen-h;
+                        x: desk.mid-x - self.width / 2;
+                        y: desk.mid-y - self.height / 2;
+                        border-radius: 14px;
+                        background: Theme.here;
+                        clip: true;
+                        // The edge that is open.
+                        property <length> thick: 5px;
+                        if root.side == "left": Rectangle { x: 0; width: parent.thick; height: desk.h * 0.7; border-radius: 3px; background: Theme.there; }
+                        if root.side == "right": Rectangle { x: parent.width - self.width; width: parent.thick; height: desk.h * 0.7; border-radius: 3px; background: Theme.there; }
+                        if root.side == "above": Rectangle { y: 0; height: parent.thick; width: desk.w * 0.9; border-radius: 3px; background: Theme.there; }
+                        if root.side == "below": Rectangle { y: parent.height - self.height; height: parent.thick; width: desk.w * 0.9; border-radius: 3px; background: Theme.there; }
+                        if root.side == "": Txt { text: "This screen"; color: Theme.on-here; font-weight: 600; horizontal-alignment: center; width: 100%; height: 100%; }
+                    }
+                    Spot { name: "To the left"; taken: root.side == "left"; x: desk.left-x; y: desk.y0; width: desk.w; height: desk.h; chosen => { root.choose("left"); } }
+                    Spot { name: "To the right"; taken: root.side == "right"; x: desk.right-x; y: desk.y0; width: desk.w; height: desk.h; chosen => { root.choose("right"); } }
+                    Spot { name: "Above"; taken: root.side == "above"; x: desk.x0; y: desk.above-y; width: desk.w; height: desk.h; chosen => { root.choose("above"); } }
+                    Spot { name: "Below"; taken: root.side == "below"; x: desk.x0; y: desk.below-y; width: desk.w; height: desk.h; chosen => { root.choose("below"); } }
+                    // The others that lie there already.
+                    for o in Api.devices: Rectangle {
+                        visible: o.id != root.d.id && o.side != "" && o.side != root.side;
+                        // The empty place is not to be seen around it.
+                        background: Theme.surface;
+                        width: max(desk.w, lies.width);
+                        height: max(desk.h, lies.height);
+                        x: o.side == "left" ? desk.mid-x - desk.screen-w / 2 - desk.gap - self.width : o.side == "right" ? desk.right-x : desk.mid-x - self.width / 2;
+                        y: o.side == "above" ? desk.mid-y - desk.screen-h / 2 - desk.gap - self.height : o.side == "below" ? desk.below-y : desk.mid-y - self.height / 2;
+                        lies := Lies {
+                            kind: o.kind;
+                            faint: true;
+                            width: desk.wide(o.kind);
+                            height: desk.tall(o.kind);
+                            x: o.side == "left" ? parent.width - self.width : o.side == "right" ? 0px : (parent.width - self.width) / 2;
+                            y: o.side == "above" ? parent.height - self.height : o.side == "below" ? 0px : (parent.height - self.height) / 2;
+                        }
+                    }
+                    if root.side != "": Lies {
+                        kind: root.d.kind;
+                        width: desk.w; height: desk.h;
+                        x: root.side == "left" ? desk.left-x : root.side == "right" ? desk.right-x : desk.x0;
+                        y: root.side == "above" ? desk.above-y : root.side == "below" ? desk.below-y : desk.y0;
+                        animate x, y { duration: Theme.calm; easing: ease-in-out; }
+                    }
+                    property <length> p: 13px;
+                    if root.side == "left": Goes { from-x: desk.mid-x - desk.p; from-y: desk.mid-y - desk.p; to-x: desk.left-x + desk.w / 2 - 2px; to-y: desk.mid-y + 12px; }
+                    if root.side == "right": Goes { from-x: desk.mid-x - desk.p; from-y: desk.mid-y - desk.p; to-x: desk.right-x + desk.w / 2 - 2px; to-y: desk.mid-y + 12px; }
+                    if root.side == "above": Goes { from-x: desk.mid-x - desk.p; from-y: desk.mid-y - desk.p; to-x: desk.mid-x - 2px; to-y: desk.above-y + desk.h / 2 + 12px; }
+                    if root.side == "below": Goes { from-x: desk.mid-x - desk.p; from-y: desk.mid-y - desk.p; to-x: desk.mid-x - 2px; to-y: desk.below-y + desk.h / 2 + 12px; }
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    vertical-stretch: 0;
+                    if root.side != "": Btn { text: "Not beside this screen"; clicked => { root.choose(""); root.done(); } }
+                    Rectangle { horizontal-stretch: 1; }
+                    Btn { text: "Done"; fill: Theme.here; ink: Theme.on-here; clicked => { root.done(); } }
+                }
+            }
+        }
     }
 }
 
@@ -2174,12 +2359,14 @@ export component MainWindow inherits Window {
     property <float> sends: Api.sending ? 1 : 0;
     property <float> asks: Api.screen-asked != "" ? 1 : 0;
     property <float> picks: Api.picks-programs ? 1 : 0;
-    animate sends, asks, picks { duration: Theme.calm; easing: ease-out; }
+    property <float> puts: Api.puts ? 1 : 0;
+    animate sends, asks, picks, puts { duration: Theme.calm; easing: ease-out; }
     // Still to be read while it leaves.
     property <string> asked: Api.screen-asked;
     property <string> who;
     changed asked => { if (asked != "") { who = asked; } }
     if picks > 0: ProgramSheet { t: root.picks; }
+    if puts > 0: PutSheet { t: root.puts; }
     if sends > 0: SendSheet { t: root.sends; }
     if asks > 0: AskSheet { t: root.asks; who: Api.screen-asked != "" ? Api.screen-asked : root.who; }
     if Air.flies: Flyer { }

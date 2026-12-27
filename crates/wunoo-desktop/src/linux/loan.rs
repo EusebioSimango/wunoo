@@ -104,6 +104,19 @@ impl Loans {
         Ok(Self { conn, win, atoms, now })
     }
 
+    /// Nothing else was copied since, or marked.
+    pub fn has(&self, marked: bool) -> bool {
+        let what = if marked { AtomEnum::PRIMARY.into() } else { self.atoms.CLIPBOARD };
+        let owner = || Ok::<_, anyhow::Error>(self.conn.get_selection_owner(what)?.reply()?.owner);
+        owner().is_ok_and(|w| w == self.win)
+    }
+
+    /// Nothing was marked before.
+    pub fn unmark(&self) {
+        let _ = self.conn.set_selection_owner(NONE, AtomEnum::PRIMARY.into(), CURRENT_TIME).map(drop);
+        let _ = self.conn.flush();
+    }
+
     /// None if nobody takes notice of it: whoever pastes then gets what was there before.
     pub fn lend(&self, text: &str) -> Result<Option<Lent>> {
         let (now, heard) = &*self.now;

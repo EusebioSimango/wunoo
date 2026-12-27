@@ -22,7 +22,7 @@ use crate::{
     identity::{DeviceId, Identity, validate_id},
     net,
     pairing::{CodePairing, OpenLink, PairLink},
-    pictures::Pictures,
+    pictures::{MOST_COPIED, Pictures},
     proto::*,
     store::{MAX_ADDRS, Store, TrustedPeer},
     tls,
@@ -169,6 +169,11 @@ impl Node {
     pub(crate) fn inner(&self) -> &Arc<Inner> {
         &self.inner
     }
+
+    /// As [`Self::copied`], without anybody waiting for it at an empty place.
+    pub async fn fetch_copied(&self, peer: &str, name: &[u8]) -> Result<Vec<u8>> {
+        self.inner.fetch_copied(peer, name, false).await
+    }
 }
 
 /// The same at both ends of a connection, and another one for each.
@@ -257,6 +262,25 @@ impl Node {
             s.live.iter().filter(|(_, l)| l.active).map(|(id, _)| id.clone()).collect()
         };
         ids.iter().filter(|id| self.inner.send(id, msg.clone())).count() as u32
+    }
+
+    // What was copied
+
+    /// A picture was copied here. The others are told, and get it when somebody pastes it there.
+    pub fn copy(&self, kind: String, wide: u32, high: u32, picture: Vec<u8>, glimpse: Vec<u8>) -> u32 {
+        if picture.is_empty() || picture.len() > MOST_COPIED {
+            return 0;
+        }
+        let size = picture.len() as u64;
+        self.broadcast(Msg::Copied { name: self.inner.pictures.copy(picture), kind, size, wide, high, glimpse })
+    }
+
+    /// The picture that was copied on `peer`, see [`Msg::Copied`]. Waits for it, for `patience`
+    /// milliseconds at most.
+    pub fn copied(&self, peer: String, name: Vec<u8>, patience: u32) -> Result<Vec<u8>, WunooError> {
+        let limit = Duration::from_millis(patience.into());
+        let p = self.inner.runtime.block_on(async { timeout(limit, self.inner.fetch_copied(&peer, &name, true)).await });
+        Ok(p.context("it takes too long")??)
     }
 
     // Pairing
@@ -905,6 +929,11 @@ impl Inner {
         conn.close(0u32.into(), b"duplicate");
     }
 
+    /// There is a connection that can be used, which one that was just closed cannot.
+    fn is_there(&self, id: &str) -> bool {
+        self.state.lock().live.get(id).is_some_and(|l| l.conn.close_reason().is_none())
+    }
+
     fn is_current(&self, id: &str, seq: u64) -> bool {
         self.state.lock().live.get(id).is_some_and(|l| l.seq == seq)
     }
@@ -1340,7 +1369,7 @@ impl Inner {
     }
 
     async fn pair_by_secret(self: &Arc<Self>, l: &PairLink, addrs: Vec<SocketAddr>) -> Result<()> {
-        if !self.state.lock().live.contains_key(&l.id) {
+        if !self.is_there(&l.id) {
             self.dial(Some(l.id.clone()), addrs).await?;
         }
         if self.is_active(&l.id) {
@@ -1359,7 +1388,7 @@ impl Inner {
         id: Option<DeviceId>,
         addrs: Vec<SocketAddr>,
     ) -> Result<()> {
-        let connected = id.clone().filter(|id| self.state.lock().live.contains_key(id));
+        let connected = id.clone().filter(|id| self.is_there(id));
         let id = match connected {
             Some(id) => id,
             None => self.dial(id, addrs).await?,

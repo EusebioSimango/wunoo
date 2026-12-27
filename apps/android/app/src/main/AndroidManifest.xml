@@ -148,6 +148,15 @@
             android:taskAffinity=""
             android:theme="@style/Theme.Wunoo" />
 
+        <!-- Asks whether the pointer of a computer may come over -->
+        <activity
+            android:name=".VisitActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Wunoo.Invisible" />
+
         <!-- Asks for what Android wants before this phone can be heard there -->
         <activity
             android:name=".SoundActivity"
@@ -271,5 +280,12 @@
 
         <!-- The scanner is embedded in our own screen; its activity is not needed. -->
         <activity android:name="com.journeyapps.barcodescanner.CaptureActivity" tools:node="remove" />
+
+        <!-- Pictures copied on another device. Whoever pastes one may read it, and nobody else. -->
+        <provider
+            android:name=".device.Copies"
+            android:authorities="${applicationId}.copies"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

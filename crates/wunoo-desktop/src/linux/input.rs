@@ -43,6 +43,7 @@ const MOST_CLICKS: f32 = 28.0;
 const UNUSED: Duration = Duration::from_secs(60);
 /// Nobody wants to say no again and again.
 const NOT_AGAIN: Duration = Duration::from_secs(60);
+const ASKS: &str = "It has to be allowed on that computer first, which asks for it now";
 
 /// What other devices do here. It has a thread of its own: nothing else that goes on in this app
 /// may keep it waiting.
@@ -77,6 +78,11 @@ struct Screen {
 }
 
 impl Screen {
+    /// Whoever uses it does so with what is there for everybody.
+    fn is_common(&self) -> bool {
+        self.own.is_none() && self.only_seen.is_none()
+    }
+
     fn is_late(&mut self, n: u32) -> bool {
         let late = self.n.is_some_and(|l| n.wrapping_sub(l) as i32 <= 0);
         if !late {
@@ -141,7 +147,8 @@ enum Common {
     Ready(Remote),
     /// Somebody at this computer is asked.
     Asks,
-    Refused(Instant),
+    /// When, and in which words.
+    Refused(Instant, String),
 }
 
 struct Work<F> {
@@ -159,7 +166,8 @@ impl<F: Fn(News)> Work<F> {
             let what = match rx.recv_timeout(UNUSED) {
                 Ok(w) => w,
                 Err(RecvTimeoutError::Timeout) => {
-                    if portal::is_needed() && matches!(self.common, Common::Ready(_)) {
+                    let used = self.screens.iter().any(Screen::is_common);
+                    if portal::is_needed() && !used && matches!(self.common, Common::Ready(_)) {
                         self.common = Common::Nothing;
                     }
                     continue;
@@ -168,11 +176,12 @@ impl<F: Fn(News)> Work<F> {
             };
             match what {
                 Do::Shown(s) => {
+                    let asked = matches!(self.common, Common::Asks);
                     if let Some(why) = s.only_seen {
                         self.cannot(s.peer.clone(), why.into());
                     }
                     let usable = s.own.is_some() || s.only_seen.is_none() && match self.ready(&s.peer) {
-                        Ok(r) => r.is_some(),
+                        Ok(r) => r.map(|r| r.fake.begin()).is_some(),
                         Err(e) => {
                             tracing::info!("this screen can only be seen: {e:#}");
                             false
@@ -180,6 +189,13 @@ impl<F: Fn(News)> Work<F> {
                     };
                     if usable {
                         (self.news)(News::Usable { peer: s.peer.clone(), id: s.id.clone() });
+                    } else if s.is_common() {
+                        // Others may have been told already, but not this one.
+                        match &self.common {
+                            Common::Asks if asked => self.cannot(s.peer.clone(), ASKS.into()),
+                            Common::Refused(_, why) => self.cannot(s.peer.clone(), why.clone()),
+                            _ => {}
+                        }
                     }
                     self.screens.push(s);
                 }
@@ -194,13 +210,20 @@ impl<F: Fn(News)> Work<F> {
                 Do::Msg(peer, msg) => self.msg(&peer, &msg),
                 Do::Waits(peer) => {
                     if matches!(self.common, Common::Asks) {
-                        self.cannot(peer, "It has to be allowed on that computer first, which asks for it now".into());
+                        self.cannot(peer, ASKS.into());
                     }
                 }
-                Do::Said(_, Ok(a)) => self.common = Common::Ready(Remote::new(Box::new(Desktop::new(Arc::new(a), self.lend.clone())))),
+                Do::Said(_, Ok(a)) => {
+                    self.common = Common::Ready(Remote::new(Box::new(Desktop::new(Arc::new(a), self.lend.clone()))));
+                    // Those who came meanwhile wait for that.
+                    for s in self.screens.iter().filter(|s| s.is_common()) {
+                        (self.news)(News::Usable { peer: s.peer.clone(), id: s.id.clone() });
+                    }
+                }
                 Do::Said(peer, Err(e)) => {
-                    self.common = Common::Refused(Instant::now());
-                    self.cannot(peer, format!("{e:#}"));
+                    let why = format!("{e:#}");
+                    self.common = Common::Refused(Instant::now(), why.clone());
+                    self.cannot(peer, why);
                 }
             }
         }
@@ -214,7 +237,7 @@ impl<F: Fn(News)> Work<F> {
     fn ready(&mut self, peer: &str) -> Result<Option<&mut Remote>> {
         let begin = match &self.common {
             Common::Nothing => true,
-            Common::Refused(since) => since.elapsed() > NOT_AGAIN,
+            Common::Refused(since, _) => since.elapsed() > NOT_AGAIN,
             _ => false,
         };
         if begin && portal::is_needed() {
@@ -297,12 +320,16 @@ impl<F: Fn(News)> Work<F> {
 
 /// Who really does it.
 trait Fake: Send {
+    /// Somebody begins to use it. Until now the pointer may have been moved by others.
+    fn begin(&mut self) {}
     /// Moves the pointer to a place on that part of the screen.
     fn to(&mut self, area: Area, x: f32, y: f32) -> Result<()>;
     fn by(&mut self, dx: f32, dy: f32) -> Result<()>;
     fn button(&mut self, button: MouseButton, down: bool) -> Result<()>;
     /// Turns the wheel by so many clicks. `fingers`: somebody pulls at what is there.
     fn wheel(&mut self, right: f32, down: f32, fingers: bool) -> Result<()>;
+    /// A key that is held while something else happens.
+    fn hold(&mut self, sym: u32, down: bool) -> Result<()>;
     /// One stroke of `sym`, with others held down.
     fn stroke(&mut self, sym: u32, with: &[u32]) -> Result<()>;
     fn text(&mut self, text: &str) -> Result<()> {
@@ -318,25 +345,44 @@ struct Remote {
     fake: Box<dyn Fake>,
     /// Buttons that are down.
     held: Vec<MouseButton>,
+    /// Keys that are held together with them, see [`WITH`].
+    with: u8,
 }
 
 impl Remote {
     fn new(fake: Box<dyn Fake>) -> Self {
-        Self { fake, held: vec![] }
+        Self { fake, held: vec![], with: 0 }
     }
 
-    fn button(&mut self, button: MouseButton, down: bool) -> Result<()> {
+    /// `with`: keys that are held while something is clicked or pulled, until it is let go.
+    fn button(&mut self, button: MouseButton, down: bool, with: u8) -> Result<()> {
+        if down && self.held.is_empty() {
+            self.hold(with)?;
+        }
         self.held.retain(|h| *h != button);
         if down {
             self.held.push(button);
         }
-        self.fake.button(button, down)
+        self.fake.button(button, down)?;
+        if self.held.is_empty() { self.hold(0) } else { Ok(()) }
+    }
+
+    /// Those keys are down from now on, and no others.
+    fn hold(&mut self, with: u8) -> Result<()> {
+        let before = std::mem::replace(&mut self.with, with);
+        for (bit, sym) in WITH {
+            if (before ^ with) & bit != 0 {
+                self.fake.hold(sym, with & bit != 0)?;
+            }
+        }
+        Ok(())
     }
 
     fn let_go(&mut self) -> Result<()> {
         for b in std::mem::take(&mut self.held) {
             self.fake.button(b, false)?;
         }
+        self.hold(0)?;
         self.fake.done()
     }
 
@@ -355,18 +401,21 @@ impl Remote {
     fn on_screen(&mut self, msg: &Msg, area: Area) -> Result<()> {
         match msg {
             Msg::ScreenMove { x, y, .. } => self.fake.to(area, *x, *y)?,
-            Msg::ScreenTouch { x, y, button, down, .. } => {
+            Msg::ScreenTouch { x, y, button, down, with, .. } => {
                 self.fake.to(area, *x, *y)?;
-                self.button(*button, *down)?;
+                self.button(*button, *down, *with)?;
             }
             Msg::ScreenPull { x, y, dx, dy, .. } if dx.is_finite() && dy.is_finite() => {
                 self.fake.to(area, *x, *y)?;
                 let by = |d: f32, size: u16| d * f32::from(size) / PULL_STEP;
                 self.pull(by(*dx, area.2), by(*dy, area.3), true)?;
             }
-            Msg::ScreenWheel { x, y, dx, dy, .. } if dx.is_finite() && dy.is_finite() => {
+            Msg::ScreenWheel { x, y, dx, dy, with, .. } if dx.is_finite() && dy.is_finite() => {
                 self.fake.to(area, *x, *y)?;
+                let before = self.with;
+                self.hold(*with)?;
                 self.pull(*dx, *dy, false)?;
+                self.hold(before)?;
             }
             Msg::ScreenType { text, .. } => self.text(text)?,
             Msg::ScreenKey { key, with, .. } => {
@@ -382,7 +431,7 @@ impl Remote {
     fn apply(&mut self, msg: &Msg) -> Result<()> {
         match msg {
             Msg::PointerMove { dx, dy } if dx.is_finite() && dy.is_finite() => self.fake.by(*dx, *dy)?,
-            Msg::PointerButton { button, down } => self.button(*button, *down)?,
+            Msg::PointerButton { button, down } => self.button(*button, *down, 0)?,
             Msg::Scroll { dx, dy } if dx.is_finite() && dy.is_finite() => self.pull(dx / SCROLL_STEP, dy / SCROLL_STEP, true)?,
             Msg::TypeText { text } => self.text(text)?,
             Msg::KeyPress { key } => self.fake.stroke(
@@ -530,6 +579,11 @@ impl Fake for Display {
         self.click(if x > 0 { 7 } else { 6 }, x.unsigned_abs())
     }
 
+    fn hold(&mut self, sym: u32, down: bool) -> Result<()> {
+        let Some((code, _)) = self.keys.get(&sym) else { return Ok(()) };
+        self.fake(if down { KEY_PRESS_EVENT } else { KEY_RELEASE_EVENT }, *code, 0, 0)
+    }
+
     fn stroke(&mut self, sym: u32, with: &[u32]) -> Result<()> {
         let held: Vec<u8> = with.iter().filter_map(|s| Some(self.keys.get(s)?.0)).collect();
         for k in &held {
@@ -560,6 +614,8 @@ impl Drop for Display {
 /// With Wayland the desktop does it.
 struct Desktop {
     allowed: Arc<Allowed>,
+    /// Where the pointer was put last, if the desktop only takes movements, and no places.
+    at: Option<(f32, f32)>,
     clicks: Steps,
     letters: Letters,
     lend: Lend,
@@ -567,13 +623,35 @@ struct Desktop {
 
 impl Desktop {
     fn new(allowed: Arc<Allowed>, lend: Lend) -> Self {
-        Self { allowed, clicks: Steps::default(), letters: Letters::default(), lend }
+        Self { allowed, at: None, clicks: Steps::default(), letters: Letters::default(), lend }
     }
 }
 
 impl Fake for Desktop {
+    fn begin(&mut self) {
+        self.at = None;
+    }
+
     fn to(&mut self, (.., wide, high): Area, x: f32, y: f32) -> Result<()> {
-        self.allowed.move_to((wide, high), x.clamp(0.0, 1.0), y.clamp(0.0, 1.0))
+        let (x, y) = (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0));
+        if self.allowed.monitor.is_some() {
+            return self.allowed.move_to((wide, high), x, y);
+        }
+        let (w, h) = (f32::from(wide), f32::from(high));
+        let from = match self.at {
+            Some(p) => p,
+            // Nobody says where it is. From a corner the way is known.
+            None => {
+                let (way, at) = super::reach::known_place()?;
+                way.into_iter().try_for_each(|(dx, dy)| self.allowed.move_by(dx.into(), dy.into()))?;
+                (at.0 as f32, at.1 as f32)
+            }
+        };
+        self.at = Some((x * w, y * h));
+        // At an edge it goes on, and the desktop holds it there: so it stays right, even if
+        // somebody has touched the mouse there meanwhile.
+        let more = |v: f32, size: f32| if v <= 0.0 { -size } else if v >= 1.0 { size } else { 0.0 };
+        self.allowed.move_by((x * w - from.0 + more(x, w)).into(), (y * h - from.1 + more(y, h)).into())
     }
 
     fn by(&mut self, dx: f32, dy: f32) -> Result<()> {
@@ -600,6 +678,10 @@ impl Fake for Desktop {
             }
         }
         Ok(())
+    }
+
+    fn hold(&mut self, sym: u32, down: bool) -> Result<()> {
+        self.allowed.key(sym, down)
     }
 
     fn stroke(&mut self, sym: u32, with: &[u32]) -> Result<()> {

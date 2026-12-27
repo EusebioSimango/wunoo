@@ -105,6 +105,50 @@ text, so that the next letter never comes too early. Desktops other than GNOME t
 window, but let a program set the clipboard in a way of their own. It does not tell when, so it waits
 a moment there. Nobody has tried that yet.
 
+## One pointer for all devices
+
+A device lies at a side of the screen, which is said once in Devices, for both of them: the other one is
+told (`Beside`), and has this computer at its opposite side then. At that side a barrier of X11 holds the
+pointer and tells how hard it is pushed, and costs nothing as long as nobody does (`linux/reach.rs`).
+Whoever pushes on for a tenth of a second and some millimetres means it: a throw at a scroll bar is not
+enough. A mark grows out of the edge meanwhile, and stays there for as long as the pointer is away.
+
+`Visit` asks the device there, and `Visited` answers with the size of its display in millimetres, so
+that the pointer goes as far there as the hand is used to. After that it is what is done to a screen
+that one sees, with the same messages, only that no screen is sent. The pointer comes back when it is pushed
+over the side it came through, at that height, and when something here needs it: the lock screen, a
+shortcut of the desktop, the key with the logo, another window, or that device being out of reach. The
+keyboard is never taken away from the desktop, which could not lock the screen otherwise.
+
+A phone asks its owner once for each computer, as soon as somebody says there where the phone lies, and
+shows an arrow of its own (`Visits.kt`, `Arrow.kt`). Its display is turned on by it, and stays on for
+two minutes after the last movement. If somebody turns it off, the pointer goes home. A computer lets
+those in that it is paired with, as it does with a phone that is a touchpad. If two of them push at the
+same moment, neither goes: each would move the other one for ever.
+
+To a computer with Wayland the pointer can come, once somebody there has allowed it. Its desktop takes
+movements from a program that sees no screen, but no places, and does not say where the pointer is. So it
+is pushed into the lower right corner first, from where the way is known (`known_place`): in the upper left
+one GNOME opens its overview. From such a computer the pointer cannot go anywhere yet. The desktop has a way
+for that, too, the portal `InputCapture`.
+
+## Copied here, pasted there
+
+Text goes to all other devices as soon as it is copied. A picture may be a thousand times larger, and
+most are never pasted anywhere else. So only its name goes over, with a small version of it and the
+kind and size (`Copied`), and whoever pastes it asks for the rest (`Node::copied`), in the same way as
+for covers. On a phone the clipboard has an address of Wunoo's own (`Copies.kt`): the app that pastes
+opens it, and waits for what it reads. The keyboard, which offers what was copied, gets the small one.
+Programs on a computer expect the clipboard to answer at once, so there it is fetched when the name
+comes, after everything that somebody waits for. X11 hands over large things in parts, the next one
+when the last was taken; `linux/offer.rs` does so both ways, and asks again if a program does not answer.
+Only what was copied last counts, wherever that was: a picture that is still on its way then is dropped
+on both sides, and a password that was copied here meanwhile stays.
+
+What a screen shows stays exactly as it is, as PNG. A photo, in which hardly any dot is like the one
+beside it, becomes a JPEG (`copies.rs`), and what is larger than 16 MB even so becomes smaller. Nothing of
+this is written to a disk.
+
 ## The latest photos
 
 A device asks once and is told about new pictures until it disconnects. What travels is a

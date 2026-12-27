@@ -10,7 +10,7 @@ use std::{
     time::Duration,
 };
 
-use anyhow::Result;
+use anyhow::{Context, Result, ensure};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_bytes::ByteBuf;
@@ -22,7 +22,7 @@ use tokio::{
 use crate::{
     flow::Calm,
     node::{Event, Inner},
-    proto::{Msg, read_raw_frame, write_frame, write_raw_frame},
+    proto::{Msg, read_raw_frame, write_frame},
 };
 
 /// Begins with a zero, which no picture does.
@@ -38,11 +38,16 @@ const PATIENCE: Duration = Duration::from_millis(150);
 const AGAIN: Duration = Duration::from_secs(1);
 /// So many are asked for at a time.
 const MANY: usize = 32;
+/// What was copied is no larger than this.
+pub const MOST_COPIED: usize = 16 * 1024 * 1024;
 
 /// "Send me these." Each comes as a frame of its own, an empty one if it is not known any more.
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Ask {
     pictures: Vec<ByteBuf>,
+    /// Somebody looks at an empty place meanwhile.
+    #[serde(default)]
+    waits: bool,
 }
 
 fn name(picture: &[u8]) -> Name {
@@ -73,6 +78,8 @@ fn about(msg: &Msg) -> Option<String> {
 #[derive(Default)]
 pub(crate) struct Pictures {
     kept: Mutex<Kept>,
+    /// The one that was copied here last.
+    copied: Mutex<Option<(Name, Arc<Vec<u8>>)>>,
     /// By device. While this is locked nothing new is said about these messages.
     late: Mutex<HashMap<String, Late>>,
     arrived: Notify,
@@ -148,6 +155,18 @@ impl Pictures {
             }
         });
         missing
+    }
+
+    /// Others can ask for it from now on. Returns its name.
+    pub(crate) fn copy(&self, picture: Vec<u8>) -> Vec<u8> {
+        let n = name(&picture);
+        *self.copied.lock() = Some((n, Arc::new(picture)));
+        n.to_vec()
+    }
+
+    fn known(&self, n: &Name) -> Option<Arc<Vec<u8>>> {
+        let copied = self.copied.lock().as_ref().filter(|c| c.0 == *n).map(|c| c.1.clone());
+        copied.or_else(|| self.kept.lock().get(n))
     }
 
     /// The device is gone, and so is all that it said.
@@ -249,7 +268,7 @@ impl Inner {
 
     async fn fetch(&self, id: &str, conn: &quinn::Connection, wanted: &[Name]) -> Result<()> {
         let (mut send, mut recv) = conn.open_bi().await?;
-        write_frame(&mut send, &Ask { pictures: wanted.iter().map(|n| ByteBuf::from(n.to_vec())).collect() }).await?;
+        write_frame(&mut send, &Ask { pictures: wanted.iter().map(|n| ByteBuf::from(n.to_vec())).collect(), waits: false }).await?;
         send.finish()?;
         for n in wanted {
             let p = read_raw_frame(&mut recv).await?;
@@ -259,6 +278,24 @@ impl Inner {
             }
         }
         Ok(())
+    }
+
+    /// What was copied on another device, see [`Msg::Copied`]. `waits`: somebody pastes it now.
+    pub(crate) async fn fetch_copied(&self, id: &str, copied: &[u8], waits: bool) -> Result<Vec<u8>> {
+        let n = is_name(copied).context("that is no name of a picture")?;
+        let conn = self.connection(id).context("that device is out of reach")?;
+        let (mut send, mut recv) = conn.open_bi().await?;
+        write_frame(&mut send, &Ask { pictures: vec![ByteBuf::from(n.to_vec())], waits }).await?;
+        send.finish()?;
+        let mut size = [0; 4];
+        recv.read_exact(&mut size).await?;
+        let size = u32::from_le_bytes(size) as usize;
+        ensure!(size > 0, "something else was copied there since");
+        ensure!(size <= MOST_COPIED, "it is too large");
+        let mut p = vec![0; size];
+        recv.read_exact(&mut p).await?;
+        ensure!(name(&p) == n, "another picture came");
+        Ok(p)
     }
 
     /// Tells the app of the messages it belongs to.
@@ -288,16 +325,21 @@ impl Inner {
     pub(crate) async fn hand_over(&self, conn: &quinn::Connection, ask: Ask, mut send: quinn::SendStream) {
         // The news goes first, and what is on a screen.
         let _ = send.set_priority(-1);
-        let _calm = Calm::on(conn);
+        let _calm = (!ask.waits).then(|| Calm::on(conn));
         for n in ask.pictures.iter().take(MANY) {
-            let p = is_name(n).and_then(|n| self.pictures.kept.lock().get(&n)).unwrap_or_default();
-            if write_raw_frame(&mut send, &p).await.is_err() {
+            let p = is_name(n).and_then(|n| self.pictures.known(&n)).unwrap_or_default();
+            let size = (p.len() as u32).to_le_bytes();
+            if send.write_all(&size).await.is_err() || send.write_all(&p).await.is_err() {
+                let _ = send.reset(0u32.into());
                 return;
             }
         }
         let _ = send.finish();
-        // Until all of it is there.
-        let _ = send.stopped().await;
+        // Until all of it is there, or nobody wants it any more. What is still to go would go
+        // all the same otherwise.
+        if let Ok(Some(_)) = send.stopped().await {
+            let _ = send.reset(0u32.into());
+        }
     }
 }
 

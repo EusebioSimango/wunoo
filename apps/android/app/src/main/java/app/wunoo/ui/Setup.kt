@@ -56,6 +56,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.wunoo.HandsActivity
 import app.wunoo.PhoneListener
 import app.wunoo.R
@@ -70,6 +71,7 @@ import app.wunoo.device.Autostart
 import app.wunoo.device.Folders
 import app.wunoo.device.Hands
 import app.wunoo.device.Photos
+import app.wunoo.device.Visits
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import uniffi.wunoo.PeerStatus
@@ -295,6 +297,15 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
             "What plays gives its color to the card, instead of blue for this phone and yellow for other devices.",
             s.coverColors, Wunoo::setCoverColors,
         )
+        // Of those that have wanted to come.
+        val guests by Visits.known.collectAsStateWithLifecycle()
+        for (d in s.paired) guests[d.id]?.let { may ->
+            Choice(
+                "Let the pointer of ${d.name} come here",
+                "Pushed over the edge of its screen, it goes on to this phone, with mouse and keyboard.",
+                may,
+            ) { Visits.allow(context, d.id, it) }
+        }
 
         // Before Android 13, only the user could put them there.
         if (Build.VERSION.SDK_INT >= 33) {

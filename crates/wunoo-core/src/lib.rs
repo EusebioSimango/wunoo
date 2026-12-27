@@ -24,6 +24,7 @@ pub mod tint;
 pub mod tls;
 pub mod transfer;
 
+pub use pictures::MOST_COPIED;
 pub use node::{Event, EventSink, FileSource, Node, NodeConfig, Peer, PeerStatus, Signal};
 pub use proto::*;
 pub use screen::{Ear, Hand, Picture, PointerShape, Room, Show, Turn, Viewer, Voice, Watched};

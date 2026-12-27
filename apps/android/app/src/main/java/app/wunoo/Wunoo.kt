@@ -15,6 +15,7 @@ import android.provider.Settings
 import app.wunoo.device.Abilities
 import app.wunoo.device.Bluetooth
 import app.wunoo.device.Calls
+import app.wunoo.device.Copies
 import app.wunoo.device.Elsewhere
 import app.wunoo.device.Media
 import app.wunoo.device.News
@@ -30,6 +31,7 @@ import app.wunoo.device.Hands
 import app.wunoo.device.Hush
 import app.wunoo.device.Screens
 import app.wunoo.device.Sees
+import app.wunoo.device.Visits
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -253,6 +255,7 @@ object Wunoo {
 
     private fun start() {
         if (!started.compareAndSet(false, true)) return
+        Visits.start(context)
         scope.launch(Dispatchers.IO) {
             enableLogging(BuildConfig.DEBUG)
             val downloads = File(
@@ -620,6 +623,11 @@ object Wunoo {
     // Clipboard
 
     fun sendClipboard(context: Context) {
+        val picture = Copies.picture(context)
+        if (picture != null && _state.value.online.isNotEmpty()) {
+            scope.launch(Dispatchers.IO) { toast(if (Copies.send(this@Wunoo.context, picture)) sentTo() else "That picture cannot be sent") }
+            return
+        }
         val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
         val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
         when {
@@ -627,11 +635,20 @@ object Wunoo {
             _state.value.online.isEmpty() -> toast("No device is reachable right now")
             else -> {
                 broadcast(Msg.Clipboard(text.take(MAX_CLIPBOARD)))
-                val one = _state.value.online.singleOrNull()
-                toast(if (one != null) "Sent to ${one.name}'s clipboard" else "Sent to the clipboard of your devices")
+                toast(sentTo())
             }
         }
     }
+
+    private fun sentTo() = _state.value.online.singleOrNull().let { one ->
+        if (one != null) "Sent to ${one.name}'s clipboard" else "Sent to the clipboard of your devices"
+    }
+
+    fun copy(kind: String, wide: Int, high: Int, picture: ByteArray, glimpse: ByteArray) =
+        (node?.copy(kind, wide.toUInt(), high.toUInt(), picture, glimpse) ?: 0u) > 0u
+
+    /** What was copied on another device. Waits for it. */
+    fun copied(peer: String, name: ByteArray, patience: UInt) = checkNotNull(node) { "not running" }.copied(peer, name, patience)
 
     fun setCoverColors(on: Boolean) {
         prefs.edit().putBoolean("coverColors", on).apply()
@@ -676,6 +693,7 @@ object Wunoo {
 
     fun unpair(id: String) {
         node?.unpair(id)
+        Visits.forget(context, id)
         LinkService.update(context)
     }
 
@@ -745,6 +763,7 @@ object Wunoo {
                 News.disconnected(context, e.peer)
                 passing.remove(e.peer)
                 Screens.lost(context, e.peer)
+                Visits.lost(context, e.peer)
                 Cameras.lost(context, e.peer)
                 Ringer.stop(context, e.peer)
             }
@@ -762,7 +781,11 @@ object Wunoo {
                         selected = if (e.ok) e.peer else it.selected,
                     )
                 }
-                if (e.ok) toast("Paired with ${e.name}")
+                if (e.ok) {
+                    toast("Paired with ${e.name}")
+                    // It may have been one of our devices before.
+                    Visits.forget(context, e.peer)
+                }
                 LinkService.update(context)
             }
             is Event.Transfer -> onTransfer(e.update)
@@ -798,9 +821,13 @@ object Wunoo {
         when (msg) {
             is Msg.ScreenHands -> Screens.onHands(peer, msg.id, msg.on)
             is Msg.ScreenHandsAsk -> Screens.onHandsAsk(context, peer, msg.id)
+            is Msg.Beside -> Visits.onBeside(context, peer, msg.side)
+            is Msg.Visit -> Visits.onVisit(context, peer, msg.id)
+            is Msg.VisitEnd -> Visits.onEnd(context, peer, msg.id)
             is Msg.ScreenSound -> Screens.onSound(context, peer, msg.id, msg.may, msg.on)
             is Msg.ScreenSoundAsk -> Screens.onSoundAsk(context, peer, msg.id, msg.on)
             is Msg.Clipboard -> if (_state.value.syncClipboard) setClipboard(msg.text)
+            is Msg.Copied -> if (_state.value.syncClipboard) Copies.take(context, peer, msg)
             is Msg.Media -> _state.update {
                 it.copy(there = it.there + (peer to WunooState.Remote(msg.players, Media.clock())))
             }

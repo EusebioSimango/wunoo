@@ -290,11 +290,16 @@ impl App {
     pub(super) fn on_hands(&mut self, news: input::News) {
         match news {
             input::News::Usable { peer, id } => {
+                self.visit_begins(&peer, &id);
                 if self.screens.shown.iter().any(|s| s.id == id) {
                     self.node.send(peer, Msg::ScreenHands { id, on: true });
                 }
             }
-            input::News::Cannot { peer, why } => drop(self.node.send(peer, Msg::Problem { text: why })),
+            input::News::Cannot { peer, why } => {
+                if !self.visit_refused(&peer, &why) {
+                    self.node.send(peer, Msg::Problem { text: why });
+                }
+            }
         }
     }
 

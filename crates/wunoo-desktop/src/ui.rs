@@ -18,7 +18,10 @@ use slint::{
 use tokio::sync::mpsc::UnboundedSender;
 use wunoo_core::{Hand, MediaAction, MouseButton, Viewer, screen::hand};
 
-use crate::{app::{Action, Input}, kept::Still, linux::screen::{Eyes, Glass, Shot}, settings::Start, view::{self, Needs, View}};
+use crate::{
+    app::{Action, Input}, kept::Still, linux::{portal, reach::{self, Side}, screen::{Eyes, Glass, Shot}}, settings::Start,
+    view::{self, Needs, View},
+};
 
 mod flights;
 mod keys;
@@ -291,6 +294,7 @@ fn use_from(win: &ScreenWindow, by: &std::sync::Arc<Hand>) {
         h.touch(x, y, [MouseButton::Left, MouseButton::Right, MouseButton::Middle][button.clamp(0, 2) as usize], down)
     });
     on!(on_turn, |h, x, y, dx, dy| h.turn(x, y, dx, dy));
+    on!(on_hold, |h, with| h.hold(with as u8));
     on!(on_let_go, |h| h.let_go());
     on!(on_key, |h, text, with| keys::press(&h, &text, with as u8));
     on!(on_back, |h| h.press(hand::BACK, 0));
@@ -512,6 +516,11 @@ impl Window {
         SCREEN.with_borrow_mut(|s| {
             s.tx = Some(tx.clone());
             let api = win.global::<Api>();
+            // With Wayland the desktop has a way of its own for this, which is still to come.
+            if !portal::is_needed() && let Ok(((_, _, w, h), _)) = reach::desk() {
+                api.set_can_reach(true);
+                api.set_shape((f32::from(w) / f32::from(h)).clamp(0.5, 3.6));
+            }
             api.set_alerts(s.alerts.clone().into());
             api.set_transfers(s.transfers.clone().into());
         });
@@ -700,6 +709,7 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_confirm_code, |yes| Action::ConfirmCode { yes });
     on!(on_use_phone, |id| Action::UsePhone { id: id.into() });
     on!(on_unpair, |id| Action::Unpair { id: id.into() });
+    on!(on_put_beside, |id, side| Action::PutBeside { id: id.into(), side: Side::named(&side) });
     on!(on_ring, |id| Action::Ring { peer: Some(id.into()) });
     on!(on_do_there, |on, id| Action::Do { on: on.into(), id: id.into() });
     on!(on_set_name, |n| Action::SetName { name: n.into() });
@@ -1180,6 +1190,7 @@ impl Screen {
             volume: d.volume.map_or(-1, i32::from),
             camera: d.camera,
             abilities: self.abilities(d),
+            side: d.side.map_or("", Side::name).into(),
         }
     }
 
