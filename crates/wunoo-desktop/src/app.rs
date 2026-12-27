@@ -5,7 +5,7 @@ use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, OnceLock,
         atomic::{AtomicBool, Ordering::Relaxed},
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -25,7 +25,7 @@ use crate::{
     ipc::{self, Reply, Request},
     kept::Still,
     linux::{
-        clipboard::Clipboard, elsewhere::Elsewhere, handsfree, input::{self, Hands}, media, motion, news, notify::{Notifier, Popup}, power, programs, session, thumbs, tray, volume,
+        clipboard::{self, Clipboard}, elsewhere::Elsewhere, handsfree, input::{self, Hands}, media, motion, news, notify::{Notifier, Popup}, power, programs, session, thumbs, tray, volume,
     },
     recent::Recent,
     settings::{Settings, Start, data_dir},
@@ -214,6 +214,8 @@ pub enum Input {
     ScreenGone(String),
     /// This screen is no longer seen.
     ScreenOver(String),
+    /// The desktop has asked somebody whether this screen may be seen.
+    ScreenAllowed(String, anyhow::Result<screens::Given>),
     /// Whoever was asked should have answered by now.
     ScreenDue(String),
     /// The sound of the screen with this id does not work here, for this reason.
@@ -365,6 +367,8 @@ struct App {
     /// Who asked for the page in front of the user.
     page_wanted_by: Option<String>,
     clipboard: Option<Clipboard>,
+    /// The same for [`Hands`].
+    lender: Arc<OnceLock<clipboard::Lender>>,
     hands: Hands,
     notifier: Option<Arc<Notifier>>,
     tray: Option<ksni::Handle<tray::Icon>>,
@@ -401,7 +405,10 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
     let dir = data_dir();
     let settings = Settings::load(&dir);
     let news = tx.clone();
-    let hands = Hands::new(move |n| drop(news.send(Input::Hands(n))))?;
+    let lender = Arc::new(OnceLock::<clipboard::Lender>::new());
+    let l = lender.clone();
+    let lend = Arc::new(move |text: &str| l.get().and_then(|l| l.lend(text)));
+    let hands = Hands::new(rt.handle().clone(), lend, move |n| drop(news.send(Input::Hands(n))))?;
     let node = Node::start(
         NodeConfig {
             data_dir: dir.display().to_string(),
@@ -480,6 +487,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         seek: None,
         page_wanted_by: None,
         clipboard: None,
+        lender,
         hands,
         notifier: None,
         tray: None,
@@ -539,7 +547,10 @@ fn now_ms() -> u64 {
 impl App {
     async fn run(mut self, mut rx: UnboundedReceiver<Input>, headless: bool) {
         match Clipboard::start(self.tx.clone()) {
-            Ok(c) => self.clipboard = Some(c),
+            Ok(c) => {
+                let _ = self.lender.set(c.lender());
+                self.clipboard = Some(c);
+            }
             Err(e) => tracing::warn!("clipboard sync is off: {e:#}"),
         }
         self.open_webcam();
@@ -1048,6 +1059,7 @@ impl App {
             Input::ScreenBegun(id) => self.screen_begun(&id),
             Input::ScreenGone(id) => self.screen_gone(&id),
             Input::ScreenOver(id) => self.screen_over(&id),
+            Input::ScreenAllowed(id, given) => self.screen_allowed(&id, given),
             Input::ScreenDue(id) => self.screen_due(&id),
             Input::NoSound(id, why) => self.no_sound(&id, why),
             Input::Keep(s) => self.keep(s),
@@ -2866,6 +2878,8 @@ impl App {
             screen_asked: self.screen_asked(),
             screen_shown: self.screen_shown(),
             screen_heard: self.screen_heard(),
+            screen_used: self.screen_used(),
+            desktop_asks: self.screens.desktop_asks,
             camera: self.camera_use(),
             settings: SettingsView {
                 name: self.settings.name.clone(),

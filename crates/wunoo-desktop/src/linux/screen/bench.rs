@@ -175,10 +175,13 @@ impl Scene {
 }
 
 impl Source for Scene {
-    fn size(&self) -> (u32, u32) {
-        Self::SIZE
+    fn area(&self) -> Area {
+        (0, 0, Self::SIZE.0 as u16, Self::SIZE.1 as u16)
     }
-    fn work_for(&mut self, _: Option<&Arc<Chip>>) -> Result<()> {
+    fn anew(self) -> Result<Self> {
+        Ok(self)
+    }
+    fn work_for(&mut self, _: Option<&Arc<Chip>>, _: (u32, u32)) -> Result<()> {
         Ok(())
     }
     fn changed(&mut self, wait: Duration) -> Result<News> {
@@ -199,10 +202,10 @@ impl Source for Scene {
             thread::sleep(next.saturating_duration_since(Instant::now()));
         }
     }
-    fn take(&mut self) -> Result<Taken<'_>> {
+    fn take(&mut self) -> Result<Option<Taken<'_>>> {
         self.at = self.now().min(self.pictures.len() - 1);
         self.when = Instant::now();
-        Ok(Taken::Card(&self.pictures[self.at]))
+        Ok(Some(Taken::Card(&self.pictures[self.at])))
     }
     fn sent(&mut self, grain: &Grain, bytes: usize, room: Room) {
         let (worst, qp) = (grain.worst(), grain.mean());
@@ -291,7 +294,7 @@ fn over_links() {
         let start = Instant::now() + BEFORE;
         let sent = Arc::new(Mutex::new(vec![]));
         let mut scene = Scene { pictures: pictures.clone(), start, at: 0, when: start, sent: sent.clone() };
-        taking.take(&mut scene, film).unwrap();
+        taking.take(&mut scene, film, Scene::SIZE).unwrap();
         thread::sleep(Duration::from_millis(1500));
         report(l, start, &pictures, &sent.lock(), &seen.lock(), &naps.lock());
         (a.shutdown(), b.shutdown());

@@ -83,6 +83,28 @@ menu of the desktop for this.
 A computer does not lock itself while its screen is seen elsewhere, as whoever looks from there
 does not move its pointer.
 
+## The screen of a computer with Wayland
+
+There no program sees more than its own windows, or touches others. The desktop itself gives its
+picture away, moves the pointer and presses keys for those that somebody at the computer has allowed
+to, through `xdg-desktop-portal` (`linux/portal.rs`). Its question comes after that of Wunoo, and only
+the first time: what the desktop hands out for the next time is kept in `allowed.json`, which only
+the user can read. GNOME asks with a switch for "remote interaction" that is off at first. If it stays
+off, the other device sees the screen, is told why it cannot use it, and the desktop asks again the
+next time. A phone that is a touchpad needs pointer and keyboard without a picture; the desktop is
+asked for those when it is used, and they are given back a minute after the last touch.
+
+The pictures come through PipeWire (`linux/screen/cast.rs`), if possible as they lie in the graphics
+card, with the pointer beside them and not in them, as on X11.
+
+The desktop only presses keys that the keyboard has. So a letter with an accent that is made of two
+strokes there is made of two strokes here as well (`linux/letters.rs`). What the keyboard cannot make at
+all, such as 😀, is pasted with Shift and Insert: the clipboard is lent for that (`linux/loan.rs`) and has
+its own content back a second later. A window that owns the clipboard is told when somebody fetches the
+text, so that the next letter never comes too early. Desktops other than GNOME take no notice of such a
+window, but let a program set the clipboard in a way of their own. It does not tell when, so it waits
+a moment there. Nobody has tried that yet.
+
 ## The latest photos
 
 A device asks once and is told about new pictures until it disconnects. What travels is a
@@ -174,6 +196,7 @@ notification says that it is on its way, or that it was not sent, and offers to 
   Android phones do not act as hands-free units.
 - **Volume keys:** the media session of another device takes them, but recent Android versions
   pass them on only to apps that also act as an audio route. Hence the slider on the card.
-- **Wayland:** pointer control needs the remote desktop portal, not implemented yet.
+- **Wayland:** the desktop has to be asked for its screen and its pointer, see above. Not every one
+  has an answer: those without the "remote desktop" portal can only be seen.
 - **iOS:** no app may read other apps' notifications or control calls, and background time
   is short. Handoff through sharing, files and clipboard will be possible.

@@ -15,7 +15,7 @@ use x11rb::{
     connection::Connection,
     protocol::{
         Event,
-        xfixes::{ConnectionExt as _, CursorNotifyMask, GetCursorImageReply},
+        xfixes::{ConnectionExt as _, CursorNotifyMask},
         xinput::{ConnectionExt as _, Device, EventMask, XIEventMask},
         xproto::ConnectionExt as _,
     },
@@ -34,26 +34,40 @@ const AGAIN: [Duration; 3] = [Duration::from_millis(60), Duration::from_millis(2
 /// Some programs move it without any device saying so.
 const LOOK_ANYWAY: Duration = Duration::from_millis(100);
 
-/// Until `stop`. `area` is what is shown.
-pub fn follow(show: &Show, area: &Mutex<Area>, stop: &Arc<AtomicBool>) -> Result<()> {
-    let (conn, screen) = x11rb::connect(None).context("no X11 display")?;
-    let root = conn.setup().roots[screen].root;
-    conn.xfixes_query_version(5, 0)?.reply()?;
-    conn.xfixes_select_cursor_input(root, CursorNotifyMask::DISPLAY_CURSOR)?.check()?;
-    conn.xinput_xi_query_version(2, 2)?.reply()?;
-    let moves = EventMask { deviceid: Device::ALL_MASTER.into(), mask: vec![XIEventMask::RAW_MOTION] };
-    conn.xinput_xi_select_events(root, &[moves])?.check()?;
+/// What it looks like.
+#[derive(Debug, Clone, Default)]
+pub struct Shape {
+    pub size: (u16, u16),
+    /// The dot that points.
+    pub hot: (u16, u16),
+    /// Red, green, blue and how much of it covers what is behind, which the others are multiplied with.
+    pub dots: Vec<u8>,
+}
 
-    let mut shape = look(&conn, show, &mut HashSet::new())?;
-    let mut known = HashSet::from([shape]);
+/// Whoever knows where it is.
+pub trait Mouse {
+    /// What it looks like, if it was not asked for this one yet.
+    fn shape(&mut self) -> Result<Option<Shape>>;
+    /// Where it is on what is shown, from 0 to 1, if it is there at all.
+    fn at(&mut self) -> Result<Option<(f32, f32)>>;
+    /// Waits until something may have happened to it, but not longer than that.
+    fn wait(&mut self, at_most: Duration) -> Result<()>;
+}
+
+/// Says it to those who see the screen, until `stop`.
+pub fn follow(show: &Show, mut mouse: impl Mouse, stop: &AtomicBool) -> Result<()> {
+    let (mut known, mut shape) = (HashSet::new(), 0);
     // What was said last, when, and how often again since.
     let mut said: Option<((f32, f32, u32), Instant, usize)> = None;
     while !stop.load(Relaxed) {
-        let p = conn.query_pointer(root)?.reply()?;
-        let (x, y, w, h) = *area.lock();
-        let at = ((p.root_x as f32 - x as f32) / w as f32, (p.root_y as f32 - y as f32) / h as f32);
-        let on = (0.0..1.0).contains(&at.0) && (0.0..1.0).contains(&at.1);
-        let now = if on { (at.0, at.1, shape) } else { (0.0, 0.0, 0) };
+        if let Some(s) = mouse.shape()? {
+            shape = number(&s);
+            // There they remember all that they have seen.
+            if known.insert(shape) {
+                show.shape(PointerShape { id: shape, hot_x: s.hot.0, hot_y: s.hot.1, png: png(&s)? });
+            }
+        }
+        let now = mouse.at()?.map_or((0.0, 0.0, 0), |(x, y)| (x, y, shape));
         let every = if show.rate() < THIN { EVERY_IF_THIN } else { EVERY };
         let mut wait = LOOK_ANYWAY;
         match &mut said {
@@ -74,51 +88,88 @@ pub fn follow(show: &Show, area: &Mutex<Area>, stop: &Arc<AtomicBool>) -> Result
                 wait = Duration::ZERO;
             }
         }
-        conn.flush()?;
-        let mut p = libc::pollfd { fd: conn.stream().as_raw_fd(), events: libc::POLLIN, revents: 0 };
-        let mut event = conn.poll_for_event()?;
-        if event.is_none() {
-            // SAFETY: one of them.
-            unsafe { libc::poll(&mut p, 1, wait.as_micros().div_ceil(1000) as i32) };
-            event = conn.poll_for_event()?;
-        }
-        let mut other = false;
-        while let Some(e) = event {
-            other |= matches!(e, Event::XfixesCursorNotify(_));
-            event = conn.poll_for_event()?;
-        }
-        if other {
-            shape = look(&conn, show, &mut known)?;
-        }
+        mouse.wait(wait)?;
     }
     Ok(())
 }
 
-/// What it looks like now, which is sent if it is not `known` there yet.
-fn look(conn: &RustConnection, show: &Show, known: &mut HashSet<u32>) -> Result<u32> {
-    let c = conn.xfixes_get_cursor_image()?.reply()?;
-    let id = number(&c);
-    if known.insert(id) {
-        show.shape(PointerShape { id, hot_x: c.xhot, hot_y: c.yhot, png: png(&c)? });
+/// The one of X11.
+pub struct Here {
+    conn: RustConnection,
+    root: u32,
+    /// What is shown.
+    area: Arc<Mutex<Area>>,
+    /// It has another shape since it was asked for.
+    other: bool,
+}
+
+impl Here {
+    pub fn new(area: Arc<Mutex<Area>>) -> Result<Self> {
+        let (conn, screen) = x11rb::connect(None).context("no X11 display")?;
+        let root = conn.setup().roots[screen].root;
+        conn.xfixes_query_version(5, 0)?.reply()?;
+        conn.xfixes_select_cursor_input(root, CursorNotifyMask::DISPLAY_CURSOR)?.check()?;
+        conn.xinput_xi_query_version(2, 2)?.reply()?;
+        let moves = EventMask { deviceid: Device::ALL_MASTER.into(), mask: vec![XIEventMask::RAW_MOTION] };
+        conn.xinput_xi_select_events(root, &[moves])?.check()?;
+        Ok(Self { conn, root, area, other: true })
     }
-    Ok(id)
+}
+
+impl Mouse for Here {
+    fn shape(&mut self) -> Result<Option<Shape>> {
+        if !std::mem::take(&mut self.other) {
+            return Ok(None);
+        }
+        let c = self.conn.xfixes_get_cursor_image()?.reply()?;
+        let dots = c.cursor_image.iter().flat_map(|p| {
+            let [b, g, r, a] = p.to_le_bytes();
+            [r, g, b, a]
+        });
+        Ok(Some(Shape { size: (c.width, c.height), hot: (c.xhot, c.yhot), dots: dots.collect() }))
+    }
+
+    fn at(&mut self) -> Result<Option<(f32, f32)>> {
+        let p = self.conn.query_pointer(self.root)?.reply()?;
+        let (x, y, w, h) = *self.area.lock();
+        let at = ((p.root_x as f32 - x as f32) / w as f32, (p.root_y as f32 - y as f32) / h as f32);
+        Ok(Some(at).filter(is_on))
+    }
+
+    fn wait(&mut self, at_most: Duration) -> Result<()> {
+        self.conn.flush()?;
+        let mut event = self.conn.poll_for_event()?;
+        if event.is_none() {
+            let mut p = libc::pollfd { fd: self.conn.stream().as_raw_fd(), events: libc::POLLIN, revents: 0 };
+            // SAFETY: one of them.
+            unsafe { libc::poll(&mut p, 1, at_most.as_micros().div_ceil(1000) as i32) };
+            event = self.conn.poll_for_event()?;
+        }
+        while let Some(e) = event {
+            self.other |= matches!(e, Event::XfixesCursorNotify(_));
+            event = self.conn.poll_for_event()?;
+        }
+        Ok(())
+    }
+}
+
+pub fn is_on(at: &(f32, f32)) -> bool {
+    (0.0..1.0).contains(&at.0) && (0.0..1.0).contains(&at.1)
 }
 
 /// The same for all that look the same, and never 0.
-fn number(c: &GetCursorImageReply) -> u32 {
-    let all = [c.width.into(), c.height.into(), c.xhot.into(), c.yhot.into()].into_iter().chain(c.cursor_image.iter().copied());
-    all.fold(0x811c_9dc5u32, |h, v| v.to_le_bytes().iter().fold(h, |h, b| (h ^ u32::from(*b)).wrapping_mul(0x0100_0193))).max(1)
+fn number(s: &Shape) -> u32 {
+    let head = [s.size.0, s.size.1, s.hot.0, s.hot.1].into_iter().flat_map(u16::to_le_bytes);
+    head.chain(s.dots.iter().copied()).fold(0x811c_9dc5u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193)).max(1)
 }
 
-fn png(c: &GetCursorImageReply) -> Result<Vec<u8>> {
-    // Its colours are multiplied with their opacity.
-    let px: Vec<u8> = c.cursor_image.iter().flat_map(|p| {
-        let [b, g, r, a] = p.to_le_bytes();
-        let of = |v: u8| if a == 0 { 0 } else { (v as u32 * 255 / a as u32).min(255) as u8 };
-        [of(r), of(g), of(b), a]
+fn png(s: &Shape) -> Result<Vec<u8>> {
+    let px: Vec<u8> = s.dots.chunks_exact(4).flat_map(|d| {
+        let of = |v: u8| if d[3] == 0 { 0 } else { (v as u32 * 255 / d[3] as u32).min(255) as u8 };
+        [of(d[0]), of(d[1]), of(d[2]), d[3]]
     }).collect();
     let mut out = vec![];
-    image::codecs::png::PngEncoder::new(&mut out).write_image(&px, c.width.into(), c.height.into(), image::ExtendedColorType::Rgba8)?;
+    image::codecs::png::PngEncoder::new(&mut out).write_image(&px, s.size.0.into(), s.size.1.into(), image::ExtendedColorType::Rgba8)?;
     Ok(out)
 }
 
@@ -126,23 +177,23 @@ fn png(c: &GetCursorImageReply) -> Result<Vec<u8>> {
 mod tests {
     use super::*;
 
-    fn cursor(px: Vec<u32>) -> GetCursorImageReply {
-        GetCursorImageReply { width: 2, height: (px.len() / 2) as u16, xhot: 1, yhot: 0, cursor_image: px, ..Default::default() }
+    fn shape(dots: &[[u8; 4]]) -> Shape {
+        Shape { size: (2, (dots.len() / 2) as u16), hot: (1, 0), dots: dots.concat() }
     }
 
     #[test]
     fn a_pointer_keeps_its_colours() {
         // Half transparent red, already multiplied, and nothing.
-        let c = cursor(vec![0x8080_0000, 0, 0xff12_3456, 0xffff_ffff]);
-        let p = image::load_from_memory(&png(&c).unwrap()).unwrap().to_rgba8();
+        let s = shape(&[[0x80, 0, 0, 0x80], [0; 4], [0x12, 0x34, 0x56, 255], [255; 4]]);
+        let p = image::load_from_memory(&png(&s).unwrap()).unwrap().to_rgba8();
         assert_eq!(p.dimensions(), (2, 2));
         assert_eq!(p.as_raw()[..], [255, 0, 0, 128, 0, 0, 0, 0, 0x12, 0x34, 0x56, 255, 255, 255, 255, 255]);
     }
 
     #[test]
     fn what_looks_the_same_is_the_same() {
-        let (a, b) = (cursor(vec![0xff00_0000; 4]), cursor(vec![0xff00_0001; 4]));
-        assert_eq!(number(&a), number(&cursor(vec![0xff00_0000; 4])));
+        let (a, b) = (shape(&[[0, 0, 0, 255]; 4]), shape(&[[0, 0, 1, 255]; 4]));
+        assert_eq!(number(&a), number(&shape(&[[0, 0, 0, 255]; 4])));
         assert_ne!(number(&a), number(&b));
         assert_ne!(number(&a), 0);
     }

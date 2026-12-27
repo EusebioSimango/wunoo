@@ -56,9 +56,6 @@ pub struct Grabber {
 
 impl Grabber {
     pub fn new() -> Result<Self> {
-        if std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty()) {
-            bail!("This computer cannot show its screen yet, because it uses Wayland");
-        }
         let (conn, screen) = x11rb::connect(None).context("no X11 display")?;
         let s = &conn.setup().roots[screen];
         let (root, depth) = (s.root, s.root_depth);
@@ -73,20 +70,20 @@ impl Grabber {
         let area = monitor(&conn, root)?;
         Ok(Self { conn, root, depth, damage, drawn, area, way: None, looked: Instant::now() })
     }
-
-    pub fn area(&self) -> Area {
-        self.area
-    }
 }
 
 impl Source for Grabber {
-    fn size(&self) -> (u32, u32) {
-        (self.area.2.into(), self.area.3.into())
+    fn area(&self) -> Area {
+        self.area
+    }
+
+    fn anew(self) -> Result<Self> {
+        Self::new()
     }
 
     /// Makes pictures for `chip`, if it is the one that also draws the screen. Otherwise, or
     /// without one, they are for anyone.
-    fn work_for(&mut self, chip: Option<&Arc<Chip>>) -> Result<()> {
+    fn work_for(&mut self, chip: Option<&Arc<Chip>>, _: (u32, u32)) -> Result<()> {
         self.way = Some(Way::new(&self.conn, self.root, self.depth, self.area, chip)?);
         Ok(())
     }
@@ -133,7 +130,7 @@ impl Source for Grabber {
     }
 
     /// The screen as it is now.
-    fn take(&mut self) -> Result<Taken<'_>> {
+    fn take(&mut self) -> Result<Option<Taken<'_>>> {
         self.looked = Instant::now();
         let (x, y, w, h) = self.area;
         match self.way.as_mut().context("nobody to take pictures for")? {
@@ -145,12 +142,12 @@ impl Source for Grabber {
                 if !fence.wait(Duration::from_secs(1)) {
                     bail!("the display does not answer");
                 }
-                Ok(Taken::Card(surface))
+                Ok(Some(Taken::Card(surface)))
             }
             Way::Memory(s) => {
                 let all = ImageFormat::Z_PIXMAP.into();
                 self.conn.shm_get_image(self.root, x, y, w, h, !0, all, s.seg, 0)?.reply()?;
-                Ok(Taken::Memory(s.bytes()))
+                Ok(Some(Taken::Memory(s.bytes())))
             }
         }
     }
@@ -344,23 +341,24 @@ mod tests {
     fn both_ways_show_the_same() {
         let chip = Chip::all().next().unwrap();
         let mut card = Grabber::new().unwrap();
-        card.work_for(Some(&chip)).unwrap();
+        let size = (card.area.2.into(), card.area.3.into());
+        card.work_for(Some(&chip), size).unwrap();
         assert!(matches!(card.way, Some(Way::Card { .. })));
         let mut memory = Grabber::new().unwrap();
-        memory.work_for(None).unwrap();
-        let copy = chip.canvas(card.size()).unwrap();
+        memory.work_for(None, size).unwrap();
+        let copy = chip.canvas(size).unwrap();
         let (mut same, mut best) = (0, usize::MAX);
         let mut t = Duration::ZERO;
         for _ in 0..40 {
-            let Taken::Memory(a) = memory.take().unwrap() else { panic!() };
+            let Some(Taken::Memory(a)) = memory.take().unwrap() else { panic!() };
             let a = a.to_vec();
             let began = Instant::now();
-            let Taken::Card(s) = card.take().unwrap() else { panic!() };
+            let Some(Taken::Card(s)) = card.take().unwrap() else { panic!() };
             t += began.elapsed();
             // Read by the chip itself, as for a video: it is the one that knows how it is stored.
             chip.copy(s, &copy).unwrap();
             let s = copy.read().unwrap();
-            let Taken::Memory(b) = memory.take().unwrap() else { panic!() };
+            let Some(Taken::Memory(b)) = memory.take().unwrap() else { panic!() };
             // Nothing moved in between.
             if a == b {
                 let differ = a.chunks_exact(4).zip(s.chunks_exact(4)).filter(|(a, b)| a[..3] != b[..3]).count();

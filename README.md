@@ -38,7 +38,7 @@ systems are where it is going; see [the roadmap](docs/ROADMAP.md).
 |---|---|
 | Android 11+ | Works |
 | Linux, X11 | Works |
-| Linux, Wayland | Works, except controlling the pointer and showing its own screen; background clipboard depends on the desktop |
+| Linux, Wayland | Works, tried with GNOME 46. The desktop asks once before others can see or use the computer; background clipboard depends on the desktop |
 | Computer to computer | Works between Linux machines |
 | Phone to phone | Works between two emulated phones; not tried on two real ones |
 | Browsers | Extension for Chrome, Edge, Brave and Firefox. Optional: gives exact links and positions |

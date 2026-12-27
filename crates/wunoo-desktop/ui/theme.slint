@@ -246,7 +246,7 @@ export component Toggle inherits Rectangle {
     in property <string> hint;
     in property <bool> on;
     callback toggled();
-    height: 62px;
+    min-height: 62px;
     accessible-role: switch;
     accessible-label: label;
     accessible-checkable: true;
@@ -257,8 +257,10 @@ export component Toggle inherits Rectangle {
         VerticalLayout {
             alignment: center;
             spacing: 2px;
+            padding-top: 6px;
+            padding-bottom: 6px;
             Txt { text: root.label; font-weight: 600; }
-            Txt { text: root.hint; font-size: Theme.small; color: Theme.muted; }
+            Txt { text: root.hint; font-size: Theme.small; color: Theme.muted; wrap: word-wrap; overflow: clip; }
         }
         VerticalLayout {
             alignment: center;

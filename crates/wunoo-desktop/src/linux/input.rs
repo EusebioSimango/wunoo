@@ -1,14 +1,17 @@
-//! Pointer and keyboard driven from other devices, through XTEST: by a phone that is a touchpad,
-//! and by whoever sees this screen.
+//! Pointer and keyboard driven from other devices: by a phone that is a touchpad, and by whoever
+//! sees this screen. X11 does it for everybody, through XTEST, and with Wayland the desktop does
+//! it for those that somebody has allowed to.
 
 use std::{
     collections::HashMap,
-    sync::{Arc, mpsc},
+    sync::{Arc, mpsc::{self, RecvTimeoutError}},
     thread,
+    time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use parking_lot::Mutex;
+use tokio::runtime::Handle;
 use wunoo_core::{MouseButton, Msg, SpecialKey};
 use x11rb::{
     connection::Connection,
@@ -19,12 +22,13 @@ use x11rb::{
     rust_connection::RustConnection,
 };
 
-use super::screen::Area;
+use super::{letters::Letters, loan::Lent, portal::{self, Allowed}, screen::Area};
 
 const BUTTON_PRESS: u8 = 4;
 const BUTTON_RELEASE: u8 = 5;
 const MOTION: u8 = 6;
 const SHIFT: u32 = 0xffe1;
+const INSERT: u32 = 0xff63;
 /// Those that are held down while another one is pressed, see `Msg::ScreenKey`.
 const WITH: [(u8, u32); 4] = [(1, SHIFT), (2, 0xffe3), (4, 0xffe9), (8, 0xffeb)];
 /// Pixels of finger travel per wheel click.
@@ -32,17 +36,31 @@ const SCROLL_STEP: f32 = 18.0;
 /// The same for a finger that pulls what it sees: about as far as programs move for a click, so
 /// that it stays below the finger.
 const PULL_STEP: f32 = 50.0;
+/// More clicks at once were not meant.
+const MOST_CLICKS: f32 = 28.0;
+
+/// The desktop is only asked for pointer and keyboard while somebody uses them.
+const UNUSED: Duration = Duration::from_secs(60);
+/// Nobody wants to say no again and again.
+const NOT_AGAIN: Duration = Duration::from_secs(60);
 
 /// What other devices do here. It has a thread of its own: nothing else that goes on in this app
 /// may keep it waiting.
 #[derive(Clone)]
-pub struct Hands(mpsc::Sender<Do>);
+pub struct Hands(mpsc::Sender<Do>, Lend);
+
+/// Puts a text where it can be pasted from, for a moment, if that is possible.
+pub type Lend = Arc<dyn Fn(&str) -> Option<Lent> + Send + Sync>;
 
 enum Do {
     Msg(String, Msg),
     Shown(Screen),
     Hidden(String),
     Gone(String),
+    /// Somebody at this computer has to say yes first.
+    Waits(String),
+    /// What came of that.
+    Said(String, Result<Allowed>),
 }
 
 /// One that is seen by another device.
@@ -52,6 +70,10 @@ struct Screen {
     area: Arc<Mutex<Area>>,
     /// Of the latest place.
     n: Option<u32>,
+    /// Pointer and keyboard that were allowed together with it.
+    own: Option<Remote>,
+    /// Why it can only be seen.
+    only_seen: Option<&'static str>,
 }
 
 impl Screen {
@@ -80,10 +102,11 @@ impl Drop for Seat {
 }
 
 impl Hands {
-    pub fn new(news: impl Fn(News) + Send + 'static) -> Result<Self> {
+    pub fn new(rt: Handle, lend: Lend, news: impl Fn(News) + Send + 'static) -> Result<Self> {
         let (tx, rx) = mpsc::channel();
-        thread::Builder::new().name("hands".into()).spawn(move || work(&rx, &news))?;
-        Ok(Self(tx))
+        let me = Self(tx.clone(), lend.clone());
+        thread::Builder::new().name("hands".into()).spawn(move || Work { tx, news, rt, lend, common: Common::Nothing, screens: vec![] }.run(&rx))?;
+        Ok(me)
     }
 
     /// Whether this is for them, and not for the rest of the app.
@@ -99,9 +122,11 @@ impl Hands {
         mine
     }
 
-    /// `peer` sees that part of the screen.
-    pub fn shown(&self, peer: &str, id: &str, area: Arc<Mutex<Area>>) -> Seat {
-        let _ = self.0.send(Do::Shown(Screen { id: id.into(), peer: peer.into(), area, n: None }));
+    /// `peer` sees that part of the screen. `allowed`: what the desktop gave away for it.
+    pub fn shown(&self, peer: &str, id: &str, area: Arc<Mutex<Area>>, allowed: Option<Arc<Allowed>>) -> Seat {
+        let only_seen = allowed.as_ref().and_then(|a| a.only_seen());
+        let own = allowed.filter(|a| a.hands).map(|a| Remote::new(Box::new(Desktop::new(a, self.1.clone()))));
+        let _ = self.0.send(Do::Shown(Screen { id: id.into(), peer: peer.into(), area, n: None, own, only_seen }));
         Seat(self.0.clone(), id.into())
     }
 
@@ -110,69 +135,299 @@ impl Hands {
     }
 }
 
-fn work(rx: &mpsc::Receiver<Do>, news: &impl Fn(News)) {
-    let mut remote: Option<Remote> = None;
-    let mut screens: Vec<Screen> = vec![];
-    let ready = |r: &mut Option<Remote>| {
-        if r.is_none() {
-            *r = Some(Remote::new()?);
-        }
-        anyhow::Ok(())
-    };
-    while let Ok(what) = rx.recv() {
-        let r = match what {
-            Do::Shown(s) => {
-                let r = ready(&mut remote);
-                match &r {
-                    Ok(()) => news(News::Usable { peer: s.peer.clone(), id: s.id.clone() }),
-                    Err(e) => tracing::info!("this screen can only be seen: {e:#}"),
-                }
-                screens.push(s);
-                Ok(())
-            }
-            Do::Hidden(id) => {
-                screens.retain(|s| s.id != id);
-                remote.iter_mut().try_for_each(Remote::let_go)
-            }
-            Do::Gone(peer) => {
-                screens.retain(|s| s.peer != peer);
-                remote.iter_mut().try_for_each(Remote::let_go)
-            }
-            Do::Msg(peer, msg) => {
-                let screen = msg.used_screen().map(|id| screens.iter_mut().find(|s| s.id == id && s.peer == peer));
-                if screen.as_ref().is_some_and(Option::is_none) {
-                    // It is no longer shown there.
+/// Pointer and keyboard for whoever does not have their own.
+enum Common {
+    Nothing,
+    Ready(Remote),
+    /// Somebody at this computer is asked.
+    Asks,
+    Refused(Instant),
+}
+
+struct Work<F> {
+    tx: mpsc::Sender<Do>,
+    news: F,
+    rt: Handle,
+    lend: Lend,
+    common: Common,
+    screens: Vec<Screen>,
+}
+
+impl<F: Fn(News)> Work<F> {
+    fn run(mut self, rx: &mpsc::Receiver<Do>) {
+        loop {
+            let what = match rx.recv_timeout(UNUSED) {
+                Ok(w) => w,
+                Err(RecvTimeoutError::Timeout) => {
+                    if portal::is_needed() && matches!(self.common, Common::Ready(_)) {
+                        self.common = Common::Nothing;
+                    }
                     continue;
                 }
-                if let Err(e) = ready(&mut remote) {
+                Err(RecvTimeoutError::Disconnected) => return,
+            };
+            match what {
+                Do::Shown(s) => {
+                    if let Some(why) = s.only_seen {
+                        self.cannot(s.peer.clone(), why.into());
+                    }
+                    let usable = s.own.is_some() || s.only_seen.is_none() && match self.ready(&s.peer) {
+                        Ok(r) => r.is_some(),
+                        Err(e) => {
+                            tracing::info!("this screen can only be seen: {e:#}");
+                            false
+                        }
+                    };
+                    if usable {
+                        (self.news)(News::Usable { peer: s.peer.clone(), id: s.id.clone() });
+                    }
+                    self.screens.push(s);
+                }
+                Do::Hidden(id) => {
+                    self.let_go();
+                    self.screens.retain(|s| s.id != id);
+                }
+                Do::Gone(peer) => {
+                    self.let_go();
+                    self.screens.retain(|s| s.peer != peer);
+                }
+                Do::Msg(peer, msg) => self.msg(&peer, &msg),
+                Do::Waits(peer) => {
+                    if matches!(self.common, Common::Asks) {
+                        self.cannot(peer, "It has to be allowed on that computer first, which asks for it now".into());
+                    }
+                }
+                Do::Said(_, Ok(a)) => self.common = Common::Ready(Remote::new(Box::new(Desktop::new(Arc::new(a), self.lend.clone())))),
+                Do::Said(peer, Err(e)) => {
+                    self.common = Common::Refused(Instant::now());
+                    self.cannot(peer, format!("{e:#}"));
+                }
+            }
+        }
+    }
+
+    fn cannot(&self, peer: String, why: String) {
+        (self.news)(News::Cannot { peer, why });
+    }
+
+    /// What everybody uses. None if it is not to be had now.
+    fn ready(&mut self, peer: &str) -> Result<Option<&mut Remote>> {
+        let begin = match &self.common {
+            Common::Nothing => true,
+            Common::Refused(since) => since.elapsed() > NOT_AGAIN,
+            _ => false,
+        };
+        if begin && portal::is_needed() {
+            let (tx, peer) = (self.tx.clone(), peer.to_string());
+            self.rt.spawn(async move {
+                let mut asks = std::pin::pin!(portal::hands());
+                let r = match tokio::time::timeout(Duration::from_secs(1), &mut asks).await {
+                    Ok(r) => r,
+                    Err(_) => {
+                        let _ = tx.send(Do::Waits(peer.clone()));
+                        asks.await
+                    }
+                };
+                let _ = tx.send(Do::Said(peer, r));
+            });
+            self.common = Common::Asks;
+        } else if begin {
+            self.common = Common::Ready(Remote::new(Box::new(Display::new()?)));
+        }
+        Ok(if let Common::Ready(r) = &mut self.common { Some(r) } else { None })
+    }
+
+    /// Whoever held a button down no longer can.
+    fn let_go(&mut self) {
+        let common = if let Common::Ready(r) = &mut self.common { Some(r) } else { None };
+        for r in self.screens.iter_mut().filter_map(|s| s.own.as_mut()).chain(common) {
+            if let Err(e) = r.let_go() {
+                tracing::warn!("a button may still be held down: {e:#}");
+            }
+        }
+    }
+
+    fn msg(&mut self, peer: &str, msg: &Msg) {
+        let (mut i, mut area) = (None, None);
+        if let Some(id) = msg.used_screen() {
+            // Otherwise it is no longer shown there.
+            let Some(at) = self.screens.iter().position(|s| s.id == id && s.peer == peer && s.only_seen.is_none()) else { return };
+            let s = &mut self.screens[at];
+            let late = match msg {
+                Msg::ScreenMove { n, .. } | Msg::ScreenTouch { n, .. } => s.is_late(*n),
+                _ => false,
+            };
+            // A touch counts all the same, and at its own place.
+            if late && matches!(msg, Msg::ScreenMove { .. }) {
+                return;
+            }
+            area = Some(*s.area.lock());
+            i = s.own.is_some().then_some(at);
+        } else if portal::is_needed() {
+            // Whatever was allowed for a screen is good for this, too.
+            i = self.screens.iter().position(|s| s.own.is_some());
+        }
+        let r = match i {
+            Some(i) => self.screens[i].own.as_mut(),
+            None => match self.ready(peer) {
+                Ok(r) => r,
+                Err(e) => {
                     // Once per gesture, not once per pixel.
                     if !matches!(msg, Msg::PointerMove { .. } | Msg::Scroll { .. } | Msg::ScreenMove { .. } | Msg::ScreenPull { .. } | Msg::ScreenWheel { .. }) {
-                        news(News::Cannot { peer, why: format!("{e:#}") });
+                        self.cannot(peer.into(), format!("{e:#}"));
                     }
-                    continue;
+                    return;
                 }
-                let Some(r) = &mut remote else { continue };
-                match screen.flatten() {
-                    Some(s) => {
-                        let late = match msg {
-                            Msg::ScreenMove { n, .. } | Msg::ScreenTouch { n, .. } => s.is_late(n),
-                            _ => false,
-                        };
-                        // A touch counts all the same, and at its own place.
-                        if late && matches!(msg, Msg::ScreenMove { .. }) { Ok(()) } else { r.on_screen(&msg, *s.area.lock()) }
-                    }
-                    None => r.apply(&msg),
-                }
-            }
+            },
         };
-        if let Err(e) = r {
+        let Some(r) = r else { return };
+        let done = match area {
+            Some(a) => r.on_screen(msg, a),
+            None => r.apply(msg),
+        };
+        if let Err(e) = done {
             tracing::warn!("cannot use this computer from another device: {e:#}");
-            remote = None;
+            match i {
+                Some(i) => self.screens[i].own = None,
+                None => self.common = Common::Nothing,
+            }
         }
     }
 }
 
+/// Who really does it.
+trait Fake: Send {
+    /// Moves the pointer to a place on that part of the screen.
+    fn to(&mut self, area: Area, x: f32, y: f32) -> Result<()>;
+    fn by(&mut self, dx: f32, dy: f32) -> Result<()>;
+    fn button(&mut self, button: MouseButton, down: bool) -> Result<()>;
+    /// Turns the wheel by so many clicks. `fingers`: somebody pulls at what is there.
+    fn wheel(&mut self, right: f32, down: f32, fingers: bool) -> Result<()>;
+    /// One stroke of `sym`, with others held down.
+    fn stroke(&mut self, sym: u32, with: &[u32]) -> Result<()>;
+    fn text(&mut self, text: &str) -> Result<()> {
+        text.chars().try_for_each(|c| self.stroke(keysym(c), &[]))
+    }
+    /// All of it is to happen now.
+    fn done(&mut self) -> Result<()> {
+        Ok(())
+    }
+}
+
 struct Remote {
+    fake: Box<dyn Fake>,
+    /// Buttons that are down.
+    held: Vec<MouseButton>,
+}
+
+impl Remote {
+    fn new(fake: Box<dyn Fake>) -> Self {
+        Self { fake, held: vec![] }
+    }
+
+    fn button(&mut self, button: MouseButton, down: bool) -> Result<()> {
+        self.held.retain(|h| *h != button);
+        if down {
+            self.held.push(button);
+        }
+        self.fake.button(button, down)
+    }
+
+    fn let_go(&mut self) -> Result<()> {
+        for b in std::mem::take(&mut self.held) {
+            self.fake.button(b, false)?;
+        }
+        self.fake.done()
+    }
+
+    /// Fingers move content: dragging up scrolls down.
+    fn pull(&mut self, dx: f32, dy: f32, fingers: bool) -> Result<()> {
+        let most = |v: f32| (-v).clamp(-MOST_CLICKS, MOST_CLICKS);
+        self.fake.wheel(most(dx), most(dy), fingers)
+    }
+
+    fn text(&mut self, text: &str) -> Result<()> {
+        let end = text.char_indices().nth(4000).map_or(text.len(), |(i, _)| i);
+        self.fake.text(&text[..end])
+    }
+
+    /// What whoever sees the screen does there. `area` is the part that they see.
+    fn on_screen(&mut self, msg: &Msg, area: Area) -> Result<()> {
+        match msg {
+            Msg::ScreenMove { x, y, .. } => self.fake.to(area, *x, *y)?,
+            Msg::ScreenTouch { x, y, button, down, .. } => {
+                self.fake.to(area, *x, *y)?;
+                self.button(*button, *down)?;
+            }
+            Msg::ScreenPull { x, y, dx, dy, .. } if dx.is_finite() && dy.is_finite() => {
+                self.fake.to(area, *x, *y)?;
+                let by = |d: f32, size: u16| d * f32::from(size) / PULL_STEP;
+                self.pull(by(*dx, area.2), by(*dy, area.3), true)?;
+            }
+            Msg::ScreenWheel { x, y, dx, dy, .. } if dx.is_finite() && dy.is_finite() => {
+                self.fake.to(area, *x, *y)?;
+                self.pull(*dx, *dy, false)?;
+            }
+            Msg::ScreenType { text, .. } => self.text(text)?,
+            Msg::ScreenKey { key, with, .. } => {
+                let with: Vec<u32> = WITH.iter().filter(|(bit, _)| with & bit != 0).map(|(_, s)| *s).collect();
+                self.fake.stroke(*key, &with)?;
+            }
+            _ => {}
+        }
+        self.fake.done()
+    }
+
+    /// What a phone does that is a touchpad and a keyboard.
+    fn apply(&mut self, msg: &Msg) -> Result<()> {
+        match msg {
+            Msg::PointerMove { dx, dy } if dx.is_finite() && dy.is_finite() => self.fake.by(*dx, *dy)?,
+            Msg::PointerButton { button, down } => self.button(*button, *down)?,
+            Msg::Scroll { dx, dy } if dx.is_finite() && dy.is_finite() => self.pull(dx / SCROLL_STEP, dy / SCROLL_STEP, true)?,
+            Msg::TypeText { text } => self.text(text)?,
+            Msg::KeyPress { key } => self.fake.stroke(
+                match key {
+                    SpecialKey::Backspace => 0xff08,
+                    SpecialKey::Tab => 0xff09,
+                    SpecialKey::Enter => 0xff0d,
+                    SpecialKey::Escape => 0xff1b,
+                    SpecialKey::Left => 0xff51,
+                    SpecialKey::Up => 0xff52,
+                    SpecialKey::Right => 0xff53,
+                    SpecialKey::Down => 0xff54,
+                    SpecialKey::VolumeDown => 0x1008_ff11,
+                    SpecialKey::VolumeUp => 0x1008_ff13,
+                    SpecialKey::F5 => 0xffc2,
+                },
+                &[],
+            )?,
+            _ => {}
+        }
+        self.fake.done()
+    }
+}
+
+impl Drop for Remote {
+    fn drop(&mut self) {
+        let _ = self.let_go();
+    }
+}
+
+/// Whole steps out of small ones, the rest of which is kept, or slow movements would never add
+/// up to one.
+#[derive(Default)]
+struct Steps(f32, f32);
+
+impl Steps {
+    fn add(&mut self, x: f32, y: f32) -> (i32, i32) {
+        let (x, y) = (self.0 + x, self.1 + y);
+        *self = Self(x.fract(), y.fract());
+        (x as i32, y as i32)
+    }
+}
+
+/// X11 does it for everybody.
+struct Display {
     conn: RustConnection,
     root: u32,
     /// keysym -> (keycode, needs shift)
@@ -180,17 +435,12 @@ struct Remote {
     /// A keycode without symbols, borrowed for characters not on the layout.
     spare: Option<(u8, u8)>,
     borrowed: Option<u32>,
-    rest: (f32, f32),
-    scroll: (f32, f32),
-    /// Buttons that are down.
-    held: Vec<u8>,
+    moves: Steps,
+    clicks: Steps,
 }
 
-impl Remote {
+impl Display {
     fn new() -> Result<Self> {
-        if std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty()) {
-            bail!("controlling the pointer is not possible on Wayland yet");
-        }
         let (conn, screen) = x11rb::connect(None).context("no X11 display")?;
         conn.xtest_get_version(2, 2)?.reply().context("XTEST is not available")?;
         let root = conn.setup().roots[screen].root;
@@ -208,7 +458,7 @@ impl Remote {
                 keys.entry(*s).or_insert((code, level == 1));
             }
         }
-        Ok(Self { conn, root, keys, spare, borrowed: None, rest: (0.0, 0.0), scroll: (0.0, 0.0), held: vec![] })
+        Ok(Self { conn, root, keys, spare, borrowed: None, moves: Steps::default(), clicks: Steps::default() })
     }
 
     fn fake(&self, kind: u8, detail: u8, x: i16, y: i16) -> Result<()> {
@@ -216,53 +466,12 @@ impl Remote {
         Ok(())
     }
 
-    /// Moves the pointer to a place on that part of the screen.
-    fn to(&self, (left, top, wide, high): Area, x: f32, y: f32) -> Result<()> {
-        let at = |v: f32, from: i16, size: u16| from + (v.clamp(0.0, 1.0) * f32::from(size)).min(f32::from(size) - 1.0) as i16;
-        // 0 says that this is a place and not a way to go.
-        self.fake(MOTION, 0, at(x, left, wide), at(y, top, high))
-    }
-
-    fn button(&mut self, button: MouseButton, down: bool) -> Result<()> {
-        let b = match button {
-            MouseButton::Left => 1,
-            MouseButton::Middle => 2,
-            MouseButton::Right => 3,
-        };
-        self.held.retain(|h| *h != b);
-        if down {
-            self.held.push(b);
-        }
-        self.fake(if down { BUTTON_PRESS } else { BUTTON_RELEASE }, b, 0, 0)
-    }
-
-    /// Whoever held a button down no longer can.
-    fn let_go(&mut self) -> Result<()> {
-        for b in std::mem::take(&mut self.held) {
-            self.fake(BUTTON_RELEASE, b, 0, 0)?;
-        }
-        self.conn.flush()?;
-        Ok(())
-    }
-
-    /// Turns the wheel. Fingers move content: dragging up scrolls down.
-    fn wheel(&mut self, dx: f32, dy: f32) -> Result<()> {
-        self.scroll.0 += dx.clamp(-500.0, 500.0);
-        self.scroll.1 += dy.clamp(-500.0, 500.0);
-        while self.scroll.1.abs() >= SCROLL_STEP {
-            self.click(if self.scroll.1 < 0.0 { 5 } else { 4 })?;
-            self.scroll.1 -= SCROLL_STEP * self.scroll.1.signum();
-        }
-        while self.scroll.0.abs() >= SCROLL_STEP {
-            self.click(if self.scroll.0 < 0.0 { 7 } else { 6 })?;
-            self.scroll.0 -= SCROLL_STEP * self.scroll.0.signum();
+    fn click(&self, button: u8, times: u32) -> Result<()> {
+        for _ in 0..times {
+            self.fake(BUTTON_PRESS, button, 0, 0)?;
+            self.fake(BUTTON_RELEASE, button, 0, 0)?;
         }
         Ok(())
-    }
-
-    fn click(&self, button: u8) -> Result<()> {
-        self.fake(BUTTON_PRESS, button, 0, 0)?;
-        self.fake(BUTTON_RELEASE, button, 0, 0)
     }
 
     fn key(&mut self, sym: u32) -> Result<()> {
@@ -275,7 +484,7 @@ impl Remote {
                     self.conn.change_keyboard_mapping(1, code, per, &syms)?;
                     self.conn.flush()?;
                     // Applications need a moment to notice the new layout.
-                    std::thread::sleep(std::time::Duration::from_millis(25));
+                    thread::sleep(Duration::from_millis(25));
                     self.borrowed = Some(sym);
                 }
                 (code, false)
@@ -292,17 +501,37 @@ impl Remote {
         }
         Ok(())
     }
+}
 
-    fn text(&mut self, text: &str) -> Result<()> {
-        for c in text.chars().take(4000) {
-            self.key(keysym(c))?;
-        }
-        Ok(())
+impl Fake for Display {
+    fn to(&mut self, (left, top, wide, high): Area, x: f32, y: f32) -> Result<()> {
+        let at = |v: f32, from: i16, size: u16| from + (v.clamp(0.0, 1.0) * f32::from(size)).min(f32::from(size) - 1.0) as i16;
+        // 0 says that this is a place and not a way to go.
+        self.fake(MOTION, 0, at(x, left, wide), at(y, top, high))
     }
 
-    /// One stroke of `sym`, with others held down.
-    fn stroke(&mut self, sym: u32, with: u8) -> Result<()> {
-        let held: Vec<u8> = WITH.iter().filter(|(bit, _)| with & bit != 0).filter_map(|(_, s)| Some(self.keys.get(s)?.0)).collect();
+    fn by(&mut self, dx: f32, dy: f32) -> Result<()> {
+        let (x, y) = self.moves.add(dx, dy);
+        self.fake(MOTION, 1, x as i16, y as i16)
+    }
+
+    fn button(&mut self, button: MouseButton, down: bool) -> Result<()> {
+        let b = match button {
+            MouseButton::Left => 1,
+            MouseButton::Middle => 2,
+            MouseButton::Right => 3,
+        };
+        self.fake(if down { BUTTON_PRESS } else { BUTTON_RELEASE }, b, 0, 0)
+    }
+
+    fn wheel(&mut self, right: f32, down: f32, _: bool) -> Result<()> {
+        let (x, y) = self.clicks.add(right, down);
+        self.click(if y > 0 { 5 } else { 4 }, y.unsigned_abs())?;
+        self.click(if x > 0 { 7 } else { 6 }, x.unsigned_abs())
+    }
+
+    fn stroke(&mut self, sym: u32, with: &[u32]) -> Result<()> {
+        let held: Vec<u8> = with.iter().filter_map(|s| Some(self.keys.get(s)?.0)).collect();
         for k in &held {
             self.fake(KEY_PRESS_EVENT, *k, 0, 0)?;
         }
@@ -313,70 +542,88 @@ impl Remote {
         r
     }
 
-    /// What whoever sees the screen does there. `area` is the part that they see.
-    fn on_screen(&mut self, msg: &Msg, area: Area) -> Result<()> {
-        match msg {
-            Msg::ScreenMove { x, y, .. } => self.to(area, *x, *y)?,
-            Msg::ScreenTouch { x, y, button, down, .. } => {
-                self.to(area, *x, *y)?;
-                self.button(*button, *down)?;
-            }
-            Msg::ScreenPull { x, y, dx, dy, .. } if dx.is_finite() && dy.is_finite() => {
-                self.to(area, *x, *y)?;
-                let by = |d: f32, size: u16| d * f32::from(size) * SCROLL_STEP / PULL_STEP;
-                self.wheel(by(*dx, area.2), by(*dy, area.3))?;
-            }
-            Msg::ScreenWheel { x, y, dx, dy, .. } if dx.is_finite() && dy.is_finite() => {
-                self.to(area, *x, *y)?;
-                self.wheel(dx * SCROLL_STEP, dy * SCROLL_STEP)?;
-            }
-            Msg::ScreenType { text, .. } => self.text(text)?,
-            Msg::ScreenKey { key, with, .. } => self.stroke(*key, *with)?,
-            _ => {}
-        }
-        self.conn.flush()?;
-        Ok(())
-    }
-
-    /// What a phone does that is a touchpad and a keyboard.
-    fn apply(&mut self, msg: &Msg) -> Result<()> {
-        match msg {
-            Msg::PointerMove { dx, dy } if dx.is_finite() && dy.is_finite() => {
-                // Keep fractions, or slow movements never add up to a pixel.
-                let (x, y) = (self.rest.0 + dx, self.rest.1 + dy);
-                self.rest = (x.fract(), y.fract());
-                self.fake(MOTION, 1, x.trunc() as i16, y.trunc() as i16)?;
-            }
-            Msg::PointerButton { button, down } => self.button(*button, *down)?,
-            Msg::Scroll { dx, dy } if dx.is_finite() && dy.is_finite() => self.wheel(*dx, *dy)?,
-            Msg::TypeText { text } => self.text(text)?,
-            Msg::KeyPress { key } => self.key(match key {
-                SpecialKey::Backspace => 0xff08,
-                SpecialKey::Tab => 0xff09,
-                SpecialKey::Enter => 0xff0d,
-                SpecialKey::Escape => 0xff1b,
-                SpecialKey::Left => 0xff51,
-                SpecialKey::Up => 0xff52,
-                SpecialKey::Right => 0xff53,
-                SpecialKey::Down => 0xff54,
-                SpecialKey::VolumeDown => 0x1008_ff11,
-                SpecialKey::VolumeUp => 0x1008_ff13,
-                SpecialKey::F5 => 0xffc2,
-            })?,
-            _ => {}
-        }
+    fn done(&mut self) -> Result<()> {
         self.conn.flush()?;
         Ok(())
     }
 }
 
-impl Drop for Remote {
+impl Drop for Display {
     fn drop(&mut self) {
-        let _ = self.let_go();
         if let (Some(_), Some((code, per))) = (self.borrowed, self.spare) {
             let _ = self.conn.change_keyboard_mapping(1, code, per, &vec![0; per as usize]);
             let _ = self.conn.flush();
         }
+    }
+}
+
+/// With Wayland the desktop does it.
+struct Desktop {
+    allowed: Arc<Allowed>,
+    clicks: Steps,
+    letters: Letters,
+    lend: Lend,
+}
+
+impl Desktop {
+    fn new(allowed: Arc<Allowed>, lend: Lend) -> Self {
+        Self { allowed, clicks: Steps::default(), letters: Letters::default(), lend }
+    }
+}
+
+impl Fake for Desktop {
+    fn to(&mut self, (.., wide, high): Area, x: f32, y: f32) -> Result<()> {
+        self.allowed.move_to((wide, high), x.clamp(0.0, 1.0), y.clamp(0.0, 1.0))
+    }
+
+    fn by(&mut self, dx: f32, dy: f32) -> Result<()> {
+        self.allowed.move_by(dx.into(), dy.into())
+    }
+
+    fn button(&mut self, button: MouseButton, down: bool) -> Result<()> {
+        let b = match button {
+            MouseButton::Left => portal::LEFT,
+            MouseButton::Middle => portal::MIDDLE,
+            MouseButton::Right => portal::RIGHT,
+        };
+        self.allowed.button(b, down)
+    }
+
+    fn wheel(&mut self, right: f32, down: f32, fingers: bool) -> Result<()> {
+        if fingers {
+            return self.allowed.scroll((right * PULL_STEP).into(), (down * PULL_STEP).into());
+        }
+        let (x, y) = self.clicks.add(right, down);
+        for (across, n) in [(false, y), (true, x)] {
+            if n != 0 {
+                self.allowed.wheel(across, n)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn stroke(&mut self, sym: u32, with: &[u32]) -> Result<()> {
+        for k in with {
+            self.allowed.key(*k, true)?;
+        }
+        for s in self.letters.strokes(sym) {
+            self.allowed.key(s, true)?;
+            self.allowed.key(s, false)?;
+        }
+        with.iter().rev().try_for_each(|k| self.allowed.key(*k, false))
+    }
+
+    fn text(&mut self, text: &str) -> Result<()> {
+        // What the keyboard does not have, such as 👍, would be lost. Shift and Insert paste it in
+        // more programs than Ctrl and V do.
+        if !self.letters.can(text)
+            && let Some(lent) = (self.lend)(text)
+        {
+            self.stroke(INSERT, &[SHIFT])?;
+            lent.wait();
+            return Ok(());
+        }
+        text.chars().try_for_each(|c| self.stroke(keysym(c), &[]))
     }
 }
 

@@ -1,7 +1,8 @@
-//! The screen of this computer for other devices, from X11, and the video of their screens.
+//! The screen of this computer for other devices, and the video of their screens.
 
 #[cfg(test)]
 mod bench;
+mod cast;
 mod eyes;
 mod glass;
 mod grab;
@@ -20,6 +21,7 @@ use anyhow::{Context, Result};
 use parking_lot::Mutex;
 use wunoo_core::{Node, Picture, Room, Show, Voice, Watched};
 
+pub use cast::Cast;
 pub use eyes::{Eyes, Planes, Shot};
 pub use glass::Glass;
 pub use grab::Area;
@@ -143,23 +145,42 @@ pub struct Showing {
 }
 
 impl Showing {
-    /// `hevc`, `pointer`: what the other side can do with, see `Msg::ScreenAsk`.
+    /// `hevc`, `pointer`: what the other side can do with, see `Msg::ScreenAsk`. `cast` is what
+    /// the desktop gave away. Without it, the pictures come from X11.
     pub fn start(
         node: &Node,
         peer: &str,
         id: &str,
-        (hevc, pointer): (bool, bool),
+        sight: (bool, bool),
+        cast: Option<Cast>,
         done: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self> {
-        let grabber = Grabber::new()?;
+        match cast {
+            Some(c) => {
+                let mouse = c.mouse();
+                Self::of(node, peer, id, sight, c, |_| Ok(mouse), done)
+            }
+            None => Self::of(node, peer, id, sight, Grabber::new()?, pointer::Here::new, done),
+        }
+    }
+
+    fn of<M: pointer::Mouse>(
+        node: &Node,
+        peer: &str,
+        id: &str,
+        (hevc, pointer): (bool, bool),
+        source: impl Source + Send + 'static,
+        mouse: impl FnOnce(Arc<Mutex<Area>>) -> Result<M> + Send + 'static,
+        done: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Self> {
         let (key, over) = (Arc::new(AtomicBool::new(true)), Arc::new(AtomicBool::new(false)));
         let told = Told { key: key.clone(), over: over.clone(), done: Box::new(done) };
         let show = node.show_screen(peer.into(), id.into(), Arc::new(told)).context("It is not reachable right now")?;
-        let area = Arc::new(Mutex::new(grabber.area()));
+        let area = Arc::new(Mutex::new(source.area()));
         if pointer {
             let (show, area, over) = (show.clone(), area.clone(), over.clone());
             thread::Builder::new().name("pointer".into()).spawn(move || {
-                if let Err(e) = pointer::follow(&show, &area, &over) {
+                if let Err(e) = mouse(area).and_then(|m| pointer::follow(&show, m, &over)) {
                     tracing::warn!("cannot follow the pointer: {e:#}");
                 }
             })?;
@@ -167,7 +188,7 @@ impl Showing {
         let kinds = if hevc { vec![Kind::Hevc, Kind::H264] } else { vec![Kind::H264] };
         let taking = Taking { show: show.clone(), kinds, key, over: over.clone(), area: area.clone() };
         thread::Builder::new().name("screen".into()).spawn(move || {
-            if let Err(e) = taking.run(grabber) {
+            if let Err(e) = taking.run(source) {
                 tracing::warn!("cannot show this screen: {e:#}");
             }
             taking.show.stop();
@@ -193,12 +214,16 @@ impl Drop for Showing {
 }
 
 /// Where pictures come from.
-trait Source {
-    fn size(&self) -> (u32, u32);
-    /// Whose pictures they are going to be.
-    fn work_for(&mut self, chip: Option<&Arc<Chip>>) -> Result<()>;
+trait Source: Sized {
+    /// Which part of the display they show.
+    fn area(&self) -> Area;
+    /// The same after it had another size.
+    fn anew(self) -> Result<Self>;
+    /// Whose pictures they are going to be, all of this size.
+    fn work_for(&mut self, chip: Option<&Arc<Chip>>, size: (u32, u32)) -> Result<()>;
     fn changed(&mut self, wait: Duration) -> Result<News>;
-    fn take(&mut self) -> Result<Taken<'_>>;
+    /// None if they have another size by now.
+    fn take(&mut self) -> Result<Option<Taken<'_>>>;
     /// The last one is on its way.
     fn sent(&mut self, _: &Grain, _bytes: usize, _: Room) {}
 }
@@ -213,13 +238,15 @@ struct Taking {
 }
 
 impl Taking {
-    fn run(&self, mut grabber: Grabber) -> Result<()> {
+    fn run(&self, mut source: impl Source) -> Result<()> {
         let mut on_chip = true;
         while !self.over.load(Relaxed) {
-            *self.area.lock() = grabber.area();
-            let film = Film::new(grabber.size(), &self.kinds, on_chip)?;
+            let area = source.area();
+            *self.area.lock() = area;
+            let size = (area.2.into(), area.3.into());
+            let film = Film::new(size, &self.kinds, on_chip)?;
             on_chip = film.chip().is_some();
-            match self.take(&mut grabber, film) {
+            match self.take(&mut source, film, size) {
                 Ok(()) => {}
                 Err(e) if on_chip => {
                     tracing::warn!("the graphics chip does not do it: {e:#}");
@@ -228,16 +255,16 @@ impl Taking {
                 Err(e) => return Err(e),
             }
             if !self.over.load(Relaxed) {
-                grabber = Grabber::new()?;
+                source = source.anew()?;
             }
         }
         Ok(())
     }
 
     /// Until it is over, or the monitor has another size.
-    fn take(&self, from: &mut impl Source, mut film: Film) -> Result<()> {
-        from.work_for(film.chip())?;
-        let (width, height) = fit(from.size());
+    fn take(&self, from: &mut impl Source, mut film: Film, size: (u32, u32)) -> Result<()> {
+        from.work_for(film.chip(), size)?;
+        let (width, height) = fit(size);
         let able = film.able((width, height));
         let mut grain = Grain::new(able);
         let mut last = Instant::now() - CLOSEST;
@@ -270,7 +297,8 @@ impl Taking {
                     film.make(false, qp, part)
                 })?
             } else {
-                film.look_at(from.take()?)?;
+                let Some(picture) = from.take()? else { return Ok(()) };
+                film.look_at(picture)?;
                 let look = film.look()?;
                 last = began;
                 taken = began.elapsed();
@@ -424,13 +452,14 @@ mod tests {
     fn how_fast() {
         for (chip, kind) in [(true, Kind::Hevc), (true, Kind::H264), (false, Kind::H264)] {
             let mut g = Grabber::new().unwrap();
-            let mut film = Film::new(g.size(), &[kind], chip).unwrap();
-            g.work_for(film.chip()).unwrap();
+            let size = (g.area().2.into(), g.area().3.into());
+            let mut film = Film::new(size, &[kind], chip).unwrap();
+            g.work_for(film.chip(), size).unwrap();
             let (mut t, mut worst) = ([Duration::ZERO; 3], Duration::ZERO);
             const N: u32 = 100;
             for n in 0..N {
                 let a = Instant::now();
-                let p = g.take().unwrap();
+                let p = g.take().unwrap().unwrap();
                 let b = Instant::now();
                 film.look_at(p).unwrap();
                 let c = Instant::now();

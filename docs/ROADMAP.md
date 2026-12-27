@@ -22,8 +22,8 @@
 In this order, each useful alone. Nothing starts without a yes on the device that is shown, and it
 says all the time that it is being shown.
 1. Done: see the screen of any device on any other, live, encrypted like the rest, and hear it.
-   Some apps on Android let no other app hear them; they stay audible on the phone. Still to come:
-   showing the screen of a computer with Wayland.
+   Some apps on Android let no other app hear them; they stay audible on the phone. Under Wayland it
+   is tried with GNOME 46; KDE Plasma and others are still to be tried.
 2. Done: share it in a call. In a call in an app on the phone, the computer's card for it has a
    button that opens its screen there, and from there one gets back into the call to share it. In
    a call in the browser of the computer, the phone's window is what is shared. To be tried in a
@@ -33,8 +33,7 @@ says all the time that it is being shown.
    camera of a real phone. Still to come: its microphone, and the same on other systems.
 4. Done: use the shown device with mouse, keyboard and touch. A phone allows that once, in
    Android's settings for accessibility. To be tried on a real phone. Files dropped on its window
-   are sent to it. Still to come: more than one finger at a time on a phone, and computers with
-   Wayland.
+   are sent to it. Still to come: more than one finger at a time on a phone.
 
 The other way around, the camera of the computer inside WhatsApp on the phone, is not something an
 ordinary app can offer: a virtual camera takes permissions of the system. Its picture can be shared
@@ -44,7 +43,9 @@ as a screen instead, as in 2.
 - Phone to phone on two real phones.
 - Calls from phone to phone. Android gives apps no way to the sound; forwarding by the carrier
   works but may cost money, so it has to be a clear choice.
-- Wayland: pointer and keyboard through the remote desktop portal.
+- Wayland on desktops other than GNOME, where nobody has tried it yet: the clipboard while no window of
+  Wunoo is in front, and characters that the keyboard does not have.
+- With Wayland, a phone or a tablet as a second monitor: the desktop can make one for whoever asks.
 - Windows and macOS: the core and window are portable; media, notifications, clipboard and
   input each need a platform module next to `src/linux`.
 - iOS app: Swift interface over the same core. Share sheet, files, clipboard, handoff.

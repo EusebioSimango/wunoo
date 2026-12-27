@@ -45,6 +45,8 @@ export global Api {
     in property <string> caller-device;
     // A device that asks to see this screen, and those that do.
     in property <string> screen-asked;
+    // The desktop has a question of its own after that.
+    in property <bool> desktop-asks;
     in property <bool> screen-shown;
     // What a program here has of the camera of a phone: "asks", "on", "over", "away" or nothing.
     in property <string> camera-state;
@@ -663,7 +665,7 @@ component AskSheet inherits Rectangle {
             HorizontalLayout { alignment: start; Rectangle { width: 56px; height: 56px; border-radius: 18px; background: Theme.there; Icon { source: @image-url("icons/see.svg"); tint: Theme.on-there; width: 28px; height: 28px; } } }
             Rectangle { height: 4px; }
             Txt { text: "Show this screen on " + root.who + "?"; font-size: 22px; font-weight: 700; wrap: word-wrap; }
-            Txt { text: "Everything on it can be seen and used there, messages too, until you stop."; color: Theme.muted; wrap: word-wrap; overflow: clip; }
+            Txt { text: Api.desktop-asks ? "Everything on it can be seen there, messages too, until you stop. Your desktop asks next, also whether it can be used." : "Everything on it can be seen and used there, messages too, until you stop."; color: Theme.muted; wrap: word-wrap; overflow: clip; }
             Rectangle { height: 8px; }
             HorizontalLayout {
                 spacing: 10px;
@@ -1797,7 +1799,7 @@ component SettingsPage inherits Rectangle {
             Rectangle { height: 14px; }
             Toggle { label: "Share the clipboard"; hint: "Copy on one device, paste on the others. Passwords from password managers are never sent."; on: Api.sync-clipboard; toggled => { Api.toggle-clipboard(); } }
             Toggle { label: "Show phone notifications"; hint: "Pop up on this computer as they arrive."; on: Api.show-notifications; toggled => { Api.toggle-notifications(); } }
-            Toggle { label: "Tell your phones what comes in here"; hint: "Notifications of this computer, while nobody is at it. Each phone chooses in its own settings whether it shows them."; on: Api.tell-news; toggled => { Api.toggle-tell-news(); } }
+            Toggle { label: "Tell your phones what comes in here"; hint: "While nobody is at this computer, on the phones where you have switched that on."; on: Api.tell-news; toggled => { Api.toggle-tell-news(); } }
             Toggle { label: "Tell me when a battery runs low"; hint: "That of another device, before it goes off."; on: Api.low-batteries; toggled => { Api.toggle-low-batteries(); } }
             Toggle { label: "Pause media during calls"; hint: "Playback here stops when the phone rings and picks up afterwards."; on: Api.pause-on-call; toggled => { Api.toggle-pause-on-call(); } }
             Toggle { label: "Unlock with a phone"; hint: "It asks for your finger or your code first. Your devices can always lock this computer."; on: Api.unlock-by-phone; toggled => { Api.toggle-unlock-by-phone(); } }

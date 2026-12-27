@@ -36,8 +36,11 @@ pub struct View {
     pub screen_asked: Option<String>,
     /// Those that see it.
     pub screen_shown: Vec<String>,
-    /// And one of those hears this computer, too.
+    /// And one of those hears this computer, or can use it.
     pub screen_heard: bool,
+    pub screen_used: bool,
+    /// With Wayland it takes another yes before a screen is seen.
+    pub desktop_asks: bool,
     /// While a program here wants the camera of a phone.
     pub camera: Option<CameraUse>,
     pub settings: SettingsView,

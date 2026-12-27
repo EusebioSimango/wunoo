@@ -2,7 +2,7 @@
 //! yes, and can see all the time that it is so.
 
 use super::*;
-use crate::linux::{hurry::Hurry, input::{self, Seat}, screen::{Eyes, Showing}, sound};
+use crate::linux::{hurry::Hurry, input::{self, Seat}, portal::{self, Allowed}, screen::{Cast, Eyes, Showing}, sound};
 
 /// How long a question waits. Whoever asked waits a little longer.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -18,17 +18,41 @@ struct Asked {
 /// What the other side can do with: HEVC, and the pointer for itself.
 pub(super) type Sight = (bool, bool);
 
+/// What the desktop gives away with Wayland once somebody has allowed it, and its pictures.
+pub struct Given(Arc<Allowed>, Cast);
+
+impl Given {
+    async fn ask(pointer: bool) -> Result<Self> {
+        let a = Arc::new(portal::screen(pointer).await?);
+        let (pipe, node) = (a.pipe().await?, a.monitor.context("no monitor was chosen")?.node);
+        let cast = tokio::task::spawn_blocking(move || Cast::new(pipe, node)).await??;
+        Ok(Self(a, cast))
+    }
+}
+
+/// Ends with this.
+struct Until(tokio::task::AbortHandle);
+
+impl Drop for Until {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 struct Shown {
     id: String,
     peer: String,
     call: bool,
-    /// Whoever sees it wants to hear it, too.
+    /// Whoever sees it can use it, too.
+    used: bool,
+    /// And wants to hear it.
     heard: bool,
     /// Dropping these ends it.
     sound: Option<sound::Said>,
     live: Showing,
     _seat: Seat,
     _first: Hurry,
+    _allowed: Option<(Arc<Allowed>, Until)>,
 }
 
 struct Seen {
@@ -54,6 +78,10 @@ struct Seen {
 #[derive(Default)]
 pub(super) struct Screens {
     asked: Vec<Asked>,
+    /// After that, the desktop has a question of its own.
+    pub(super) desktop_asks: bool,
+    /// The user has said yes, and now the desktop asks as well.
+    waits: Vec<(Asked, Until)>,
     shown: Vec<Shown>,
     /// Shown as the user here asked, so there is no need for another yes.
     offered: Vec<Asked>,
@@ -82,6 +110,10 @@ impl App {
 
     pub(super) fn screen_heard(&self) -> bool {
         self.screens.shown.iter().any(|s| s.sound.is_some())
+    }
+
+    pub(super) fn screen_used(&self) -> bool {
+        self.screens.shown.iter().any(|s| s.used)
     }
 
     pub(super) fn see_screen(&mut self, peer: String) -> Result<()> {
@@ -336,6 +368,7 @@ impl App {
     /// It was only there for the call.
     pub(super) fn call_over(&mut self, peer: &str) {
         self.screens.offered.retain(|o| !o.call || o.peer != peer);
+        self.screens.waits.retain(|(a, _)| !a.call || a.peer != peer);
         self.screens.shown.retain(|s| !s.call || s.peer != peer);
     }
 
@@ -363,7 +396,7 @@ impl App {
             return;
         }
         // It was out of reach for a moment, and asks again.
-        if self.screens.asked.iter().any(|a| a.id == id && a.peer == peer) {
+        if self.screens.asked.iter().chain(self.screens.waits.iter().map(|(a, _)| a)).any(|a| a.id == id && a.peer == peer) {
             return;
         }
         if self.ui.is_none() {
@@ -374,10 +407,16 @@ impl App {
         // It only waits for the last one it asked for.
         self.screens.asked.retain(|a| a.peer != peer);
         let name = self.name_of(&peer);
+        self.screens.desktop_asks = portal::asks_for_screen();
+        let body = if self.screens.desktop_asks {
+            "It can be seen there until you stop. Your desktop asks next, also whether it can be used"
+        } else {
+            "This computer can be seen and used there until you stop"
+        };
         self.popup(Popup {
             tag: "screen".into(),
             title: format!("Show this screen on {name}?"),
-            body: "This computer can be seen and used there until you stop".into(),
+            body: body.into(),
             actions: vec![("show".into(), "Show it".into()), ("refuse".into(), "Not now".into())],
             urgent: true,
             ..Default::default()
@@ -408,21 +447,62 @@ impl App {
         self.node.send(a.peer, Msg::ScreenEnd { id: a.id, reason });
     }
 
-    fn begin_showing(&mut self, Asked { id, peer, sight, call }: Asked) {
-        self.screens.shown.retain(|s| s.peer != peer);
+    fn begin_showing(&mut self, a: Asked) {
+        self.screens.shown.retain(|s| s.peer != a.peer);
+        self.screens.waits.retain(|(w, _)| w.peer != a.peer);
+        if !portal::is_needed() {
+            return self.show_it(a, None);
+        }
+        let (tx, id, pointer) = (self.tx.clone(), a.id.clone(), a.sight.1);
+        let asks = tokio::spawn(async move {
+            let given = Given::ask(pointer).await;
+            let _ = tx.send(Input::ScreenAllowed(id, given));
+        });
+        self.screens.waits.push((a, Until(asks.abort_handle())));
+    }
+
+    pub(super) fn screen_allowed(&mut self, id: &str, given: Result<Given>) {
+        // By now nobody may want to see it any more.
+        let Some(i) = self.screens.waits.iter().position(|(a, _)| a.id == id) else { return };
+        let (a, _) = self.screens.waits.remove(i);
+        match given {
+            Ok(g) => self.show_it(a, Some(g)),
+            Err(e) if e.is::<portal::Refused>() => {
+                let reason = format!("{} does not show its screen now", self.settings.name);
+                self.node.send(a.peer, Msg::ScreenEnd { id: a.id, reason });
+            }
+            Err(e) => self.cannot_show(a.peer, a.id, &e),
+        }
+    }
+
+    fn cannot_show(&mut self, peer: String, id: String, e: &anyhow::Error) {
+        let text = format!("{e:#}");
+        tracing::warn!("cannot show this screen: {text}");
+        self.toast(text.clone());
+        self.node.send(peer, Msg::ScreenEnd { id, reason: text });
+    }
+
+    fn show_it(&mut self, Asked { id, peer, sight, call }: Asked, given: Option<Given>) {
+        let (allowed, cast) = given.map(|Given(a, c)| (a, c)).unzip();
         let (tx, over) = (self.tx.clone(), id.clone());
-        match Showing::start(&self.node, &peer, &id, sight, move || drop(tx.send(Input::ScreenOver(over.clone())))) {
+        match Showing::start(&self.node, &peer, &id, sight, cast, move || drop(tx.send(Input::ScreenOver(over.clone())))) {
             Ok(live) => {
-                let seat = self.hands.shown(&peer, &id, live.area());
+                let seat = self.hands.shown(&peer, &id, live.area(), allowed.clone());
                 self.node.send(peer.clone(), Msg::ScreenSound { id: id.clone(), may: true, on: false });
-                self.screens.shown.push(Shown { id, peer, call, heard: false, sound: None, live, _seat: seat, _first: Hurry::begin() });
+                let allowed = allowed.map(|a| {
+                    // The desktop has a button of its own that ends it.
+                    let (tx, id, over) = (self.tx.clone(), id.clone(), a.over());
+                    let until = tokio::spawn(async move {
+                        if over.await.is_ok() {
+                            let _ = tx.send(Input::ScreenOver(id));
+                        }
+                    });
+                    (a, Until(until.abort_handle()))
+                });
+                let used = allowed.as_ref().is_none_or(|(a, _)| a.hands);
+                self.screens.shown.push(Shown { id, peer, call, used, heard: false, sound: None, live, _seat: seat, _first: Hurry::begin(), _allowed: allowed });
             }
-            Err(e) => {
-                let text = format!("{e:#}");
-                tracing::warn!("cannot show this screen: {text}");
-                self.toast(text.clone());
-                self.node.send(peer, Msg::ScreenEnd { id, reason: text });
-            }
+            Err(e) => self.cannot_show(peer, id, &e),
         }
     }
 
@@ -432,6 +512,7 @@ impl App {
 
     pub(super) fn stop_showing(&mut self) {
         self.screens.offered.clear();
+        self.screens.waits.clear();
         self.screens.shown.clear();
     }
 
@@ -454,6 +535,7 @@ impl App {
         let s = &mut self.screens;
         let offered = s.offered.len();
         s.asked.retain(|a| a.id != id || a.peer != peer);
+        s.waits.retain(|(a, _)| a.id != id || a.peer != peer);
         s.offered.retain(|a| a.id != id || a.peer != peer);
         s.shown.retain(|a| a.id != id || a.peer != peer);
         if s.offered.len() < offered {
@@ -468,6 +550,7 @@ impl App {
             self.close_popup("screen".into());
         }
         self.screens.asked.retain(|a| a.peer != peer);
+        self.screens.waits.retain(|(a, _)| a.peer != peer);
         self.screens.offered.retain(|a| a.peer != peer);
         self.screens.shown.retain(|s| s.peer != peer);
     }
