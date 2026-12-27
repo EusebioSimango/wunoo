@@ -498,7 +498,7 @@ component Doing inherits HorizontalLayout {
     in property <color> ink;
     alignment: start;
     spacing: 9px;
-    Txt { text: root.word == "" ? root.status : root.word; color: root.ink; font-size: Theme.small; font-weight: 500; }
+    if root.word != "" || root.status != "": Txt { text: root.word == "" ? root.status : root.word; color: root.ink; font-size: Theme.small; font-weight: 500; }
     if root.word == "" && root.bars >= 0: HorizontalLayout {
         spacing: 4px;
         VerticalLayout {

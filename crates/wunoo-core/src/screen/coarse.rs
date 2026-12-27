@@ -304,6 +304,9 @@ impl Coarse {
         let often = if self.exact { OFTEN } else { (OFTEN * (rate / PLENTY).sqrt()).clamp(FEW, OFTEN) };
         let (room, behind) = (pace.room(now), pace.behind(now, &coming));
         let each = AHEAD.saturating_sub(behind).clamp(LEAST, MEANWHILE);
+        // With too little such an encoder has nothing to add, and what stands still would never get
+        // any better.
+        let rate = if self.exact || moved.is_some() { rate } else { pace.rate_at_rest(now, often) };
         let fits = if self.exact { room.of(each) } else { (rate / 8.0 / often) as usize };
 
         if let Some(m) = &moved {
@@ -811,6 +814,29 @@ mod tests {
         }
         assert_eq!(n, 4 + CALM);
         assert!(now - start >= QUIET);
+    }
+
+    #[test]
+    fn what_stands_still_gets_enough_for_slow_eyes_too() {
+        // As measured on a phone without a chip for video that has much else to do.
+        let slow = |bytes: usize| ms(70) + Duration::from_micros(bytes as u64 * 16);
+        let (start, mut now) = (Instant::now(), Duration::ZERO);
+        let (mut pace, mut world) = (Pace::new(start), World::new(60.0, ms(3)));
+        for n in 0..24 {
+            let bytes = 1000 + n * 1000;
+            pace.sent(start + now, bytes);
+            let (there, arrival) = world.carry(now, bytes);
+            pace.got(start + there + world.far, Some(arrival));
+            now = there + slow(bytes) + world.far;
+            pace.seen(start + now, Some(slow(bytes)));
+        }
+        let mut c = Coarse::new(720, 1600, false, false, false);
+        let few = Moved { by: 0, new: 0.02, still: 0.98 };
+        let bytes = |t: Turn| t.rate as f32 / 8.0 / t.often;
+        let moves = bytes(c.turn(start + now, Some(few), &pace));
+        let rests = bytes(c.turn(start + now + ms(100), None, &pace));
+        println!("bytes for each: {moves:.0} while something moves, {rests:.0} at rest");
+        assert!(moves < 2000.0 && rests > 9000.0, "{moves}, {rests}");
     }
 
     #[test]

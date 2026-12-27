@@ -107,10 +107,12 @@ object Near {
     /**
      * Those that are paired with this phone by Bluetooth and may be the one, the likeliest first: by
      * what it has said about itself, or by its name in Wunoo. Without any of that, anything of its
-     * kind may be the one. Whoever it is, it has to show that it is the right one.
+     * kind may be the one, unless it is known to be another one. Whoever it is, it has to show that it
+     * is the right one.
      */
     private fun find(all: Collection<BluetoothDevice>, d: Peer): List<BluetoothDevice> {
         val told = Wunoo.inBluetooth(d.id)
+        val others = Wunoo.state.value.paired.filter { it.id != d.id }.mapNotNull { Wunoo.inBluetooth(it.id) }
         val kind = when (d.kind) {
             DeviceKind.PHONE, DeviceKind.TABLET -> Major.PHONE
             DeviceKind.LAPTOP, DeviceKind.DESKTOP -> Major.COMPUTER
@@ -119,6 +121,7 @@ object Near {
             told != null && b.address.equals(told.address, true) -> 0
             told != null && b.name.equals(told.name, true) -> 1
             b.name.equals(d.name, true) -> 2
+            others.any { b.address.equals(it.address, true) || b.name.equals(it.name, true) } -> null
             told == null && b.bluetoothClass?.majorDeviceClass == kind -> 3
             else -> null
         }

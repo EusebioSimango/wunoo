@@ -220,7 +220,10 @@ impl Link {
         *self.conn.lock() = conn;
         self.anew.store(true, Relaxed);
         self.away.store(false, Relaxed);
-        self.point(None);
+        // Phones have none.
+        if self.pointed.lock().0 > 0 {
+            self.point(None);
+        }
     }
 }
 

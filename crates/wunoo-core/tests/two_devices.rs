@@ -1830,7 +1830,14 @@ fn a_network_takes_over_from_something_slower() {
     // What is seen there goes on, and nobody is told that anybody was away.
     assert_eq!(told.recv_timeout(WAIT).unwrap(), Seen::KeyWanted);
     show.send(picture(true, vec![2]));
-    while seen.recv_timeout(WAIT).unwrap() != Some((true, vec![2])) {}
+    loop {
+        let next = seen.recv_timeout(WAIT).unwrap();
+        if next == Some((true, vec![2])) {
+            break;
+        }
+        // It has no pointer, so there is none to be told of again.
+        assert_ne!(next, Some((false, b"0 0 0".to_vec())));
+    }
     // The other one is of no more use.
     for e in ends {
         e.recv_timeout(Duration::from_secs(20)).unwrap();

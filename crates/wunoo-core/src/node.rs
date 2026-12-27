@@ -322,6 +322,8 @@ pub(crate) struct Inner {
     pub(crate) screens: crate::screen::Screens,
     /// There is a link that was not there before.
     came: Notify,
+    /// Those that somebody waits for right now, once for each who does, see [`Inner::another_way`].
+    awaited: Mutex<Vec<DeviceId>>,
     pub(crate) ears: crate::screen::Ears,
     pub(crate) pictures: Pictures,
     pub(crate) download_dir: Mutex<PathBuf>,
@@ -636,6 +638,7 @@ impl Node {
             transfers: Mutex::default(),
             screens: Default::default(),
             came: Notify::new(),
+            awaited: Mutex::default(),
             ears: Default::default(),
             pictures: Default::default(),
             download_dir: Mutex::new(PathBuf::from(&cfg.download_dir)),
@@ -745,6 +748,17 @@ impl Inner {
 
     /// Waits until there is one. `None` if there will be none: that device was removed.
     pub(crate) async fn another_way(&self, peer: &str, old: &quinn::Connection) -> Option<quinn::Connection> {
+        struct Awaits<'a>(&'a Inner, &'a str);
+        impl Drop for Awaits<'_> {
+            fn drop(&mut self) {
+                let mut all = self.0.awaited.lock();
+                if let Some(i) = all.iter().position(|p| p == self.1) {
+                    all.swap_remove(i);
+                }
+            }
+        }
+        self.awaited.lock().push(peer.into());
+        let _awaits = Awaits(self, peer);
         loop {
             let came = self.came.notified();
             if !self.is_paired(peer) {
@@ -834,6 +848,7 @@ impl Inner {
             let mut soonest = now + Duration::from_secs(300);
             let mut due = vec![];
             {
+                let awaited = self.awaited.lock().clone();
                 let mut s = self.state.lock();
                 let State { store, nearby, live, redial, .. } = &mut *s;
                 for (id, r) in redial.iter_mut() {
@@ -851,7 +866,7 @@ impl Inner {
                         }
                     }
                     r.attempts += 1;
-                    let cap = if self.cfg.on_battery { 300 } else { 45 };
+                    let cap = if awaited.contains(id) { 4 } else if self.cfg.on_battery { 300 } else { 45 };
                     r.next = now + Duration::from_secs((1u64 << r.attempts.min(8)).min(cap));
                     soonest = soonest.min(r.next);
                     if !addrs.is_empty() {

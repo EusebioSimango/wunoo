@@ -41,6 +41,8 @@ as a screen instead, as in 2.
 
 ## Next
 - Phone to phone on two real phones.
+- How far a file is, in the status bar of phones with Android 16 and later: to be seen on a real one, as
+  on HyperOS in its island.
 - Calls from phone to phone. Android gives apps no way to the sound; forwarding by the carrier
   works but may cost money, so it has to be a clear choice.
 - Copies within the folders of another device go through this one so far, there and back.

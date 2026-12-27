@@ -69,8 +69,9 @@ async fn look_for_one(node: Arc<Node>, bus: Connection, turn: Arc<Mutex<()>>, wh
         tokio::time::sleep(wait).await;
         wait = (wait * 2).min(MOST);
         let told = node.called_in_bluetooth(&who.id);
+        let others: Vec<_> = node.peers().iter().filter(|p| p.id != who.id).filter_map(|p| node.called_in_bluetooth(&p.id)).collect();
         let known = near::known(&bus).await.unwrap_or_default();
-        let maybe = near::pick(&known, &who.name, told.as_ref(), who.phone);
+        let maybe = near::pick(&known, &who.name, told.as_ref(), &others, who.phone);
         if maybe.is_empty() {
             // The two are not paired by Bluetooth, but may be soon.
             wait = MOST;
@@ -100,8 +101,8 @@ async fn look_for_one(node: Arc<Node>, bus: Connection, turn: Arc<Mutex<()>>, wh
 
 async fn through(node: Arc<Node>, by: UnixStream, to: Option<String>) {
     let (since, out) = (Instant::now(), to.is_some());
-    let end = node.through(by, to).await;
-    tracing::debug!(out, "a link by Bluetooth ended after {:?}: {end:?}", since.elapsed());
+    let end = node.through(by, to).await.map_or_else(|e| format!("{e:#}"), |()| "as it should".into());
+    tracing::debug!(out, "a link by Bluetooth ended after {:?}: {end}", since.elapsed());
 }
 
 impl App {

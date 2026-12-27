@@ -235,7 +235,7 @@ private val abilities: List<Ability> = buildList {
             { Hands.on }, Ask.Screen { HandsActivity.intent(it, null) }, extra = true, end = { Hands.off() }),
     )
     if (Build.VERSION.SDK_INT >= 31) add(
-        Ability("Near without Wi-Fi", "Goes on by Bluetooth where this phone and a computer share no network. The two have to be paired by Bluetooth, too.",
+        Ability("Near without Wi-Fi", "Goes on by Bluetooth where this phone shares no network with another device. The two have to be paired by Bluetooth, too.",
             { Near.may(it) }, Ask.Permissions(permission.BLUETOOTH_CONNECT), exists = { Near.exists(it) }),
     )
     add(

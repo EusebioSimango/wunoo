@@ -82,6 +82,8 @@ const ASK_AGAIN: Duration = Duration::from_millis(4);
 const OFTEN: f64 = 125.0;
 /// And what they should not fall below because the other side is slow.
 const FEW: f64 = 20.0;
+/// So long the other side may look at one on which nothing moves.
+const AT_REST: f64 = 0.15;
 
 /// When a picture came in, by the clock of the other side.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -431,6 +433,13 @@ impl Pace {
         // What the other side can look at in a second, if it is never idle and never late.
         let seen = (0.8 - self.view.each * FEW).max(0.2) / self.view.byte.max(1e-12);
         ((self.carries.rate(now) * self.share).min(seen) * 8.0).clamp(LEAST, VIDEO)
+    }
+
+    /// The same for what stands still, if it is made so many times a second at most. Then it does
+    /// not matter if the other side takes long for each.
+    pub fn rate_at_rest(&self, now: Instant, often: f64) -> f64 {
+        let seen = AT_REST / self.view.byte.max(1e-12) * often;
+        ((self.carries.rate(now) * self.share).min(seen) * 8.0).clamp(LEAST, VIDEO).max(self.rate(now))
     }
 
     pub fn sent(&mut self, now: Instant, bytes: usize) {

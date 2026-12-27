@@ -12,6 +12,7 @@ import android.graphics.drawable.Icon
 import android.media.MediaScannerConnection
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import app.wunoo.ActionReceiver
@@ -26,6 +27,7 @@ import app.wunoo.outgoing
 import uniffi.wunoo.Handoff
 import uniffi.wunoo.TransferState
 import uniffi.wunoo.TransferUpdate
+import java.util.concurrent.ConcurrentHashMap
 
 /** Every notification Wunoo itself shows on the phone. */
 @SuppressLint("MissingPermission", "NotificationPermission") // Without permission nothing is shown.
@@ -58,6 +60,8 @@ object Notices {
                     .apply { setSound(null, null); setShowBadge(false) },
             ),
         )
+        // What was on its way when the app ended is not any more.
+        manager(c).activeNotifications.filter { it.notification.channelId == FILES && it.isOngoing }.forEach { manager(c).cancel(it.tag, it.id) }
     }
 
     private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -253,8 +257,16 @@ object Notices {
 
     fun cancelRinging(c: Context) = manager(c).cancel(ID_RING)
 
+    /** Since when each of them is on its way. */
+    private val began = ConcurrentHashMap<String, Long>()
+
+    /** What is there sooner would only flicker in the status bar. */
+    private const val SOON = 1500L
+
     fun transfer(c: Context, u: TransferUpdate, peer: String) {
         val id = u.id.hashCode()
+        val goes = u.state == TransferState.ACTIVE
+        if (!goes) began.remove(u.id)
         if (u.state == TransferState.CANCELLED || (u.outgoing && u.state == TransferState.DONE)) {
             manager(c).cancel(id)
             return
@@ -262,9 +274,22 @@ object Notices {
         val b = builder(c, FILES).setContentTitle(u.title).setContentIntent(app(c)).setOnlyAlertOnce(true)
         if (!u.finished) {
             val percent = if (u.totalBytes == 0uL) 0 else (u.doneBytes * 100uL / u.totalBytes).toInt()
-            b.setContentText(if (u.outgoing) "Sending to $peer" else "Receiving from $peer")
-                .setProgress(100, percent, u.state == TransferState.WAITING)
+            val lasts = goes && SystemClock.elapsedRealtime() - began.getOrPut(u.id, SystemClock::elapsedRealtime) > SOON
+            val cancel = Intent(c, ActionReceiver::class.java).setAction(ActionReceiver.CANCEL).putExtra("transfer", u.id)
+            b.setContentText(
+                when (u.state) {
+                    TransferState.WAITING -> "Starts when $peer is back"
+                    TransferState.PAUSED -> "Paused, resumes by itself"
+                    else -> if (u.outgoing) "Sending to $peer" else "Receiving from $peer"
+                },
+            )
+                .setStyle(NotificationCompat.ProgressStyle().setProgress(percent).setProgressIndeterminate(u.state == TransferState.WAITING))
+                .addAction(0, "Cancel", PendingIntent.getBroadcast(c, id, cancel, FLAGS))
                 .setSilent(true)
+                .setOngoing(goes)
+                // Newer phones then show it in the status bar, too, and on the locked screen.
+                .setShortCriticalText("$percent%")
+                .setRequestPromotedOngoing(lasts)
             manager(c).notify(id, b.build())
             return
         }

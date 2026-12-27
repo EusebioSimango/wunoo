@@ -320,6 +320,10 @@ class ActionReceiver : BroadcastReceiver() {
         if (intent.action == HEAR_HERE) return ScreenService.sound(context, false)
         if (intent.action == STOP_LENDING) return Cameras.stop(context)
         if (intent.action == TALK) return Wunoo.talkOn(intent.getStringExtra("computer"))
+        if (intent.action == CANCEL) {
+            intent.getStringExtra("transfer")?.let(Wunoo::cancelTransfer)
+            return
+        }
         val device = intent.getStringExtra("device")
         val s = Wunoo.state.value
         if (device == null) {
@@ -347,6 +351,7 @@ class ActionReceiver : BroadcastReceiver() {
         const val STOP_SHOWING = "stop_showing"
         const val HEAR_HERE = "hear_here"
         const val STOP_LENDING = "stop_lending"
+        const val CANCEL = "cancel"
     }
 }
 
