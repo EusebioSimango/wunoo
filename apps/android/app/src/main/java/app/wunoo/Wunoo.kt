@@ -941,8 +941,10 @@ object Wunoo {
                 _state.update { s -> s.copy(copied = s.copied?.takeIf { it.id == msg.of }) }
                 Copies.take(context, peer, msg)
             }
-            is Msg.CopiedFiles -> if (_state.value.syncClipboard) {
-                _state.update { it.copy(copied = WunooState.Copied(peer, msg.id, msg.name, msg.count.toInt())) }
+            is Msg.CopiedFiles -> if (_state.value.syncClipboard) _state.update { s ->
+                // What was copied on another device since then counts for more.
+                if (msg.earlier && s.copied != null && s.copied.on != peer) s
+                else s.copy(copied = WunooState.Copied(peer, msg.id, msg.name, msg.count.toInt()))
             }
             is Msg.Media -> _state.update {
                 it.copy(there = it.there + (peer to WunooState.Remote(msg.players, Media.clock())))

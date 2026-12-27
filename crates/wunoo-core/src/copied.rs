@@ -34,7 +34,11 @@ const LATER: Duration = Duration::from_secs(12 * 60 * 60);
 const MOST: usize = 32;
 
 #[derive(Default)]
-pub(crate) struct Copies(Mutex<Vec<Copied>>);
+pub(crate) struct Copies {
+    all: Mutex<Vec<Copied>>,
+    /// For devices that come later, unless something else was copied since.
+    last: Mutex<Option<Msg>>,
+}
 
 struct Copied {
     id: String,
@@ -48,7 +52,7 @@ pub(crate) struct Files(Vec<(String, PathBuf)>);
 impl Copies {
     fn put(&self, files: Files) -> String {
         let id = new_id();
-        let mut all = self.0.lock();
+        let mut all = self.all.lock();
         all.retain(|c| c.used.elapsed() < LATER);
         if all.len() >= MOST && let Some(i) = (0..all.len()).min_by_key(|i| all[*i].used) {
             all.remove(i);
@@ -60,7 +64,7 @@ impl Copies {
     /// What was copied, and which of it is meant, if that place says so.
     pub(crate) fn at(&self, place: &str) -> Option<Result<(Arc<Files>, String)>> {
         let (id, rest) = place.strip_prefix(COPIED)?.split_once('/').unwrap_or((&place[COPIED.len()..], ""));
-        let mut all = self.0.lock();
+        let mut all = self.all.lock();
         let c = all.iter_mut().find(|c| c.id == id);
         Some(c.ok_or_else(gone).map(|c| {
             c.used = Instant::now();
@@ -135,8 +139,20 @@ impl Node {
         let files = Files::new(files);
         let (count, name) = (files.0.len() as u32, files.0.first()?.0.clone());
         let id = self.inner().copies.put(files);
-        self.broadcast(Msg::CopiedFiles { id: id.clone(), count, name });
+        let tell = |earlier| Msg::CopiedFiles { id: id.clone(), count, name: name.clone(), earlier };
+        *self.inner().copies.last.lock() = Some(tell(true));
+        self.broadcast(tell(false));
         Some(id)
+    }
+
+    /// What to tell a device that was not there when these files were copied.
+    pub fn copied_last(&self) -> Option<Msg> {
+        self.inner().copies.last.lock().clone()
+    }
+
+    /// Something else was copied here since, or came from another device.
+    pub fn copied_else(&self) {
+        *self.inner().copies.last.lock() = None;
     }
 
     /// Ready to be sent to a device that wants to have what is at that `place`, if that is among

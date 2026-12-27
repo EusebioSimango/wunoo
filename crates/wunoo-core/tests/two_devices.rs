@@ -894,7 +894,7 @@ fn copied_files_are_read_where_they_are_and_only_those() {
     assert_eq!(a.node.copy_files(&[a.dir.path().join("none")]), None);
     let id = a.node.copy_files(&[dir.join("film.mp4"), dir.join(".git")]).unwrap();
     let heard = b.wait("copied files", |e| match e {
-        Event::Message { msg: Msg::CopiedFiles { id, count, name }, .. } => Some((id, count, name)),
+        Event::Message { msg: Msg::CopiedFiles { id, count, name, earlier: false }, .. } => Some((id, count, name)),
         _ => None,
     });
     assert_eq!(heard, (id.clone(), 2, "film.mp4".into()));

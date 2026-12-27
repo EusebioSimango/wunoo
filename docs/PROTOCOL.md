@@ -56,7 +56,8 @@ The code in `crates/wunoo-core/src/proto.rs` is the reference.
   followed by all of a file, which takes the place of the old one in one step, and `Space` asks how much
   room there is. None of this reaches anything hidden, or anything outside of what is shared.
 - **Copied files:** `copied_files` with an `id` says that some were copied, how many (`count`), and the
-  `name` of the first. A `place` of `.copied/<id>` is all of them, and `.copied/<id>/<name>/…` what is in
+  `name` of the first. Whoever connects later is told so with `earlier`, and leaves its own clipboard
+  alone. A `place` of `.copied/<id>` is all of them, and `.copied/<id>/<name>/…` what is in
   one: `Folder` and `Part` answer for those, whether or not anything is shared, and nothing else does.
   A `copied` picture that belongs to one of them says so with `of`.
 - **Screens:** `screen_ask` with an id, which the other side answers by opening a two-way

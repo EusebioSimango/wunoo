@@ -946,6 +946,7 @@ impl App {
             tracing::debug!("nobody waits any more for what was copied before");
             c.abort();
         }
+        self.node.copied_else();
         self.copies.fetch_add(1, Relaxed) + 1
     }
 
@@ -976,6 +977,9 @@ impl App {
         let (node, latest) = (self.node.clone(), self.copies.clone());
         tokio::task::spawn_blocking(move || {
             let (Some(id), [file, others @ ..]) = (node.copy_files(&files), &files[..]) else { return };
+            if latest.load(Relaxed) != n {
+                node.copied_else();
+            }
             if !others.is_empty() {
                 return;
             }
@@ -1403,6 +1407,10 @@ impl App {
                 for (phone, _) in self.calls.iter().filter(|c| c.1.here) {
                     self.node.send(peer.clone(), Msg::CallSound { phone: phone.clone(), here: true });
                 }
+                // A phone shows that there is something to get.
+                if let Some(files) = self.node.copied_last().filter(|_| self.settings.sync_clipboard) {
+                    self.node.send(peer.clone(), files);
+                }
                 self.node.send(peer.clone(), Msg::Media { players: self.shared_players() });
                 self.node.send(peer.clone(), Msg::Abilities { list: self.offered() });
                 self.shelf_back(&peer);
@@ -1479,7 +1487,8 @@ impl App {
                     self.copied_anew();
                 }
             }
-            Msg::CopiedFiles { id, .. } => self.copied_there(peer, id),
+            Msg::CopiedFiles { id, earlier: false, .. } => self.copied_there(peer, id),
+            Msg::CopiedFiles { .. } => {}
             // The file itself can be pasted here, see above.
             Msg::Copied { of, .. } if !of.is_empty() => {}
             Msg::Copied { name, .. } => self.fetch_copied(peer, name),

@@ -379,6 +379,9 @@ pub enum Msg {
         count: u32,
         #[serde(default)]
         name: String,
+        /// That was before this device was there. So it leaves alone what is in its clipboard.
+        #[serde(default)]
+        earlier: bool,
     },
     Media {
         players: Vec<Player>,
