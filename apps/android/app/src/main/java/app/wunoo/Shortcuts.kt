@@ -42,6 +42,7 @@ import app.wunoo.ui.kindIcon
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.wunoo.FileSource
@@ -78,6 +79,17 @@ class ShareActivity : AskingActivity() {
     private var busy = 0
 
     private fun handle(intent: Intent) {
+        busy++
+        Wunoo.scope.launch(Dispatchers.Main.immediate) {
+            // Files wait for a device that is away, so they need not wait for it here.
+            if (files(intent).isEmpty()) Wunoo.awake(intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID))
+            else Wunoo.state.first { it.known }
+            busy--
+            take(intent)
+        }
+    }
+
+    private fun take(intent: Intent) {
         val files = files(intent)
         val text = intent.getStringExtra(Intent.EXTRA_TEXT)
         // A device picked in the share sheet itself.
@@ -160,8 +172,13 @@ class QuickActivity : AskingActivity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         when (intent.action) {
-            CONTINUE -> if (Wunoo.continueThere()) return ask()
-            LIKELY -> if (Wunoo.continueLikely()) return ask()
+            CONTINUE, LIKELY, LOCK -> {
+                Wunoo.scope.launch(Dispatchers.Main.immediate) {
+                    Wunoo.awake()
+                    if (!isDestroyed) begin()
+                }
+                return
+            }
             FILES -> return pick.launch(arrayOf("*/*"))
             OPEN -> {
                 @Suppress("DEPRECATION")
@@ -174,11 +191,20 @@ class QuickActivity : AskingActivity() {
                 )
                 Opener.open(this, intent.getStringExtra("peer")!!, item)
             }
+            CLIPBOARD -> return // Needs focus, see below.
+        }
+        finish()
+    }
+
+    /** The other devices are there now, if they are around. */
+    private fun begin() {
+        when (intent.action) {
+            CONTINUE -> if (Wunoo.continueThere()) return ask()
+            LIKELY -> if (Wunoo.continueLikely()) return ask()
             LOCK -> {
                 val (computer, lock) = Wunoo.state.value.lock ?: return finish()
                 return Wunoo.act(this, computer.id, lock, ::finish)
             }
-            CLIPBOARD -> return // Needs focus, see below.
         }
         finish()
     }
@@ -324,6 +350,16 @@ class ActionReceiver : BroadcastReceiver() {
             intent.getStringExtra("transfer")?.let(Wunoo::cancelTransfer)
             return
         }
+        // The widget is still there when the app is not.
+        val wait = goAsync()
+        Wunoo.scope.launch(Dispatchers.Main.immediate) {
+            Wunoo.awake(intent.getStringExtra("device"))
+            play(intent)
+            wait.finish()
+        }
+    }
+
+    private fun play(intent: Intent) {
         val device = intent.getStringExtra("device")
         val s = Wunoo.state.value
         if (device == null) {

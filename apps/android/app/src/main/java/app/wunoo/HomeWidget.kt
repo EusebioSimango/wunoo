@@ -72,14 +72,15 @@ class HomeWidget : AppWidgetProvider() {
             when {
                 playing == null -> {
                     val on = s.online.map { it.name }.sorted()
+                    val alone = s.known && s.paired.isEmpty()
                     look(
                         R.drawable.widget_plain, PLAIN_INK,
                         when (on.size) {
-                            0 -> if (s.paired.isEmpty()) "No device yet" else "Looking for your devices"
+                            0 -> if (alone) "No device yet" else "Looking for your devices"
                             1, 2 -> on.joinToString(" and ")
                             else -> "${on.size} devices connected"
                         },
-                        if (s.paired.isEmpty()) "Open Wunoo to pair one" else "Nothing is playing", null,
+                        if (alone) "Open Wunoo to pair one" else "Nothing is playing", null,
                     )
                 }
                 there != null && playing === there.player -> {

@@ -150,7 +150,7 @@ private fun App() {
     var tab by rememberSaveable { mutableStateOf(Tab.Now) }
     var adding by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
-    var missing by remember { mutableIntStateOf(0) }
+    var missing by remember { mutableIntStateOf(missingAbilities(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { missing = missingAbilities(context) }
 
     if (adding && s.paired.any { it.id == s.selected } && !s.pairing && s.code == null && s.toast?.startsWith("Paired") == true) {
@@ -176,6 +176,8 @@ private fun App() {
         // Again, for what it changed.
         val p = palette
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+            // Otherwise it would seem for a moment as if all devices were forgotten.
+            if (!s.known) return@Column
             if (s.paired.isEmpty() || adding || s.code != null) {
                 PairScreen(s, onCancel = if (adding) ({ adding = false }) else null)
                 return@Column

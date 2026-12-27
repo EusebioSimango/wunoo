@@ -310,7 +310,13 @@ object Notices {
         }
     }
 
+    private var said: Toast? = null
+
     fun systemToast(c: Context, text: String) {
-        Handler(Looper.getMainLooper()).post { Toast.makeText(c, text, Toast.LENGTH_LONG).show() }
+        Handler(Looper.getMainLooper()).post {
+            // Otherwise it would come only once the last one has gone.
+            said?.cancel()
+            said = Toast.makeText(c, text, Toast.LENGTH_LONG).also { it.show() }
+        }
     }
 }

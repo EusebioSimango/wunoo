@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.os.PersistableBundle
+import android.os.SystemClock
 import android.provider.Settings
 import app.wunoo.device.Abilities
 import app.wunoo.device.Bluetooth
@@ -46,10 +47,12 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import uniffi.wunoo.Ability
 import uniffi.wunoo.hasPreview
 import uniffi.wunoo.DeviceKind
@@ -92,6 +95,8 @@ class WunooApp : Application() {
 /** What the screens show. */
 data class WunooState(
     val name: String = "",
+    /** [peers] has been read, which takes a moment after the start. */
+    val known: Boolean = false,
     val peers: List<Peer> = emptyList(),
     val selected: String? = null,
     /** Playing on this phone. */
@@ -241,6 +246,8 @@ object Wunoo {
     private val events = Channel<Event>(Channel.UNLIMITED)
     private var node: Node? = null
     private val started = AtomicBoolean(false)
+    /** When [WunooState.known] turned true. */
+    @Volatile private var knownAt = Long.MAX_VALUE
     private val prefs by lazy { context.getSharedPreferences("wunoo", Context.MODE_PRIVATE) }
 
     /** Handoffs on their way out, and the player to pause on arrival. */
@@ -305,15 +312,18 @@ object Wunoo {
                 )
             } catch (e: WunooException) {
                 toast("Wunoo could not start: ${e.message}")
+                _state.update { it.copy(known = true) }
                 return@launch
             }
             node = n
-            _state.update { it.copy(peers = n.peers()) }
+            knownAt = SystemClock.elapsedRealtime()
+            _state.update { it.copy(peers = n.peers(), known = true) }
             share()
             launch { runCatching { Folders.lookIntoBin() } }
             launch { Abilities.watch(context) }
             launch { FarFolders.watch(context) }
             LinkService.update(context)
+            Near.look(context, false)
             launch(Dispatchers.Main) {
                 state.map { listOf(it.there, it.online, it.volumes, it.here, it.callSound) }.distinctUntilChanged()
                     .collect { Elsewhere.update(context, state.value) }
@@ -355,6 +365,27 @@ object Wunoo {
     private fun unreachable(id: String) = "${nameOf(id)} is not reachable right now"
 
     // What, then where
+
+    /**
+     * The app may have been started just to do something with another device, and then it takes a
+     * moment until that is there. Waits for the one called [to], or for whatever is around. If the
+     * app was running before, whoever is not there now is away.
+     */
+    suspend fun awake(to: String? = null) {
+        val ours = state.first { it.known }.paired
+        fun left() = knownAt + 6_000 - SystemClock.elapsedRealtime()
+        if (ours.isEmpty() || left() !in 1..6_000) return
+        val one = ours.find { it.id == to } ?: ours.singleOrNull()
+        val there = { s: WunooState -> s.online.any { one == null || it.id == one.id } }
+        if (withTimeoutOrNull(800) { state.first(there) } == null) {
+            toast("Looking for ${one?.name ?: "your devices"}")
+            withTimeoutOrNull(left()) { state.first(there) }
+        }
+        // The first that is there may not be the one that is meant.
+        if (one == null) withTimeoutOrNull(1_000) { state.first { s -> s.paired.all { it.isOnline } } }
+        // And what it plays and can do it says right after.
+        delay(200)
+    }
 
     /**
      * Sends if there is one place to send to, and asks if there are more. Returns
@@ -676,20 +707,21 @@ object Wunoo {
 
     // Clipboard
 
+    /** Android lets only the app in front see it. So it is read at once, and sent once somebody is there. */
     fun sendClipboard(context: Context) {
         val picture = Copies.picture(context)
-        if (picture != null && _state.value.online.isNotEmpty()) {
-            scope.launch(Dispatchers.IO) { toast(if (Copies.send(this@Wunoo.context, picture)) sentTo() else "That picture cannot be sent") }
-            return
-        }
         val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
         val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
-        when {
-            text.isNullOrEmpty() -> toast("The clipboard is empty")
-            _state.value.online.isEmpty() -> toast("No device is reachable right now")
-            else -> {
-                broadcast(Msg.Clipboard(text.take(MAX_CLIPBOARD)))
-                toast(sentTo())
+        if (picture == null && text.isNullOrEmpty()) return toast("The clipboard is empty")
+        scope.launch(Dispatchers.IO) {
+            awake()
+            when {
+                _state.value.online.isEmpty() -> toast("No device is reachable right now")
+                picture != null -> toast(if (Copies.send(this@Wunoo.context, picture)) sentTo() else "That picture cannot be sent")
+                text != null -> {
+                    broadcast(Msg.Clipboard(text.take(MAX_CLIPBOARD)))
+                    toast(sentTo())
+                }
             }
         }
     }

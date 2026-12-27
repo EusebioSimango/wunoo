@@ -138,6 +138,8 @@ class LinkService : Service() {
 
         private fun refresh(context: Context) {
             val s = Wunoo.state.value
+            // The system may have started it just now, for the devices that are about to be known.
+            if (!s.known) return
             val intent = Intent(context, LinkService::class.java)
             if (s.paired.isEmpty()) {
                 shown = null
