@@ -28,14 +28,25 @@ The code in `crates/wunoo-core/src/proto.rs` is the reference.
 - **Files:** offered in a message, then one stream each. The receiver says from which byte to
   continue; a BLAKE3 hash closes the file. Names are cleaned and can never leave the
   download folder.
-- **Files where they are:** `shares` says whether one lets the others look through `files`. Then a
-  two-way stream each asks for one thing, with its `place` in what is shared, separated by `/`, and
-  `what`: `Folder` for all that is in one, `Find` for what has these `words` in its name below it,
-  `Part` for `much` bytes of a file `from` there on, or `Small` for a JPEG of what is in it, at most
-  `side` wide and high. The answer is a frame that says whether it is `allowed`, an `error` if there
-  is one, or how large the file is (`size`). The bytes of a file or a picture follow it as they are,
-  and what is in a folder as one list, packed with Deflate. Each folder has a `mark`: whoever sends
-  the one it knows gets `same` if nothing has changed, and no list.
+- **Files where they are:** `shares` says whether one lets the others look through `files`, and whether
+  they may make `changes` to them. Then a two-way stream each asks for one thing, with its `place` in
+  what is shared, separated by `/`, and `what`: `Folder` for all that is in one, `Find` for what has
+  these `words` in its name below it, `Part` for `much` bytes of a file `from` there on, or `Small` for a
+  JPEG of what is in it, at most `side` wide and high. The answer is a frame that says whether it is
+  `allowed`, an `error` if there is one, or how large the file is (`size`). The bytes of a file or a
+  picture follow it as they are, and what is in a folder as one list, packed with Deflate. Each folder has a `mark`: whoever sends
+  the one it knows gets `same` if nothing has changed, and no list. The mark is the sum of the BLAKE3
+  hashes of its entries, eight bytes of each, so whoever has changed one of them knows the new one.
+- **Changing files:** over the same streams. `Change` makes something `New`, gives it another place
+  (`Move`, `over` what is there or not), says how long a file is and when it was changed (`Set`), puts it
+  into the bin (`Bin`), takes it out again (`Back`), or does away with it (`Remove`, which leaves it in the
+  bin unless it was made from the other side a moment ago). Each comes with a `name` that nothing else
+  has. If the link breaks before the answer is there the same is asked again, and what was already done
+  under that name gets the same answer. That also says how the file is now (`entry`), and if something
+  went wrong, `why`. `Write` is followed by pieces of a file in any order, each after a frame that says
+  where it belongs (`at`) and how long it is (`much`). Each is answered once it is in the file. `Whole` is
+  followed by all of a file, which takes the place of the old one in one step, and `Space` asks how much
+  room there is. None of this reaches anything hidden, or anything outside of what is shared.
 - **Screens:** `screen_ask` with an id, which the other side answers by opening a two-way
   stream: a header with that id, then pictures, each after its length (`u32`), width and height
   (`u16`) and a byte of flags: 1 for one that stands alone, 2 for HEVC, which only those get who

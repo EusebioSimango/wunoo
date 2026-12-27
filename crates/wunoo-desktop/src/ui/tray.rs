@@ -270,7 +270,13 @@ impl Tray {
         let round = self.round;
         let later = |after, what: fn(&mut Self)| Timer::single_shot(after, move || TRAY.with_borrow_mut(|t| if t.round == round { what(t) }));
         later(LEAVES, |t| t.windows.values().for_each(|w| drop(w.hide())));
-        later(RESTS, |t| t.windows.clear());
+        later(RESTS, |t| {
+            t.windows.clear();
+            // What is free inside of the heap otherwise stays with this program.
+            #[cfg(target_env = "gnu")]
+            // SAFETY: this always works.
+            Timer::single_shot(LEAVES, || _ = unsafe { libc::malloc_trim(0) });
+        });
     }
 }
 

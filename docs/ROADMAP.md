@@ -43,8 +43,7 @@ as a screen instead, as in 2.
 - Phone to phone on two real phones.
 - Calls from phone to phone. Android gives apps no way to the sound; forwarding by the carrier
   works but may cost money, so it has to be a clear choice.
-- Changing the files of another device where they are: so far they can only be read there. Whoever lets
-  others look through a folder has not yet allowed them to change it, so that takes a yes of its own.
+- Copies within the folders of another device go through this one so far, there and back.
 - The folders of other devices in KDE's file manager, where nobody has tried them yet.
 - Wayland on desktops other than GNOME, where nobody has tried it yet: the clipboard while no window of
   Wunoo is in front, and characters that the keyboard does not have.

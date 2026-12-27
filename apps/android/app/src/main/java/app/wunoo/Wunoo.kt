@@ -59,6 +59,7 @@ import uniffi.wunoo.Event
 import uniffi.wunoo.Hand
 import uniffi.wunoo.EventSink
 import uniffi.wunoo.FarFile
+import uniffi.wunoo.FarWriter
 import uniffi.wunoo.FileSource
 import uniffi.wunoo.Handoff
 import uniffi.wunoo.MediaAction
@@ -98,8 +99,10 @@ data class WunooState(
     val volumes: Map<String, Int> = emptyMap(),
     /** What else can be done with each device, as it says itself. */
     val abilities: Map<String, List<Ability>> = emptyMap(),
-    /** Those that let the others look through their files, as they said last. */
-    val lends: Set<String> = emptySet(),
+    /** Those that let the others look through their files, as they said last, and whether they may change them, too. */
+    val lends: Map<String, Boolean> = emptyMap(),
+    /** The other devices may change the files on this phone. */
+    val letsChange: Boolean = false,
     /** Who this phone is on a call with, and the computer that has its sound, if any. */
     val call: String? = null,
     val callSound: String? = null,
@@ -249,6 +252,7 @@ object Wunoo {
                 syncClipboard = prefs.getBoolean("clipboard", true),
                 showNews = prefs.getBoolean("news", false),
                 coverColors = prefs.getBoolean("coverColors", false),
+                letsChange = prefs.getBoolean("letsChange", false),
             )
         }
         start()
@@ -294,6 +298,7 @@ object Wunoo {
             node = n
             _state.update { it.copy(peers = n.peers()) }
             share()
+            launch { runCatching { Folders.lookIntoBin() } }
             launch { Abilities.watch(context) }
             launch { FarFolders.watch(context) }
             LinkService.update(context)
@@ -676,13 +681,49 @@ object Wunoo {
 
     /** The other devices may look through the files here, if that is allowed now. */
     fun share() {
-        if (Folders.allowed()) node?.shareFolder(Folders.root, Folders) else node?.shareNothing()
+        if (Folders.allowed()) node?.shareFolder(Folders.root, Folders, _state.value.letsChange) else node?.shareNothing()
+    }
+
+    fun setLetsChange(on: Boolean) {
+        prefs.edit().putBoolean("letsChange", on).apply()
+        _state.update { it.copy(letsChange = on) }
+        share()
+    }
+
+    fun emptyBin() {
+        scope.launch(Dispatchers.IO) {
+            runCatching { Folders.emptyBin() }
+            if (Folders.bin.value.isNotEmpty()) toast("Not everything could be deleted")
+        }
+    }
+
+    fun putBack(b: Folders.Binned) {
+        scope.launch(Dispatchers.IO) {
+            val done = runCatching { Folders.putBack(b) }.getOrDefault(false)
+            toast(if (done) "${b.name} is back" else "${b.name} cannot be put back")
+            if (!done) Folders.lookIntoBin()
+        }
     }
 
     /** What is at [path] of that device, or what is called [find] below it. */
     fun look(peer: String, path: String, find: String, patience: UInt) = running().lookNow(peer, path, find, patience)
 
     fun open(peer: String, path: String): FarFile = running().openNow(peer, path)
+
+    /** To write into a file that is there. */
+    fun write(peer: String, path: String): FarWriter = running().writeNow(peer, path)
+
+    /** Makes a folder there, or an empty file. False if something is called so already. */
+    fun make(peer: String, path: String, folder: Boolean, patience: UInt) = running().makeNow(peer, path, folder, patience)
+
+    /** Gives it another place there. False if something is called so already. */
+    fun move(peer: String, path: String, to: String, patience: UInt) = running().moveNow(peer, path, to, patience)
+
+    /** Puts it into the bin of that device. */
+    fun bin(peer: String, path: String, patience: UInt) = running().binNow(peer, path, patience)
+
+    /** Takes out all that is in that file. */
+    fun empty(peer: String, path: String, patience: UInt) = running().emptyNow(peer, path, patience)
 
     /** A small picture of what is in a file, or nothing. */
     fun small(peer: String, path: String, side: Int, patience: UInt) = running().smallNow(peer, path, side.toUInt(), patience)
@@ -941,7 +982,7 @@ object Wunoo {
             Msg.CallSilence -> Calls.silence(context)
             is Msg.ContactsQuery -> scope.launch(Dispatchers.IO) { Calls.contacts(context, peer, msg.id, msg.query) }
             is Msg.Abilities -> _state.update { it.copy(abilities = it.abilities + (peer to msg.list.take(MAX_ABILITIES))) }
-            is Msg.Shares -> _state.update { it.copy(lends = if (msg.files) it.lends + peer else it.lends - peer) }
+            is Msg.Shares -> _state.update { it.copy(lends = if (msg.files) it.lends + (peer to msg.changes) else it.lends - peer) }
             is Msg.Do -> Abilities.act(context, peer, msg.id)
             is Msg.Ring -> if (msg.on) Ringer.start(context, peer, nameOf(peer)) else Ringer.stop(context, peer)
             is Msg.ScreenAsk -> Screens.onAsk(context, peer, msg.id, Sees(msg.hevc, msg.halves))

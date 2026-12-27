@@ -3,14 +3,16 @@
 use std::{
     fs,
     net::{SocketAddr, UdpSocket},
+    os::unix::fs::PermissionsExt,
+    path::PathBuf,
     sync::{Arc, atomic::{AtomicBool, AtomicU64, Ordering::Relaxed}, mpsc},
-    time::{Duration, Instant},
+    time::{Duration, Instant, UNIX_EPOCH},
 };
 
 use tempfile::TempDir;
 use wunoo_core::{
-    DeviceKind, Event, EventSink, Msg, Node, NodeConfig, Notification, PeerStatus, Picture, Player,
-    PointerShape, Previewer, TransferState, TransferUpdate, Unread, Viewer, Watched, transfer::sources_from_paths,
+    DeviceKind, Entry, Event, EventSink, Keeper, Msg, Node, NodeConfig, Notification, PeerStatus, Picture, Player,
+    PointerShape, TransferState, TransferUpdate, Unread, Viewer, Watched, Why, transfer::sources_from_paths,
 };
 
 struct Sink(parking_lot::Mutex<mpsc::Sender<Event>>);
@@ -826,15 +828,34 @@ fn shares(d: &Dev, size: usize) -> Vec<u8> {
     fs::write(dir.join("Trip/film.mp4"), &film).unwrap();
     fs::write(dir.join("a.txt"), "a").unwrap();
     fs::write(d.dir.path().join("secret"), "s").unwrap();
-    d.node.share(dir, Arc::new(Previews));
+    d.node.share(dir, Arc::new(Keeps::default()), false);
     film
 }
 
-/// Its pictures say of what they are, and how large.
-struct Previews;
-impl Previewer for Previews {
+/// Its pictures say of what they are, and how large. It has a bin, and notes what was changed.
+#[derive(Default)]
+struct Keeps {
+    bin: Option<PathBuf>,
+    changed: parking_lot::Mutex<Vec<String>>,
+}
+
+impl Keeper for Keeps {
     fn preview(&self, file: String, side: u32) -> Option<Vec<u8>> {
         file.ends_with(".mp4").then(|| format!("{side} {}", file.rsplit('/').next().unwrap()).into())
+    }
+
+    fn changed(&self, file: String) {
+        self.changed.lock().push(file.rsplit('/').next().unwrap().into());
+    }
+
+    fn bin(&self, file: String) -> Option<String> {
+        let to = self.bin.as_ref()?.join(file.rsplit('/').next().unwrap());
+        fs::rename(&file, &to).ok()?;
+        Some(to.to_str().unwrap().into())
+    }
+
+    fn take_back(&self, binned: String, to: String) -> bool {
+        fs::rename(binned, to).is_ok()
     }
 }
 
@@ -844,7 +865,7 @@ fn folders_over_there_are_told_again_only_if_something_changed() {
     let on = b.node.id();
     let look = |place: &str, mark| a.node.runtime().block_on(a.node.look_there(&on, place, mark, WAIT));
     let names = |place: &str| look(place, 0).unwrap().unwrap().entries.into_iter().map(|e| e.name).collect::<Vec<_>>();
-    let hears = |yes: bool| a.wait("whether it shares", |e| matches!(e, Event::Message { msg: Msg::Shares { files }, .. } if files == yes).then_some(()));
+    let hears = |yes: bool| a.wait("whether it shares", |e| matches!(e, Event::Message { msg: Msg::Shares { files, .. }, .. } if files == yes).then_some(()));
     hears(false);
     assert_eq!(look("", 0), Err(Unread::Refused));
     shares(&b, 1000);
@@ -853,7 +874,7 @@ fn folders_over_there_are_told_again_only_if_something_changed() {
     assert_eq!(names("Trip"), ["day 1", "film.mp4"]);
     assert!(names("Trip/day 1").is_empty());
     for place in ["..", "../secret", "nothing", "a.txt"] {
-        assert!(matches!(look(place, 0), Err(Unread::No(_))), "{place}");
+        assert!(matches!(look(place, 0), Err(Unread::No(..))), "{place}");
     }
 
     let seen = look("", 0).unwrap().unwrap();
@@ -876,7 +897,7 @@ fn folders_over_there_are_told_again_only_if_something_changed() {
     assert_eq!(small("Trip/film.mp4", 256), Ok("256 film.mp4".into()));
     assert_eq!(small("Trip/film.mp4", 9999), Ok("1024 film.mp4".into()));
     assert_eq!(small("a.txt", 256), Ok(vec![]));
-    assert!(matches!(small("../secret", 256), Err(Unread::No(_))));
+    assert!(matches!(small("../secret", 256), Err(Unread::No(..))));
     assert_eq!(a.node.small_now(on.clone(), "Trip/film.mp4".into(), 64, 5000).unwrap(), b"64 film.mp4");
 
     b.node.share_nothing();
@@ -932,7 +953,234 @@ fn a_file_over_there_is_read_as_if_it_were_here() {
         }
     });
     let none = a.node.open_there(&b.node.id(), "Trip/other.mp4");
-    assert!(matches!(a.node.runtime().block_on(none.read(0, 1)), Err(Unread::No(_))));
+    assert!(matches!(a.node.runtime().block_on(none.read(0, 1)), Err(Unread::No(..))));
+}
+
+/// Why it did not work.
+fn reason<T>(r: Result<T, Unread>) -> Option<Why> {
+    match r {
+        Err(Unread::No(w, _)) => Some(w),
+        _ => None,
+    }
+}
+
+#[test]
+fn files_over_there_can_be_changed_if_somebody_allows_it() {
+    let (a, b) = paired();
+    shares(&b, 1000);
+    let (on, n, wait) = (b.node.id(), &a.node, a.node.runtime());
+    // How it is afterwards is told each time.
+    let told = |r: Result<Option<Entry>, Unread>, p: &str| r.map(|e| assert_eq!(e.unwrap().name, p.rsplit('/').next().unwrap()));
+    let make = |p: &str, folder| told(wait.block_on(n.make_there(&on, p, folder, WAIT)), p);
+    let moves = |p: &str, to: &str, over| told(wait.block_on(n.move_there(&on, p, to, over, WAIT)), to);
+    let remove = |p: &str, folder| wait.block_on(n.remove_there(&on, p, folder, WAIT));
+    // Looking is not changing.
+    assert_eq!((make("new", true), remove("a.txt", false)), (Err(Unread::Refused), Err(Unread::Refused)));
+    let w = n.write_there(&on, "a.txt");
+    let _ = wait.block_on(w.write(0, "b".into(), WAIT));
+    assert_eq!(wait.block_on(w.settle(WAIT)), Err(Unread::Refused));
+
+    let (dir, bin) = (b.dir.path().join("shared"), b.dir.path().join("bin"));
+    fs::create_dir(&bin).unwrap();
+    let keeps = Arc::new(Keeps { bin: Some(bin.clone()), ..Default::default() });
+    b.node.share(dir.clone(), keeps.clone(), true);
+    a.wait("that it may", |e| matches!(e, Event::Message { msg: Msg::Shares { files: true, changes: true }, .. }).then_some(()));
+    assert_eq!((make("Trip/day 2", true), make("Trip/day 2/notes.txt", false)), (Ok(()), Ok(())));
+    assert!(dir.join("Trip/day 2/notes.txt").is_file());
+    assert_eq!((reason(make("Trip/day 2", true)), reason(make("Trip/film.mp4", false))), (Some(Why::Exists), Some(Why::Exists)));
+    assert_eq!(*keeps.changed.lock(), ["day 2", "notes.txt"]);
+
+    // Here and there in a file, in any order.
+    let w = n.write_there(&on, "Trip/day 2/notes.txt");
+    for (at, some) in [(6, "world"), (0, "Hello "), (11, "!!")] {
+        wait.block_on(w.write(at, some.into(), WAIT)).unwrap();
+    }
+    let now = wait.block_on(w.settle(WAIT)).unwrap().unwrap();
+    let notes = dir.join("Trip/day 2/notes.txt");
+    let is = || fs::metadata(&notes).map(|m| (m.len(), m.modified().unwrap().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64)).unwrap();
+    assert_eq!((fs::read_to_string(&notes).unwrap().as_str(), now), ("Hello world!!", is()));
+    drop(w);
+    let set = wait.block_on(n.set_there(&on, "Trip/day 2/notes.txt", Some(12), Some(1_700_000_000_123), WAIT)).unwrap().unwrap();
+    assert_eq!((is(), set.size, set.modified_ms), ((12, 1_700_000_000_123), 12, 1_700_000_000_123));
+
+    // Whoever knows a folder and what has become of it knows how it is marked now.
+    let look = |mark| wait.block_on(n.look_there(&on, "Trip/day 2", mark, WAIT)).unwrap();
+    let known = look(0).unwrap();
+    assert_eq!((known.entries[0].clone(), wunoo_core::mark(&known.entries)), (set.clone(), known.mark));
+    let more = wait.block_on(n.make_there(&on, "Trip/day 2/more", true, WAIT)).unwrap().unwrap();
+    assert_eq!(look(wunoo_core::mark(&[set.clone(), more])), None);
+    assert_eq!((remove("Trip/day 2/more", true), look(known.mark)), (Ok(()), None));
+
+    // Nothing goes by mistake.
+    assert_eq!(reason(moves("a.txt", "Trip/day 2/notes.txt", false)), Some(Why::Exists));
+    assert_eq!(moves("a.txt", "Trip/day 2/notes.txt", true), Ok(()));
+    assert_eq!((fs::read_to_string(&notes).unwrap().as_str(), dir.join("a.txt").exists()), ("a", false));
+    assert_eq!(moves("Trip/day 2", "Second day", false), Ok(()));
+    assert!(reason(moves("Trip", "Trip/day 1/Trip", false)).is_some());
+    assert_eq!(reason(remove("Second day", true)), Some(Why::NotEmpty));
+    assert_eq!(remove("Second day/notes.txt", false), Ok(()));
+    assert_eq!(fs::read_to_string(bin.join("notes.txt")).unwrap(), "a");
+    // What is hidden in a folder does not hold it back, but is not lost either.
+    fs::write(dir.join("Second day/.nomedia"), "").unwrap();
+    assert_eq!((remove("Second day", true), remove("Trip/day 1", true)), (Ok(()), Ok(())));
+    assert!(bin.join("Second day/.nomedia").exists() && !bin.join("day 1").exists() && !dir.join("Trip/day 1").exists());
+    assert_eq!(reason(remove("Second day", true)), Some(Why::Gone));
+
+    // What was made a moment ago, or has nothing in it, is not kept.
+    for (name, all) in [("passing.txt", "x"), ("empty.txt", "")] {
+        assert_eq!(make(name, false), Ok(()));
+        let w = n.write_there(&on, name);
+        wait.block_on(w.write(0, all.into(), WAIT)).unwrap();
+        wait.block_on(w.settle(WAIT)).unwrap();
+        assert_eq!((remove(name, false), dir.join(name).exists(), bin.join(name).exists()), (Ok(()), false, false));
+    }
+
+    // The same for what was saved twice since. What took the place of something older is kept.
+    let x = a.dir.path().join("x");
+    fs::write(&x, "x").unwrap();
+    let x = Arc::new(fs::File::open(x).unwrap());
+    fs::write(dir.join("older.txt"), "o").unwrap();
+    for (name, kept) in [("passing.txt", false), ("older.txt", true)] {
+        for _ in 0..2 {
+            wait.block_on(n.put_there(&on, name, x.clone(), None, true, WAIT)).unwrap();
+        }
+        assert_eq!((remove(name, false), dir.join(name).exists(), bin.join(name).exists()), (Ok(()), false, kept), "{name}");
+    }
+
+    // A whole folder goes into the bin, and comes back, once.
+    let film = fs::read(dir.join("Trip/film.mp4")).unwrap();
+    let id = wait.block_on(n.bin_there(&on, "Trip", WAIT)).unwrap();
+    assert!(!dir.join("Trip").exists() && bin.join("Trip/film.mp4").exists());
+    let back = |to: &str| told(wait.block_on(n.back_there(&on, &id, to, WAIT)), to);
+    assert_eq!(reason(back("secret.txt/x")), Some(Why::Gone));
+    fs::write(dir.join("other"), "o").unwrap();
+    assert_eq!((reason(back("other")), back("Trip"), reason(back("Trip 2"))), (Some(Why::Exists), Ok(()), Some(Why::Gone)));
+    assert!(fs::read(dir.join("Trip/film.mp4")).unwrap() == film);
+
+    // Without a bin nothing goes that matters to anybody.
+    b.node.share(dir.clone(), Arc::new(Keeps::default()), true);
+    assert!(reason(remove("other", false)).is_some() && wait.block_on(n.bin_there(&on, "other", WAIT)).is_err() && dir.join("other").exists());
+
+    // Neither outside nor out of sight.
+    for p in ["../new", ".bashrc", "Trip/.new", "", "..", "/tmp/new"] {
+        assert!(reason(make(p, false)).is_some() && reason(moves("Trip", p, true)).is_some() && reason(remove(p, true)).is_some(), "{p}");
+    }
+    assert_eq!(fs::read_to_string(b.dir.path().join("secret")).unwrap(), "s");
+}
+
+#[test]
+fn a_file_is_whole_over_there_whatever_happens_on_its_way() {
+    const STEP: usize = 128 * 1024;
+    let (a, b) = paired();
+    shares(&b, 10);
+    let dir = b.dir.path().join("shared");
+    b.node.share(dir.clone(), Arc::new(Keeps::default()), true);
+    let (on, film) = (b.node.id(), cover(9_000_001));
+    a.node.runtime().block_on(async {
+        a.node.make_there(&on, "new.mp4", false, WAIT).await.unwrap();
+        let w = a.node.write_there(&on, "new.mp4");
+        for (i, some) in film.chunks(STEP).enumerate() {
+            w.write((i * STEP) as u64, some.to_vec().into(), WAIT).await.unwrap();
+            // It goes on over another connection.
+            if i % 25 == 20 {
+                b.node.network_changed();
+            }
+        }
+        w.settle(WAIT).await.unwrap();
+        assert!(fs::read(dir.join("new.mp4")).unwrap() == film);
+        // One that is not there cannot be written, and that is said.
+        let none = a.node.write_there(&on, "none.mp4");
+        let _ = none.write(0, "x".into(), WAIT).await;
+        assert!(none.settle(WAIT).await.is_err() && none.write(0, "x".into(), WAIT).await.is_err());
+    });
+    // All at once: nobody ever sees a part of it.
+    let new = a.dir.path().join("new.mp4");
+    fs::write(&new, &film[..5_000_000]).unwrap();
+    let new = Arc::new(fs::File::open(new).unwrap());
+    let put = |place: &str, over| a.node.runtime().block_on(a.node.put_there(&on, place, new.clone(), Some(1_700_000_000_000), over, WAIT));
+    assert_eq!(reason(put("new.mp4", false)), Some(Why::Exists));
+    assert!(fs::read(dir.join("new.mp4")).unwrap() == film);
+    // What only its owner may read stays so, whichever way a program saves it.
+    let open = |place: &str| fs::metadata(dir.join(place)).unwrap().permissions().mode() & 0o777;
+    fs::set_permissions(dir.join("new.mp4"), fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(put("new.mp4", true).is_ok() && put("Trip/other.mp4", false).unwrap().is_some_and(|e| e.size == 5_000_000));
+    assert!(put("aside.tmp", false).is_ok() && open("aside.tmp") != 0o600);
+    a.node.runtime().block_on(a.node.move_there(&on, "aside.tmp", "new.mp4", true, WAIT)).unwrap();
+    assert_eq!(open("new.mp4"), 0o600);
+    assert!(fs::read(dir.join("new.mp4")).unwrap() == film[..5_000_000] && fs::read(dir.join("Trip/other.mp4")).unwrap() == film[..5_000_000]);
+    assert_eq!(fs::metadata(dir.join("new.mp4")).unwrap().modified().unwrap().duration_since(UNIX_EPOCH).unwrap().as_millis(), 1_700_000_000_000);
+    assert_eq!((reason(put("none/new", true)), reason(put("Trip", true))), (Some(Why::Gone), Some(Why::Exists)));
+    assert!(fs::read_dir(&dir).unwrap().chain(fs::read_dir(dir.join("Trip")).unwrap()).all(|e| !e.unwrap().file_name().to_string_lossy().starts_with('.')));
+    let (all, free) = a.node.runtime().block_on(a.node.space_there(&on, WAIT)).unwrap();
+    assert!(all > free && free > 0);
+
+    b.node.shutdown();
+    let start = Instant::now();
+    let w = a.node.write_there(&on, "new.mp4");
+    a.node.runtime().block_on(async {
+        let _ = w.write(0, "x".into(), Duration::from_millis(500)).await;
+        assert_eq!(w.settle(Duration::from_millis(500)).await, Err(Unread::Away));
+    });
+    assert!(start.elapsed() < Duration::from_secs(3));
+}
+
+#[test]
+fn what_is_to_be_done_is_done_once_however_often_the_link_breaks() {
+    let (a, b) = paired();
+    shares(&b, 10);
+    let dir = b.dir.path().join("shared");
+    b.node.share(dir.clone(), Arc::new(Keeps::default()), true);
+    let on = b.node.id();
+    let new = a.dir.path().join("new.txt");
+    fs::write(&new, "new").unwrap();
+    let new = Arc::new(fs::File::open(new).unwrap());
+    let done = AtomicBool::new(false);
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            while !done.load(Relaxed) {
+                std::thread::sleep(Duration::from_millis(60));
+                b.node.network_changed();
+            }
+        });
+        a.node.runtime().block_on(async {
+            for i in 0..60 {
+                let p = |what: &str| format!("{what} {i}");
+                a.node.make_there(&on, &p("folder"), true, WAIT).await.unwrap();
+                a.node.move_there(&on, &p("folder"), &p("other"), false, WAIT).await.unwrap();
+                a.node.put_there(&on, &p("file"), new.clone(), None, false, WAIT).await.unwrap();
+                a.node.move_there(&on, &p("file"), &p("other"), false, WAIT).await.unwrap_err();
+                a.node.move_there(&on, &p("file"), &format!("other {i}/file"), false, WAIT).await.unwrap();
+            }
+        });
+        done.store(true, Relaxed);
+    });
+    for i in 0..60 {
+        assert_eq!(fs::read_to_string(dir.join(format!("other {i}/file"))).unwrap(), "new");
+    }
+}
+
+#[test]
+fn whoever_writes_does_not_run_ahead() {
+    const RATE: u64 = 2_000_000;
+    let (a, b) = (Dev::new("laptop"), Dev::new("phone"));
+    let (port, _) = slow_way(a.node.port(), RATE);
+    paired_over(port, &a, &b);
+    shares(&b, 10);
+    let dir = b.dir.path().join("shared");
+    b.node.share(dir.clone(), Arc::new(Keeps::default()), true);
+    let (on, film) = (b.node.id(), cover(6_000_000));
+    std::thread::sleep(Duration::from_millis(300));
+    a.node.runtime().block_on(async {
+        a.node.make_there(&on, "new.mp4", false, WAIT).await.unwrap();
+        let w = a.node.write_there(&on, "new.mp4");
+        for (i, some) in film.chunks(65_536).enumerate() {
+            w.write(i as u64 * 65_536, some.to_vec().into(), WAIT).await.unwrap();
+        }
+        let left = Instant::now();
+        w.settle(WAIT).await.unwrap();
+        assert!(left.elapsed() < Duration::from_millis(1500), "{:?}", left.elapsed());
+    });
+    assert!(fs::read(dir.join("new.mp4")).unwrap() == film);
 }
 
 #[test]
@@ -1205,4 +1453,28 @@ fn pictures_nobody_asked_for_are_refused() {
     }
     assert!(seen.try_recv().is_err());
     assert!(a.node.show_screen("nobody".into(), "s1".into(), stage().0).is_none());
+}
+
+/// How fast programs write there, a little or much at a time:
+/// `cargo test --release -- --ignored --nocapture writing_on`.
+#[test]
+#[ignore]
+fn writing_on() {
+    logs();
+    let (a, b) = paired();
+    shares(&b, 10);
+    b.node.share(b.dir.path().join("shared"), Arc::new(Keeps::default()), true);
+    let on = b.node.id();
+    a.node.runtime().block_on(async {
+        for size in [4, 16, 64, 128, 256, 1024] {
+            let name = size.to_string();
+            a.node.make_there(&on, &name, false, WAIT).await.unwrap();
+            let (w, some, start) = (a.node.write_there(&on, &name), vec![1; size * 1024], Instant::now());
+            for i in 0..32 * 1024 / size {
+                w.write((i * size * 1024) as u64, some.clone().into(), WAIT).await.unwrap();
+            }
+            w.settle(WAIT).await.unwrap();
+            println!("{size} kB at a time: {:.0} MB/s", 32.0 / start.elapsed().as_secs_f64());
+        }
+    });
 }

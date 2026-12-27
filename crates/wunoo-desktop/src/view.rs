@@ -68,8 +68,9 @@ pub struct Device {
     pub abilities: Vec<Ability>,
     /// Where it lies beside this screen, if the pointer goes over to it.
     pub side: Option<Side>,
-    /// Its folders can be among those of this computer, and where they are if so.
-    pub lends: bool,
+    /// Its folders can be among those of this computer, where they can also be changed if so. And
+    /// where they are.
+    pub lends: Option<bool>,
     pub folder: Option<PathBuf>,
 }
 
@@ -307,6 +308,7 @@ pub struct SettingsView {
     pub phone_speaker: bool,
     pub cover_colors: bool,
     pub shared_folder: Option<String>,
+    pub shared_changes: bool,
     pub starts: Vec<Start>,
     pub browser_connected: bool,
     /// Programs here can choose the camera of a phone.

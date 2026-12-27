@@ -38,7 +38,7 @@ pub enum Request {
     Ls { path: Option<String>, on: Option<String> },
     Find { name: String, path: Option<String>, on: Option<String> },
     Get { path: String, on: Option<String> },
-    Share { dir: Option<PathBuf> },
+    Share { dir: Option<PathBuf>, #[serde(default)] changes: bool },
     Folders { device: Option<String>, off: bool },
     Allow { name: Option<String>, command: Option<String>, no: bool },
     Volume { percent: u8, on: Option<String> },

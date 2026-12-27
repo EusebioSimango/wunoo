@@ -30,12 +30,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalFocusManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,15 +53,17 @@ import app.wunoo.Files
 import app.wunoo.R
 import app.wunoo.Wunoo
 import app.wunoo.WunooState
+import app.wunoo.device.Folders
 import app.wunoo.finished
 import app.wunoo.isOnline
 import app.wunoo.outgoing
 import uniffi.wunoo.TransferState
 import uniffi.wunoo.TransferUpdate
+import kotlin.math.roundToInt
 
 @Composable
 fun FilesScreen(s: WunooState, modifier: Modifier = Modifier) {
-    s.folder?.takeIf { f -> s.paired.any { it.id == f.on } }?.let { return Browser(it, s.online.none { d -> d.id == it.on }, it.on in s.lends, modifier) }
+    s.folder?.takeIf { f -> s.paired.any { it.id == f.on } }?.let { return Browser(it, s.online.none { d -> d.id == it.on }, s.lends[it.on], modifier) }
     val p = palette
     val context = LocalContext.current
     val send = { uris: List<Uri> -> Files.send(context, uris, null) }
@@ -66,6 +71,8 @@ fun FilesScreen(s: WunooState, modifier: Modifier = Modifier) {
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), send)
     val only = s.paired.singleOrNull()
     LaunchedEffect(Unit) { Wunoo.lookAtPhotos() }
+    val bin by Folders.bin.collectAsState()
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { runCatching { Folders.lookIntoBin() } } }
     val latest = remember(s.photos) {
         s.photos.flatMap { (on, all) -> all.orEmpty().map { on to it } }.sortedByDescending { it.second.takenMs }.take(24)
     }
@@ -120,13 +127,18 @@ fun FilesScreen(s: WunooState, modifier: Modifier = Modifier) {
             }
             items(s.transfers, key = { it.id }) { Box(Modifier.animateItem()) { Transfer(it) } }
         }
+        if (bin.isNotEmpty()) {
+            item { Bin(bin) }
+            items(bin, key = { it.at.path }) { Box(Modifier.animateItem()) { Deleted(it) } }
+        }
     }
 }
 
-/** A folder on another device. Whoever [lends] its files lets them be opened where they are. */
+/** A folder on another device. If it lends its files they can be opened where they are, and with [changes] also be changed there. */
 @Composable
-private fun Browser(f: WunooState.Folder, away: Boolean, lends: Boolean, modifier: Modifier) {
+private fun Browser(f: WunooState.Folder, away: Boolean, changes: Boolean?, modifier: Modifier) {
     val p = palette
+    val lends = changes != null
     val context = LocalContext.current
     val name = f.path.substringAfterLast('/')
     val cut = f.more && f.find.isEmpty()
@@ -154,7 +166,7 @@ private fun Browser(f: WunooState.Folder, away: Boolean, lends: Boolean, modifie
         ) {
             Column(Modifier.weight(1f)) {
                 Txt("Also in the app Files", style = Type.strong)
-                Txt("And wherever an app lets you choose a file.", style = Type.small, color = p.muted)
+                Txt(if (changes == true) "And wherever an app lets you choose a file, or where to save one." else "And wherever an app lets you choose a file.", style = Type.small, color = p.muted)
             }
             Pill("Open there", fill = p.here, ink = p.onHere) { Wunoo.showInFiles(f.on) }
         }
@@ -197,6 +209,55 @@ private fun Browser(f: WunooState.Folder, away: Boolean, lends: Boolean, modifie
                 }
             }
         }
+    }
+}
+
+/** What it is about, and how to be rid of it. */
+@Composable
+private fun Bin(all: List<Folders.Binned>) {
+    val p = palette
+    val context = LocalContext.current
+    var size by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(all) {
+        // There may be many at once.
+        delay(300)
+        size = withContext(Dispatchers.IO) { runCatching { Folders.sizeOfBin() }.getOrNull() }
+    }
+    // Nobody empties it by a tap that was meant for something else.
+    var sure by remember { mutableStateOf(false) }
+    LaunchedEffect(sure) {
+        delay(5000)
+        sure = false
+    }
+    Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Txt("In the bin", style = Type.title)
+            val takes = size?.let { " It takes up ${Formatter.formatShortFileSize(context, it)}." }.orEmpty()
+            Txt("Your other devices deleted this here.$takes", style = Type.small, color = p.muted)
+        }
+        Pill(if (sure) "For good?" else "Empty", fill = p.surface, ink = p.danger) { if (sure) Wunoo.emptyBin(); sure = !sure }
+    }
+}
+
+/** Something in the bin of this phone. */
+@Composable
+private fun Deleted(b: Folders.Binned) {
+    val p = palette
+    val days = ((b.until - System.currentTimeMillis() / 1000) / (24 * 3600f)).roundToInt()
+    val left = when {
+        days < 1 -> "Goes for good today"
+        days == 1 -> "Goes for good tomorrow"
+        else -> "Goes for good in $days days"
+    }
+    Row(Modifier.fillMaxWidth().padding(8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(p.surface), Alignment.Center) {
+            Icon(painterResource(if (b.folder) R.drawable.ic_files else R.drawable.ic_file), null, Modifier.size(20.dp), p.muted)
+        }
+        Column(Modifier.weight(1f)) {
+            Txt(b.name, lines = 1)
+            Txt(if (b.from.isEmpty()) left else "$left. Was in ${b.from}", style = Type.small, color = p.muted, lines = 2)
+        }
+        Pill("Put back", fill = p.surface) { Wunoo.putBack(b) }
     }
 }
 

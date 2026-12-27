@@ -102,7 +102,34 @@ On Android the same folders are offered to the system as those of a storage serv
 `DocumentsProvider`). They turn up wherever an app lets one choose a file, and in the app Files. Apps get
 a file that they can read as any other, from any place in it.
 
-Nothing can be changed there so far, only read.
+### Changing them
+
+Whoever lets the others look through a folder has not yet allowed them to change it. That takes a yes of
+its own, on the device that has the files, and until then nothing there can be changed by anybody else.
+With that yes, any program here saves, moves and deletes there as anywhere else (`change.rs` in the core).
+
+- What a program writes goes over piece by piece while it goes on writing, but never more than the link
+  takes in a moment is on its way. So whoever copies something sees how far it really is, and when the
+  program closes the file, all of it is there. Apps on the phone often write in tiny pieces. Those are
+  gathered for a third of a second at most.
+- If the link breaks in the middle of something, it goes on over the next one. Every change has a name,
+  so none is made twice, and none is said to have failed although it was made.
+- Many programs write what they save into a hidden file, and then put that over the old one. The hidden one
+  stays on this computer (`own.rs`), in a file that nobody can find, and goes over as a whole when it gets
+  its real name. Until all of it is there, the old one stays as it was. Locks and the like never go
+  over at all. If Wunoo is ended while a file is coming in, what there is of it goes at the next start.
+- Everything else that is hidden is refused. Otherwise it would seem to be copied, and be gone with the
+  folder. The other way round, nobody can change here what makes programs start: such files are hidden.
+- What goes into the bin of a file manager goes into the bin of the device it is on: that of the
+  desktop (`bin.rs`), or that of Android, which photo apps show. It can be taken out again from here,
+  so *Undo* works. Even what a program deletes for good is still in that bin, unless it was empty or
+  was made from here a few minutes ago.
+- Android's bin knows only files. A folder in it is shown by no app and never goes away. So Wunoo on the
+  phone lists what the other devices have deleted there (`Folders.kt`), puts it back, empties the bin,
+  and does away with what has been in it for thirty days.
+- After each change the other device says how the file is now. So this one knows the folder without asking
+  for all of it again: over a slow link, a hundred photos copied into a folder with thousands would
+  otherwise bring its list a hundred times.
 
 ## What can be done with a device from the others
 Each device says what there is (`Abilities`): a computer can be locked, sent to sleep and turned

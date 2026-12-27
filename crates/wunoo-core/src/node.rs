@@ -18,6 +18,7 @@ use tokio::{runtime::Runtime, sync::{Notify, mpsc}, task::JoinSet, time::timeout
 use tokio_util::sync::CancellationToken;
 
 use crate::{
+    change::Done,
     discovery::{Discovery, Found},
     far::Shared,
     identity::{DeviceId, Identity, validate_id},
@@ -215,6 +216,8 @@ pub(crate) struct Inner {
     pub(crate) download_dir: Mutex<PathBuf>,
     /// The folder that other devices may look through, see `far.rs`.
     pub(crate) shared: Mutex<Option<Shared>>,
+    /// What the others have changed there.
+    pub(crate) done: Arc<Done>,
     wake: Notify,
     seq: AtomicU64,
     discovery: Mutex<Option<Discovery>>,
@@ -497,6 +500,7 @@ impl Node {
             pictures: Default::default(),
             download_dir: Mutex::new(PathBuf::from(&cfg.download_dir)),
             shared: Mutex::new(None),
+            done: Arc::new(Done::new(PathBuf::from(&cfg.data_dir).join("parts"))),
             wake: Notify::new(),
             seq: AtomicU64::new(0),
             discovery: Mutex::new(None),
@@ -1045,7 +1049,7 @@ impl Inner {
                     if let Ok(ask) = decode(&first) {
                         me.hand_over(&conn, ask, send).await;
                     } else if let Ok(want) = decode(&first) {
-                        me.show_there(want, send).await;
+                        me.show_there(want, send, recv).await;
                     } else {
                         me.receive_screen(id, conn, send, recv, &first).await;
                     }

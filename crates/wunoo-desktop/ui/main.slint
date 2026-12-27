@@ -88,7 +88,10 @@ export global Api {
     in property <[FolderRow]> folder;
     // Whether these folders are in the file manager, too: "on", "off", or "" if they cannot be.
     in property <string> folder-shelf;
+    // Files can be changed there from here.
+    in property <bool> folder-changes;
     in property <string> shared-folder;
+    in property <bool> shared-changes;
     in property <string> calls-need;
     // Where: in the sound settings, or on the phone. Else in the Bluetooth settings.
     in property <bool> calls-need-sound;
@@ -196,6 +199,7 @@ export global Api {
     callback no-shelf();
     callback pick-shared-folder();
     callback stop-sharing();
+    callback toggle-shared-changes();
     callback check-calls();
     callback call-settings();
     callback fetch-photo(/* device */ string, string);
@@ -1459,7 +1463,8 @@ component Browser inherits Rectangle {
                     alignment: center;
                     horizontal-stretch: 1;
                     Txt { text: Api.folder-shelf == "on" ? "Also in your file manager" : "Have them in your file manager"; font-weight: 600; }
-                    Txt { text: Api.folder-shelf == "on" ? "And in every window that opens a file, while " + Api.folder-on + " is near." : "And in every window that opens a file. Nothing is copied before you open it."; color: Theme.muted; font-size: Theme.small; }
+                    property <string> does: Api.folder-changes ? "opens or saves a file" : "opens a file";
+                    Txt { text: Api.folder-shelf == "on" ? "And in every window that " + does + ", while " + Api.folder-on + " is near." : "And in every window that " + does + ". Nothing is copied before you open it."; color: Theme.muted; font-size: Theme.small; }
                 }
                 if Api.folder-shelf == "on": VerticalLayout { alignment: center; Btn { text: "Take out"; clicked => { Api.no-shelf(); } } }
                 VerticalLayout { alignment: center; Btn { text: Api.folder-shelf == "on" ? "Open" : "Show there"; fill: Theme.here; ink: Theme.on-here; clicked => { Api.show-shelf(); } } }
@@ -2009,6 +2014,7 @@ component SettingsPage inherits Rectangle {
                 if Api.shared-folder != "": Btn { text: "Stop sharing"; clicked => { Api.stop-sharing(); } }
                 Btn { text: Api.shared-folder == "" ? "Choose" : "Change"; clicked => { Api.pick-shared-folder(); } }
             }
+            if Api.shared-folder != "": Toggle { label: "They may change files in it"; hint: "Save, rename and delete, from their own file manager. What they delete goes to the bin here."; on: Api.shared-changes; toggled => { Api.toggle-shared-changes(); } }
             Rectangle { height: 14px; }
             Txt { text: "Programs your devices can start"; font-weight: 600; }
             HorizontalLayout {

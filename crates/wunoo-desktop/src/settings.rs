@@ -32,6 +32,8 @@ pub struct Settings {
     pub cover_colors: bool,
     /// Your other devices may look through it and take files. Nothing unless chosen.
     pub shared_folder: Option<PathBuf>,
+    /// They may also change what is in it.
+    pub shared_changes: bool,
     /// What your other devices may start here. Nothing unless chosen.
     pub starts: Vec<Start>,
     /// Devices that lie beside this one: the pointer goes over there.
@@ -70,6 +72,7 @@ impl Default for Settings {
             hear_screens: false,
             cover_colors: false,
             shared_folder: None,
+            shared_changes: false,
             starts: vec![],
             beside: HashMap::new(),
             shelves: BTreeSet::new(),

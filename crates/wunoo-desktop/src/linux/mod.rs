@@ -1,5 +1,6 @@
 //! Integration with a freedesktop Linux session.
 
+pub mod bin;
 pub mod clipboard;
 pub mod drag;
 pub mod driver;
@@ -19,6 +20,7 @@ pub mod motion;
 pub mod mount;
 pub mod news;
 pub mod notify;
+mod own;
 pub mod portal;
 pub mod power;
 pub mod programs;

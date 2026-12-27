@@ -4,11 +4,18 @@
 //!
 //! File managers show what is in pictures and films, and would read all of each for it. Their
 //! helpers get the small picture here that the other device has of it anyway.
+//!
+//! If the other device allows it, files can also be changed here, see `change.rs` in the core. What
+//! programs hide never goes over, see `own.rs`: many write aside what they save, and all of it goes
+//! over at once when it gets its real name. The bin that file managers make in these folders is the
+//! one of the other device: what they move there goes into that, and what they take out comes back.
 
 use std::{
     collections::HashMap,
     ffi::OsStr,
-    fs, io,
+    fs::{self, File},
+    io,
+    os::unix::fs::FileExt,
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -21,9 +28,12 @@ use std::{
 use anyhow::{Context, Result, bail};
 use parking_lot::Mutex;
 use tokio::task::AbortHandle;
-use wunoo_core::{Entry, FarFile, Node, Seen, Unread, folders};
+use wunoo_core::{Entry, FarFile, FarWriter, Node, Seen, Unread, Why, folders, mark};
 
-use super::fuse::{self, About, Asked, Channel, Helper, TOP, What};
+use super::{
+    fuse::{self, About, Asked, Channel, Helper, Said, TOP, What},
+    own::{self, Own, Thing, below},
+};
 
 /// For so long it is still true what is in a folder. Then it is asked again, which costs little if
 /// it is.
@@ -46,7 +56,16 @@ const LITTLE: u64 = 1024 * 1024;
 /// be large and not even its first piece is whole. Few bytes are enough for one that begins black.
 const LEAST: usize = 8192;
 
-type Said<T> = std::result::Result<T, i32>;
+
+/// Whose folders they are.
+pub struct Device {
+    pub id: String,
+    pub name: String,
+    /// What file managers know it by.
+    pub sign: &'static str,
+    /// Its files can be changed from here.
+    pub changes: bool,
+}
 
 /// It is there as long as this is.
 pub struct Mount {
@@ -59,18 +78,22 @@ pub struct Mount {
 impl Mount {
     /// The folders of `peer`, which is called `name`, in the folder `within`. `gone` is called if
     /// somebody else takes it away, such as a file manager.
-    pub fn new(node: Arc<Node>, peer: &str, name: &str, sign: &str, within: &Path, gone: impl FnOnce() + Send + 'static) -> Result<Self> {
-        let at = place(within, name)?;
-        let (channel, helper) = fuse::mount(&at).inspect_err(|_| tidy(&at))?;
+    /// Whether it can be changed is up to the other device.
+    pub fn new(node: Arc<Node>, d: Device, within: &Path, gone: impl FnOnce() + Send + 'static) -> Result<Self> {
+        let Device { id, name, sign, changes } = d;
+        let at = place(within, &name)?;
+        let (channel, helper) = fuse::mount(&at, changes).inspect_err(|_| tidy(&at))?;
         let label = format!("[Volume Info]\nName={}\nIcon={sign}\n", name.replace(['\n', '\r'], " "));
         let shelf = Arc::new(Shelf {
             node,
-            peer: peer.into(),
+            peer: id,
+            changes,
             channel,
             label,
             since: now(),
             tree: Mutex::new(Tree::new()),
             folders: Mutex::default(),
+            own: Own::default(),
             open: Mutex::default(),
             used: Mutex::new(Instant::now()),
             busy: Mutex::default(),
@@ -95,7 +118,7 @@ impl Mount {
 
     /// For how long nobody has had a file of it open.
     pub fn unused(&self) -> Duration {
-        let open = self.shelf.open.lock().values().any(|o| matches!(o, Open::File(_)));
+        let open = self.shelf.open.lock().values().any(|o| matches!(o, Open::File(_) | Open::Own(..)));
         if open { Duration::ZERO } else { self.shelf.used.lock().elapsed() }
     }
 }
@@ -158,12 +181,14 @@ fn tidy(at: &Path) {
 struct Shelf {
     node: Arc<Node>,
     peer: String,
+    changes: bool,
     channel: Channel,
     label: String,
     /// When it was put there.
     since: u64,
     tree: Mutex<Tree>,
     folders: Mutex<HashMap<String, Arc<Folder>>>,
+    own: Own,
     open: Mutex<HashMap<u64, Open>>,
     /// When a file was opened or closed last.
     used: Mutex<Instant>,
@@ -177,9 +202,11 @@ type Folder = tokio::sync::Mutex<Option<Kept>>;
 
 struct Kept {
     listing: Arc<Listing>,
-    at: Instant,
+    /// None if something has been changed since.
+    at: Option<Instant>,
 }
 
+#[derive(Clone)]
 struct Listing {
     entries: Vec<Entry>,
     names: HashMap<String, usize>,
@@ -195,18 +222,50 @@ impl Listing {
         Self { entries, names, mark: seen.mark }
     }
 
-    fn about(&self, name: &str) -> Option<About> {
+    fn about(&self, name: &str, changes: bool) -> Option<About> {
         let e = &self.entries[*self.names.get(name)?];
-        Some(About { folder: e.folder, size: e.size, modified_ms: e.modified_ms })
+        Some(About { folder: e.folder, size: e.size, modified_ms: e.modified_ms, changes, own: false })
+    }
+
+    /// What has that name is like this now, or gone. The other device marks the folder the same way
+    /// then, unless something else is new in it as well.
+    fn note(&mut self, name: &str, now: Option<Entry>) {
+        match (self.names.get(name).copied(), now) {
+            (Some(i), Some(e)) => self.entries[i] = e,
+            (Some(i), None) => {
+                self.entries.swap_remove(i);
+                self.names.remove(name);
+                if let Some(e) = self.entries.get(i) {
+                    self.names.insert(e.name.clone(), i);
+                }
+            }
+            (None, Some(e)) => {
+                self.names.insert(name.into(), self.entries.len());
+                self.entries.push(e);
+            }
+            (None, None) => {}
+        }
+        self.mark = mark(&self.entries);
     }
 }
 
 enum Open {
-    File(Arc<FarFile>),
+    File(Arc<Held>),
+    /// What a program has hidden, and by which number the kernel knows it.
+    Own(u64, Arc<File>),
     /// All there is to read, whatever is really in the file.
     This(Arc<Vec<u8>>),
     /// As it was when somebody began to read it.
     Folder(String, Option<Arc<Listing>>),
+}
+
+/// A file of the other device that somebody has open.
+struct Held {
+    node: u64,
+    place: String,
+    /// To read what was in it after so many changes. What was read before one is no longer true.
+    reads: Mutex<(u64, Arc<FarFile>)>,
+    writes: Option<FarWriter>,
 }
 
 /// The numbers by which the kernel knows files and folders.
@@ -221,6 +280,8 @@ struct Known {
     about: About,
     /// As often as the kernel was told of it, less what it has forgotten.
     times: u64,
+    /// So often it was written here.
+    written: u64,
 }
 
 impl Tree {
@@ -236,7 +297,7 @@ impl Tree {
     fn tell(&mut self, place: String, about: About) -> u64 {
         let node = *self.places.entry(place).or_insert_with_key(|place| {
             self.next += 1;
-            self.nodes.insert(self.next, Known { place: place.clone(), about, times: 0 });
+            self.nodes.insert(self.next, Known { place: place.clone(), about, times: 0, written: 0 });
             self.next
         });
         if let Some(k) = self.nodes.get_mut(&node) {
@@ -251,8 +312,29 @@ impl Tree {
             let Some(k) = self.nodes.get_mut(node) else { continue };
             k.times = k.times.saturating_sub(*times);
             if k.times == 0 && let Some(k) = self.nodes.remove(node) {
-                self.places.remove(&k.place);
+                // Something else may be there by now.
+                if self.places.get(&k.place) == Some(node) {
+                    self.places.remove(&k.place);
+                }
             }
+        }
+    }
+
+    /// Nothing is there any more, nor below it.
+    fn gone(&mut self, place: &str) {
+        self.places.retain(|p, _| !below(p, place));
+    }
+
+    /// What was there, and below it, is at `to` from now on.
+    fn moved(&mut self, from: &str, to: &str) {
+        self.gone(to);
+        let all: Vec<(String, u64)> = self.places.extract_if(|p, _| below(p, from)).collect();
+        for (p, node) in all {
+            let place = format!("{to}{}", &p[from.len()..]);
+            if let Some(k) = self.nodes.get_mut(&node) {
+                k.place = place.clone();
+            }
+            self.places.insert(place, node);
         }
     }
 }
@@ -278,8 +360,27 @@ fn number(e: &Unread) -> i32 {
     match e {
         Unread::Away => libc::EHOSTDOWN,
         Unread::Refused => libc::EACCES,
-        Unread::No(_) => libc::ENOENT,
+        Unread::No(Why::Gone, _) => libc::ENOENT,
+        Unread::No(Why::Exists, _) => libc::EEXIST,
+        Unread::No(Why::NotEmpty, _) => libc::ENOTEMPTY,
+        Unread::No(Why::Full, _) => libc::ENOSPC,
+        Unread::No(Why::Other, _) => libc::EIO,
     }
+}
+
+fn error(e: &io::Error) -> i32 {
+    e.raw_os_error().unwrap_or(libc::EIO)
+}
+
+/// Whether that program may hide something there.
+fn may_hide(place: &str, pid: u32) -> Said<()> {
+    let program = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
+    if own::may_hide(place, program.trim_end()) { Ok(()) } else { Err(libc::EACCES) }
+}
+
+/// The folder it is in, and its name there.
+fn split(place: &str) -> (&str, &str) {
+    place.rsplit_once('/').unwrap_or(("", place))
 }
 
 fn join(folder: &str, name: &str) -> String {
@@ -290,26 +391,27 @@ impl Shelf {
     fn asked(self: &Arc<Self>, Asked { id, node, pid, what }: Asked) {
         let said = match what {
             What::Forget(all) => return self.tree.lock().forget(&all),
-            What::Never(id) => {
+            What::NoMatter(id) => {
                 let Some(t) = self.busy.lock().remove(&id) else { return };
                 t.abort();
                 return self.channel.answer(id, Err(libc::EINTR));
             }
-            What::Open if node != LABEL_NODE && painter(pid).is_none() => {
-                self.tree.lock().place(node).map(|p| self.opened(Open::File(Arc::new(self.node.open_there(&self.peer, &p)))))
+            What::Open { writes } if writes || (node != LABEL_NODE && painter(pid).is_none()) => {
+                let place = self.tree.lock().place(node);
+                place.and_then(|p| Ok(self.opened(self.hold(node, p, writes)?)))
             }
             What::OpenFolder => self.tree.lock().place(node).map(|p| self.opened(Open::Folder(p, None))),
             What::Close(file) | What::CloseFolder(file) => {
                 let file = self.open.lock().remove(&file);
-                if matches!(file, Some(Open::File(_))) {
+                if matches!(file, Some(Open::File(_) | Open::Own(..))) {
                     *self.used.lock() = Instant::now();
                 }
                 Ok(vec![])
             }
-            What::Space => Ok(fuse::space()),
+            What::Forbidden => Err(libc::EPERM),
             What::Other => Err(libc::ENOSYS),
             // These may have to wait for the other device.
-            What::Look(_) | What::About | What::Open | What::Read { .. } | What::List { .. } => {
+            _ => {
                 let me = self.clone();
                 // Until it is in there, it cannot be over.
                 let mut busy = self.busy.lock();
@@ -326,6 +428,21 @@ impl Shelf {
         self.channel.answer(id, said.as_deref().map_err(|e| *e));
     }
 
+    /// The file at that place, open to read it or also to write into it.
+    fn hold(&self, node: u64, place: String, writes: bool) -> Said<Open> {
+        if own::is_hidden(&place) {
+            // What is in the bin is no longer to be had.
+            return if let Some(Thing::File(f)) = self.own.get(&place) { Ok(Open::Own(node, f)) } else { Err(libc::ENOENT) };
+        }
+        let reads = (self.written(node), Arc::new(self.node.open_there(&self.peer, &place)));
+        let writes = writes.then(|| self.node.write_there(&self.peer, &place));
+        Ok(Open::File(Arc::new(Held { node, place, reads: Mutex::new(reads), writes })))
+    }
+
+    fn written(&self, node: u64) -> u64 {
+        self.tree.lock().nodes.get(&node).map_or(0, |k| k.written)
+    }
+
     fn opened(&self, o: Open) -> Vec<u8> {
         let file = self.ids.fetch_add(1, Relaxed);
         let real = !matches!(o, Open::This(_));
@@ -337,17 +454,29 @@ impl Shelf {
         match what {
             What::Look(name) => self.look(node, &name).await,
             What::About => Ok(fuse::about(node, self.about(node).await?, VALID)),
-            What::Open if node == LABEL_NODE => Ok(self.opened(Open::This(Arc::new(self.label.clone().into())))),
-            What::Open => self.small(node, painter(pid).unwrap_or(SMALL)).await,
+            What::Open { .. } if node == LABEL_NODE => Ok(self.opened(Open::This(Arc::new(self.label.clone().into())))),
+            What::Open { .. } => self.small(node, painter(pid).unwrap_or(SMALL)).await,
             What::Read { file, from, much } => {
                 let f = match self.open.lock().get(&file) {
                     Some(Open::File(f)) => f.clone(),
+                    Some(Open::Own(_, f)) => {
+                        let (mut b, mut n) = (vec![0; much as usize], 0);
+                        while n < b.len() {
+                            match f.read_at(&mut b[n..], from + n as u64).map_err(|e| error(&e))? {
+                                0 => break,
+                                more => n += more,
+                            }
+                        }
+                        b.truncate(n);
+                        return Ok(b);
+                    }
                     Some(Open::This(all)) => {
                         let rest = all.get(from as usize..).unwrap_or_default();
                         return Ok(rest[..rest.len().min(much as usize)].into());
                     }
                     _ => return Err(libc::EBADF),
                 };
+                let f = self.reader(&f).await?;
                 f.read_within(from, much as usize, PATIENCE).await.map_err(|e| {
                     tracing::debug!("nothing read there: {e}");
                     number(&e)
@@ -371,14 +500,268 @@ impl Shelf {
                 let names = seen.entries.iter().map(|e| (e.name.as_str(), e.folder));
                 Ok(fuse::list([(".", true), ("..", true)].into_iter().chain(names), from, much))
             }
+            // Nobody has to know that, and then there is always enough.
+            What::Space if !self.node.reaches(&self.peer) => Ok(fuse::space(0, 0)),
+            What::Space => Ok(self.node.space_there(&self.peer, PATIENCE).await.map_or_else(|_| fuse::space(0, 0), |(all, free)| fuse::space(all, free))),
+            What::Settle(file) => {
+                let h = match self.open.lock().get(&file) {
+                    Some(Open::File(h)) if h.writes.is_some() => h.clone(),
+                    _ => return Ok(vec![]),
+                };
+                self.settle(&h.place).await?;
+                Ok(vec![])
+            }
+            _ if !self.changes => Err(libc::EROFS),
+            What::Set { size, modified_ms } => self.set(node, size, modified_ms).await,
+            What::Make { name, new, empty } => self.make(node, &name, new, empty, pid).await,
+            What::MakeFolder(name) => {
+                let place = self.new_place(node, &name)?;
+                let about = if own::is_hidden(&place) {
+                    may_hide(&place, pid)?;
+                    self.own.put(place.clone(), Thing::Folder);
+                    Thing::Folder.about()
+                } else {
+                    let new = self.node.make_there(&self.peer, &place, true, PATIENCE).await.map_err(|e| number(&e))?;
+                    let modified_ms = new.as_ref().map_or_else(now, |e| e.modified_ms);
+                    self.note(&place, new).await;
+                    About { folder: true, size: 0, modified_ms, changes: true, own: false }
+                };
+                Ok(fuse::found(self.tree.lock().tell(place, about), about, VALID))
+            }
+            What::Remove { name, folder } => {
+                let place = self.new_place(node, &name)?;
+                if own::is_hidden(&place) {
+                    self.own.remove(&place, folder)?;
+                } else {
+                    self.node.remove_there(&self.peer, &place, folder, PATIENCE).await.map_err(|e| number(&e))?;
+                    self.gone(&place).await;
+                }
+                self.tree.lock().gone(&place);
+                Ok(vec![])
+            }
+            What::Move { name, folder, to, over } => {
+                let (from, to) = (self.new_place(node, &name)?, self.new_place(folder, &to)?);
+                self.moves(&from, &to, over, pid).await?;
+                Ok(vec![])
+            }
+            What::Write { file, at, bytes } => {
+                let much = bytes.len();
+                let h = match self.open.lock().get(&file) {
+                    Some(Open::File(h)) => h.clone(),
+                    Some(Open::Own(_, f)) => return f.write_all_at(&bytes, at).map(|()| fuse::written(much)).map_err(|e| error(&e)),
+                    _ => return Err(libc::EBADF),
+                };
+                let w = h.writes.as_ref().ok_or(libc::EBADF)?;
+                w.write(at, bytes.into(), PATIENCE).await.map_err(|e| number(&e))?;
+                if let Some(k) = self.tree.lock().nodes.get_mut(&h.node) {
+                    k.about.size = k.about.size.max(at + much as u64);
+                    k.about.modified_ms = now();
+                    k.written += 1;
+                }
+                Ok(fuse::written(much))
+            }
             _ => Err(libc::ENOSYS),
         }
+    }
+
+    /// Where something of that name is in that folder, or would be.
+    fn new_place(&self, node: u64, name: &OsStr) -> Said<String> {
+        Ok(join(&self.tree.lock().place(node)?, name.to_str().ok_or(libc::EINVAL)?))
+    }
+
+    /// How the file or folder there is now, as the other device said. If it did not, it is asked
+    /// again when somebody wants to know.
+    async fn note(&self, place: &str, now: Option<Entry>) {
+        self.noted(place, |k, name| match now {
+            Some(e) if e.name == name => k.note(name, Some(e)),
+            _ => k.mark = 0,
+        })
+        .await;
+    }
+
+    /// Nothing is there any more, nor below it.
+    async fn gone(&self, place: &str) {
+        self.own.take(place);
+        self.folders.lock().retain(|p, _| !below(p, place));
+        self.noted(place, |k, name| k.note(name, None)).await;
+    }
+
+    async fn noted(&self, place: &str, note: impl FnOnce(&mut Listing, &str)) {
+        let (folder, name) = split(place);
+        let f = self.folders.lock().get(folder).cloned();
+        if let Some(f) = f
+            && let Some(k) = &mut *f.lock().await
+        {
+            note(Arc::make_mut(&mut k.listing), name);
+            // Without a mark all of it is told again.
+            if k.listing.mark == 0 {
+                k.at = None;
+            }
+        }
+    }
+
+    /// Those who write into that file, or into one in that folder.
+    fn writers(&self, place: &str) -> Vec<Arc<Held>> {
+        let open = self.open.lock();
+        let held = open.values().filter_map(|o| if let Open::File(h) = o { Some(h) } else { None });
+        held.filter(|h| h.writes.is_some() && below(&h.place, place)).cloned().collect()
+    }
+
+    /// Waits until all is there that was written there.
+    async fn settle(&self, place: &str) -> Said<()> {
+        for h in self.writers(place) {
+            let Some(w) = &h.writes else { continue };
+            if let Some((size, modified_ms)) = w.settle(PATIENCE).await.map_err(|e| number(&e))? {
+                if let Some(k) = self.tree.lock().nodes.get_mut(&h.node) {
+                    (k.about.size, k.about.modified_ms) = (size, modified_ms);
+                }
+                let name = split(&h.place).1.to_string();
+                self.note(&h.place, Some(Entry { name, folder: false, size, modified_ms })).await;
+            }
+        }
+        Ok(())
+    }
+
+    /// Reads what is in the file now.
+    async fn reader(&self, h: &Held) -> Said<Arc<FarFile>> {
+        let written = self.written(h.node);
+        if h.reads.lock().0 != written {
+            self.settle(&h.place).await?;
+            *h.reads.lock() = (written, Arc::new(self.node.open_there(&self.peer, &h.place)));
+        }
+        Ok(h.reads.lock().1.clone())
+    }
+
+    async fn set(&self, node: u64, size: Option<u64>, modified_ms: Option<u64>) -> Said<Vec<u8>> {
+        let place = self.tree.lock().place(node)?;
+        if let Some(Thing::File(f)) = self.own.get(&place) {
+            let set = || -> io::Result<()> {
+                if let Some(n) = size {
+                    f.set_len(n)?;
+                }
+                if let Some(t) = modified_ms {
+                    f.set_modified(std::time::UNIX_EPOCH + Duration::from_millis(t))?;
+                }
+                Ok(())
+            };
+            set().map_err(|e| error(&e))?;
+        } else if !own::is_hidden(&place) && (size.is_some() || modified_ms.is_some()) {
+            // Or what comes later would change it again.
+            self.settle(&place).await?;
+            let now = self.node.set_there(&self.peer, &place, size, modified_ms, PATIENCE).await.map_err(|e| number(&e))?;
+            if let (Some(k), Some(e)) = (self.tree.lock().nodes.get_mut(&node), &now) {
+                (k.about.size, k.about.modified_ms) = (e.size, e.modified_ms);
+                k.written += u64::from(size.is_some());
+            }
+            self.note(&place, now).await;
+        }
+        Ok(fuse::about(node, self.about(node).await?, VALID))
+    }
+
+    async fn make(&self, node: u64, name: &OsStr, new: bool, empty: bool, pid: u32) -> Said<Vec<u8>> {
+        let place = self.new_place(node, name)?;
+        let about = if own::is_hidden(&place) {
+            match self.own.get(&place) {
+                Some(_) if new => return Err(libc::EEXIST),
+                Some(Thing::File(f)) if empty => f.set_len(0).map_err(|e| error(&e))?,
+                Some(_) => {}
+                None => {
+                    may_hide(&place, pid)?;
+                    self.own.put(place.clone(), Thing::File(Arc::new(own::file().map_err(|e| error(&e))?)));
+                }
+            }
+            self.own.get(&place).ok_or(libc::ENOENT)?.about()
+        } else {
+            let is = match self.node.make_there(&self.peer, &place, false, PATIENCE).await {
+                // It was not there a moment ago.
+                Err(Unread::No(Why::Exists, _)) if !new => {
+                    self.node.set_there(&self.peer, &place, empty.then_some(0), None, PATIENCE).await
+                }
+                made => made,
+            };
+            let e = is.map_err(|e| number(&e))?.ok_or(libc::EIO)?;
+            let about = About { folder: e.folder, size: e.size, modified_ms: e.modified_ms, changes: true, own: false };
+            self.note(&place, Some(e)).await;
+            if about.folder { return Err(libc::EISDIR) } else { about }
+        };
+        let node = self.tree.lock().tell(place.clone(), about);
+        let open = self.opened(self.hold(node, place, true)?);
+        Ok([fuse::found(node, about, VALID), open].concat())
+    }
+
+    async fn moves(&self, from: &str, to: &str, over: bool, pid: u32) -> Said<()> {
+        match (own::is_hidden(from), own::is_hidden(to)) {
+            (true, true) => {
+                may_hide(to, pid)?;
+                self.own.rename(from, to, over)?;
+            }
+            // Many programs write aside what they save, and then put it over what was there.
+            (true, false) => self.bring_over(from, to, over).await?,
+            (false, true) if own::is_bin(to) => {
+                self.settle(from).await?;
+                let was = self.list(split(from).0).await?.about(split(from).1, true).ok_or(libc::ENOENT)?;
+                let bin = self.node.bin_there(&self.peer, from, PATIENCE).await.map_err(|e| match e {
+                    // Then file managers ask whether it is to go for good.
+                    Unread::No(Why::Other, _) => libc::EXDEV,
+                    e => number(&e),
+                })?;
+                self.gone(from).await;
+                self.own.put(to.into(), Thing::Binned(bin, was));
+            }
+            // It cannot be hidden there. Programs copy it then.
+            (false, true) => return Err(libc::EXDEV),
+            (false, false) => {
+                self.settle(from).await?;
+                let e = self.node.move_there(&self.peer, from, to, over, PATIENCE).await.map_err(|e| number(&e))?;
+                let own = self.own.take(from);
+                self.gone(from).await;
+                self.gone(to).await;
+                self.note(to, e).await;
+                for (p, t) in own {
+                    self.own.put(format!("{to}{}", &p[from.len()..]), t);
+                }
+            }
+        }
+        self.tree.lock().moved(from, to);
+        self.follow()
+    }
+
+    /// What was only on this computer so far goes over, with all that is in it.
+    async fn bring_over(&self, from: &str, to: &str, over: bool) -> Said<()> {
+        for (p, t) in self.own.all(from) {
+            let (at, modified) = (format!("{to}{}", &p[from.len()..]), t.about().modified_ms);
+            let now = match t {
+                Thing::File(f) => self.node.put_there(&self.peer, &at, f, Some(modified), over, PATIENCE).await,
+                Thing::Folder => self.node.make_there(&self.peer, &at, true, PATIENCE).await,
+                Thing::Binned(bin, _) => self.node.back_there(&self.peer, &bin, &at, PATIENCE).await,
+            };
+            self.note(&at, now.map_err(|e| number(&e))?).await;
+        }
+        if self.own.take(from).is_empty() { Err(libc::ENOENT) } else { Ok(()) }
+    }
+
+    /// Whoever has something open that has another place now goes on there.
+    fn follow(&self) -> Said<()> {
+        let known = |o: &Open| match o {
+            Open::File(h) => Some((h.node, h.writes.is_some(), h.place.clone())),
+            Open::Own(node, _) => Some((*node, true, String::new())),
+            _ => None,
+        };
+        let all: Vec<_> = self.open.lock().iter().filter_map(|(file, o)| Some((*file, known(o)?))).collect();
+        for (file, (node, writes, was)) in all {
+            let Ok(now) = self.tree.lock().place(node) else { continue };
+            if now != was && !own::is_hidden(&now) {
+                let o = self.hold(node, now, writes)?;
+                self.open.lock().insert(file, o);
+            }
+        }
+        Ok(())
     }
 
     /// Opens it for somebody who only wants to show what is in it.
     async fn small(&self, node: u64, side: u32) -> Said<Vec<u8>> {
         let (place, size) = self.tree.lock().nodes.get(&node).map(|k| (k.place.clone(), k.about.size)).ok_or(libc::ESTALE)?;
-        if folders::has_preview(&place) {
+        if folders::has_preview(&place) && !own::is_hidden(&place) {
             let mut small = self.node.small_there(&self.peer, &place, side, PATIENCE).await.map_err(|e| number(&e))?;
             if !small.is_empty() {
                 small.resize(small.len().max(LEAST), 0);
@@ -388,32 +771,59 @@ impl Shelf {
         if size > LITTLE {
             return Err(libc::EACCES);
         }
-        Ok(self.opened(Open::File(Arc::new(self.node.open_there(&self.peer, &place)))))
+        Ok(self.opened(self.hold(node, place, false)?))
     }
 
     async fn look(&self, node: u64, name: &OsStr) -> Said<Vec<u8>> {
-        let place = self.tree.lock().place(node)?;
+        let folder = self.tree.lock().place(node)?;
         if node == TOP && name == LABEL {
             return Ok(fuse::found(LABEL_NODE, self.about(LABEL_NODE).await?, 3600));
         }
-        // Programs look for hidden files in every folder, and the other device tells of none.
-        let Some(name) = name.to_str().filter(|n| !n.starts_with('.')) else { return Ok(fuse::not_found(3600)) };
-        let Some(about) = self.list(&place).await?.about(name) else { return Ok(fuse::not_found(VALID)) };
-        let node = self.tree.lock().tell(join(&place, name), about);
+        let Some(name) = name.to_str() else { return Ok(fuse::not_found(3600)) };
+        let place = join(&folder, name);
+        let about = if own::is_hidden(&place) {
+            // Programs look for such files in every folder, and the other device tells of none.
+            let Some(t) = self.own.get(&place) else { return Ok(fuse::not_found(3600)) };
+            t.about()
+        } else if let Some(k) = self.written_now(&place) {
+            k
+        } else {
+            let Some(about) = self.list(&folder).await?.about(name, self.changes) else { return Ok(fuse::not_found(VALID)) };
+            about
+        };
+        let node = self.tree.lock().tell(place, about);
         Ok(fuse::found(node, about, VALID))
+    }
+
+    /// Whoever writes into a file knows better than the other device how it is.
+    fn written_now(&self, place: &str) -> Option<About> {
+        if self.writers(place).is_empty() {
+            return None;
+        }
+        let t = self.tree.lock();
+        t.places.get(place).and_then(|n| t.nodes.get(n)).map(|k| k.about)
     }
 
     async fn about(&self, node: u64) -> Said<About> {
         match node {
-            TOP => return Ok(About { folder: true, size: 0, modified_ms: self.since }),
-            LABEL_NODE => return Ok(About { folder: false, size: self.label.len() as u64, modified_ms: self.since }),
+            TOP => return Ok(About { folder: true, size: 0, modified_ms: self.since, changes: self.changes, own: false }),
+            LABEL_NODE => {
+                let size = self.label.len() as u64;
+                return Ok(About { folder: false, size, modified_ms: self.since, changes: false, own: false });
+            }
             _ => {}
         }
         let (place, known) = self.tree.lock().nodes.get(&node).map(|k| (k.place.clone(), k.about)).ok_or(libc::ESTALE)?;
-        let (folder, name) = place.rsplit_once('/').unwrap_or(("", &place));
+        if own::is_hidden(&place) {
+            return self.own.get(&place).map(|t| t.about()).ok_or(libc::ENOENT);
+        }
+        if let Some(k) = self.written_now(&place) {
+            return Ok(k);
+        }
+        let (folder, name) = split(&place);
         // If nobody can say how it is now, it is as it was.
         let Ok(l) = self.list(folder).await else { return Ok(known) };
-        let about = l.about(name).ok_or(libc::ENOENT)?;
+        let about = l.about(name, self.changes).ok_or(libc::ENOENT)?;
         if let Some(k) = self.tree.lock().nodes.get_mut(&node) {
             k.about = about;
         }
@@ -422,6 +832,10 @@ impl Shelf {
 
     /// What is in that folder, as of a moment ago.
     async fn list(&self, place: &str) -> Said<Arc<Listing>> {
+        if own::is_hidden(place) {
+            let entry = |(name, a): (String, About)| Entry { name, folder: a.folder, size: a.size, modified_ms: a.modified_ms };
+            return Ok(Arc::new(Listing::new(Seen { entries: self.own.list(place).into_iter().map(entry).collect(), mark: 0 })));
+        }
         let folder = {
             let mut all = self.folders.lock();
             if all.len() >= FOLDERS && !all.contains_key(place) {
@@ -432,7 +846,7 @@ impl Shelf {
         };
         let mut kept = folder.lock().await;
         if let Some(k) = &*kept
-            && (k.at.elapsed() < FRESH || !self.node.reaches(&self.peer))
+            && (k.at.is_some_and(|t| t.elapsed() < FRESH) || !self.node.reaches(&self.peer))
         {
             return Ok(k.listing.clone());
         }
@@ -447,7 +861,7 @@ impl Shelf {
                 return Err(number(&e));
             }
         };
-        *kept = Some(Kept { listing: listing.clone(), at: Instant::now() });
+        *kept = Some(Kept { listing: listing.clone(), at: Some(Instant::now()) });
         Ok(listing)
     }
 }
@@ -455,13 +869,13 @@ impl Shelf {
 #[cfg(test)]
 mod tests {
     use std::{
-        io::{Read, Seek, SeekFrom},
+        io::{Read, Seek, SeekFrom, Write},
         os::unix::process::CommandExt,
         process::Command,
         sync::mpsc,
     };
 
-    use wunoo_core::{DeviceKind, Event, EventSink, NodeConfig, Previewer};
+    use wunoo_core::{DeviceKind, Event, EventSink, Keeper, NodeConfig};
 
     use super::*;
 
@@ -472,10 +886,23 @@ mod tests {
         }
     }
 
-    struct Previews;
-    impl Previewer for Previews {
+    /// Has a folder for its bin.
+    struct Keeps(PathBuf);
+    impl Keeper for Keeps {
         fn preview(&self, file: String, side: u32) -> Option<Vec<u8>> {
             file.ends_with(".mp4").then(|| format!("{side} dots").into())
+        }
+
+        fn changed(&self, _: String) {}
+
+        fn bin(&self, file: String) -> Option<String> {
+            let to = self.0.join(file.rsplit('/').next()?);
+            fs::rename(file, &to).ok()?;
+            Some(to.to_str()?.into())
+        }
+
+        fn take_back(&self, binned: String, to: String) -> bool {
+            fs::rename(binned, to).is_ok()
         }
     }
 
@@ -496,6 +923,24 @@ mod tests {
         (Node::start(cfg, Arc::new(Sink(Mutex::new(tx)))).unwrap(), rx)
     }
 
+    /// A laptop and a phone that know each other, and the phone shares the folder `shared`.
+    fn two(t: &Path, changes: bool) -> (Arc<Node>, Arc<Node>) {
+        let ((a, heard), (b, _b)) = (device(t, "laptop"), device(t, "phone"));
+        fs::create_dir(t.join("bin")).unwrap();
+        b.share(t.join("shared"), Arc::new(Keeps(t.join("bin"))), changes);
+        b.pair_with_link(format!("{}&a=127.0.0.1:{}", a.create_pair_link(), a.port())).unwrap();
+        while !matches!(heard.recv_timeout(Duration::from_secs(20)).unwrap(), Event::Connected { .. }) {}
+        (a, b)
+    }
+
+    fn phone(b: &Node, changes: bool) -> Device {
+        Device { id: b.id(), name: "Ana's phone".into(), sign: "phone", changes }
+    }
+
+    fn film() -> Vec<u8> {
+        (0..20_000_003u64).map(|i| (i.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 56) as u8).collect()
+    }
+
     /// Puts a real folder there. Needs `fusermount3`.
     #[test]
     #[ignore]
@@ -503,21 +948,17 @@ mod tests {
         let t = std::env::temp_dir().join(format!("wunoo-folders-{}", std::process::id()));
         let shared = t.join("shared");
         fs::create_dir_all(shared.join("DCIM/Camera")).unwrap();
-        let film: Vec<u8> = (0..20_000_003u64).map(|i| (i.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 56) as u8).collect();
+        let film = film();
         fs::write(shared.join("DCIM/film.mp4"), &film).unwrap();
         for i in 0..3000 {
             fs::write(shared.join(format!("DCIM/Camera/IMG_{i:04}.jpg")), format!("{i}")).unwrap();
         }
-        let ((a, heard), (b, _b)) = (device(&t, "laptop"), device(&t, "phone"));
-        b.share(shared.clone(), Arc::new(Previews));
-        b.pair_with_link(format!("{}&a=127.0.0.1:{}", a.create_pair_link(), a.port())).unwrap();
-        while !matches!(heard.recv_timeout(Duration::from_secs(20)).unwrap(), Event::Connected { .. }) {}
-
+        let (a, b) = two(&t, false);
         let (gone, is_gone) = mpsc::channel();
         let within = t.join("home/Wunoo");
         let new = || {
             let gone = gone.clone();
-            Mount::new(a.clone(), &b.id(), "Ana's phone", "phone", &within, move || gone.send(()).unwrap_or_default()).unwrap()
+            Mount::new(a.clone(), phone(&b, false), &within, move || gone.send(()).unwrap_or_default()).unwrap()
         };
         let m = new();
         let at = m.path().to_path_buf();
@@ -616,10 +1057,132 @@ mod tests {
         fs::remove_dir_all(&t).unwrap();
     }
 
+    /// The same, with the programs that people have.
+    #[test]
+    #[ignore]
+    fn any_program_can_change_what_is_there() {
+        let t = std::env::temp_dir().join(format!("wunoo-changes-{}", std::process::id()));
+        let (shared, bin) = (t.join("shared"), t.join("bin"));
+        fs::create_dir_all(shared.join("Trip")).unwrap();
+        fs::write(shared.join("Trip/notes.txt"), "first\nsecond\n").unwrap();
+        let film = film();
+        fs::write(t.join("film"), &film).unwrap();
+        let (a, b) = two(&t, true);
+        let m = Mount::new(a.clone(), phone(&b, true), &t.join("home"), || {}).unwrap();
+        let at = m.path().to_path_buf();
+        // SAFETY: this always works.
+        let own_bin = format!(".Trash-{}", unsafe { libc::getuid() });
+        let run = |what: &str| {
+            let o = Command::new("sh").args(["-ec", what]).current_dir(&at).env("T", &t).env("BIN", &own_bin).output().unwrap();
+            assert!(o.status.success(), "{what}\n{}", String::from_utf8_lossy(&o.stderr));
+            String::from_utf8(o.stdout).unwrap()
+        };
+        let has = |p: &str| Command::new("which").arg(p).output().is_ok_and(|o| o.status.success());
+        let there = |p: &str| fs::read_to_string(shared.join(p)).unwrap();
+
+        // New ones, and what is in them.
+        run("mkdir 'Second trip'; echo hello > 'Second trip/a.txt'; echo world >> 'Second trip/a.txt'");
+        assert_eq!((there("Second trip/a.txt"), run("cat Second*/a.txt; ls")), ("hello\nworld\n".into(), "hello\nworld\nSecond trip\nTrip\n".into()));
+        let start = Instant::now();
+        run("touch -d '2021-05-06 07:08:09.123' \"$T/film\"; cp -p \"$T/film\" Trip/film.mp4; cmp \"$T/film\" Trip/film.mp4");
+        println!("{:.0} MB/s there and back", film.len() as f64 / 1e6 / start.elapsed().as_secs_f64());
+        let changed = |p: &Path| fs::metadata(p).unwrap().modified().unwrap();
+        assert!(fs::read(shared.join("Trip/film.mp4")).unwrap() == film && changed(&shared.join("Trip/film.mp4")) == changed(&t.join("film")));
+        assert_eq!(changed(&at.join("Trip/film.mp4")), changed(&t.join("film")));
+
+        // In the middle of it, while it gets another name, and its end cut off.
+        let open = || File::options().read(true).write(true).open(at.join("Trip/film.mp4")).unwrap();
+        let (f, mut also) = (open(), open());
+        f.write_all_at(b"middle", 10_000_000).unwrap();
+        let mut b6 = [0; 6];
+        also.read_exact_at(&mut b6, 10_000_000).unwrap();
+        run("mv Trip/film.mp4 'Second trip/Film.mp4'; ! test -e Trip/film.mp4");
+        f.write_all_at(b"later", 11_000_000).unwrap();
+        also.seek(SeekFrom::End(-3)).unwrap();
+        also.write_all(b"the end").unwrap();
+        drop((f, also));
+        let now = fs::read(shared.join("Second trip/Film.mp4")).unwrap();
+        assert_eq!((&b6, &now[10_000_000..10_000_006], &now[11_000_000..11_000_005]), (b"middle", &b"middle"[..], &b"later"[..]));
+        assert_eq!((&now[20_000_000..], &now[..1000]), (&b"the end"[..], &film[..1000]));
+        run("truncate -s 5 'Second trip/Film.mp4'");
+        assert_eq!(fs::read(shared.join("Second trip/Film.mp4")).unwrap(), film[..5]);
+
+        // The ways in which programs save.
+        run("echo saved > .goutputstream-ABC123; mv .goutputstream-ABC123 Trip/notes.txt");
+        assert_eq!(there("Trip/notes.txt"), "saved\n");
+        run("sed -i s/saved/stream/ Trip/notes.txt");
+        assert_eq!(there("Trip/notes.txt"), "stream\n");
+        if has("vim") {
+            run("vim -u NONE -N -es -c 's/stream/vim/' -c wq Trip/notes.txt");
+            assert_eq!(there("Trip/notes.txt"), "vim\n");
+        }
+        let mut f = File::create(at.join(".xdp-letter-1")).unwrap();
+        f.write_all(b"while ").unwrap();
+        run("mv .xdp-letter-1 letter.txt");
+        f.write_all(b"open").unwrap();
+        drop(f);
+        assert_eq!(there("letter.txt"), "while open");
+        run("mkdir -p .fr-abc/Photos/1; echo x > .fr-abc/Photos/1/x; mv .fr-abc/Photos Photos; rmdir .fr-abc");
+        assert_eq!(there("Photos/1/x"), "x\n");
+
+        // What would not get there is refused, and nothing hidden is over there.
+        run("! mkdir .git && ! touch Trip/.env && ! mv Trip/notes.txt Trip/.notes.txt && ! ln -s Trip t && test -e Trip/notes.txt");
+        let hidden = Command::new("find").arg(&shared).args(["-name", ".*"]).output().unwrap();
+        assert!(hidden.stdout.is_empty(), "{}", String::from_utf8_lossy(&hidden.stdout));
+        assert_eq!(fs::rename(at.join("Photos"), at.join("Trip")).unwrap_err().raw_os_error(), Some(libc::ENOTEMPTY));
+
+        // Many small ones.
+        fs::create_dir(t.join("many")).unwrap();
+        (0..300).for_each(|i| fs::write(t.join(format!("many/{i}")), format!("{i}")).unwrap());
+        let start = Instant::now();
+        run("cp -r \"$T/many\" Trip/");
+        println!("300 files in {:?}", start.elapsed());
+        assert_eq!((run("ls Trip/many | wc -l"), there("Trip/many/299")), ("300\n".into(), "299".into()));
+        run("rm -r Trip/many; ! test -e Trip/many");
+
+        // Into the bin over there, and out of it again.
+        fs::write(shared.join("mine.txt"), "mine").unwrap();
+        thread::sleep(FRESH + Duration::from_millis(300));
+        run("rm mine.txt");
+        assert!(!shared.join("mine.txt").exists() && fs::read_to_string(bin.join("mine.txt")).unwrap() == "mine");
+        assert_eq!(fs::read_dir(&bin).unwrap().count(), 1, "what was made a moment ago is not kept");
+        if has("gio") {
+            run("gio trash 'Second trip'; ! test -e 'Second trip'; test -d \"$BIN/files/Second trip\"; grep -q Path=Second%20trip $BIN/info/*");
+            assert!(bin.join("Second trip/Film.mp4").exists() && !shared.join("Second trip").exists());
+            run("mv \"$BIN/files/Second trip\" 'Back again'; test -s 'Back again/a.txt'");
+            assert_eq!(there("Back again/a.txt"), "hello\nworld\n");
+            run("gio trash 'Back again'; rm -r $BIN; ! test -e $BIN");
+            assert!(bin.join("Second trip").exists() || bin.join("Back again").exists());
+        }
+        let free: Vec<u64> = run("df -B1 --output=size,avail . | tail -n 1").split_whitespace().map(|n| n.parse().unwrap()).collect();
+        assert!(free[0] > free[1] && free[1] > 0);
+
+        // It may no longer.
+        b.share(shared.clone(), Arc::new(Keeps(bin.clone())), false);
+        thread::sleep(FRESH + Duration::from_millis(300));
+        assert_eq!(fs::write(at.join("Trip/notes.txt"), "x").unwrap_err().raw_os_error(), Some(libc::EACCES));
+        assert_eq!(there("Trip/notes.txt").lines().count(), 1);
+        drop(m);
+        fs::remove_dir_all(&t).unwrap();
+    }
+
+    #[test]
+    fn a_folder_is_known_without_asking_again_what_was_changed_in_it() {
+        let e = |name: &str, size| Entry { name: name.into(), size, ..Default::default() };
+        let seen = |all: &[Entry]| Seen { entries: all.into(), mark: mark(all) };
+        let mut l = Listing::new(seen(&[e("a", 1), e("b", 2), e("c", 3)]));
+        l.note("a", None);
+        l.note("d", Some(e("d", 4)));
+        l.note("c", Some(e("c", 5)));
+        l.note("none", None);
+        assert_eq!(l.mark, mark(&[e("b", 2), e("c", 5), e("d", 4)]));
+        assert_eq!((l.about("c", true).unwrap().size, l.about("d", true).unwrap().size, l.about("a", true)), (5, 4, None));
+    }
+
     #[test]
     fn the_kernel_knows_things_by_numbers() {
         let mut t = Tree::new();
-        let a = About { folder: false, size: 1, modified_ms: 2 };
+        let a = About { folder: false, size: 1, modified_ms: 2, changes: false, own: false };
         let one = t.tell("DCIM/a.jpg".into(), a);
         assert_eq!(t.tell("DCIM/a.jpg".into(), About { size: 3, ..a }), one);
         let other = t.tell("DCIM/b.jpg".into(), a);
@@ -631,6 +1194,17 @@ mod tests {
         assert_eq!(t.place(one), Err(libc::ESTALE));
         assert_ne!(t.tell("DCIM/a.jpg".into(), a), one);
         assert_eq!(t.place(TOP), Ok("".into()));
+
+        // Whatever was known goes along with its folder, and gives way to what is put there.
+        let (day, note) = (t.tell("Trip/day 1".into(), a), t.tell("Trip/day 1/note".into(), a));
+        let (other, near) = (t.tell("Old/day".into(), a), t.tell("Trip/day 10".into(), a));
+        t.moved("Trip/day 1", "Old/day");
+        assert_eq!((t.place(day), t.place(note), t.place(near)), (Ok("Old/day".into()), Ok("Old/day/note".into()), Ok("Trip/day 10".into())));
+        assert_eq!((t.tell("Old/day".into(), a), t.tell("Old/day/note".into(), a)), (day, note));
+        t.forget(&[(other, 1)]);
+        assert_eq!(t.tell("Old/day".into(), a), day);
+        t.gone("Old");
+        assert_ne!(t.tell("Old/day/note".into(), a), note);
     }
 
     #[test]
@@ -651,8 +1225,8 @@ mod tests {
         let all = ["a.txt", "..", "a/b", "", ".", "x\0y", "\u{e7}\u{e3}o"];
         let l = Listing::new(Seen { entries: all.iter().map(|n| e(n)).collect(), mark: 1 });
         assert_eq!(l.entries.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["a.txt", "\u{e7}\u{e3}o"]);
-        assert_eq!(l.about("\u{e7}\u{e3}o").unwrap().size, 5);
-        assert_eq!(l.about(".."), None);
+        assert_eq!(l.about("\u{e7}\u{e3}o", false).unwrap().size, 5);
+        assert_eq!(l.about("..", false), None);
     }
 
     #[test]

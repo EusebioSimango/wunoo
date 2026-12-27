@@ -691,7 +691,8 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_show_shelf, || Action::ShowShelf { on: None });
     on!(on_no_shelf, || Action::NoShelf { on: None });
     on!(on_pick_shared_folder, || Action::PickSharedFolder);
-    on!(on_stop_sharing, || Action::ShareFolder { dir: None });
+    on!(on_stop_sharing, || Action::ShareFolder { dir: None, changes: None });
+    on!(on_toggle_shared_changes, || Action::ToggleSharedChanges);
     on!(on_check_calls, || Action::CheckCalls);
     on!(on_call_settings, || Action::CallSettings);
     on!(on_look_at_photos, || Action::LookAtPhotos);
@@ -992,11 +993,12 @@ fn day(ms: u64) -> (i32, i32) {
     (tm.tm_year, tm.tm_yday)
 }
 
-/// For the names of files.
-pub fn moment() -> String {
+/// This day and time, with these between them and in the time.
+pub fn moment(between: &str, within: &str) -> String {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
     let t = local(now);
-    format!("{}-{:02}-{:02} {:02}.{:02}.{:02}", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec)
+    let (day, time) = ((t.tm_year + 1900, t.tm_mon + 1, t.tm_mday), (t.tm_hour, t.tm_min, t.tm_sec));
+    format!("{}-{:02}-{:02}{between}{:02}{within}{:02}{within}{:02}", day.0, day.1, day.2, time.0, time.1, time.2)
 }
 
 fn local(ms: u64) -> libc::tm {
@@ -1408,7 +1410,8 @@ impl Screen {
             api.set_browsing(v.folder.is_some());
         }
         let shelf = v.folder.as_ref().and_then(|f| v.devices.iter().find(|d| d.id == f.on));
-        api.set_folder_shelf(shelf.map_or("", |d| if d.folder.is_some() { "on" } else if d.lends { "off" } else { "" }).into());
+        api.set_folder_shelf(shelf.map_or("", |d| if d.folder.is_some() { "on" } else if d.lends.is_some() { "off" } else { "" }).into());
+        api.set_folder_changes(shelf.is_some_and(|d| d.lends == Some(true)));
         api.set_calls_need(v.calls_need.clone().unwrap_or_default().into());
         api.set_calls_need_sound(v.calls_need_at == Needs::Sound);
         api.set_calls_need_phone(v.calls_need_at == Needs::Phone);
@@ -1511,6 +1514,7 @@ impl Screen {
         api.set_phone_speaker(s.phone_speaker);
         api.set_cover_colors(s.cover_colors);
         api.set_shared_folder(s.shared_folder.clone().unwrap_or_default().into());
+        api.set_shared_changes(s.shared_changes);
         if first || s.starts != old.settings.starts {
             let row = |p: &view::Start| ProgramRow {
                 id: (&p.id).into(),

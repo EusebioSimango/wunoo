@@ -117,7 +117,9 @@ pub enum Action {
     /// They are no longer there.
     NoShelf { on: Option<String> },
     PickSharedFolder,
-    ShareFolder { dir: Option<PathBuf> },
+    /// They may also change what is in it if it says so. Otherwise that stays as it is.
+    ShareFolder { dir: Option<PathBuf>, changes: Option<bool> },
+    ToggleSharedChanges,
     /// Finds out whether calls could be talked through here.
     CheckCalls,
     CallSettings,
@@ -767,7 +769,7 @@ impl App {
     /// The other devices may look through the folder that was chosen for them.
     fn share(&self) {
         match self.settings.shared_folder.clone() {
-            Some(root) => self.node.share(root, Arc::new(shelves::Previews)),
+            Some(root) => self.node.share(root, Arc::new(shelves::Keeps), self.settings.shared_changes),
             None => self.node.share_nothing(),
         }
     }
@@ -974,7 +976,7 @@ impl App {
             c.set_dots(s.size, s.dots.clone());
         }
         let (tx, ui, dir) = (self.tx.clone(), self.ui.clone(), self.settings.download_dir.clone());
-        tokio::task::spawn_blocking(move || match (s.write(&dir, &ui::moment()), ui) {
+        tokio::task::spawn_blocking(move || match (s.write(&dir, &ui::moment(" ", ".")), ui) {
             (Ok(path), Some(ui)) => ui.kept(s, path.display().to_string()),
             (Ok(_), None) => {}
             (Err(e), _) => {
@@ -1625,7 +1627,7 @@ impl App {
             Msg::ScreenSound { id, may, on } => self.on_screen_sound(&peer, &id, may, on),
             Msg::ScreenSoundAsk { id, on } => self.on_sound_ask(&peer, &id, on),
             Msg::Beside { side } => self.on_beside(&peer, &side),
-            Msg::Shares { files } => self.on_shares(peer, files),
+            Msg::Shares { files, changes } => self.on_shares(peer, files, changes),
             Msg::Visit { id } => self.on_visit(peer, id),
             Msg::Visited { id, on, wide, high, why } => self.on_visited(&peer, id, on, (wide, high), why),
             Msg::VisitEnd { id, why } => self.on_visit_end(&peer, &id, why),
@@ -2636,13 +2638,21 @@ impl App {
                 tokio::spawn(async move {
                     let d = rfd::AsyncFileDialog::new().set_title("Let your devices look through");
                     if let Some(f) = d.pick_folder().await {
-                        let _ = tx.send(Input::Ui(Action::ShareFolder { dir: Some(f.path().into()) }));
+                        let _ = tx.send(Input::Ui(Action::ShareFolder { dir: Some(f.path().into()), changes: None }));
                     }
                 });
             }
-            Action::ShareFolder { dir } => {
+            Action::ShareFolder { dir, changes } => {
+                // Whoever may change things in one folder may not do so in another.
+                if self.settings.shared_folder != dir || changes.is_some() {
+                    self.settings.shared_changes = changes.unwrap_or_default();
+                }
                 self.settings.shared_folder = dir;
                 self.settings.save(&data_dir());
+                self.share();
+            }
+            Action::ToggleSharedChanges => {
+                self.toggle(|s| &mut s.shared_changes);
                 self.share();
             }
             Action::CheckCalls => {
@@ -2894,7 +2904,7 @@ impl App {
                 Request::Screen { to, .. } => {
                     Action::ShowScreen { to: to.map(|t| self.peer_named(Some(&t))).transpose()? }
                 }
-                Request::Share { dir } => Action::ShareFolder { dir },
+                Request::Share { dir, changes } => Action::ShareFolder { dir, changes: Some(changes) },
                 Request::Folders { device, off } => {
                     let on = self.peer_named(device.as_deref())?;
                     if off { Action::NoShelf { on: Some(on) } } else { Action::ShowShelf { on: Some(on) } }
@@ -2966,7 +2976,7 @@ impl App {
             volume: self.volumes.get(&p.id).copied(),
             abilities: self.abilities.get(&p.id).cloned().unwrap_or_default(),
             side: self.settings.beside.get(&p.id).copied(),
-            lends: self.has_shelf(&p.id),
+            lends: self.lends(&p.id),
             folder: self.settings.shelves.contains(&p.id).then(|| self.shelf(&p.id)).flatten().map(Into::into),
             media: self
                 .there
@@ -3070,6 +3080,7 @@ impl App {
                 phone_speaker: self.settings.phone_speaker,
                 cover_colors: self.settings.cover_colors,
                 shared_folder: self.settings.shared_folder.as_ref().map(|d| d.display().to_string()),
+                shared_changes: self.settings.shared_changes,
                 starts: self.settings.starts.iter().map(|s| view::Start {
                     id: s.id.clone(),
                     name: s.name.clone(),

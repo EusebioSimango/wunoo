@@ -11,7 +11,7 @@ use std::{
 
 use anyhow::{Result, anyhow, bail};
 
-use crate::{node::FileSource, proto::Entry, transfer::sources_from_paths};
+use crate::{change::Because, far::Why, node::FileSource, proto::Entry, transfer::sources_from_paths};
 
 /// More than anybody scrolls through, and well within one message.
 pub const MAX_ENTRIES: usize = 2000;
@@ -69,9 +69,9 @@ fn search(top: &Path, find: &str) -> Result<Look> {
             if words.iter().any(|w| own.contains(w)) {
                 let all = plain(&path);
                 if words.iter().all(|w| all.contains(w))
-                    && let Some(entry) = entry(&e, path.clone())
+                    && let Ok(m) = e.metadata()
                 {
-                    found.push((!own.starts_with(words[0]), entry));
+                    found.push((!own.starts_with(words[0]), described(&m, path.clone())));
                 }
             }
             if kind.is_dir() {
@@ -85,20 +85,24 @@ fn search(top: &Path, find: &str) -> Result<Look> {
     Ok(Look { entries: found.into_iter().take(MAX_FOUND).map(|f| f.1).collect(), more })
 }
 
-fn entry(e: &fs::DirEntry, name: String) -> Option<Entry> {
-    let m = e.metadata().ok()?;
-    let modified = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok());
-    Some(Entry {
-        name,
-        folder: m.is_dir(),
-        size: if m.is_dir() { 0 } else { m.len() },
-        modified_ms: modified.map_or(0, |d| d.as_millis() as u64),
-    })
+fn described(m: &fs::Metadata, name: String) -> Entry {
+    Entry { name, folder: m.is_dir(), size: if m.is_dir() { 0 } else { m.len() }, modified_ms: modified(m) }
+}
+
+/// When it was changed last, in milliseconds since 1970.
+pub(crate) fn modified(m: &fs::Metadata) -> u64 {
+    m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64)
+}
+
+/// How the file or folder there is now.
+pub(crate) fn entry(at: &Path) -> Option<Entry> {
+    Some(described(&at.symlink_metadata().ok()?, at.file_name()?.to_str()?.into()))
 }
 
 /// `path` is relative and `/`-separated; empty is the folder itself.
 fn inside(root: &Path, path: &str) -> Result<PathBuf> {
-    let root = fs::canonicalize(root).map_err(|_| anyhow!("the shared folder is gone"))?;
+    let gone = |text: &str| Because(Why::Gone, text.into());
+    let root = fs::canonicalize(root).map_err(|_| gone("the shared folder is gone"))?;
     let path = Path::new(path);
     for c in path.components() {
         match c {
@@ -106,7 +110,7 @@ fn inside(root: &Path, path: &str) -> Result<PathBuf> {
             _ => bail!("that is not in the shared folder"),
         }
     }
-    let full = fs::canonicalize(root.join(path)).map_err(|_| anyhow!("it is no longer there"))?;
+    let full = fs::canonicalize(root.join(path)).map_err(|_| gone("it is no longer there"))?;
     // A link may point anywhere.
     if !full.starts_with(&root) {
         bail!("that is not in the shared folder");
@@ -132,7 +136,7 @@ pub fn all(root: &Path, path: &str) -> Result<Vec<Entry>> {
             if !kind.is_dir() && !kind.is_file() {
                 return None;
             }
-            entry(&e, name)
+            Some(described(&e.metadata().ok()?, name))
         })
         .collect();
     all.sort_by_cached_key(|e| (!e.folder, e.name.to_lowercase()));
@@ -155,6 +159,34 @@ pub fn file(root: &Path, path: &str) -> Result<PathBuf> {
         bail!("that is not a file");
     }
     Ok(full)
+}
+
+/// Where that file or folder is on this device, but not the one that is shared itself.
+pub(crate) fn known_place(root: &Path, path: &str) -> Result<PathBuf> {
+    if Path::new(path).components().next().is_none() {
+        bail!("that is the shared folder itself");
+    }
+    inside(root, path)
+}
+
+/// How much room there is for files, and how much of it is free. Zero if nobody knows.
+pub(crate) fn space(root: &Path) -> (u64, u64) {
+    #[cfg(unix)]
+    if let Ok(s) = rustix::fs::statvfs(root) {
+        return (s.f_blocks * s.f_frsize, s.f_bavail * s.f_frsize);
+    }
+    let _ = root;
+    (0, 0)
+}
+
+/// Where something of that name would be, in a folder that is there.
+pub(crate) fn new_place(root: &Path, path: &str) -> Result<PathBuf> {
+    let (within, name) = path.rsplit_once('/').unwrap_or(("", path));
+    // What is hidden stays so, and nothing can be hidden from the user either.
+    if name.is_empty() || name.starts_with('.') || name.contains(['\0', '\\']) || name.len() > 255 {
+        bail!("it cannot be called so");
+    }
+    Ok(inside(root, within)?.join(name))
 }
 
 /// The file or folder at `path`, ready to be sent.
@@ -234,6 +266,22 @@ mod tests {
             assert!(file(&root, p).is_err(), "{p} could be seen");
         }
         assert!(pick(&root, "").is_err());
+    }
+
+    #[test]
+    fn something_new_has_a_place_inside_and_can_be_seen() {
+        let t = tree();
+        let root = t.path().join("shared");
+        let at = |p: &str| new_place(&root, p).ok().map(|p| p.strip_prefix(root.canonicalize().unwrap()).unwrap().to_path_buf());
+        assert_eq!(at("new.txt"), Some("new.txt".into()));
+        assert_eq!(at("Trip/day 1/\u{e7}\u{e3}o"), Some("Trip/day 1/\u{e7}\u{e3}o".into()));
+        for p in ["", "Trip/", ".bashrc", "Trip/.hidden", "..", "Trip/..", "../new", "way out/new", ".private/new", "none/new", "a\\b"] {
+            assert!(at(p).is_none(), "{p}");
+        }
+        for p in ["", ".", "Trip/../..", "way out"] {
+            assert!(known_place(&root, p).is_err(), "{p}");
+        }
+        assert!(known_place(&root, "Trip").is_ok());
     }
 
     #[test]

@@ -7,7 +7,10 @@ use std::collections::BTreeSet;
 use tokio::sync::oneshot;
 
 use super::*;
-use crate::linux::mount::Mount;
+use crate::linux::{
+    bin,
+    mount::{Device, Mount},
+};
 
 /// Most devices that are lost are back after a moment, and whoever has a file open there goes on.
 const LOST: Duration = Duration::from_secs(60);
@@ -17,8 +20,9 @@ const UNUSED: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Default)]
 pub(super) struct Shelves {
-    /// Devices that let others look through their files, as they said last.
-    lend: HashSet<String>,
+    /// Devices that let others look through their files, and whether they let them change what is
+    /// there, as they said last.
+    lend: HashMap<String, bool>,
     all: HashMap<String, Shelf>,
     /// It did not work with these, and would not at once.
     failed: HashSet<String>,
@@ -38,6 +42,8 @@ struct Wanted {
 
 struct Shelf {
     n: u64,
+    /// Files can be changed there from here.
+    changes: bool,
     /// None until it is there.
     mount: Option<Mount>,
     /// Since when that device is away.
@@ -68,20 +74,28 @@ impl App {
         let s = &self.shelves;
         let chosen = |id: &str| (self.settings.shelves.contains(id) || s.used.contains(id)) && !s.asleep;
         let here = |id: &str| self.online().any(|p| p.id == id);
-        let over = |id: &str, f: &Shelf| !chosen(id) || (here(id) && !s.lend.contains(id)) || f.lost.is_some_and(|l| l.elapsed() >= LOST);
+        let over = |id: &str, f: &Shelf| !chosen(id) || (here(id) && !s.lend.contains_key(id)) || f.lost.is_some_and(|l| l.elapsed() >= LOST);
         let over: Vec<String> = s.all.iter().filter(|(id, f)| over(id, f)).map(|(id, _)| id.clone()).collect();
-        let new = |id: &&String| chosen(id) && here(id) && s.lend.contains(*id) && !s.all.contains_key(*id) && !s.failed.contains(*id);
+        let new = |id: &&String| chosen(id) && here(id) && s.lend.contains_key(*id) && !s.all.contains_key(*id) && !s.failed.contains(*id);
         let new: BTreeSet<String> = self.settings.shelves.iter().chain(&s.used).filter(new).cloned().collect();
+        // Whether anything can be changed there is said to the system once and for all.
+        let other = |(id, f): &(&String, &Shelf)| f.mount.is_some() && here(id) && s.lend.get(*id).is_some_and(|c| *c != f.changes);
+        let other: Vec<String> = s.all.iter().filter(other).map(|(id, _)| id.clone()).filter(|id| !over.contains(id)).collect();
         for id in over {
             take_down(self.shelves.all.remove(&id).and_then(|f| f.mount));
             self.shelves.used.remove(&id);
         }
+        for id in other {
+            let old = self.shelves.all.remove(&id).and_then(|f| f.mount);
+            self.put_up(id, old);
+        }
         for id in new {
-            self.put_up(id);
+            self.put_up(id, None);
         }
     }
 
-    fn put_up(&mut self, id: String) {
+    /// In place of the `old` one, if there is one.
+    fn put_up(&mut self, id: String, old: Option<Mount>) {
         let Some(p) = self.peers.iter().find(|p| p.id == id) else { return };
         // What file managers know it by.
         let sign = match p.kind {
@@ -91,12 +105,16 @@ impl App {
             DeviceKind::Desktop => "computer",
         };
         self.shelves.count += 1;
-        let (n, name, node, tx) = (self.shelves.count, p.name.clone(), self.node.clone(), self.tx.clone());
-        self.shelves.all.insert(id.clone(), Shelf { n, mount: None, lost: None });
+        let (n, node, tx) = (self.shelves.count, self.node.clone(), self.tx.clone());
+        let changes = self.shelves.lend.get(&id).is_some_and(|c| *c);
+        let d = Device { id: id.clone(), name: p.name.clone(), sign, changes };
+        self.shelves.all.insert(id.clone(), Shelf { n, changes, mount: None, lost: None });
         tokio::task::spawn_blocking(move || {
+            // The new one has the same place.
+            drop(old);
             let (peer, news) = (id.clone(), tx.clone());
             let gone = move || drop(news.send(Input::Shelves(News::Gone(peer, n))));
-            let m = shelves_dir().and_then(|within| Mount::new(node, &id, &name, sign, &within, gone));
+            let m = shelves_dir().and_then(|within| Mount::new(node, d, &within, gone));
             let _ = tx.send(Input::Shelves(News::There(id, n, m)));
         });
     }
@@ -171,9 +189,9 @@ impl App {
         }
     }
 
-    pub(super) fn on_shares(&mut self, peer: String, files: bool) {
+    pub(super) fn on_shares(&mut self, peer: String, files: bool, changes: bool) {
         if files {
-            self.shelves.lend.insert(peer);
+            self.shelves.lend.insert(peer, changes);
         } else {
             self.shelves.lend.remove(&peer);
         }
@@ -206,7 +224,7 @@ impl App {
         if !self.online().any(|p| p.id == on) {
             bail!("{name} is not reachable right now");
         }
-        if !self.shelves.lend.contains(on) {
+        if !self.shelves.lend.contains_key(on) {
             // An older one says nothing about it.
             bail!("{name} does not let others look through its files, or needs a newer Wunoo for this");
         }
@@ -221,7 +239,7 @@ impl App {
     /// Opens a file of that device where it is. False if that cannot be.
     pub(super) fn open_there(&mut self, on: &str, path: &str) -> bool {
         let here = self.online().any(|p| p.id == on);
-        if !here || !self.shelves.lend.contains(on) || self.shelves.failed.contains(on) {
+        if !here || !self.shelves.lend.contains_key(on) || self.shelves.failed.contains(on) {
             return false;
         }
         self.shelves.used.insert(on.into());
@@ -258,9 +276,9 @@ impl App {
         self.shelves.all.get(on)?.mount.as_ref().map(Mount::path)
     }
 
-    /// Whether they could be.
-    pub(super) fn has_shelf(&self, on: &str) -> bool {
-        self.shelves.lend.contains(on)
+    /// Whether they could be, and if so whether anything could be changed there.
+    pub(super) fn lends(&self, on: &str) -> Option<bool> {
+        self.shelves.lend.get(on).copied()
     }
 
     pub(super) async fn clear_shelves(&mut self) {
@@ -280,10 +298,27 @@ fn shelves_dir() -> Result<PathBuf> {
     Ok(within.context("You have no folder of your own")?.join("Wunoo"))
 }
 
-/// What the other devices see of a file while they look through the folders here.
-pub(super) struct Previews;
-impl wunoo_core::Previewer for Previews {
+/// Looks after what the other devices see and change in the folder that is shared here.
+pub(super) struct Keeps;
+impl wunoo_core::Keeper for Keeps {
     fn preview(&self, file: String, side: u32) -> Option<Vec<u8>> {
         small_picture(Path::new(&file), side)
+    }
+
+    // File managers see for themselves what is new.
+    fn changed(&self, _: String) {}
+
+    fn bin(&self, file: String) -> Option<String> {
+        match bin::put(Path::new(&file)) {
+            Ok(p) => p.into_os_string().into_string().ok(),
+            Err(e) => {
+                tracing::warn!("something cannot go into the bin: {e:#}");
+                None
+            }
+        }
+    }
+
+    fn take_back(&self, binned: String, to: String) -> bool {
+        bin::take_back(Path::new(&binned), Path::new(&to)).inspect_err(|e| tracing::warn!("something cannot come out of the bin: {e:#}")).is_ok()
     }
 }

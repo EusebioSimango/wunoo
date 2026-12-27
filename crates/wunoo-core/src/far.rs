@@ -28,7 +28,9 @@ use tokio::{
 };
 
 use crate::{
+    change::{self, Change, Done, Whole},
     folders::{self, Look},
+    handoff::new_id,
     identity::DeviceId,
     node::{Inner, Node, WunooError},
     proto::{Entry, Msg, decode, encode, read_frame, write_frame},
@@ -44,13 +46,13 @@ const BEHIND: u64 = 1024 * 1024;
 /// So many places in a file are kept in mind, from which somebody reads on.
 const RUNS: usize = 4;
 /// Nobody waits any longer for a part whose device is away for so long.
-const GIVES_UP: Duration = Duration::from_secs(30);
+pub(crate) const GIVES_UP: Duration = Duration::from_secs(30);
 /// As often it is looked whether it is there.
 const SOON: Duration = Duration::from_millis(100);
 /// A device that is there gives a sign of life more often than that, whatever it is busy with.
 const QUIET: Duration = Duration::from_secs(15);
 /// Nobody waits longer for one answer, even then.
-const LONG: Duration = Duration::from_secs(120);
+pub(crate) const LONG: Duration = Duration::from_secs(120);
 /// No list of what is in a folder is larger.
 const LIST: usize = 64 * 1024 * 1024;
 /// Whoever scrolls through a thousand pictures must not keep the other device busy.
@@ -59,30 +61,43 @@ static PREVIEWS: Semaphore = Semaphore::const_new(2);
 const SMALL: u32 = 1024;
 const SMALL_BYTES: usize = 1024 * 1024;
 
-/// Makes small pictures of what is in files. Each system has its own ways to.
+/// Looks after the files that the others see. Each system has its own ways to.
 #[cfg_attr(feature = "ffi", uniffi::export(with_foreign))]
-pub trait Previewer: Send + Sync {
-    /// A JPEG that is at most `side` wide and high, or nothing.
+pub trait Keeper: Send + Sync {
+    /// A small picture of what is in that file: a JPEG that is at most `side` wide and high, or
+    /// nothing.
     fn preview(&self, file: String, side: u32) -> Option<Vec<u8>>;
+    /// Another device has made or changed this file or folder, or it is no longer there.
+    fn changed(&self, file: String);
+    /// Puts it into the bin, and says where it is now. Nothing if there is no bin for it.
+    fn bin(&self, file: String) -> Option<String>;
+    /// What is there in the bin gets this place, where nothing is. False if that cannot be.
+    fn take_back(&self, binned: String, to: String) -> bool;
 }
 
 /// What the other devices may look through.
 #[derive(Clone)]
 pub(crate) struct Shared {
-    root: PathBuf,
-    previewer: Arc<dyn Previewer>,
+    pub(crate) root: PathBuf,
+    pub(crate) keeper: Arc<dyn Keeper>,
+    /// They may change it, too.
+    pub(crate) changes: bool,
+    pub(crate) done: Arc<Done>,
 }
 
 /// "Let me see this." The first frame of a stream.
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct Want {
+    /// If something is to be done, it is done only once under this name.
+    #[serde(default)]
+    pub(crate) name: String,
     /// Relative to what the other device shares; empty is the top.
-    place: String,
-    what: What,
+    pub(crate) place: String,
+    pub(crate) what: What,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-enum What {
+pub(crate) enum What {
     /// All that is in this folder, unless it is still what had this mark.
     Folder { mark: u64 },
     /// What is called so below it.
@@ -91,63 +106,104 @@ enum What {
     Part { from: u64, much: u64, after: u8 },
     /// A small picture of what is in the file.
     Small { side: u32 },
+    /// Something is to become of it.
+    Change(Change),
+    /// Pieces of the file follow, each with its place in it, see `change.rs`.
+    Write,
+    /// All of the file follows.
+    Whole(Whole),
+    /// How much room there is.
+    Space,
 }
 
 /// The first frame of each answer. The bytes of a file or a picture follow it as they are, and what
 /// is in a folder follows it packed.
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
-struct Found {
-    /// Others may look through the files here.
-    allowed: bool,
-    /// Why there is nothing.
-    error: Option<String>,
+pub(crate) struct Found {
+    /// Others may do that here.
+    pub(crate) allowed: bool,
+    /// Why there is nothing: for people, and for programs.
+    pub(crate) error: Option<String>,
+    pub(crate) why: Why,
     /// Nothing has changed there.
-    same: bool,
-    mark: u64,
+    pub(crate) same: bool,
+    pub(crate) mark: u64,
     /// There would be even more.
-    more: bool,
-    /// How large the file is now.
-    size: u64,
+    pub(crate) more: bool,
+    /// How large the file is now, or how much room there is in all.
+    pub(crate) size: u64,
+    pub(crate) free: u64,
+    /// How it is after something was changed.
+    pub(crate) entry: Option<Entry>,
+    /// By this name it can be taken out of the bin again.
+    pub(crate) bin: String,
 }
 
-/// Why there is nothing to be seen or read.
+impl Found {
+    pub(crate) fn fine(self) -> Result<Self, Unread> {
+        match self {
+            f if !f.allowed => Err(Unread::Refused),
+            Found { error: Some(e), why, .. } => Err(Unread::No(why, e)),
+            f => Ok(f),
+        }
+    }
+}
+
+/// What a program can make something of.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Why {
+    /// It is not there.
+    Gone,
+    Exists,
+    /// A folder still has something in it.
+    NotEmpty,
+    /// There is no room for it.
+    Full,
+    #[default]
+    #[serde(other)]
+    Other,
+}
+
+/// Why there is nothing to be seen or read, or nothing was changed.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum Unread {
     #[error("that device is out of reach")]
     Away,
-    #[error("that device does not let the others look through its files")]
+    #[error("that device does not let the others do that with its files")]
     Refused,
     /// The other device says why.
-    #[error("{0}")]
-    No(String),
+    #[error("{1}")]
+    No(Why, String),
 }
 
 /// What is in a folder of another device.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Seen {
     pub entries: Vec<Entry>,
-    /// Another one as soon as anything in it has changed.
+    /// Another one as soon as anything in it has changed, see `mark`.
     pub mark: u64,
 }
 
-/// The same for the same things, and never zero.
-fn mark(all: &[Entry]) -> u64 {
-    let mut h = blake3::Hasher::new();
-    for e in all {
+/// The same for the same things in whatever order, and never zero. So whoever has changed one of
+/// them knows how the other device marks its folder now, and that nothing else is new there.
+pub fn mark(all: &[Entry]) -> u64 {
+    let one = |e: &Entry| {
+        let mut h = blake3::Hasher::new();
         h.update(e.name.as_bytes()).update(&[0, e.folder.into()]);
         h.update(&e.size.to_le_bytes()).update(&e.modified_ms.to_le_bytes());
-    }
-    let mut first = [0; 8];
-    first.copy_from_slice(&h.finalize().as_bytes()[..8]);
-    u64::from_le_bytes(first).max(1)
+        let mut first = [0; 8];
+        first.copy_from_slice(&h.finalize().as_bytes()[..8]);
+        u64::from_le_bytes(first)
+    };
+    all.iter().map(one).fold(0, u64::wrapping_add).max(1)
 }
 
 // The one that has the files
 
 impl Inner {
     /// Another device wants to see or read something here.
-    pub(crate) async fn show_there(&self, want: Want, mut send: quinn::SendStream) {
+    pub(crate) async fn show_there(&self, want: Want, mut send: quinn::SendStream, mut recv: quinn::RecvStream) {
         // The news goes first, and what is on a screen.
         let after = if let What::Part { after, .. } = want.what { after } else { 0 };
         let _ = send.set_priority(-1 - i32::from(after));
@@ -158,6 +214,10 @@ impl Inner {
             (Some(s), What::Find { words }) => tell_list(move || s.find(&want.place, &words), &mut send).await,
             (Some(s), What::Part { from, much, .. }) => tell_part(s.root, want.place, from, much, &mut send).await,
             (Some(s), What::Small { side }) => tell_small(s, want.place, side, &mut send).await,
+            (Some(s), What::Change(c)) => s.change_here(want.name, want.place, c, &mut send).await,
+            (Some(s), What::Write) => s.write_here(want.place, &mut send, &mut recv).await,
+            (Some(s), What::Whole(w)) => s.take_here(want.name, want.place, w, &mut send, &mut recv).await,
+            (Some(s), What::Space) => tell_space(s.root, &mut send).await,
         };
         if let Err(e) = said {
             tracing::debug!("not all of it was told: {e:#}");
@@ -173,13 +233,17 @@ impl Inner {
 
     /// Tells that device whether it may look through the files here.
     pub(crate) fn tell_shares(&self, peer: &str) {
-        let files = self.shared.lock().is_some();
-        self.send(peer, Msg::Shares { files });
+        let shares = shares(self.shared.lock().as_ref());
+        self.send(peer, shares);
     }
 }
 
-fn no(e: &anyhow::Error) -> Found {
-    Found { allowed: true, error: Some(format!("{e:#}")), ..Default::default() }
+fn shares(what: Option<&Shared>) -> Msg {
+    Msg::Shares { files: what.is_some(), changes: what.is_some_and(|s| s.changes) }
+}
+
+pub(crate) fn no(e: &anyhow::Error) -> Found {
+    Found { allowed: true, error: Some(format!("{e:#}")), why: change::why(e), ..Default::default() }
 }
 
 impl Shared {
@@ -260,7 +324,7 @@ async fn tell_small(s: Shared, place: String, side: u32, send: &mut quinn::SendS
     };
     let paint = move || -> Result<Option<Vec<u8>>> {
         let file = folders::file(&s.root, &place)?;
-        Ok(s.previewer.preview(file.to_string_lossy().into_owned(), side.min(SMALL)))
+        Ok(s.keeper.preview(file.to_string_lossy().into_owned(), side.min(SMALL)))
     };
     let small = match spawn_blocking(paint).await? {
         Ok(p) => p.unwrap_or_default(),
@@ -270,11 +334,16 @@ async fn tell_small(s: Shared, place: String, side: u32, send: &mut quinn::SendS
     Ok(send.write_chunk(Bytes::from(small)).await?)
 }
 
+async fn tell_space(root: PathBuf, send: &mut quinn::SendStream) -> Result<()> {
+    let (size, free) = spawn_blocking(move || folders::space(&root)).await?;
+    write_frame(send, &Found { allowed: true, size, free, ..Default::default() }).await
+}
+
 // The one that wants them
 
 impl Inner {
     /// As soon as that device is there.
-    async fn reach(&self, peer: &str) -> quinn::Connection {
+    pub(crate) async fn reach(&self, peer: &str) -> quinn::Connection {
         loop {
             if let Some(c) = self.connection(peer) {
                 return c;
@@ -285,16 +354,14 @@ impl Inner {
 
     /// The question, and all that comes back. If the link breaks meanwhile it is asked again over
     /// the next one.
-    async fn ask_there(&self, peer: &str, place: &str, what: What, patience: Duration) -> Result<(Found, Vec<u8>), Unread> {
-        let want = Want { place: place.into(), what };
+    pub(crate) async fn ask_there(&self, peer: &str, place: &str, what: What, patience: Duration) -> Result<(Found, Vec<u8>), Unread> {
+        let want = Want { name: new_id(), place: place.into(), what };
         let ask = async {
             loop {
                 let conn = self.reach(peer).await;
                 match ask(&conn, &want).await {
-                    Ok((f, _)) if !f.allowed => return Err(Unread::Refused),
-                    Ok((Found { error: Some(e), .. }, _)) => return Err(Unread::No(e)),
-                    Ok(all) => return Ok(all),
-                    Err(e) if conn.close_reason().is_none() => return Err(Unread::No(format!("{e:#}"))),
+                    Ok((f, all)) => return Ok((f.fine()?, all)),
+                    Err(e) if conn.close_reason().is_none() => return Err(Unread::No(Why::Other, format!("{e:#}"))),
                     Err(e) => tracing::debug!("asking again: {e:#}"),
                 }
             }
@@ -305,13 +372,24 @@ impl Inner {
     /// The same as `ask_there`, for what is in folders.
     async fn list_there(&self, peer: &str, place: &str, what: What, patience: Duration) -> Result<(Found, Vec<Entry>), Unread> {
         let (f, all) = self.ask_there(peer, place, what, patience).await?;
-        let all = if f.same { vec![] } else { unpack(&all).map_err(|e| Unread::No(format!("{e:#}")))? };
+        let all = if f.same { vec![] } else { unpack(&all).map_err(|e| Unread::No(Why::Other, format!("{e:#}")))? };
         Ok((f, all))
     }
 
     /// Waits for an answer for as long as that device is there. Over a slow link all takes its
     /// time, so only silence counts: `patience` is how long the first sign of life may take.
-    async fn patiently<T>(&self, peer: &str, patience: Duration, answer: impl Future<Output = Result<T, Unread>>) -> Result<T, Unread> {
+    pub(crate) async fn patiently<T>(&self, peer: &str, patience: Duration, answer: impl Future<Output = Result<T, Unread>>) -> Result<T, Unread> {
+        self.patiently_for(peer, patience, LONG, answer).await
+    }
+
+    /// The same, but it may take so `long`.
+    pub(crate) async fn patiently_for<T>(
+        &self,
+        peer: &str,
+        patience: Duration,
+        long: Duration,
+        answer: impl Future<Output = Result<T, Unread>>,
+    ) -> Result<T, Unread> {
         let sign = || self.connection(peer).map(|c| (c.stable_id(), c.stats().udp_rx.datagrams));
         let begun = Instant::now();
         let (mut last, mut since, mut quiet) = (sign(), begun, patience);
@@ -324,7 +402,7 @@ impl Inner {
             if now.is_some() && now != last {
                 (last, since, quiet) = (now, Instant::now(), patience.max(QUIET));
             }
-            if since.elapsed() > quiet || begun.elapsed() > LONG {
+            if since.elapsed() > quiet || begun.elapsed() > long {
                 return Err(Unread::Away);
             }
         }
@@ -345,15 +423,17 @@ async fn begin(conn: &quinn::Connection, want: &Want) -> Result<(Found, quinn::R
 }
 
 impl Node {
-    /// The other devices may look through this folder from now on. They are told.
-    pub fn share(&self, root: PathBuf, previewer: Arc<dyn Previewer>) {
-        self.now_shares(Some(Shared { root, previewer }));
+    /// The other devices may look through this folder from now on, and also change what is in it if
+    /// it says so. They are told.
+    pub fn share(&self, root: PathBuf, keeper: Arc<dyn Keeper>, changes: bool) {
+        let done = self.inner().done.clone();
+        self.now_shares(Some(Shared { root, keeper, changes, done }));
     }
 
     fn now_shares(&self, what: Option<Shared>) {
-        let files = what.is_some();
-        if std::mem::replace(&mut *self.inner().shared.lock(), what).is_some() != files {
-            self.broadcast(Msg::Shares { files });
+        let now = shares(what.as_ref());
+        if shares(std::mem::replace(&mut *self.inner().shared.lock(), what).as_ref()) != now {
+            self.broadcast(now);
         }
     }
 
@@ -386,8 +466,8 @@ impl Node {
 #[cfg_attr(feature = "ffi", uniffi::export)]
 impl Node {
     /// The same as `share`.
-    pub fn share_folder(&self, root: String, previewer: Arc<dyn Previewer>) {
-        self.share(root.into(), previewer);
+    pub fn share_folder(&self, root: String, keeper: Arc<dyn Keeper>, changes: bool) {
+        self.share(root.into(), keeper, changes);
     }
 
     /// The other devices may look through nothing here from now on.
@@ -412,11 +492,11 @@ impl Node {
     }
 }
 
-fn ms(patience: u32) -> Duration {
+pub(crate) fn ms(patience: u32) -> Duration {
     Duration::from_millis(patience.into())
 }
 
-fn now<T>(node: &Inner, answer: impl Future<Output = Result<T, Unread>>) -> Result<T, WunooError> {
+pub(crate) fn now<T>(node: &Inner, answer: impl Future<Output = Result<T, Unread>>) -> Result<T, WunooError> {
     node.runtime.block_on(answer).map_err(|e| WunooError::Failed(e.into()))
 }
 
@@ -592,7 +672,7 @@ impl Reading {
             if conn.close_reason().is_none() {
                 broken += 1;
                 if broken == 3 {
-                    break Err(Unread::No("it cannot be read".into()));
+                    break Err(Unread::No(Why::Other, "it cannot be read".into()));
                 }
             }
         };
@@ -604,13 +684,11 @@ impl Reading {
 
     async fn bring_some(&self, conn: &quinn::Connection, id: u64, from: &mut u64, end: u64, after: u8) -> Result<Result<(), Unread>> {
         let what = What::Part { from: *from, much: end - *from, after };
-        let (f, mut recv) = begin(conn, &Want { place: self.place.clone(), what }).await?;
-        if !f.allowed {
-            return Ok(Err(Unread::Refused));
-        }
-        if let Some(e) = f.error {
-            return Ok(Err(Unread::No(e)));
-        }
+        let (f, mut recv) = begin(conn, &Want { name: String::new(), place: self.place.clone(), what }).await?;
+        let f = match f.fine() {
+            Ok(f) => f,
+            Err(e) => return Ok(Err(e)),
+        };
         self.runs.lock().size = Some(f.size);
         let mut some: [Bytes; 32] = Default::default();
         while let Some(n) = recv.read_chunks(&mut some).await? {

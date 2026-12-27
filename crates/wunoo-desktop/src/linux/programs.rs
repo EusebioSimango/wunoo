@@ -245,8 +245,13 @@ pub fn written(address: &str) -> Vec<u8> {
 
 /// The address of a file.
 pub fn address(path: &Path) -> String {
+    format!("file://{}", escaped(path))
+}
+
+/// As it stands in addresses, and in the bin.
+pub fn escaped(path: &Path) -> String {
     let sign = |b: &u8| if b.is_ascii_alphanumeric() || b"/-._~".contains(b) { char::from(*b).to_string() } else { format!("%{b:02X}") };
-    format!("file://{}", path.as_os_str().as_bytes().iter().map(sign).collect::<String>())
+    path.as_os_str().as_bytes().iter().map(sign).collect()
 }
 
 /// The set of this desktop, those it is made from, and the one that every program can count on.

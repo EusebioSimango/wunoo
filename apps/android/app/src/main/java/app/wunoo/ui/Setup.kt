@@ -192,6 +192,8 @@ private class Ability(
 private sealed interface Ask {
     class Permissions(vararg val names: String) : Ask
     class Screen(val intent: (Context) -> Intent) : Ask
+    /** It is enough that somebody taps on it. */
+    class Tap(val yes: () -> Unit) : Ask
 }
 
 private fun granted(c: Context, vararg p: String) =
@@ -222,6 +224,11 @@ private val abilities: List<Ability> = buildList {
     add(Ability("Text messages", "Start a new text message from another device.", { granted(it, permission.SEND_SMS) }, Ask.Permissions(permission.SEND_SMS)))
     add(Ability("Photos", "See your latest photos and screenshots on your other devices, and open them there.", { Photos.allowed(it) }, Ask.Permissions(*Photos.permissions), extra = true))
     add(Ability("All files", "Look through this phone's files on your other devices, and get them there.", { Folders.allowed() }, Ask.Screen(Folders::askIntent), extra = true))
+    add(
+        Ability("Change files", "Save files on this phone from your other devices, rename and delete them. What is deleted goes to the bin here.",
+            { Wunoo.state.value.letsChange }, Ask.Tap { Wunoo.setLetsChange(true) }, extra = true,
+            end = { Wunoo.setLetsChange(false) }, exists = { Folders.allowed() }),
+    )
     add(
         Ability("Use this phone from other devices", "Touch and type on it from the device that sees its screen. Some banking apps do not open while this is on.",
             { Hands.on }, Ask.Screen { HandsActivity.intent(it, null) }, extra = true, end = { Hands.off() }),
@@ -276,6 +283,7 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
                 else Pill("Allow", fill = p.here, ink = p.onHere) {
                     when (val ask = a.ask) {
                         is Ask.Permissions -> request.launch(arrayOf(*ask.names))
+                        is Ask.Tap -> ask.yes()
                         is Ask.Screen -> runCatching { context.startActivity(ask.intent(context)) }
                             .onFailure { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
                     }

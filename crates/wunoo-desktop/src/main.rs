@@ -77,7 +77,8 @@ enum Cmd {
     /// Get a file or folder from another device
     Get { path: String, #[arg(long)] on: Option<String> },
     /// Let your devices look through a folder on this computer, or, without one, stop that
-    Share { dir: Option<PathBuf> },
+    Share { dir: Option<PathBuf>, /// They may also change what is in it; what they delete goes to the bin
+        #[arg(long)] changes: bool },
     /// Let your devices start a program of this computer; without a name, lists what they may
     Allow { name: Option<String>, /// Not a program from the menu, but this, as in a terminal
         #[arg(long)] command: Option<String>, /// Not any more
@@ -179,7 +180,7 @@ fn main() -> Result<()> {
         Cmd::Ls { path, on } => Request::Ls { path, on },
         Cmd::Find { name, path, on } => Request::Find { name, path, on },
         Cmd::Get { path, on } => Request::Get { path, on },
-        Cmd::Share { dir } => Request::Share { dir: dir.map(std::path::absolute).transpose()? },
+        Cmd::Share { dir, changes } => Request::Share { dir: dir.map(std::path::absolute).transpose()?, changes },
         Cmd::Allow { name, command, no } => Request::Allow { name, command, no },
         Cmd::Photo { name } => Request::Photo { name },
         Cmd::Volume { percent, on } => Request::Volume { percent, on },
