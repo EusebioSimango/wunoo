@@ -26,7 +26,7 @@ pub use cast::Cast;
 pub use eyes::{Eyes, Planes, Shot};
 pub use glass::Glass;
 pub use grab::Area;
-pub use lens::{Found, Lens, perhaps as has_camera, watch as watch_cameras};
+pub use lens::{Found, Lens, Next, perhaps as has_camera, watch as watch_cameras};
 use grab::{Grabber, News, Taken};
 use grain::{Able, Grain, Look, Rest};
 use plain::Plain;

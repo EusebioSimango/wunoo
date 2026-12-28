@@ -50,6 +50,8 @@ pub struct View {
     pub camera_shown: Vec<String>,
     /// And hear through its microphone.
     pub camera_heard: bool,
+    /// The cameras here that could be lent.
+    pub lenses: Vec<LensView>,
     /// They are out of reach, and see it again when they are back.
     pub screen_away: bool,
     /// And one of those hears this computer, or can use it.
@@ -62,6 +64,14 @@ pub struct View {
     pub camera: Option<Lent>,
     pub microphone: Option<Lent>,
     pub settings: SettingsView,
+}
+
+/// A camera of this computer.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct LensView {
+    pub id: String,
+    pub name: String,
+    pub used: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]

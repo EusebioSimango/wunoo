@@ -401,7 +401,9 @@ the computer, and what is edited is kept besides the first.
 
 The other devices can look through that, too, from the menu of the computer there. PipeWire knows the
 cameras (`linux/screen/lens.rs`) and tells when one is plugged in or taken away, and the others hear of it at
-once. If there are several, it is the one that the desktop would choose. What programs make themselves, such as
+once. If there are several, it is the one that the desktop would choose, until somebody chooses another one:
+in the question, or while it is lent. Then the other one turns on first and takes its place, and whoever sees
+through it does not have to ask again. What programs make themselves, such as
 a virtual camera, counts only if there is no real one, and "Wunoo camera" never does.
 
 It is asked for and shown like the screen, with a question and a sign of its own, so both can be seen at once and

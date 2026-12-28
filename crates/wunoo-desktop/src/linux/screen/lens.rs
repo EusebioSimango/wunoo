@@ -36,8 +36,16 @@ const SILENT: Duration = Duration::from_secs(5);
 pub struct Found {
     number: u32,
     /// By which it is asked for.
-    node: String,
+    pub node: String,
+    /// For people.
+    pub name: String,
     first: i32,
+}
+
+/// What it says about itself, as people would write it.
+fn called(about: &str) -> String {
+    let s = about.trim_end_matches(" (V4L2)").replace('_', " ");
+    if s.trim().is_empty() { "Camera".into() } else { s.trim().into() }
 }
 
 impl Found {
@@ -54,12 +62,14 @@ impl Found {
         }
         // Others of that kind show what some program makes. They count only if there is no real one.
         let made = node.contains("v4l2loopback");
-        Some(Self { number, node: node.into(), first: get(c"priority.session").parse().unwrap_or(0) - if made { 100_000 } else { 0 } })
+        Some(Self { number, name: called(about), node: node.into(), first: get(c"priority.session").parse().unwrap_or(0) - if made { 100_000 } else { 0 } })
     }
 }
 
-fn best(all: &[Found]) -> Option<&Found> {
-    all.iter().max_by_key(|f| (f.first, std::cmp::Reverse(f.number)))
+/// The one that the desktop would choose comes first.
+fn sorted(mut all: Vec<Found>) -> Vec<Found> {
+    all.sort_by_key(|f| (std::cmp::Reverse(f.first), f.number));
+    all
 }
 
 /// Whether there seems to be one, for as long as PipeWire was not asked. What programs make has no
@@ -69,15 +79,15 @@ pub fn perhaps() -> bool {
     !only_tried() && all.map(|c| c.path().join("device")).any(|d| d.exists())
 }
 
-/// Tells which camera is the one to lend, first of all and each time that changes. For good, on a
-/// thread of its own.
-pub fn watch(tell: impl Fn(Option<Found>) + Send + 'static) {
+/// Tells which cameras there are, first of all and each time that changes. For good, on a thread of
+/// its own.
+pub fn watch(tell: impl Fn(Vec<Found>) + Send + 'static) {
     if only_tried() {
         return;
     }
     let run = move || {
-        let mut told: Option<Option<Found>> = None;
-        let mut say = |now: Option<Found>| {
+        let mut told: Option<Vec<Found>> = None;
+        let mut say = |now: Vec<Found>| {
             if told.as_ref() != Some(&now) {
                 tell(now.clone());
                 told = Some(now);
@@ -97,13 +107,13 @@ pub fn watch(tell: impl Fn(Option<Found>) + Send + 'static) {
                             all = more;
                             continue;
                         }
-                        say(best(now).cloned());
+                        say(sorted(now.clone()));
                         all = news.recv().unwrap_or(None);
                     }
                 }
                 Err(e) => tracing::debug!("cameras are not known: {e:#}"),
             }
-            say(None);
+            say(vec![]);
             thread::sleep(pause);
             pause = (pause * 2).min(Duration::from_secs(60));
         }
@@ -195,6 +205,8 @@ extern "C" fn on_end(d: *mut c_void, id: u32, _: c_int, res: c_int, _: *const c_
 
 /// Pictures of one camera. It is on for as long as this is there.
 pub struct Lens {
+    /// See [`Found`].
+    pub node: String,
     line: Line,
     stream: *mut c_void,
     shared: Arc<Shared>,
@@ -205,7 +217,12 @@ pub struct Lens {
     next: Vec<u8>,
     size: (u32, u32),
     came: Instant,
+    next_one: Next,
 }
+
+/// Another camera that takes the place of the one before, for whoever sees through it.
+pub type Next = Arc<Mutex<Option<Box<Lens>>>>;
+
 // SAFETY: whatever it shares with the thread of the line has a lock.
 unsafe impl Send for Lens {}
 unsafe impl Sync for Lens {}
@@ -265,7 +282,8 @@ impl Lens {
         let line = Line::new(c"camera", None)?;
         let shared = Arc::new(Shared { lib: line.lib, stream: Mutex::new(ptr::null_mut()), state: Mutex::default(), told: Condvar::new() });
         let mut me = Self {
-            line, stream: ptr::null_mut(), shared, _hook: Box::default(), raw: vec![], dots: vec![], next: vec![], size: (0, 0), came: Instant::now(),
+            node: of.node.clone(), line, stream: ptr::null_mut(), shared, _hook: Box::default(), raw: vec![], dots: vec![], next: vec![], size: (0, 0), came: Instant::now(),
+            next_one: Next::default(),
         };
         let all = formats();
         let mut at: Vec<*const c_void> = all.iter().map(|p| p.as_ptr().cast()).collect();
@@ -295,6 +313,11 @@ impl Lens {
                 bail!("the camera gives no pictures. Another program may use it");
             }
         }
+    }
+
+    /// Where another one can take over from this one.
+    pub fn next_one(&self) -> Next {
+        self.next_one.clone()
     }
 
     /// Until there is a new one, or it is that late.
@@ -376,6 +399,13 @@ impl Source for Lens {
     }
 
     fn changed(&mut self, wait: Duration) -> Result<News> {
+        let next = self.next_one.lock().take();
+        if let Some(mut l) = next {
+            l.next_one = self.next_one.clone();
+            // The one before goes off with this.
+            *self = *l;
+            return Ok(News::Resized);
+        }
         if self.wait(Instant::now() + wait)? {
             return Ok(News::Drawn);
         }
@@ -510,9 +540,10 @@ mod tests {
 
     #[test]
     fn the_real_one_comes_first() {
-        let f = |number, first| Found { number, node: String::new(), first };
-        assert_eq!(best(&[f(40, -99_000), f(50, 1000), f(45, 1000)]).unwrap().number, 45);
-        assert_eq!(best(&[f(40, -99_000)]).unwrap().number, 40);
-        assert!(best(&[]).is_none());
+        let f = |number, first| Found { number, node: String::new(), name: String::new(), first };
+        let all = sorted(vec![f(40, -99_000), f(50, 1000), f(45, 1000)]);
+        assert_eq!(all.iter().map(|f| f.number).collect::<Vec<_>>(), [45, 50, 40]);
+        assert_eq!(called("Integrated_Webcam_HD (V4L2)"), "Integrated Webcam HD");
+        assert_eq!((called("Front Camera"), called(" ")), ("Front Camera".to_string(), "Camera".to_string()));
     }
 }

@@ -2,7 +2,7 @@
 //! shown has to say yes, and can see all the time that it is so.
 
 use super::*;
-use crate::linux::{hurry::Hurry, input::{self, Seat}, portal::{self, Allowed}, screen::{Cast, Eyes, Found, Lens, Looks, Showing}, sound};
+use crate::linux::{hurry::Hurry, input::{self, Seat}, portal::{self, Allowed}, screen::{Cast, Eyes, Found, Lens, Looks, Next, Showing}, sound};
 
 /// How long a question waits. Whoever asked waits a little longer.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -65,6 +65,12 @@ struct Shown {
     call: bool,
     /// It is what the camera sees, and not the screen.
     camera: bool,
+    /// Which one.
+    lens: Option<String>,
+    /// Where another camera can take over.
+    next: Option<Next>,
+    /// It is about to be turned on.
+    turns: Option<Until>,
     /// The link is gone. It goes on when there is another one.
     away: bool,
     /// Whoever sees it can use it, too.
@@ -112,8 +118,8 @@ pub(super) struct Screens {
     /// Shown as the user here asked, so there is no need for another yes.
     offered: Vec<Asked>,
     seen: Vec<Seen>,
-    /// The camera of this computer that the others may ask for.
-    lens: Option<Found>,
+    /// The cameras of this computer that the others may ask for, best first.
+    lenses: Vec<Found>,
 }
 
 impl Screens {
@@ -505,11 +511,69 @@ impl App {
     }
 
     /// A camera was plugged in, or is gone.
-    pub(super) fn on_lens(&mut self, found: Option<Found>) {
-        tracing::debug!(?found, "the camera of this computer");
-        self.screens.lens = found;
+    pub(super) fn on_lens(&mut self, found: Vec<Found>) {
+        tracing::debug!(?found, "the cameras of this computer");
+        self.screens.lenses = found;
         // Somebody has to be able to agree.
-        self.node.set_camera(self.screens.lens.is_some() && self.ui.is_some());
+        self.node.set_camera(!self.screens.lenses.is_empty() && self.ui.is_some());
+    }
+
+    /// The camera that is lent, or would be.
+    fn lens(&self) -> Option<&Found> {
+        let all = &self.screens.lenses;
+        // The one that was chosen may have been away when this began.
+        if let Some(s) = self.screens.shown.iter().find(|s| s.camera && s.turns.is_none())
+            && let Some(f) = all.iter().find(|f| Some(&f.node) == s.lens.as_ref())
+        {
+            return Some(f);
+        }
+        all.iter().find(|f| Some(&f.node) == self.settings.lent_camera.as_ref()).or(all.first())
+    }
+
+    /// All that could be, to choose from.
+    pub(super) fn lenses(&self) -> Vec<LensView> {
+        let all = &self.screens.lenses;
+        let used = self.lens().map(|f| f.node.clone());
+        let name = |i: usize| {
+            // Two of the same kind can only be counted.
+            let before = all[..i].iter().filter(|f| f.name == all[i].name).count();
+            if before == 0 { all[i].name.clone() } else { format!("{} {}", all[i].name, before + 1) }
+        };
+        (0..all.len()).map(|i| LensView { id: all[i].node.clone(), name: name(i), used: Some(&all[i].node) == used.as_ref() }).collect()
+    }
+
+    /// Lends this camera from now on, or the next one after the one that is lent. Whoever sees
+    /// through it goes on to see through this one.
+    pub(super) fn choose_lens(&mut self, node: Option<&str>) {
+        let all = &self.screens.lenses;
+        let before = self.lens().map(|f| f.node.clone());
+        let to = match node {
+            Some(n) => all.iter().find(|f| f.node == n),
+            None => all.iter().position(|f| Some(&f.node) == before.as_ref()).and_then(|i| all.get((i + 1) % all.len())),
+        };
+        let Some(to) = to.filter(|f| Some(&f.node) != before.as_ref()).cloned() else { return };
+        self.settings.lent_camera = Some(to.node.clone());
+        self.settings.save(&data_dir());
+        for i in 0..self.screens.shown.len() {
+            if self.screens.shown[i].camera {
+                self.screens.shown[i].turns = Some(self.open_lens(&self.screens.shown[i].id, Some(to.clone())));
+            }
+        }
+        for i in 0..self.screens.waits.len() {
+            if self.screens.waits[i].0.of != Of::Screen {
+                self.screens.waits[i].1 = self.open_lens(&self.screens.waits[i].0.id, Some(to.clone()));
+            }
+        }
+    }
+
+    /// Turning it on takes a moment.
+    fn open_lens(&self, id: &str, of: Option<Found>) -> Until {
+        let (tx, id) = (self.tx.clone(), id.to_string());
+        let opens = tokio::spawn(async move {
+            let lens = tokio::task::spawn_blocking(move || Lens::new(&of.context("the camera is gone")?)).await;
+            let _ = tx.send(Input::LensOpen(id, lens.map_err(anyhow::Error::from).flatten()));
+        });
+        Until(opens.abort_handle())
     }
 
     pub(super) fn on_camera_ask(&mut self, peer: String, id: String, hevc: bool, app: String) {
@@ -538,7 +602,7 @@ impl App {
             self.node.send(peer, Msg::ScreenEnd { id, reason });
             return;
         }
-        if of != Of::Screen && self.screens.lens.is_none() {
+        if of != Of::Screen && self.screens.lenses.is_empty() {
             let reason = format!("{} has no camera", self.settings.name);
             self.node.send(peer, Msg::ScreenEnd { id, reason });
             return;
@@ -631,13 +695,8 @@ impl App {
         self.screens.shown.retain(|s| s.peer != a.peer || s.camera != camera);
         self.screens.waits.retain(|(w, _)| w.peer != a.peer || (w.of != Of::Screen) != camera);
         if camera {
-            // Turning it on takes a moment.
-            let (tx, id, of) = (self.tx.clone(), a.id.clone(), self.screens.lens.clone());
-            let opens = tokio::spawn(async move {
-                let lens = tokio::task::spawn_blocking(move || Lens::new(&of.context("the camera is gone")?)).await;
-                let _ = tx.send(Input::LensOpen(id, lens.map_err(anyhow::Error::from).flatten()));
-            });
-            return self.screens.waits.push((a, Until(opens.abort_handle())));
+            let opens = self.open_lens(&a.id, self.lens().cloned());
+            return self.screens.waits.push((a, opens));
         }
         if !portal::is_needed() {
             return self.show_it(a, Shows::Screen(None));
@@ -666,6 +725,22 @@ impl App {
 
     /// The camera is on, or does not turn on.
     pub(super) fn lens_open(&mut self, id: &str, lens: Result<Lens>) {
+        if let Some(s) = self.screens.shown.iter_mut().find(|s| s.id == id) {
+            s.turns = None;
+            match (lens, &s.next) {
+                (Ok(l), Some(next)) => {
+                    s.lens = Some(l.node.clone());
+                    *next.lock() = Some(Box::new(l));
+                }
+                (Err(e), _) => {
+                    // What was seen so far goes on.
+                    tracing::warn!("no other camera: {e:#}");
+                    self.toast("That camera does not turn on".to_string());
+                }
+                _ => {}
+            }
+            return;
+        }
         // It goes off again if nobody wants it by now.
         let Some(i) = self.screens.waits.iter().position(|(a, _)| a.id == id) else { return };
         let (a, _) = self.screens.waits.remove(i);
@@ -694,6 +769,7 @@ impl App {
             });
         };
         let camera = matches!(from, Shows::Camera(_));
+        let (lens, next) = if let Shows::Camera(l) = &from { (Some(l.node.clone()), Some(l.next_one())) } else { (None, None) };
         let (allowed, live) = match from {
             Shows::Camera(lens) => (None, Showing::camera(&self.node, &peer, &id, sight.0, lens, tell)),
             Shows::Screen(given) => {
@@ -706,7 +782,7 @@ impl App {
             Ok(live) if camera => {
                 self.node.send(peer.clone(), Msg::ScreenSound { id: id.clone(), may: false, on: false });
                 self.screens.shown.push(Shown {
-                    id, peer, call, camera, away: false, used: false, heard: false, may_hear: false, sound: None, live, _seat: None,
+                    id, peer, call, camera, lens, next, turns: None, away: false, used: false, heard: false, may_hear: false, sound: None, live, _seat: None,
                     _first: Hurry::begin(), _allowed: None,
                 });
             }
@@ -724,7 +800,7 @@ impl App {
                     (a, Until(until.abort_handle()))
                 });
                 let used = allowed.as_ref().is_none_or(|(a, _)| a.hands);
-                self.screens.shown.push(Shown { id, peer, call, camera, away: false, used, heard: false, may_hear: true, sound: None, live, _seat: seat, _first: Hurry::begin(), _allowed: allowed });
+                self.screens.shown.push(Shown { id, peer, call, camera, lens, next, turns: None, away: false, used, heard: false, may_hear: true, sound: None, live, _seat: seat, _first: Hurry::begin(), _allowed: allowed });
             }
             Err(e) => self.cannot_show(peer, id, &e),
         }

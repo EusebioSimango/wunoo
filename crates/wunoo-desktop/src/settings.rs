@@ -22,6 +22,9 @@ pub struct Settings {
     pub low_batteries: bool,
     /// Programs here find the microphones of other devices.
     pub microphones: bool,
+    /// The camera that is lent if there are several, by its name for PipeWire. Without it, or while
+    /// it is not there, it is the one that the desktop would choose.
+    pub lent_camera: Option<String>,
     /// While something is dragged, the devices that could take it are at the edge of the screen.
     pub take_drags: bool,
     /// Someone who shows on a phone that it is theirs may go on here without a password.
@@ -75,6 +78,7 @@ impl Default for Settings {
             pause_on_call: true,
             low_batteries: true,
             microphones: true,
+            lent_camera: None,
             take_drags: true,
             unlock_by_phone: false,
             locks_without: BTreeSet::new(),

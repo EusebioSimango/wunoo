@@ -211,6 +211,8 @@ pub enum Action {
     StopShowing,
     /// Only the camera.
     StopLending,
+    /// The camera to lend, or the next one.
+    LendCamera { id: Option<String> },
     /// Stops looking.
     CloseScreen { id: String },
     /// Whoever holds the device that is seen there should allow that it is used from here.
@@ -273,7 +275,7 @@ pub enum Input {
     /// The desktop has asked somebody whether this screen may be seen.
     ScreenAllowed(String, anyhow::Result<screens::Given>),
     /// The camera of this computer that others may ask for now.
-    Lens(Option<Found>),
+    Lens(Vec<Found>),
     /// It is on, for the one that asked with this id.
     LensOpen(String, anyhow::Result<Lens>),
     /// Whoever was asked should have answered by now.
@@ -2936,6 +2938,7 @@ impl App {
             Action::AnswerScreen { id, yes } => self.answer_screen(&id, yes)?,
             Action::StopShowing => self.stop_showing(),
             Action::StopLending => self.stop_lending(),
+            Action::LendCamera { id } => self.choose_lens(id.as_deref()),
             Action::CloseScreen { id } => self.close_screen(&id),
             Action::AskHands { id } => self.ask_hands(id)?,
             Action::HearScreen { id, on } => {
@@ -3260,6 +3263,7 @@ impl App {
             screen_shown: self.screen_shown(),
             camera_shown: self.camera_shown(),
             camera_heard: self.camera_heard(),
+            lenses: self.lenses(),
             screen_away: self.screen_away(),
             screen_heard: self.screen_heard(),
             screen_used: self.screen_used(),

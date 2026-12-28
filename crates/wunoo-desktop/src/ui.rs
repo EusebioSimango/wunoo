@@ -828,6 +828,8 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_show_in_call, || Action::ShowInCall);
     on!(on_stop_showing, || Action::StopShowing);
     on!(on_stop_lending, || Action::StopLending);
+    on!(on_lend_camera, |id| Action::LendCamera { id: Some(id.into()) });
+    on!(on_lend_next, || Action::LendCamera { id: None });
     on!(on_answer_screen, |id, yes| Action::AnswerScreen { id: id.into(), yes });
     on!(on_dismiss_toast, || Action::DismissToast);
 
@@ -1547,9 +1549,15 @@ impl Screen {
             api.set_asks_what(v.asked_for.0.into());
             api.set_asks_for(v.asked_for.1.as_str().into());
         }
+        // Not anew each time, or a click could get lost.
+        if v.lenses != old.lenses {
+            api.set_lenses(model(v.lenses.iter().map(|l| LensRow { id: (&l.id).into(), name: (&l.name).into(), used: l.used }).collect()));
+        }
         api.set_lent(!v.camera_shown.is_empty());
         if !v.camera_shown.is_empty() {
             api.set_lent_heard(v.camera_heard);
+            let used = v.lenses.iter().find(|l| l.used && v.lenses.len() > 1);
+            api.set_lent_which(used.map(|l| l.name.as_str()).unwrap_or_default().into());
             api.set_lent_to(v.camera_shown.join(" and ").into());
         }
         api.set_screen_shown(!v.screen_shown.is_empty());

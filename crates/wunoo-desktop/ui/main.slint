@@ -21,6 +21,8 @@ export struct ProgramRow { id: string, title: string, detail: string, picture: i
 /* `hears`: programs here use its microphone. `side`: where it lies beside this screen, "left", "right", "above" or "below", if the pointer goes over to it. */
 export struct Device { id: string, name: string, kind: string, online: bool, status: string, bars: int, network: string, has-media: bool, media: Media, volume: int, camera: bool, microphone: bool, hears: bool, bluetooth: bool, abilities: [Ability], side: string }
 /* `name` is for asking, with the folders above it. */
+// A camera of this computer.
+export struct LensRow { id: string, name: string, used: bool }
 export struct FolderRow { name: string, title: string, within: string, folder: bool, detail: string, seen: bool, preview: image }
 export struct PhotoRow { on: string, device: string, id: string, name: string, thumb: image }
 export struct KeepRow { id: string, name: string, on: bool, coming: int }
@@ -60,6 +62,9 @@ export global Api {
     in property <bool> lent;
     in property <string> lent-to;
     in property <bool> lent-heard;
+    // Which one, if there are several.
+    in property <string> lent-which;
+    in property <[LensRow]> lenses;
     // What a program here has of the camera of a phone: "asks", "on", "lost", "over", "away" or nothing.
     in property <string> camera-state;
     in property <string> camera-app;
@@ -194,6 +199,8 @@ export global Api {
     callback show-in-call();
     callback stop-showing();
     callback stop-lending();
+    callback lend-camera(string);
+    callback lend-next();
     callback answer-screen(string, bool);
     callback keep-it();
     // An empty device is this one.
@@ -712,6 +719,25 @@ component SendSheet inherits Rectangle {
 }
 
 // Nobody sees this screen without a yes here.
+// One of several cameras. The one that is lent has a tick.
+component LensChoice inherits Rectangle {
+    in property <LensRow> lens;
+    height: 44px;
+    border-radius: 14px;
+    background: lens.used || touch.has-hover ? Theme.raised : transparent;
+    accessible-role: radio-button;
+    accessible-label: lens.name;
+    accessible-checked: lens.used;
+    accessible-action-default => { Api.lend-camera(lens.id); }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { Api.lend-camera(lens.id); } }
+    HorizontalLayout {
+        padding-left: 14px; padding-right: 12px;
+        spacing: 10px;
+        Txt { text: lens.name; font-weight: lens.used ? 600 : 400; horizontal-stretch: 1; min-width: 0px; }
+        if lens.used: VerticalLayout { alignment: center; Icon { source: @image-url("icons/check.svg"); tint: Theme.here-text; width: 20px; height: 20px; } }
+    }
+}
+
 component AskSheet inherits Rectangle {
     in property <float> t;
     in property <string> who;
@@ -733,6 +759,11 @@ component AskSheet inherits Rectangle {
             Rectangle { height: 4px; }
             Txt { text: Api.asks-what == "camera" ? "Lend this camera to " + root.who + "?" : Api.asks-what == "microphone" ? "Lend this microphone to " + root.who + ", too?" : "Show this screen on " + root.who + "?"; font-size: 22px; font-weight: 700; wrap: word-wrap; }
             Txt { text: Api.asks-what == "microphone" ? "What it hears can be heard there until you stop." : Api.asks-what == "camera" ? (Api.asks-for == "" ? "What it sees can be seen there until you stop." : Api.asks-for + " wants to use it there. It sees what the camera sees until you stop.") : Api.desktop-asks ? "Everything on it can be seen there, messages too, until you stop. Your desktop asks next, also whether it can be used." : "Everything on it can be seen and used there, messages too, until you stop."; color: Theme.muted; wrap: word-wrap; overflow: clip; }
+            if Api.asks-what == "camera" && Api.lenses.length > 1: VerticalLayout {
+                padding-top: 8px;
+                spacing: 4px;
+                for l in Api.lenses: LensChoice { lens: l; }
+            }
             Rectangle { height: 8px; }
             HorizontalLayout {
                 spacing: 10px;
@@ -1041,6 +1072,9 @@ component LentItem inherits Rectangle {
     in property <string> title;
     in property <string> detail;
     callback turn(/* on */ bool);
+    // Something else can be had instead.
+    in property <string> other;
+    callback change();
     // What it says is still to be read while it leaves.
     out property <string> state;
     init => { state = now; }
@@ -1071,6 +1105,10 @@ component LentItem inherits Rectangle {
             Txt { text: root.title; font-weight: 600; }
             Txt { text: root.detail; font-size: Theme.small; color: Theme.muted; }
         }
+        if root.other != "" && root.on: VerticalLayout {
+            alignment: center;
+            RoundBtn { icon: @image-url("icons/flip.svg"); label: root.other; ink: Theme.ink; filled: true; clicked => { root.change(); } }
+        }
         VerticalLayout {
             alignment: center;
             if root.state != "away": Btn {
@@ -1099,7 +1137,9 @@ component LensItem inherits LentItem {
     sign: @image-url("icons/camera.svg");
     now: Api.lent ? "on" : "";
     title: (Api.lent-heard ? "Camera and microphone of this computer are lent to " : "The camera of this computer is lent to ") + Api.lent-to;
-    detail: "Until you stop it here or there.";
+    detail: Api.lent-which == "" ? "Until you stop it here or there." : Api.lent-which + ", until you stop it here or there.";
+    other: Api.lent-which == "" ? "" : "Next camera";
+    change => { Api.lend-next(); }
     turn(on) => { Api.stop-lending(); }
 }
 
