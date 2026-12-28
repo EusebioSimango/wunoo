@@ -4,6 +4,8 @@ description = "Identity, discovery, encrypted transport, transfers and handoff s
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
 
 [lib]
 crate-type = ["lib", "cdylib", "staticlib"]

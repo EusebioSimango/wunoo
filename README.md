@@ -129,11 +129,23 @@ APK for Android and the browser extension can be fetched there for two weeks.
 
 Tests: `cargo test`. `cargo test -- --ignored` adds one that searches YouTube.
 
-## Licences to know about
+## Licence
+
+Copyright (C) 2026 hc12r
+
+Wunoo is free software under the [GNU General Public License, version 3](LICENSE). You may use,
+change and pass it on, also for money. Whoever you give it to, changed or not, must get the source
+code under the same licence. It comes without any warranty.
+
+To make something of it that is not under the GPL, such as a closed product, you need another
+licence. Please ask first, with an issue in this repository. See also
+[how to contribute](CONTRIBUTING.md).
+
+### What it is made with
 
 The interface font, Familjen Grotesk, is under the SIL Open Font Licence. Slint, used for
-the desktop window, is free under the GPL or its royalty-free licence (which asks for
-attribution), or commercial. Decide which before distributing.
+the desktop window, is used under the GPL here. A closed version would need its
+royalty-free licence (which asks for attribution) or its commercial one.
 
 The computer makes the video of screens with its graphics chip (VA-API) and reads it with the
 libavcodec that is installed. Where one of them is missing it uses Cisco's OpenH264, built from

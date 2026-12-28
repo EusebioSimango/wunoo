@@ -12,6 +12,18 @@ install -Dm755 target/release/wunoo "$root/deb/usr/bin/wunoo"
 # Root starts it from there, so it is where only root can change it.
 install -Dm755 target/release/wunoo-display "$root/deb/usr/lib/wunoo/wunoo-display"
 target/release/wunoo package "$root/deb" > /dev/null
+mkdir -p "$root/deb/usr/share/doc/wunoo"
+cat > "$root/deb/usr/share/doc/wunoo/copyright" <<EOF
+Wunoo, https://github.com/Tnsor-Labs/wunoo
+Copyright (C) 2026 hc12r
+
+This is free software under the GNU General Public License, version 3, without any warranty.
+The licence is in /usr/share/common-licenses/GPL-3.
+
+The font Familjen Grotesk in it is under the SIL Open Font Licence:
+
+$(cat assets/fonts/OFL.txt)
+EOF
 
 # dpkg-shlibdeps wants a source package around it.
 mkdir "$root/debian" && touch "$root/debian/control"

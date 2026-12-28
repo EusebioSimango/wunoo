@@ -6,6 +6,8 @@ members = ["crates/wunoo-core", "crates/wunoo-desktop"]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.93"
+license = "GPL-3.0-only"
+repository = "https://github.com/Tnsor-Labs/wunoo"
 
 [workspace.dependencies]
 wunoo-core = { path = "crates/wunoo-core" }
