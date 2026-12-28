@@ -106,7 +106,7 @@ impl Hand {
     /// The mouse, or the finger, is there now.
     pub fn go(&self, x: f32, y: f32) {
         self.0.soon(|now, everywhere| {
-            now.go((x, y));
+            now.go((x, y), Instant::now());
             // A finger that is not down is nowhere.
             now.moved |= everywhere || !now.held.is_empty();
         });
@@ -183,8 +183,7 @@ impl Hand {
 }
 
 impl Now {
-    fn go(&mut self, to: (f32, f32)) {
-        let t = Instant::now();
+    fn go(&mut self, to: (f32, f32), t: Instant) {
         self.at = to;
         self.way.push_back((t, to));
         while self.way.front().is_some_and(|(then, _)| t - *then > LATELY) {
@@ -215,7 +214,7 @@ impl Inner {
             now.way.clear();
             now.at = at;
         } else if now.at != at {
-            now.go(at);
+            now.go(at, Instant::now());
         }
         let (vx, vy) = if down { (0.0, 0.0) } else { speed.unwrap_or_else(|| now.speed()) };
         now.n = now.n.wrapping_add(1);
@@ -404,21 +403,24 @@ mod tests {
         let speed = |rest: u64| async move {
             let (h, said) = hand(true);
             h.touch(0.5, 0.9, MouseButton::Left, true);
-            for i in 0..8 {
-                h.go(0.5, 0.8 - i as f32 / 20.0);
-                std::thread::sleep(Duration::from_millis(10));
+            // By a clock of its own, as a busy computer sleeps for longer than it was told. What is yet to come
+            // has not rested.
+            let start = if rest == 0 { Instant::now() + Duration::from_secs(60) } else { Instant::now() };
+            let places = (0..8).map(|i| 0.8 - i as f32 / 20.0);
+            for (i, y) in places.clone().enumerate() {
+                h.0.now.lock().go((0.5, y), start + Duration::from_millis(10) * i as u32);
             }
             std::thread::sleep(Duration::from_millis(rest));
-            h.touch(0.5, 0.45, MouseButton::Left, false);
+            h.touch(0.5, places.last().unwrap(), MouseButton::Left, false);
             match after(0, &said).await.last() {
                 Some(&Msg::ScreenTouch { down: false, vx, vy, .. }) => (vx, vy),
                 other => panic!("{other:?}"),
             }
         };
-        // A twentieth of the picture in 10 ms, or a little more on a busy computer.
+        // A twentieth of the picture in 10 ms.
         let (vx, vy) = speed(0).await;
-        assert!(vx == 0.0 && (-5.1..-1.0).contains(&vy), "{vy}");
-        assert_eq!(speed(60).await, (0.0, 0.0));
+        assert!(vx == 0.0 && (vy + 5.0).abs() < 0.01, "{vy}");
+        assert_eq!(speed(130).await, (0.0, 0.0));
         // Android knows it better, and what is taken away from a finger does not fly.
         let (h, said) = hand(true);
         h.touch(0.5, 0.9, MouseButton::Left, true);
