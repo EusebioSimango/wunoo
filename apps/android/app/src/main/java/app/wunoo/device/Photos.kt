@@ -32,6 +32,13 @@ object Photos {
         else -> arrayOf(permission.READ_EXTERNAL_STORAGE)
     }
 
+    /** The same, and for what others keep, see [Keep]: videos, and where something was taken. */
+    val more: Array<String> = buildList {
+        addAll(permissions)
+        if (Build.VERSION.SDK_INT >= 33) add(permission.READ_MEDIA_VIDEO)
+        add(permission.ACCESS_MEDIA_LOCATION)
+    }.toTypedArray()
+
     fun allowed(c: Context) =
         permissions.any { ContextCompat.checkSelfPermission(c, it) == PackageManager.PERMISSION_GRANTED }
 
@@ -62,6 +69,7 @@ object Photos {
 
     /** The answer changed: something was allowed or no longer is. */
     fun permissionChanged(c: Context) {
+        Keep.permissionChanged(c)
         val all = synchronized(watching) { watching.toList() }
         if (all.isEmpty()) return
         main.post { watch(c) }

@@ -1,5 +1,5 @@
 import { ScrollView, ListView } from "std-widgets.slint";
-import { Theme, Txt, Icon, Btn, Field, Writer, Toggle, RoundBtn, PlayBtn, KindIcon } from "theme.slint";
+import { Theme, Txt, Icon, Btn, Field, Writer, Switch, Toggle, RoundBtn, PlayBtn, KindIcon } from "theme.slint";
 import { ScreenWindow, ShownWindow } from "screen.slint";
 import { TrayWindow, Berth, Sign } from "tray.slint";
 import { Air, Flyer, Dock, Card, Row } from "air.slint";
@@ -23,6 +23,8 @@ export struct Device { id: string, name: string, kind: string, online: bool, sta
 /* `name` is for asking, with the folders above it. */
 export struct FolderRow { name: string, title: string, within: string, folder: bool, detail: string, seen: bool, preview: image }
 export struct PhotoRow { on: string, device: string, id: string, name: string, thumb: image }
+export struct KeepRow { id: string, name: string, on: bool, coming: int }
+export struct CarriedRow { id: string, name: string, on: bool }
 export struct ChatRow { id: string, app: string, device: string, title: string, preview: string, time: string, unread: bool, can-reply: bool, on-web: bool, has-icon: bool, icon: image }
 /* `first` and `last` of several by the same person, `stamp` where time has passed, `huge` if
    there is nothing but emoji, `fresh` if it came while one was looking. */
@@ -98,6 +100,8 @@ export global Api {
     in property <bool> calls-need-phone;
     // Names of phones that keep them to themselves.
     in property <string> no-photos;
+    in property <[KeepRow]> keeps;
+    in property <[CarriedRow]> carried;
     in property <bool> in-call;
     in property <bool> ringing;
     in property <string> caller;
@@ -189,6 +193,8 @@ export global Api {
     callback mute();
     callback set-volume(/* device */ string, int);
     callback look-at-photos();
+    callback keep-photos(string, bool);
+    callback show-kept(string);
     callback browse(/* device */ string);
     callback browse-into(string);
     callback preview(string);
@@ -242,6 +248,7 @@ export global Api {
     callback toggle-take-drags();
     callback toggle-wifi-awake();
     callback toggle-unlock-by-phone();
+    callback lock-without(string, bool);
     // What other devices may start here, and all there is.
     in property <[ProgramRow]> starts;
     in property <[ProgramRow]> programs;
@@ -1554,6 +1561,36 @@ component Browser inherits Rectangle {
     }
 }
 
+// Whether the new photos of a phone come to this computer by themselves.
+component KeepNew inherits HorizontalLayout {
+    in property <KeepRow> k;
+    in property <bool> several;
+    spacing: 10px;
+    horizontal-stretch: 0;
+    if root.k.on: Btn { text: root.k.coming > 0 ? (root.k.coming == 1 ? "One is coming" : root.k.coming + " are coming") : "Open folder"; clicked => { Api.show-kept(root.k.id); } }
+    Rectangle {
+        height: 36px;
+        horizontal-stretch: 0;
+        accessible-role: switch;
+        accessible-label: words.text;
+        accessible-checkable: true;
+        accessible-checked: root.k.on;
+        accessible-action-default => { Api.keep-photos(root.k.id, !root.k.on); }
+        HorizontalLayout {
+            spacing: 10px;
+            VerticalLayout { alignment: center; words := Txt { text: root.several ? "Keep new ones of " + root.k.name + " here" : "Keep new ones on this computer"; color: Theme.muted; font-weight: 500; } }
+            VerticalLayout { alignment: center; Switch { on: root.k.on; focused: keys.has-focus; } }
+        }
+        keys := FocusScope {
+            key-pressed(e) => {
+                if (e.text == Key.Return || e.text == Key.Space) { Api.keep-photos(root.k.id, !root.k.on); return accept; }
+                reject
+            }
+        }
+        TouchArea { mouse-cursor: pointer; clicked => { Api.keep-photos(root.k.id, !root.k.on); } }
+    }
+}
+
 component FilesPage inherits Rectangle {
     if Api.browsing: Browser { }
     if !Api.browsing: VerticalLayout {
@@ -1589,11 +1626,15 @@ component FilesPage inherits Rectangle {
                 b := Btn { text: d.name; clicked => { Api.browse(d.id); } }
             }
         }
-        if Api.photos.length > 0: VerticalLayout {
+        if Api.photos.length > 0 || Api.keeps.length > 0: VerticalLayout {
             spacing: 10px;
             vertical-stretch: 0;
-            Txt { text: "Latest photos"; font-size: Theme.title; font-weight: 700; }
-            Flickable {
+            HorizontalLayout {
+                spacing: 18px;
+                Txt { text: "Latest photos"; font-size: Theme.title; font-weight: 700; horizontal-stretch: 1; }
+                for k in Api.keeps: KeepNew { k: k; several: Api.keeps.length > 1; }
+            }
+            if Api.photos.length > 0: Flickable {
                 height: 116px;
                 content-width: strip.preferred-width;
                 strip := HorizontalLayout {
@@ -2077,6 +2118,7 @@ component SettingsPage inherits Rectangle {
             Toggle { label: "Tell me when a battery runs low"; hint: "That of another device, before it goes off."; on: Api.low-batteries; toggled => { Api.toggle-low-batteries(); } }
             Toggle { label: "Pause media during calls"; hint: "Playback here stops when the phone rings and picks up afterwards."; on: Api.pause-on-call; toggled => { Api.toggle-pause-on-call(); } }
             Toggle { label: "Unlock with a phone"; hint: "It asks for your finger or your code first. Your devices can always lock this computer."; on: Api.unlock-by-phone; toggled => { Api.toggle-unlock-by-phone(); } }
+            for c in Api.carried: Toggle { label: "Lock when I leave with " + c.name; hint: "About a minute after its Bluetooth is out of reach and nobody touches anything. You are told first."; on: c.on; toggled => { Api.lock-without(c.id, !c.on); } }
             Toggle { label: "Use this computer as the phone's speaker"; hint: "Over Bluetooth, for everything that sounds on it. Calls move here only when you say so, either way."; on: Api.phone-speaker; toggled => { Api.toggle-phone-speaker(); } }
             if Api.has-wifi: Toggle { label: "Keep Wi-Fi awake"; hint: "Nothing gets stuck on its way to your other devices. Takes a little more of the battery."; on: Api.wifi-awake; toggled => { Api.toggle-wifi-awake(); } }
             Toggle { label: "Colors from the cover"; hint: "What plays gives its color to the card, instead of blue for this computer and yellow for other devices."; on: Api.cover-colors; toggled => { Api.toggle-cover-colors(); } }

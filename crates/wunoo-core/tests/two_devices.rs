@@ -11,7 +11,7 @@ use std::{
 
 use tempfile::TempDir;
 use wunoo_core::{
-    DeviceKind, Entry, Event, EventSink, Keeper, Msg, Node, NodeConfig, Notification, PeerStatus, Picture, Player,
+    DeviceKind, Entry, Event, EventSink, FileSource, Keeper, Msg, Node, NodeConfig, Notification, PeerStatus, Picture, Player,
     PointerShape, TransferState, TransferUpdate, Unread, Viewer, Watched, Why, copied_place, transfer::sources_from_paths,
 };
 
@@ -586,6 +586,56 @@ fn cancelling_stops_both_sides_and_leaves_nothing_behind() {
     std::thread::sleep(Duration::from_millis(300));
     let left = fs::read_dir(b.dir.path().join("downloads/.wunoo-partial")).unwrap().count();
     assert_eq!(left, 0);
+}
+
+/// A computer keeps whatever is taken on a phone from now on.
+#[test]
+fn new_photos_are_kept_once_and_in_a_folder_of_their_own() {
+    let (computer, phone) = paired();
+    let take = |name: &str, what: &str| {
+        let p = phone.dir.path().join(name);
+        fs::write(&p, what).unwrap();
+        FileSource { name: format!("2026-12/{name}"), size: what.len() as u64, path: Some(p.display().to_string()), fd: None }
+    };
+    let send = |files: &[FileSource]| phone.node.send_photos(computer.node.id(), files.to_vec()).unwrap();
+    let kept = computer.dir.path().join("Pictures/phone");
+    let there = || {
+        let mut all: Vec<_> = fs::read_dir(kept.join("2026-12")).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
+        all.sort();
+        all
+    };
+
+    // Nobody wants them.
+    let tree = take("IMG_1.jpg", "a tree");
+    send(std::slice::from_ref(&tree));
+    assert!(phone.wait_transfer(TransferState::Cancelled).photos);
+
+    computer.node.keep_photos(phone.node.id(), Some(kept.clone()));
+    send(std::slice::from_ref(&tree));
+    let u = computer.wait_transfer(TransferState::Done);
+    assert!(u.photos && u.saved.len() == 1);
+    phone.wait_transfer(TransferState::Done);
+    assert_eq!(fs::read(kept.join("2026-12/IMG_1.jpg")).unwrap(), b"a tree");
+
+    // The phone has forgotten that it has sent that one.
+    send(std::slice::from_ref(&tree));
+    phone.wait_transfer(TransferState::Done);
+    send(&[tree, take("IMG_2.jpg", "a house")]);
+    computer.wait_transfer(TransferState::Done);
+    phone.wait_transfer(TransferState::Done);
+    assert_eq!(there(), ["IMG_1.jpg", "IMG_2.jpg"]);
+
+    // Changed later, it is kept besides the first.
+    send(&[take("IMG_1.jpg", "a tree without leaves")]);
+    computer.wait_transfer(TransferState::Done);
+    phone.wait_transfer(TransferState::Done);
+    assert_eq!(there(), ["IMG_1 (1).jpg", "IMG_1.jpg", "IMG_2.jpg"]);
+    assert!(!computer.dir.path().join("downloads/2026-12").exists());
+
+    computer.node.keep_photos(phone.node.id(), None);
+    send(&[take("IMG_3.jpg", "a road")]);
+    phone.wait_transfer(TransferState::Cancelled);
+    assert_eq!(there().len(), 3);
 }
 
 /// `cargo test --release -- --ignored throughput --nocapture`

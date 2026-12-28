@@ -54,6 +54,7 @@ import app.wunoo.R
 import app.wunoo.Wunoo
 import app.wunoo.WunooState
 import app.wunoo.device.Folders
+import app.wunoo.device.Received
 import app.wunoo.finished
 import app.wunoo.isOnline
 import app.wunoo.outgoing
@@ -281,8 +282,10 @@ private fun Transfer(t: TransferUpdate) {
     val context = LocalContext.current
     val name = Wunoo.nameOf(t.peer)
     fun size(b: ULong) = Formatter.formatShortFileSize(context, b.toLong())
+    val came = remember(t.saved) { if (t.saved.isEmpty()) null else Received(t.saved) }
     Row(
-        Modifier.fillMaxWidth().padding(8.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+            .then(if (came == null) Modifier else Modifier.clickable { came.open(context) }).padding(8.dp),
         Arrangement.spacedBy(14.dp),
         Alignment.CenterVertically,
     ) {
@@ -317,5 +320,6 @@ private fun Transfer(t: TransferUpdate) {
             )
         }
         if (!t.finished) Round(R.drawable.ic_close, "Cancel", p.muted) { Wunoo.cancelTransfer(t.id) }
+        else if (came != null) Pill(if (came.file == null) "Show" else "Open", fill = p.surface) { came.open(context) }
     }
 }

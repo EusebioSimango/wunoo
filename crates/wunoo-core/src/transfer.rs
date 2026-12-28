@@ -76,6 +76,8 @@ pub struct TransferUpdate {
     /// Where received files ended up. Only when `Done`.
     pub saved: Vec<String>,
     pub error: Option<String>,
+    /// New photos, which come by themselves, see [`Msg::PhotosKeep`].
+    pub photos: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -140,6 +142,8 @@ struct Queued {
     peer: String,
     files: Vec<FileMeta>,
     sources: Vec<PathBuf>,
+    #[serde(default)]
+    photos: bool,
 }
 
 /// What happened to an incoming transfer, one per line.
@@ -167,6 +171,7 @@ struct Outgoing {
     state: TransferState,
     /// Distinguishes the current sending task from one that is winding down.
     run: u64,
+    photos: bool,
 }
 
 struct IncomingFile {
@@ -187,6 +192,8 @@ struct Incoming {
     /// Top-level folder in the offer -> name it got here.
     roots: Mutex<HashMap<String, String>>,
     saved: Mutex<Vec<PathBuf>>,
+    /// Photos have a folder of their own.
+    photos: Option<PathBuf>,
 }
 
 #[derive(Default)]
@@ -209,7 +216,7 @@ fn title(files: &[FileMeta]) -> String {
 }
 
 impl Outgoing {
-    fn new(peer: String, sources: Vec<Source>, meta: Vec<FileMeta>) -> Self {
+    fn new(peer: String, sources: Vec<Source>, meta: Vec<FileMeta>, photos: bool) -> Self {
         Self {
             peer,
             sources: Arc::new(sources),
@@ -218,6 +225,7 @@ impl Outgoing {
             progress: Arc::new(Progress::new()),
             state: TransferState::Waiting,
             run: 0,
+            photos,
         }
     }
 
@@ -235,6 +243,7 @@ impl Outgoing {
                 bytes_per_second: self.progress.rate(),
                 saved: vec![],
                 error,
+                photos: self.photos,
             },
         }
     }
@@ -263,6 +272,7 @@ impl Incoming {
                 bytes_per_second: self.progress.rate(),
                 saved,
                 error,
+                photos: self.photos.is_some(),
             },
         }
     }
@@ -464,7 +474,7 @@ impl Inner {
                     Source::Open(_) => None,
                 };
                 let sources = o.sources.iter().map(path).collect::<Option<_>>()?;
-                Some(Queued { peer: o.peer.clone(), files: o.meta.clone(), sources })
+                Some(Queued { peer: o.peer.clone(), files: o.meta.clone(), sources, photos: o.photos })
             };
             t.out.iter().filter_map(|(id, o)| Some((id.clone(), keep(o)?))).collect()
         };
@@ -493,16 +503,36 @@ impl Inner {
                 continue;
             }
             let sources = q.sources.into_iter().map(Source::Path).collect();
-            let out = Outgoing::new(q.peer, sources, q.files);
-            let e = out.update(&id, None);
-            self.transfers.lock().out.insert(id, out);
-            self.emit(e);
+            let out = Outgoing::new(q.peer, sources, q.files, q.photos);
+            self.transfers.lock().out.insert(id.clone(), out);
+            self.tell(&id);
         }
+    }
+
+    /// Says how far a transfer is. What is said of them comes one after the other, and nothing
+    /// comes once a transfer has ended, whatever else was on its way just then.
+    fn tell(&self, id: &str) {
+        let _in_order = self.telling.lock();
+        let e = {
+            let t = self.transfers.lock();
+            match (t.out.get(id), t.inc.get(id)) {
+                (Some(o), _) => o.update(id, None),
+                (_, Some(i)) => i.update(id, None),
+                _ => return,
+            }
+        };
+        self.emit(e);
+    }
+
+    /// The last thing to be said of a transfer. It is no longer in the list.
+    fn tell_end(&self, e: Event) {
+        let _in_order = self.telling.lock();
+        self.emit(e);
     }
 
     // Sending
 
-    pub(crate) fn send_files(&self, peer: String, files: Vec<FileSource>) -> Result<String> {
+    pub(crate) fn send_files(&self, peer: String, files: Vec<FileSource>, photos: bool) -> Result<String> {
         // Take ownership of descriptors first so that errors do not leak them.
         let mut sources = vec![];
         let mut meta = vec![];
@@ -530,15 +560,14 @@ impl Inner {
             bail!("more than {MAX_FILES} files; compress the folder first");
         }
         let id = new_id();
-        let offer = Msg::TransferOffer { id: id.clone(), files: meta.clone() };
+        let offer = Msg::TransferOffer { id: id.clone(), files: meta.clone(), photos };
         if encode(&offer)?.len() > MAX_FRAME {
             bail!("too many files at once; compress the folder first");
         }
-        let out = Outgoing::new(peer.clone(), sources, meta);
-        let e = out.update(&id, None);
+        let out = Outgoing::new(peer.clone(), sources, meta, photos);
         // Registered before offering: the answer can be faster than we are.
         self.transfers.lock().out.insert(id.clone(), out);
-        self.emit(e);
+        self.tell(&id);
         self.send(&peer, offer);
         self.save_queue();
         Ok(id)
@@ -546,7 +575,7 @@ impl Inner {
 
     pub(crate) fn on_accept(self: &Arc<Self>, peer: &str, id: &str, have: Vec<FileProgress>) {
         let Some(conn) = self.connection(peer) else { return };
-        let (event, sources, meta, cancel, progress, run) = {
+        let (sources, meta, cancel, progress, run) = {
             let mut t = self.transfers.lock();
             let Some(o) = t.out.get_mut(id).filter(|o| o.peer == peer) else { return };
             if have.len() != o.meta.len() {
@@ -559,16 +588,9 @@ impl Inner {
             o.state = TransferState::Active;
             let done = o.meta.iter().zip(&have).map(|(m, h)| if h.done { m.size } else { h.offset.min(m.size) });
             o.progress.restart(done.sum());
-            (
-                o.update(id, None),
-                o.sources.clone(),
-                o.meta.clone(),
-                o.cancel.clone(),
-                o.progress.clone(),
-                o.run,
-            )
+            (o.sources.clone(), o.meta.clone(), o.cancel.clone(), o.progress.clone(), o.run)
         };
-        self.emit(event);
+        self.tell(id);
         let (me, id) = (self.clone(), id.to_string());
         tokio::spawn(async move {
             let work = async {
@@ -693,12 +715,9 @@ impl Inner {
     }
 
     fn emit_outgoing(&self, id: &str, run: u64) {
-        let e = {
-            let t = self.transfers.lock();
-            t.out.get(id).filter(|o| o.run == run && o.state == TransferState::Active).map(|o| o.update(id, None))
-        };
-        if let Some(e) = e {
-            self.emit(e);
+        let goes = |o: &Outgoing| o.run == run && o.state == TransferState::Active;
+        if self.transfers.lock().out.get(id).is_some_and(goes) {
+            self.tell(id);
         }
     }
 
@@ -720,7 +739,7 @@ impl Inner {
         if state == TransferState::Done {
             o.progress.done.store(o.meta.iter().map(|f| f.size).sum(), Relaxed);
         }
-        self.emit(o.update(id, error));
+        self.tell_end(o.update(id, error));
         self.save_queue();
     }
 
@@ -737,10 +756,20 @@ impl Inner {
 
     // Receiving
 
-    pub(crate) fn on_offer(self: &Arc<Self>, peer: &str, id: String, files: Vec<FileMeta>) {
+    pub(crate) fn on_offer(self: &Arc<Self>, peer: &str, id: String, files: Vec<FileMeta>, photos: bool) {
         if !valid_transfer_id(&id) || files.is_empty() || files.len() > MAX_FILES {
             return;
         }
+        let photos = if photos {
+            let Some(dir) = self.photo_dirs.lock().get(peer).cloned() else {
+                // It is no longer wanted.
+                self.send(peer, Msg::TransferCancel { id, reason: String::new() });
+                return;
+            };
+            Some(dir)
+        } else {
+            None
+        };
         let known = {
             let t = self.transfers.lock();
             t.inc.get(&id).cloned()
@@ -763,8 +792,18 @@ impl Inner {
                     self.send(peer, Msg::TransferDone { id });
                     return;
                 }
-                let missing = files.iter().enumerate().filter(|(i, _)| !before.files.contains_key(i));
-                if let Err(e) = self.check_room(missing.map(|(_, f)| f.size)) {
+                // The other side may have forgotten that it has sent them.
+                let is_here = |f: &FileMeta| {
+                    let Some(dir) = &photos else { return false };
+                    fs::metadata(dir.join(safe_path(&f.name).iter().collect::<PathBuf>())).is_ok_and(|m| m.is_file() && m.len() == f.size)
+                };
+                let here: Vec<_> = files.iter().enumerate().map(|(i, f)| before.files.contains_key(&i) || is_here(f)).collect();
+                if here.iter().all(|h| *h) {
+                    self.send(peer, Msg::TransferDone { id });
+                    return;
+                }
+                let missing = files.iter().zip(&here).filter(|(_, h)| !**h);
+                if let Err(e) = self.check_room(missing.map(|(f, _)| f.size)) {
                     self.send(peer, Msg::TransferCancel { id, reason: format!("{e:#}") });
                     return;
                 }
@@ -772,12 +811,12 @@ impl Inner {
                     peer: peer.into(),
                     files: files
                         .into_iter()
-                        .enumerate()
-                        .map(|(i, meta)| IncomingFile {
+                        .zip(here)
+                        .map(|(meta, here)| IncomingFile {
                             version: meta.version.into(),
                             meta,
                             lock: Default::default(),
-                            done: AtomicBool::new(before.files.contains_key(&i)),
+                            done: AtomicBool::new(here),
                         })
                         .collect(),
                     cancel: CancellationToken::new(),
@@ -785,6 +824,7 @@ impl Inner {
                     state: Mutex::new(TransferState::Active),
                     roots: Mutex::new(before.roots),
                     saved: Mutex::new(before.files.into_values().collect()),
+                    photos,
                 });
                 self.transfers.lock().inc.insert(id.clone(), i.clone());
                 i
@@ -803,9 +843,24 @@ impl Inner {
                 total += offset;
                 have.push(FileProgress { offset, done });
             }
-            *inc.state.lock() = TransferState::Active;
+            // While it waited, the last file may have come over the previous connection.
+            let ended = {
+                let t = me.transfers.lock();
+                let mut state = inc.state.lock();
+                let ended = !t.inc.get(&id).is_some_and(|i| Arc::ptr_eq(i, &inc));
+                if !ended {
+                    *state = TransferState::Active;
+                }
+                ended.then_some(*state)
+            };
+            if let Some(how) = ended {
+                if how == TransferState::Done {
+                    me.send(&inc.peer, Msg::TransferDone { id });
+                }
+                return;
+            }
             inc.progress.restart(total);
-            me.emit(inc.update(&id, None));
+            me.tell(&id);
             me.send(&inc.peer, Msg::TransferAccept { id, files: have });
         });
     }
@@ -836,16 +891,7 @@ impl Inner {
             _ = inc.cancel.cancelled() => return,
         };
         match r {
-            Ok(()) if inc.files.iter().all(|f| f.done.load(Relaxed)) => {
-                if self.transfers.lock().inc.remove(&h.id).is_none() {
-                    return;
-                }
-                *inc.state.lock() = TransferState::Done;
-                let _ = fs::remove_file(self.notes_path(&peer, &h.id));
-                self.note(&peer, &h.id, &Step::All);
-                self.send(&peer, Msg::TransferDone { id: h.id.clone() });
-                self.emit(inc.update(&h.id, None));
-            }
+            Ok(()) if inc.files.iter().all(|f| f.done.load(Relaxed)) => self.all_arrived(&inc, &h.id),
             Ok(()) => {}
             Err(e) if e.downcast_ref::<Interrupted>().is_some() => {
                 tracing::debug!("transfer interrupted: {e:#}");
@@ -857,6 +903,20 @@ impl Inner {
                 self.end_incoming(&h.id, TransferState::Failed, Some(reason));
             }
         }
+    }
+
+    fn all_arrived(&self, inc: &Incoming, id: &str) {
+        {
+            let mut t = self.transfers.lock();
+            if t.inc.remove(id).is_none() {
+                return;
+            }
+            *inc.state.lock() = TransferState::Done;
+        }
+        let _ = fs::remove_file(self.notes_path(&inc.peer, id));
+        self.note(&inc.peer, id, &Step::All);
+        self.send(&inc.peer, Msg::TransferDone { id: id.into() });
+        self.tell_end(inc.update(id, None));
     }
 
     async fn receive_into(
@@ -916,7 +976,7 @@ impl Inner {
                         break; // The writer failed; its error is reported below.
                     }
                     if inc.progress.add(n) {
-                        self.emit(inc.update(&h.id, None));
+                        self.tell(&h.id);
                     }
                 }
                 Ok(None) => {
@@ -951,8 +1011,12 @@ impl Inner {
     fn move_into_place(&self, inc: &Incoming, id: &str, name: &str, part: &Path) -> Result<PathBuf> {
         let mut parts = safe_path(name);
         let file_name = parts.pop().unwrap();
-        let mut dir = self.downloads();
-        if !parts.is_empty() {
+        let mut dir = inc.photos.clone().unwrap_or_else(|| self.downloads());
+        if inc.photos.is_some() {
+            // Each month has one folder, however many photos there are.
+            dir.extend(parts);
+            fs::create_dir_all(&dir).context("cannot write to the folder for photos")?;
+        } else if !parts.is_empty() {
             let root = parts.remove(0);
             let mut roots = inc.roots.lock();
             let mapped = match roots.get(&root) {
@@ -977,9 +1041,13 @@ impl Inner {
     }
 
     fn end_incoming(&self, id: &str, state: TransferState, error: Option<String>) {
-        let Some(inc) = self.transfers.lock().inc.remove(id) else { return };
+        let inc = {
+            let mut t = self.transfers.lock();
+            let Some(inc) = t.inc.remove(id) else { return };
+            *inc.state.lock() = state;
+            inc
+        };
         inc.cancel.cancel();
-        *inc.state.lock() = state;
         let parts = inc.files.iter().enumerate();
         let parts = parts.map(|(i, f)| (f.lock.clone(), self.part_path(&inc.peer, id, i, f.version.load(Relaxed))));
         let parts: Vec<_> = parts.collect();
@@ -991,7 +1059,7 @@ impl Inner {
             }
         });
         let _ = fs::remove_file(self.notes_path(&inc.peer, id));
-        self.emit(inc.update(id, error));
+        self.tell_end(inc.update(id, error));
     }
 
     // Lifecycle
@@ -1030,7 +1098,7 @@ impl Inner {
     }
 
     pub(crate) fn pause_transfers(&self, peer: &str) {
-        let mut events = vec![];
+        let mut ids = vec![];
         {
             let mut t = self.transfers.lock();
             for (id, o) in t.out.iter_mut().filter(|(_, o)| o.peer == peer) {
@@ -1038,14 +1106,14 @@ impl Inner {
                 if o.state == TransferState::Active {
                     o.state = TransferState::Paused;
                 }
-                events.push(o.update(id, None));
+                ids.push(id.clone());
             }
             for (id, i) in t.inc.iter().filter(|(_, i)| i.peer == peer) {
                 *i.state.lock() = TransferState::Paused;
-                events.push(i.update(id, None));
+                ids.push(id.clone());
             }
         }
-        events.into_iter().for_each(|e| self.emit(e));
+        ids.iter().for_each(|id| self.tell(id));
     }
 
     pub(crate) fn resume_transfers(&self, peer: &str) {
@@ -1061,7 +1129,7 @@ impl Inner {
             t.out
                 .iter()
                 .filter(|(_, o)| o.peer == peer)
-                .map(|(id, o)| Msg::TransferOffer { id: id.clone(), files: o.meta.clone() })
+                .map(|(id, o)| Msg::TransferOffer { id: id.clone(), files: o.meta.clone(), photos: o.photos })
                 .collect()
         };
         for o in offers {
@@ -1090,6 +1158,7 @@ struct Interrupted(String);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::node::{EventSink, Node, NodeConfig};
 
     #[test]
     fn hostile_names_stay_inside_the_download_folder() {
@@ -1110,6 +1179,61 @@ mod tests {
             .collect();
         assert_eq!(names, ["a.tar", "a (1).tar", "a (2).tar"]);
         assert_eq!(numbered(".profile", 1), ".profile (1)");
+    }
+
+    struct Heard(std::sync::mpsc::Sender<Event>);
+
+    impl EventSink for Heard {
+        fn on_event(&self, e: Event) {
+            let _ = self.0.send(e);
+        }
+    }
+
+    /// Two connections at once bring the same offer twice. The answer to the second one waits for the
+    /// file, and wakes in the very moment in which that is complete.
+    #[test]
+    fn the_end_is_told_even_if_it_is_offered_again_just_then() {
+        let d = tempfile::tempdir().unwrap();
+        let p = |s: &str| d.path().join(s).display().to_string();
+        let (tx, heard) = std::sync::mpsc::channel();
+        let cfg = NodeConfig {
+            data_dir: p("data"),
+            download_dir: p("downloads"),
+            name: "phone".into(),
+            kind: DeviceKind::Phone,
+            os: "test".into(),
+            port: 0,
+            discovery: false,
+            on_battery: false,
+            camera: false,
+        };
+        let node = Node::start(cfg, Arc::new(Heard(tx))).unwrap();
+        let (me, peer) = (node.inner().clone(), "c".repeat(64));
+        let files = || vec![FileMeta { name: "a.jpg".into(), size: 5, ..Default::default() }];
+        let _here = me.runtime.enter();
+        for _ in 0..50 {
+            let id = new_id();
+            me.on_offer(&peer, id.clone(), files(), false);
+            let inc = me.transfers.lock().inc[&id].clone();
+            let arriving = me.runtime.block_on(inc.files[0].lock.clone().lock_owned());
+            (0..8).for_each(|_| me.on_offer(&peer, id.clone(), files(), false));
+            std::thread::sleep(Duration::from_millis(2));
+            inc.files[0].done.store(true, Relaxed);
+            drop(arriving);
+            me.all_arrived(&inc, &id);
+            let end = std::time::Instant::now() + Duration::from_secs(5);
+            loop {
+                let left = end.saturating_duration_since(std::time::Instant::now());
+                match heard.recv_timeout(left).expect("nobody said that it has arrived") {
+                    Event::Transfer { update } if update.id == id && update.state == TransferState::Done => break,
+                    _ => {}
+                }
+            }
+            std::thread::sleep(Duration::from_millis(2));
+            let late = heard.try_iter().any(|e| matches!(e, Event::Transfer { update } if update.id == id));
+            assert!(!late, "it goes on although it has ended");
+        }
+        node.shutdown();
     }
 
     #[test]

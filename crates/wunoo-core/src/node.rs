@@ -126,7 +126,7 @@ pub enum Event {
     Transfer { update: TransferUpdate },
 }
 
-/// Called from network threads. Must return quickly.
+/// Called from network threads. Must return quickly, and not call the node from there.
 #[cfg_attr(feature = "ffi", uniffi::export(with_foreign))]
 pub trait EventSink: Send + Sync {
     fn on_event(&self, event: Event);
@@ -197,6 +197,15 @@ impl Node {
             s.live.get(peer).filter(|l| l.active && !l.pipe)?.conn.remote_address()
         };
         crate::net::way_to(to)
+    }
+
+    /// New photos of that device go into this folder, if it sends any, see [`Msg::PhotosKeep`].
+    pub fn keep_photos(&self, peer: String, into: Option<PathBuf>) {
+        let mut all = self.inner.photo_dirs.lock();
+        match into {
+            Some(dir) => all.insert(peer, dir),
+            None => all.remove(&peer),
+        };
     }
 
     /// What that device has said about how Bluetooth knows it.
@@ -319,6 +328,8 @@ pub(crate) struct Inner {
     state: Mutex<State>,
     pub(crate) runtime: tokio::runtime::Handle,
     pub(crate) transfers: Mutex<Transfers>,
+    /// Held while something is said of a transfer, see `tell` there.
+    pub(crate) telling: Mutex<()>,
     pub(crate) screens: crate::screen::Screens,
     /// There is a link that was not there before.
     came: Notify,
@@ -327,6 +338,8 @@ pub(crate) struct Inner {
     pub(crate) ears: crate::screen::Ears,
     pub(crate) pictures: Pictures,
     pub(crate) download_dir: Mutex<PathBuf>,
+    /// The devices whose new photos are kept here, and where, see [`Msg::PhotosKeep`].
+    pub(crate) photo_dirs: Mutex<HashMap<DeviceId, PathBuf>>,
     /// The folder that other devices may look through, see `far.rs`.
     pub(crate) shared: Mutex<Option<Shared>>,
     /// Files that were copied here.
@@ -555,7 +568,13 @@ impl Node {
     /// Sends files and returns the transfer id. If the device is offline the
     /// transfer waits for it.
     pub fn send_files(&self, peer: String, files: Vec<FileSource>) -> Result<String, WunooError> {
-        Ok(self.inner.send_files(peer, files)?)
+        Ok(self.inner.send_files(peer, files, false)?)
+    }
+
+    /// New photos for a device that keeps them, see [`Msg::PhotosKeep`]. It has a folder for them,
+    /// and leaves out what is there already.
+    pub fn send_photos(&self, peer: String, files: Vec<FileSource>) -> Result<String, WunooError> {
+        Ok(self.inner.send_files(peer, files, true)?)
     }
 
     /// Applies to files that finish from now on.
@@ -636,12 +655,14 @@ impl Node {
             }),
             runtime: handle.clone(),
             transfers: Mutex::default(),
+            telling: Mutex::default(),
             screens: Default::default(),
             came: Notify::new(),
             awaited: Mutex::default(),
             ears: Default::default(),
             pictures: Default::default(),
             download_dir: Mutex::new(PathBuf::from(&cfg.download_dir)),
+            photo_dirs: Mutex::default(),
             shared: Mutex::new(None),
             copies: Copies::default(),
             done: Arc::new(Done::new(PathBuf::from(&cfg.data_dir).join("parts"))),
@@ -1641,7 +1662,7 @@ impl Inner {
                 }
                 self.emit_peers();
             }
-            Msg::TransferOffer { id: t, files } => self.on_offer(id, t, files),
+            Msg::TransferOffer { id: t, files, photos } => self.on_offer(id, t, files, photos),
             Msg::TransferAccept { id: t, files } => self.on_accept(id, &t, files),
             Msg::TransferCancel { id: t, reason } => self.on_cancel(id, &t, reason),
             Msg::TransferDone { id: t } => self.on_done(id, &t),

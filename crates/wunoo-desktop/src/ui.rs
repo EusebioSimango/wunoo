@@ -757,6 +757,8 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_check_calls, || Action::CheckCalls);
     on!(on_call_settings, || Action::CallSettings);
     on!(on_look_at_photos, || Action::LookAtPhotos);
+    on!(on_keep_photos, |of, on| Action::KeepPhotos { of: of.into(), on });
+    on!(on_show_kept, |of| Action::ShowKept { of: of.into() });
     on!(on_fetch_photo, |on, id| Action::FetchPhoto { on: on.into(), id: id.into() });
     on!(on_silence, || Action::Silence);
     on!(on_mute, || Action::Mute);
@@ -791,6 +793,7 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_toggle_take_drags, || Action::ToggleTakeDrags);
     on!(on_toggle_wifi_awake, || Action::ToggleWifiAwake);
     on!(on_toggle_unlock_by_phone, || Action::ToggleUnlockByPhone);
+    on!(on_lock_without, |phone, on| Action::LockWithout { phone: phone.into(), on });
     on!(on_let_start, |id, name| Action::LetStart(Start { id: id.into(), name: name.into(), command: None }));
     on!(on_let_run, |name, line| Action::LetStart(Start { id: name.clone().into(), name: name.into(), command: Some(line.into()) }));
     on!(on_no_longer_start, |id| Action::NoLongerStart { id: id.into() });
@@ -1480,6 +1483,14 @@ impl Screen {
         api.set_calls_need_sound(v.calls_need_at == Needs::Sound);
         api.set_calls_need_phone(v.calls_need_at == Needs::Phone);
         api.set_no_photos(v.no_photos.join(" and ").into());
+        if v.carried != old.carried {
+            let row = |c: &view::Carried| CarriedRow { id: (&c.id).into(), name: (&c.name).into(), on: c.on };
+            api.set_carried(model(v.carried.iter().map(row).collect()));
+        }
+        if v.keeps != old.keeps {
+            let row = |k: &view::Keeps| KeepRow { id: (&k.id).into(), name: (&k.name).into(), on: k.folder.is_some(), coming: k.coming as i32 };
+            api.set_keeps(model(v.keeps.iter().map(row).collect()));
+        }
         if v.transfers != old.transfers {
             let rows = v.transfers.iter().map(|t| TransferRow {
                 id: (&t.id).into(),

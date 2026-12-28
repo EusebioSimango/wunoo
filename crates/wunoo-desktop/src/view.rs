@@ -30,6 +30,10 @@ pub struct View {
     pub photos: Vec<Photo>,
     /// Phones that do not let Wunoo see their pictures.
     pub no_photos: Vec<String>,
+    /// Phones whose new photos could be kept here, or are.
+    pub keeps: Vec<Keeps>,
+    /// Phones somebody may leave with, which can lock this computer.
+    pub carried: Vec<Carried>,
     pub call: Option<Call>,
     pub contacts: Vec<ContactRow>,
     pub pairing: Pairing,
@@ -144,6 +148,23 @@ pub struct Photo {
     pub taken_ms: u64,
     #[serde(skip)]
     pub thumb: Arc<Vec<u8>>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct Carried {
+    pub id: String,
+    pub name: String,
+    pub on: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct Keeps {
+    pub id: String,
+    pub name: String,
+    /// Where they are, if they are kept.
+    pub folder: Option<String>,
+    /// So many are on their way.
+    pub coming: u32,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]

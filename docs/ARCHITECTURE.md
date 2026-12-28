@@ -175,6 +175,14 @@ menu of the desktop for this.
 A computer does not lock itself while its screen is seen elsewhere, as whoever looks from there
 does not move its pointer.
 
+If its user wants that, it locks itself when they leave with their phone (`leaves.rs`). It goes by
+the Bluetooth link that is kept for calls, as Wi-Fi reaches through the whole house, and by the
+network only for phones that are not paired by Bluetooth. Once nobody has touched anything for 35
+seconds, the phone has not been here for 25, and it does not answer three calls by Bluetooth either,
+the computer says that it locks in 10 seconds. Whoever touches something then is still here, and is
+not asked again before the phone has been back. The same goes for those who worked on for a while
+after it had gone.
+
 ## The screen of a computer with Wayland
 
 There no program sees more than its own windows, or touches others. The desktop itself gives its
@@ -379,6 +387,15 @@ A device asks once and is told about new pictures until it disconnects. What tra
 small square of each of the last 18; the picture itself only when somebody opens it, as an
 ordinary transfer. It needs its own permission on the phone, and works with "Select photos"
 on Android 14 and later, which then shows only those.
+
+A computer can also keep all that is taken from now on. It says so each time the two are connected
+(`PhotosKeep`), but it is the phone that knows what each computer has: Android counts every change in
+its list of pictures, so one number says it all, however long the two were apart (`device/Keep.kt`). The
+number goes up only once a batch has arrived whole. If that is lost, or Android begins to count anew, the
+phone offers all of it again, and the computer answers for each that is there that it has it, going by
+its name and size. Only what a camera of the phone made is meant, not screenshots or what others have sent.
+Nothing of it goes by Bluetooth, which would take hours for a film. What is deleted on the phone stays on
+the computer, and what is edited is kept besides the first.
 
 ## Moving a call
 

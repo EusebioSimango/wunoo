@@ -33,8 +33,10 @@ import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.wunoo.device.Abilities
 import app.wunoo.device.Cameras
+import app.wunoo.device.Keep
 import app.wunoo.device.Media
 import app.wunoo.device.Opener
+import app.wunoo.device.Received
 import app.wunoo.device.Ringer
 import app.wunoo.ui.SendSheet
 import app.wunoo.ui.WunooTheme
@@ -191,6 +193,7 @@ class QuickActivity : AskingActivity() {
                 )
                 Opener.open(this, intent.getStringExtra("peer")!!, item)
             }
+            RECEIVED -> return Received(intent.getStringExtra("folder")!!, intent.getStringExtra("file")).open(this, ::finish)
             CLIPBOARD -> return // Needs focus, see below.
         }
         finish()
@@ -224,9 +227,12 @@ class QuickActivity : AskingActivity() {
         const val CLIPBOARD = "clipboard"
         const val LOCK = "lock"
         private const val OPEN = "open"
+        private const val RECEIVED = "received"
 
         fun intent(c: Context, what: String): Intent = Intent(c, QuickActivity::class.java).setAction(what)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+        fun received(c: Context, r: Received): Intent = intent(c, RECEIVED).putExtra("folder", r.folder).putExtra("file", r.file)
 
         fun open(c: Context, peer: String, i: Handoff): Intent = intent(c, OPEN).putExtra("peer", peer).putExtra(
             "item",
@@ -346,6 +352,10 @@ class ActionReceiver : BroadcastReceiver() {
         if (intent.action == HEAR_HERE) return ScreenService.sound(context, false)
         if (intent.action == STOP_LENDING) return Cameras.stop(context)
         if (intent.action == TALK) return Wunoo.talkOn(intent.getStringExtra("computer"))
+        if (intent.action == STOP_KEEPING) {
+            intent.getStringExtra("computer")?.let { Keep.wish(context, it, false) }
+            return
+        }
         if (intent.action == CANCEL) {
             intent.getStringExtra("transfer")?.let(Wunoo::cancelTransfer)
             return
@@ -387,6 +397,7 @@ class ActionReceiver : BroadcastReceiver() {
         const val STOP_SHOWING = "stop_showing"
         const val HEAR_HERE = "hear_here"
         const val STOP_LENDING = "stop_lending"
+        const val STOP_KEEPING = "stop_keeping"
         const val CANCEL = "cancel"
     }
 }

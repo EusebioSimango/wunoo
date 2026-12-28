@@ -39,6 +39,7 @@ object Notices {
     const val ID_SCREEN = 5
     private const val ID_ASKED = 6
     const val ID_CAMERA = 7
+    private const val ID_KEEPS = 8
     private const val LINK = "status"
     private const val ELSEWHERE = "elsewhere"
     private const val ARRIVAL = "arrival"
@@ -257,6 +258,19 @@ object Notices {
 
     fun cancelRinging(c: Context) = manager(c).cancel(ID_RING)
 
+    /** Said once. Whoever holds this phone may not have been the one who asked for it. */
+    fun keeps(c: Context, peer: String, name: String) {
+        val stop = Intent(c, ActionReceiver::class.java).setAction(ActionReceiver.STOP_KEEPING).putExtra("computer", peer)
+        manager(c).notify(
+            peer, ID_KEEPS,
+            builder(c, FILES).setContentTitle("New photos go to $name").setContentText("Whatever you take from now on is kept there, too.")
+                .setContentIntent(app(c)).setAutoCancel(true)
+                .addAction(0, "Don't", PendingIntent.getBroadcast(c, peer.hashCode(), stop, FLAGS)).build(),
+        )
+    }
+
+    fun cancelKeeps(c: Context, peer: String) = manager(c).cancel(peer, ID_KEEPS)
+
     /** Since when each of them is on its way. */
     private val began = ConcurrentHashMap<String, Long>()
 
@@ -298,14 +312,10 @@ object Notices {
             manager(c).notify(id, b.setContentText(u.error).setAutoCancel(true).build())
             return
         }
-        // Tells the gallery and other apps, and yields the address to open it with.
-        MediaScannerConnection.scanFile(c, u.saved.toTypedArray(), null) { path, uri ->
+        // Tells the gallery and other apps.
+        MediaScannerConnection.scanFile(c, u.saved.toTypedArray(), null) { path, _ ->
             if (path != u.saved.first()) return@scanFile
-            if (u.saved.size == 1 && uri != null) {
-                val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, c.contentResolver.getType(uri))
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                b.setContentIntent(PendingIntent.getActivity(c, id, view, FLAGS))
-            }
+            b.setContentIntent(PendingIntent.getActivity(c, id, QuickActivity.received(c, Received(u.saved)), FLAGS))
             val what = if (u.fileCount == 1u) "From $peer, saved in Downloads" else "${u.fileCount} files from $peer, saved in Downloads"
             manager(c).notify(id, b.setContentText(what).setAutoCancel(true).build())
         }

@@ -25,6 +25,7 @@ import app.wunoo.device.Notices
 import app.wunoo.device.FarFolders
 import app.wunoo.device.Folders
 import app.wunoo.device.Opener
+import app.wunoo.device.Keep
 import app.wunoo.device.Photos
 import app.wunoo.device.Reception
 import app.wunoo.device.Ringer
@@ -64,6 +65,7 @@ import uniffi.wunoo.Hand
 import uniffi.wunoo.EventSink
 import uniffi.wunoo.FarFile
 import uniffi.wunoo.FarWriter
+import android.util.Log
 import uniffi.wunoo.FileSource
 import uniffi.wunoo.Handoff
 import uniffi.wunoo.MediaAction
@@ -496,6 +498,10 @@ object Wunoo {
         }
     }
 
+    /** To a device that keeps what is taken here, see [Keep]. The id under which it goes, or none. */
+    fun sendPhotos(files: List<FileSource>, to: String): String? =
+        runCatching { node?.sendPhotos(to, files) }.onFailure { Log.w("wunoo", "cannot send new photos", it) }.getOrNull()
+
     private var looking = false
 
     /** The latest pictures on other phones, from now on. */
@@ -871,7 +877,10 @@ object Wunoo {
                 _state.update { it.copy(peers = e.peers) }
                 // Removed here or there. Nothing of it may stay in the shade.
                 val left = _state.value.paired
-                before.forEach { b -> if (left.none { it.id == b.id }) News.unpaired(context, b.id) }
+                before.filter { b -> left.none { it.id == b.id } }.forEach {
+                    News.unpaired(context, it.id)
+                    Keep.unpaired(context, it.id)
+                }
                 Near.look(context, false)
                 LinkService.update(context)
                 ShareTargets.update(context, _state.value)
@@ -935,6 +944,8 @@ object Wunoo {
     }
 
     private fun onTransfer(u: TransferUpdate) {
+        // Nobody has to watch those.
+        if (u.photos) return Keep.moved(context, u)
         val new = _state.value.transfers.none { it.id == u.id }
         if (new && !u.outgoing && u.state == TransferState.ACTIVE) cross(Goods.Files, u.peer, null)
         _state.update { s ->
@@ -1004,6 +1015,7 @@ object Wunoo {
                 s.copy(folder = f.copy(entries = msg.entries, more = msg.more, problem = problem))
             }
             Msg.PhotosAsk -> Photos.ask(context, peer)
+            is Msg.PhotosKeep -> Keep.asked(context, peer, msg.on)
             is Msg.PhotoWant -> scope.launch(Dispatchers.IO) { Photos.send(context, peer, msg.id) }
             is Msg.Photos -> _state.update { it.copy(photos = it.photos + (peer to msg.photos.takeIf { msg.allowed })) }
             is Msg.BluetoothAsk -> Bluetooth.ask(context, peer)

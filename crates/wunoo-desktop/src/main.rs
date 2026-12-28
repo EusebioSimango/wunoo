@@ -109,6 +109,9 @@ enum Cmd {
     /// and every program can open what is in them
     Folders { device: Option<String>, /// No longer
         #[arg(long)] off: bool },
+    /// Keep every new photo and video of a phone on this computer, in the folder for pictures
+    Keep { device: Option<String>, /// No longer
+        #[arg(long)] off: bool },
     /// Let all programs on this computer use the camera of a phone, for calls in the browser and
     /// such. The system asks for your password
     Camera { /// No longer
@@ -196,6 +199,7 @@ fn main() -> Result<()> {
         Cmd::See { device, camera } => Request::See { device, camera },
         Cmd::Beside { device, side } => Request::Beside { side, device },
         Cmd::Folders { device, off } => Request::Folders { device, off },
+        Cmd::Keep { device, off } => Request::Keep { device, off },
         Cmd::Camera { off } => Request::Camera { off },
         Cmd::Screen { to, call, stop } => Request::Screen { to, call, stop },
         Cmd::Quit => Request::Quit,

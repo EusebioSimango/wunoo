@@ -127,7 +127,7 @@ async fn touched(bus: &Connection, locked: &AtomicBool) -> bool {
 }
 
 /// For how long, if this desktop says so.
-async fn untouched(bus: &Connection) -> Option<Duration> {
+pub async fn untouched(bus: &Connection) -> Option<Duration> {
     let gnome = "org.gnome.Mutter.IdleMonitor";
     let said = bus.call_method(Some(gnome), "/org/gnome/Mutter/IdleMonitor/Core", Some(gnome), "GetIdletime", &()).await;
     if let Some(ms) = said.ok().and_then(|m| m.body().deserialize::<u64>().ok()) {

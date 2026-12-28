@@ -241,6 +241,35 @@ export component Writer inherits Rectangle {
     }
 }
 
+// What moves on a switch.
+export component Switch inherits Rectangle {
+    in property <bool> on;
+    // The next key is for it.
+    in property <bool> focused;
+    width: 46px;
+    height: 28px;
+    border-radius: 14px;
+    background: root.on ? Theme.here-now : Theme.line;
+    animate background { duration: Theme.quick; }
+    Rectangle {
+        x: root.on ? 21px : 3px;
+        width: 22px;
+        height: 22px;
+        border-radius: 11px;
+        background: root.on ? #ffffff : Theme.dark ? Theme.muted : #ffffff;
+        animate x { duration: Theme.quick; easing: ease-out; }
+    }
+    if root.focused: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: 52px;
+        height: 34px;
+        border-radius: 17px;
+        border-width: 2px;
+        border-color: Theme.here-text;
+    }
+}
+
 export component Toggle inherits Rectangle {
     in property <string> label;
     in property <string> hint;
@@ -264,26 +293,7 @@ export component Toggle inherits Rectangle {
         }
         VerticalLayout {
             alignment: center;
-            Rectangle {
-                width: 46px; height: 28px;
-                border-radius: 14px;
-                background: root.on ? Theme.here-now : Theme.line;
-                animate background { duration: Theme.quick; }
-                Rectangle {
-                    x: root.on ? 21px : 3px;
-                    width: 22px; height: 22px;
-                    border-radius: 11px;
-                    background: root.on ? #ffffff : Theme.dark ? Theme.muted : #ffffff;
-                    animate x { duration: Theme.quick; easing: ease-out; }
-                }
-                if keys.has-focus: Rectangle {
-                    x: -3px; y: -3px;
-                    width: 52px; height: 34px;
-                    border-radius: 17px;
-                    border-width: 2px;
-                    border-color: Theme.here-text;
-                }
-            }
+            Switch { on: root.on; focused: keys.has-focus; }
         }
     }
     keys := FocusScope {

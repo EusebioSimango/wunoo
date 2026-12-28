@@ -158,6 +158,18 @@ pub async fn is_gone(phone: &str) -> bool {
     find(&bus, phone).await.map_or(true, |f| !f.connected)
 }
 
+/// Whether `phone` is around, though it is not connected now. One that sleeps takes its time.
+pub async fn answers(phone: &str) -> bool {
+    let Ok(bus) = super::session::system().await else { return false };
+    let Some(at) = find(&bus, phone).await.ok().and_then(|f| address(&f.path)) else { return false };
+    for _ in 0..3 {
+        if super::near::answers(at).await {
+            return true;
+        }
+    }
+    false
+}
+
 /// Tells when a phone may have connected or left; now, too. Until `tell` says it is enough.
 pub async fn watch(tell: impl Fn() -> bool) -> Result<()> {
     let bus = Connection::system().await?;
@@ -238,6 +250,10 @@ async fn ask(bus: &Connection, phone: &Found, method: &str, profile: &str) -> Re
 /// one that is asleep takes half a minute to answer, or does not. The link itself carries
 /// nothing, and is nothing a phone would send sound to.
 pub async fn stay_near(mut phones: watch::Receiver<Vec<String>>) {
+    // The radio belongs to the first instance.
+    if std::env::var_os("WUNOO_HOME").is_some() {
+        return;
+    }
     let mut near: HashMap<String, JoinHandle<()>> = HashMap::new();
     loop {
         let names = phones.borrow_and_update().clone();

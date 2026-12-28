@@ -509,6 +509,15 @@ pub enum Msg {
     PhotoWant {
         id: String,
     },
+    /// "Send me whatever you take from now on, by yourself", or no longer. Said again each time the
+    /// two are connected. Whoever takes the photos knows which of them the other one has.
+    PhotosKeep {
+        on: bool,
+    },
+    /// "Keep what I take, please", or no longer. Whoever does so says it with `PhotosKeep`.
+    PhotosKept {
+        on: bool,
+    },
 
     // Looking through folders, see `folders.rs`
     /// Relative to what the other device shares; empty is the top.
@@ -793,6 +802,9 @@ pub enum Msg {
     TransferOffer {
         id: String,
         files: Vec<FileMeta>,
+        /// They are photos that the other side wants to keep, see `PhotosKeep`.
+        #[serde(default)]
+        photos: bool,
     },
     TransferAccept {
         id: String,

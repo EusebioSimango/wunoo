@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     path::{Path, PathBuf},
 };
 
@@ -24,6 +24,8 @@ pub struct Settings {
     pub take_drags: bool,
     /// Someone who shows on a phone that it is theirs may go on here without a password.
     pub unlock_by_phone: bool,
+    /// Whoever walks away with one of these phones leaves a locked computer behind.
+    pub locks_without: BTreeSet<String>,
     /// Whatever sounds on a phone sounds here, as Bluetooth has it. Otherwise it stays there.
     pub phone_speaker: bool,
     /// A device whose screen is seen here is heard here, too, as it was the last time.
@@ -42,6 +44,8 @@ pub struct Settings {
     pub beside: HashMap<String, Side>,
     /// Devices whose folders are among those of this computer while they are there.
     pub shelves: BTreeSet<String>,
+    /// Phones whose new photos are kept on this computer, each in a folder of its own.
+    pub keeps_photos: BTreeMap<String, PathBuf>,
 }
 
 /// A program of the menu, or a command.
@@ -70,6 +74,7 @@ impl Default for Settings {
             low_batteries: true,
             take_drags: true,
             unlock_by_phone: false,
+            locks_without: BTreeSet::new(),
             phone_speaker: false,
             hear_screens: false,
             cover_colors: false,
@@ -79,6 +84,7 @@ impl Default for Settings {
             starts: vec![],
             beside: HashMap::new(),
             shelves: BTreeSet::new(),
+            keeps_photos: BTreeMap::new(),
         }
     }
 }
@@ -95,6 +101,13 @@ pub fn socket_path() -> PathBuf {
     match std::env::var_os("WUNOO_HOME") {
         Some(d) => PathBuf::from(d).join("wunoo.sock"),
         None => dirs::runtime_dir().unwrap_or_else(data_dir).join("wunoo.sock"),
+    }
+}
+
+pub fn pictures_dir() -> PathBuf {
+    match std::env::var_os("WUNOO_HOME") {
+        Some(d) => PathBuf::from(d).join("Pictures"),
+        None => dirs::picture_dir().or_else(dirs::home_dir).unwrap_or_else(|| ".".into()),
     }
 }
 

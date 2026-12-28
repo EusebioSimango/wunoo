@@ -148,13 +148,35 @@ pub fn not_open(e: &anyhow::Error) -> bool {
     e.downcast_ref::<io::Error>().is_some_and(|e| e.kind() == io::ErrorKind::NotFound)
 }
 
+/// For development: instead of the radio of this computer a folder, with a socket for each address.
+fn pretended(to: &Address) -> Result<Option<PathBuf>> {
+    let air = std::env::var_os("WUNOO_AIR");
+    ensure!(air.is_some() || std::env::var_os("WUNOO_HOME").is_none(), "this is only a second instance");
+    Ok(air.map(|air| PathBuf::from(air).join(written(to))))
+}
+
+/// Whether that device is around, whatever is open there. Takes some seconds, and five if it is not.
+pub async fn answers(to: Address) -> bool {
+    match pretended(&to) {
+        Err(_) => return false,
+        Ok(Some(air)) => return UnixStream::connect(air).await.is_ok(),
+        Ok(None) => {}
+    }
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || tx.send(radio::channel(to)));
+    match rx.await {
+        Ok(Ok(_)) => true,
+        // It has no Wunoo, or is slow to say what it has.
+        Ok(Err(e)) => matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::WouldBlock),
+        Err(_) => false,
+    }
+}
+
 /// Connects to Wunoo on that device, if it is around. Takes some seconds, and longer if it is not.
 pub async fn dial(to: Address) -> Result<UnixStream> {
-    // For development: instead of the radio of this computer a folder, with a socket for each address.
-    if let Some(air) = std::env::var_os("WUNOO_AIR") {
-        return Ok(UnixStream::connect(PathBuf::from(air).join(written(&to))).await?);
+    if let Some(air) = pretended(&to)? {
+        return Ok(UnixStream::connect(air).await?);
     }
-    ensure!(std::env::var_os("WUNOO_HOME").is_none(), "this is only a second instance");
     let (tx, rx) = tokio::sync::oneshot::channel();
     // It blocks, and must not hold up closing the app.
     std::thread::spawn(move || tx.send(radio::channel(to).and_then(|c| radio::connect(to, c))));

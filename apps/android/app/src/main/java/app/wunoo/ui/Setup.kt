@@ -71,8 +71,10 @@ import app.wunoo.device.Autostart
 import app.wunoo.device.Folders
 import app.wunoo.device.Hands
 import app.wunoo.device.Near
+import app.wunoo.device.Keep
 import app.wunoo.device.Photos
 import app.wunoo.device.Visits
+import app.wunoo.isOnline
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import uniffi.wunoo.PeerStatus
@@ -262,10 +264,14 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
     var visit by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { visit++ }
+    // What was wanted when Android had to ask first.
+    var then by remember { mutableStateOf<(() -> Unit)?>(null) }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         visit++
         Photos.permissionChanged(context)
         Near.open(context)
+        then?.invoke()
+        then = null
     }
 
     Column(
@@ -311,6 +317,17 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
             "What plays gives its color to the card, instead of blue for this phone and yellow for other devices.",
             s.coverColors, Wunoo::setCoverColors,
         )
+        val keepers by Keep.by.collectAsStateWithLifecycle()
+        val could by Keep.could.collectAsStateWithLifecycle()
+        for (d in s.paired) if (d.id in keepers || d.isOnline && d.id in could) Choice(
+            "Keep new photos on ${d.name}",
+            "Photos and videos you take from now on go to its Pictures folder by themselves.",
+            d.id in keepers,
+        ) { on ->
+            if (!on) return@Choice Keep.wish(context, d.id, false)
+            then = { if (Photos.allowed(context)) Keep.wish(context, d.id, true) }
+            request.launch(Photos.more)
+        }
         // Of those that have wanted to come.
         val guests by Visits.known.collectAsStateWithLifecycle()
         for (d in s.paired) guests[d.id]?.let { may ->

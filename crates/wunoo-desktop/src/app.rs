@@ -37,7 +37,9 @@ use crate::{
 };
 
 mod camera;
+mod leaves;
 mod near;
+mod photos;
 mod radio;
 mod reach;
 mod screens;
@@ -98,6 +100,10 @@ pub enum Action {
     SetVolume { on: String, percent: u8 },
     /// The latest pictures on the phones, from now on.
     LookAtPhotos,
+    /// New ones of that phone come here by themselves.
+    KeepPhotos { of: String, on: bool },
+    /// Where they are.
+    ShowKept { of: String },
     FetchPhoto { on: String, id: String },
     /// Opens a folder on another device; an empty path is the top.
     Browse { on: String, path: String },
@@ -164,6 +170,8 @@ pub enum Action {
     ToggleWifiAwake,
     ToggleTellNews,
     ToggleUnlockByPhone,
+    /// Once somebody has left with that phone.
+    LockWithout { phone: String, on: bool },
     /// Other devices may start it from now on.
     LetStart(Start),
     NoLongerStart { id: String },
@@ -269,6 +277,8 @@ pub enum Input {
     VisitSilent(String),
     /// What can be done with this computer now.
     Session(session::State),
+    /// Somebody leaves with that phone.
+    Leaves(String, leaves::Leaves),
     /// How the programs look that others may start, by their ids.
     Pictures(HashMap<String, Arc<Vec<u8>>>),
     /// About the camera of a phone for the programs here.
@@ -390,6 +400,8 @@ struct App {
     /// By device; `None` if it does not allow it.
     photos: HashMap<String, Option<Vec<Photo>>>,
     look_at_photos: bool,
+    /// How many of those that are kept here are on their way, by phone.
+    photos_coming: HashMap<String, u32>,
     folder: Option<Folder>,
     /// Files of that folder whose preview is on its way.
     previews: HashSet<String>,
@@ -397,6 +409,8 @@ struct App {
     awake: Option<session::Awake>,
     /// What can be done with this computer, if it has a screen that somebody uses.
     session: Option<session::State>,
+    /// What watches whether somebody leaves with one of these phones.
+    guards: HashMap<String, tokio::task::AbortHandle>,
     /// The programs that others may start, as they look.
     pictures: HashMap<String, Arc<Vec<u8>>>,
     /// What the others know of all that.
@@ -530,10 +544,12 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         low: HashMap::new(),
         photos: HashMap::new(),
         look_at_photos: false,
+        photos_coming: HashMap::new(),
         folder: None,
         previews: HashSet::new(),
         awake: None,
         session: None,
+        guards: HashMap::new(),
         pictures: HashMap::new(),
         told: vec![],
         abilities: HashMap::new(),
@@ -618,6 +634,7 @@ impl App {
         self.open_webcam();
         self.look_at_radio();
         self.share();
+        self.go_on_keeping_photos();
         tokio::task::spawn_blocking(volume::undo_silence);
         match Notifier::start(self.tx.clone()).await {
             Ok(n) => self.notifier = Some(n),
@@ -729,6 +746,7 @@ impl App {
             self.let_hear();
             self.still_asks();
             self.stay_awake();
+            self.look_who_leaves();
             self.look_beside();
             self.mind_the_radio();
             self.keep_shelves();
@@ -1302,6 +1320,7 @@ impl App {
                 }
             }
             Input::News(n) => self.on_news(n),
+            Input::Leaves(phone, what) => self.on_leaves(phone, what),
             Input::Battery((percent, charging)) => {
                 self.battery = Some((percent, charging));
                 self.node.broadcast(Msg::Battery { percent, charging });
@@ -1382,6 +1401,7 @@ impl App {
                 // One that was removed has nothing to ask any more.
                 let ours: HashSet<String> = self.paired().map(|p| p.id.clone()).collect();
                 self.ask_news.retain(|p| ours.contains(p));
+                self.keep_only_photos_of(&ours);
                 self.listen_for_news();
                 // A program may wait for one that is back.
                 self.ask_camera();
@@ -1391,6 +1411,7 @@ impl App {
                 // It may be another network than before.
                 self.look_at_radio();
                 self.say_how_bluetooth_knows_me(peer.clone());
+                self.say_if_photos_are_kept(&peer);
                 if let Some(percent) = self.volume {
                     self.node.send(peer.clone(), Msg::Volume { percent });
                 }
@@ -1584,6 +1605,7 @@ impl App {
                     e.preview = Some(Arc::new(image));
                 }
             }
+            Msg::PhotosKept { on } => self.keep_photos(peer, on),
             Msg::Photos { allowed, photos } => {
                 let device = self.name_of(&peer);
                 let list = photos.into_iter().take(MAX_PHOTOS).map(|p| Photo {
@@ -2426,6 +2448,9 @@ impl App {
     // Transfers
 
     fn on_transfer(&mut self, u: TransferUpdate) {
+        if u.photos {
+            return self.on_new_photos(u);
+        }
         let done = u.state == TransferState::Done && u.direction == Direction::Incoming;
         self.fetching.retain(|f| f.2.elapsed() < Duration::from_secs(300));
         if done && let Some(i) = self.fetching.iter().position(|f| f.0 == u.peer && f.1 == u.title) {
@@ -2670,6 +2695,8 @@ impl App {
                 self.look_at_photos = true;
                 self.node.broadcast(Msg::PhotosAsk);
             }
+            Action::KeepPhotos { of, on } => self.keep_photos(of, on),
+            Action::ShowKept { of } => self.show_kept_photos(&of),
             Action::Browse { on, path } => {
                 self.send(&on, Msg::FolderAsk { path: path.clone(), find: String::new() })?;
                 let device = self.name_of(&on);
@@ -2793,6 +2820,10 @@ impl App {
             Action::FetchPhoto { on, id } => {
                 let all = self.photos.get(&on).and_then(|p| p.as_ref());
                 let name = all.and_then(|v| v.iter().find(|p| p.id == id)).context("It is gone")?.name.clone();
+                if let Some(here) = self.kept_photo(&on, &name) {
+                    open_file(&here.display().to_string());
+                    return Ok(());
+                }
                 self.send(&on, Msg::PhotoWant { id })?;
                 self.toast(format!("Getting {name} from {}", self.name_of(&on)));
                 self.fetching.push((on, name, Instant::now()));
@@ -2835,6 +2866,7 @@ impl App {
                 self.listen_for_news();
             }
             Action::ToggleUnlockByPhone => self.toggle(|s| &mut s.unlock_by_phone),
+            Action::LockWithout { phone, on } => self.lock_without(phone, on),
             Action::LetStart(s) => {
                 self.settings.starts.retain(|o| o.id != s.id);
                 self.settings.starts.push(s);
@@ -3020,6 +3052,7 @@ impl App {
                     let on = self.peer_named(device.as_deref())?;
                     if off { Action::NoShelf { on: Some(on) } } else { Action::ShowShelf { on: Some(on) } }
                 }
+                Request::Keep { device, off } => Action::KeepPhotos { of: self.peer_named(device.as_deref())?, on: !off },
                 Request::Allow { name: None, .. } => {
                     let all = self.settings.starts.iter().map(|s| json!({ "name": s.name, "command": s.command }));
                     return Ok(all.collect());
@@ -3128,6 +3161,8 @@ impl App {
                 .filter(|(_, p)| p.is_none())
                 .map(|(id, _)| self.name_of(id))
                 .collect(),
+            keeps: self.keeps(),
+            carried: self.carried(),
             nearby: self.peers.iter().filter(|p| p.status == PeerStatus::Nearby).map(device).collect(),
             phone: self.phone().map(|p| p.id.clone()),
             here,
