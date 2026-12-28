@@ -12,7 +12,7 @@ use std::{
 
 struct Report {
     path: PathBuf,
-    file: Option<File>,
+    file: Mutex<Option<File>>,
     begun: Instant,
     lines: Mutex<mpsc::Receiver<String>>,
 }
@@ -34,7 +34,7 @@ pub fn begin() {
         .unwrap_or_default();
     let (tx, lines) = mpsc::channel();
     thread::spawn(move || std::io::stdin().lines().map_while(Result::ok).try_for_each(|l| tx.send(l)));
-    let _ = REPORT.set(Report { path, file, begun: Instant::now(), lines: Mutex::new(lines) });
+    let _ = REPORT.set(Report { path, file: Mutex::new(file), begun: Instant::now(), lines: Mutex::new(lines) });
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |p| {
         write(&format!("it broke: {p}"));
@@ -48,8 +48,10 @@ pub fn path() -> &'static Path {
 
 /// Only into the file.
 pub fn write(line: &str) {
-    if let Some((r, mut f)) = REPORT.get().and_then(|r| Some((r, r.file.as_ref()?))) {
-        let _ = writeln!(f, "{:7.2} {line}\r", r.begun.elapsed().as_secs_f32());
+    let Some(r) = REPORT.get() else { return };
+    if let Some(f) = &mut *lock(&r.file) {
+        // At once, as it is all that is left if the program ends early.
+        let _ = f.write_all(format!("{:7.2} {line}\r\n", r.begun.elapsed().as_secs_f32()).as_bytes());
     }
 }
 
