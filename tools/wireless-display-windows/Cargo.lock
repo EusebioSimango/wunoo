@@ -185,5 +185,6 @@ dependencies = [
  "anyhow",
  "socket2",
  "windows",
+ "windows-future",
  "windows-numerics",
 ]

@@ -25,7 +25,7 @@ use windows::{
 
 use crate::{
     ours::{self, Seen},
-    report::{is_so, say, wait, write},
+    report::{is_so, say, soon, wait, write},
     window::Window,
 };
 
@@ -111,7 +111,7 @@ pub fn run(window: &Window, own: bool) -> Result<bool> {
     let paired = pair(&phone)?;
     let r = linked(window, &phone, door.unwrap_or(DOOR));
     if paired {
-        write(&format!("2: forgot the phone: {:?}", phone.Pairing().and_then(|p| p.UnpairAsync()).and_then(|a| a.join()).and_then(|r| r.Status())));
+        write(&format!("2: forgot the phone: {:?}", soon("forget the phone", phone.Pairing().and_then(|p| p.UnpairAsync()), 15).map(|r| r.Status())));
     }
     r
 }
@@ -161,14 +161,14 @@ fn pair(phone: &DeviceInformation) -> Result<bool> {
         a.Accept()
     }))?;
     let kinds = DevicePairingKinds::ConfirmOnly | DevicePairingKinds::DisplayPin;
-    let r = custom.PairWithProtectionLevelAndSettingsAsync(kinds, DevicePairingProtectionLevel::Default, &how()?)?.join()?.Status()?;
+    let r = soon("pair", custom.PairWithProtectionLevelAndSettingsAsync(kinds, DevicePairingProtectionLevel::Default, &how()?), 90)?.Status()?;
     write(&format!("2: paired: {r:?} (0 is yes)"));
     // Some links are there without it. If not, the next step says so.
     Ok(r.0 == 0)
 }
 
 fn linked(window: &Window, phone: &DeviceInformation, door: u16) -> Result<bool> {
-    let device = WiFiDirectDevice::FromIdAsync2(&phone.Id()?, &how()?)?.join().context("The phone asked, but there is no link")?;
+    let device = soon("link the phone", WiFiDirectDevice::FromIdAsync2(&phone.Id()?, &how()?), 60)?;
     write(&format!("2: linked: {:?} (1 is yes)", device.ConnectionStatus()));
     let _ = device.ConnectionStatusChanged(&TypedEventHandler::new(|d: Ref<WiFiDirectDevice>, _| {
         write(&format!("2: the link: {:?}", d.ok()?.ConnectionStatus()));

@@ -43,7 +43,7 @@ jobs:
           New-Item -ItemType Directory seen | Out-Null
           $p = Start-Process target/release/wunoo-dex-test.exe -ArgumentList '--check', 'check.ts' -PassThru -NoNewWindow
           $null = $p.Handle
-          foreach ($n in 1..12) {
+          foreach ($n in 1..25) {
             Start-Sleep 3
             $r = [System.Windows.Forms.SystemInformation]::VirtualScreen
             $b = New-Object System.Drawing.Bitmap $r.Width, $r.Height
@@ -51,7 +51,7 @@ jobs:
             $b.Save("$PWD/seen/$n.png")
             if ($p.HasExited) { break }
           }
-          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'it does not end' }
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); Get-Content target/release/wunoo-dex-test.txt; throw 'it does not end' }
           exit $p.ExitCode
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

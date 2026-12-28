@@ -11,9 +11,13 @@ use std::{
 };
 
 use anyhow::{Context, Result, ensure};
-use windows::Win32::{Foundation::{LPARAM, WPARAM}, UI::WindowsAndMessaging::{PostMessageW, WM_KEYDOWN, WM_KEYUP, WM_MOUSEMOVE}};
+use windows::{
+    ApplicationModel::Core::CoreApplicationView,
+    Media::Miracast::MiracastReceiver,
+    Win32::{Foundation::{LPARAM, WPARAM}, UI::WindowsAndMessaging::{PostMessageW, WM_KEYDOWN, WM_KEYUP, WM_MOUSEMOVE}},
+};
 
-use crate::{link, ours::{Seen, Showing}, report::{path, say}, theirs, window::{Window, number}};
+use crate::{link, ours::{Seen, Showing}, report::{path, say, soon}, theirs, window::{Window, number}};
 
 const HERE: Ipv4Addr = Ipv4Addr::LOCALHOST;
 
@@ -23,6 +27,14 @@ pub fn run(window: &Window, film: Option<&str>) -> ExitCode {
     for own in [false, true] {
         say(&format!("2, visible with a network of its own {own}: {:?}", link::try_offer(own)));
     }
+    let (tx, rx) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        crate::report::write("1: asks for a session");
+        let does = MiracastReceiver::new().and_then(|r| r.CreateSessionAsync(None::<&CoreApplicationView>));
+        crate::report::write("1: has asked for a session");
+        let _ = tx.send(soon("a session without a view", does, 5).map(drop));
+    });
+    say(&format!("1, a session without a view: {:?}", rx.recv_timeout(Duration::from_secs(10))));
     let r = keys().and_then(|()| film.context("no film")).and_then(|f| show(window, f));
     say(&format!("the pretended phone: {r:?}"));
     println!("{}", std::fs::read_to_string(path()).unwrap_or_default());

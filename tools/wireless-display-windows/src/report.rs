@@ -94,3 +94,19 @@ pub fn wait<T>(most: Duration, mut look: impl FnMut() -> Option<T>) -> Option<T>
     write("nothing came in time");
     None
 }
+
+/// What Windows does meanwhile. It may never answer, and then nothing else would go on either.
+pub fn soon<T: windows::core::RuntimeType + 'static>(what: &str, does: windows::core::Result<windows_future::IAsyncOperation<T>>, most: u64) -> anyhow::Result<T> {
+    use anyhow::Context;
+    let does = does.with_context(|| format!("Windows does not do this: {what}"))?;
+    let begun = Instant::now();
+    while does.Status()? == windows_future::AsyncStatus::Started {
+        if begun.elapsed() > Duration::from_secs(most) {
+            write(&format!("no answer: {what}"));
+            let _ = does.Cancel();
+            anyhow::bail!("Windows does not answer: {what}");
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    does.GetResults().with_context(|| format!("Windows could not do this: {what}"))
+}

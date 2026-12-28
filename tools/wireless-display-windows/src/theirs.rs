@@ -20,7 +20,7 @@ use windows::{
 };
 
 use crate::{
-    report::{is_so, lock, say, typed, wait, write},
+    report::{is_so, lock, say, soon, typed, wait, write},
     window::Window,
 };
 
@@ -39,8 +39,8 @@ struct Before(MiracastReceiver, Option<MiracastReceiverSettings>);
 impl Drop for Before {
     fn drop(&mut self) {
         if let Some(s) = &self.1 {
-            let r = self.0.DisconnectAllAndApplySettingsAsync(s).and_then(|a| a.join()).and_then(|r| r.Status());
-            write(&format!("1: put back the settings: {r:?}"));
+            let r = soon("put back the settings", self.0.DisconnectAllAndApplySettingsAsync(s), 15);
+            write(&format!("1: put back the settings: {:?}", r.map(|r| r.Status())));
         }
     }
 }
@@ -49,7 +49,7 @@ impl Drop for Before {
 fn listen(came: &Arc<Mutex<Came>>) -> Result<(Before, MiracastReceiverSession)> {
     let r = MiracastReceiver::new().context("Windows has no such thing")?;
     look(&r);
-    let before = Before(r.clone(), r.GetCurrentSettingsAsync().and_then(|a| a.join()).inspect_err(|e| write(&format!("1: no settings: {e}"))).ok());
+    let before = Before(r.clone(), soon("the settings", r.GetCurrentSettingsAsync(), 15).inspect_err(|e| write(&format!("1: no settings: {e:#}"))).ok());
     let s = r.GetDefaultSettings().context("no settings")?;
     s.SetFriendlyName(&HSTRING::from(NAME))?;
     s.SetModelName(&HSTRING::from("Wunoo"))?;
@@ -57,19 +57,22 @@ fn listen(came: &Arc<Mutex<Came>>) -> Result<(Before, MiracastReceiverSession)> 
     // Somebody has to choose it on the phone, and only while this runs.
     s.SetAuthorizationMethod(MiracastReceiverAuthorizationMethod::None)?;
     s.SetRequireAuthorizationFromKnownTransmitters(false)?;
-    let a = r.DisconnectAllAndApplySettingsAsync(&s)?.join().context("the settings were not taken")?;
+    let a = soon("take the settings", r.DisconnectAllAndApplySettingsAsync(&s), 30)?;
     write(&format!("1: settings: {:?}, {:?}", a.Status(), a.ExtendedError()));
+    if a.Status()? == MiracastReceiverApplySettingsStatus::MiracastNotSupported {
+        bail!("Windows says that this computer cannot be a wireless display. Is the Wi-Fi on?");
+    }
     if a.Status()? != MiracastReceiverApplySettingsStatus::Success {
         say(&format!("Windows did not take the settings: {:?}", a.Status()?));
     }
 
     // It wants to know the window of an app from the store. This is none.
-    let session = match r.CreateSessionAsync(None::<&CoreApplicationView>).and_then(|a| a.join()) {
+    let session = match soon("a session without a view", r.CreateSessionAsync(None::<&CoreApplicationView>), 20) {
         Ok(s) => s,
         Err(e) => {
-            write(&format!("1: no session without a view: {e} {:?}", e.code()));
+            write(&format!("1: {e:?}"));
             let view = CoreApplication::MainView().context("no session without a view, and there is no view")?;
-            r.CreateSessionAsync(&view)?.join().context("no session with a view either")?
+            soon("a session with a view", r.CreateSessionAsync(&view), 20)?
         }
     };
     session.SetAllowConnectionTakeover(true)?;
@@ -103,7 +106,7 @@ fn listen(came: &Arc<Mutex<Came>>) -> Result<(Before, MiracastReceiverSession)> 
         lock(&c).over = true;
         Ok(())
     }))?;
-    let a = session.StartAsync()?.join().context("it did not begin")?;
+    let a = soon("begin", session.StartAsync(), 30)?;
     write(&format!("1: begun: {:?}, {:?}", a.Status(), a.ExtendedError()));
     if a.Status()? != MiracastReceiverSessionStartStatus::Success {
         bail!("Windows said {:?}, {:?}", a.Status()?, a.ExtendedError()?);
@@ -112,7 +115,7 @@ fn listen(came: &Arc<Mutex<Came>>) -> Result<(Before, MiracastReceiverSession)> 
 }
 
 fn look(r: &MiracastReceiver) {
-    match r.GetStatusAsync().and_then(|a| a.join()) {
+    match soon("its status", r.GetStatusAsync(), 15) {
         Ok(s) => write(&format!(
             "1: Wi-Fi: {:?} (3 is good, 2 is so so, 1 is none), listens: {:?}, at most {:?}, known phones: {:?}",
             s.WiFiStatus(),
@@ -120,7 +123,7 @@ fn look(r: &MiracastReceiver) {
             s.MaxSimultaneousConnections(),
             s.KnownTransmitters().and_then(|k| k.Size())
         )),
-        Err(e) => write(&format!("1: says nothing about itself: {e}")),
+        Err(e) => write(&format!("1: says nothing about itself: {e:#}")),
     }
 }
 
