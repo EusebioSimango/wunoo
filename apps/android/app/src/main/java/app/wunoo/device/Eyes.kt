@@ -16,6 +16,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import app.wunoo.Wunoo
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.MutableStateFlow
 import uniffi.wunoo.Picture
@@ -74,6 +75,8 @@ class Eyes(val id: String) : Viewer {
     private var surface: Surface? = null
     private var codec: MediaCodec? = null
     private var kind: Kind? = null
+    /** The codec has made a picture. */
+    private var begun = AtomicBoolean()
 
     /** Where it is to be seen now, if anywhere. */
     val shownOn: Surface? get() = synchronized(this) { surface?.takeIf { it.isValid && codec != null } }
@@ -118,9 +121,14 @@ class Eyes(val id: String) : Viewer {
             return true
         }
         return runCatching {
-            val i = c.dequeueInputBuffer(WAIT)
+            // The first one takes its time. To begin anew because of that would only take longer.
+            val i = c.dequeueInputBuffer(if (begun.get()) WAIT else WAIT_FIRST)
             // It cannot keep up. What is lost here would be missed by all that follows.
-            if (i < 0) return false.also { release() }
+            if (i < 0) {
+                Log.i("wunoo", "begins anew, as it cannot keep up")
+                release()
+                return false
+            }
             c.getInputBuffer(i)!!.put(picture.data)
             c.queueInputBuffer(i, 0, picture.data.size, System.nanoTime() / 1000, 0)
             true
@@ -138,6 +146,7 @@ class Eyes(val id: String) : Viewer {
         }
         codec = c
         kind = k
+        val there = AtomicBoolean().also { begun = it }
         thread(name = "pictures") {
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY)
             val info = MediaCodec.BufferInfo()
@@ -146,6 +155,7 @@ class Eyes(val id: String) : Viewer {
                 while (true) {
                     var i = c.dequeueOutputBuffer(info, 100_000)
                     if (i < 0) continue
+                    there.set(true)
                     // Of those that come together only the newest is worth the time of the display.
                     while (true) {
                         val newer = c.dequeueOutputBuffer(info, 0)
@@ -210,6 +220,7 @@ class Eyes(val id: String) : Viewer {
 
     companion object {
         private const val WAIT = 200_000L
+        private const val WAIT_FIRST = 1_000_000L
         private const val MANY = 120
         /** Of one picture. Some decoders make room for less than a large first one takes. */
         private const val LARGEST = 2 shl 20
