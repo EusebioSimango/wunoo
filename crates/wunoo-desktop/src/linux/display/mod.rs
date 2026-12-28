@@ -216,11 +216,14 @@ impl Taking {
         thread::Builder::new().name("screen".into()).spawn(move || look(&seen, &*viewer, &key))?;
         thread::Builder::new().name("sound".into()).spawn(move || {
             let (mut stream, mut tone, mut b, mut out) = (Stream::default(), Tone::default(), vec![0; 65536], vec![]);
+            let (mut all, mut sound) = (Gaps::default(), Gaps::default());
             while going.load(Relaxed) {
                 let _ = from.set_read_timeout(Some(if stream.waits() { NO_MORE } else { Duration::from_millis(500) }));
                 match from.recv_from(&mut b) {
                     Ok((n, who)) if who.ip() == phone => {
-                        *heard.lock() = Instant::now();
+                        let now = Instant::now();
+                        *heard.lock() = now;
+                        all.came(now);
                         stream.take(&b[..n], &mut out);
                     }
                     Ok(_) => {}
@@ -229,13 +232,47 @@ impl Taking {
                 for c in out.drain(..) {
                     match c {
                         Came::Picture(_) | Came::Lost => drop(see.send(c)),
-                        c => tone.take(&c, |n, part| ear.bring(n, part)),
+                        c => {
+                            if let Some(gap) = sound.came(Instant::now()) {
+                                tracing::debug!("no sound came for {} ms", gap.as_millis());
+                            }
+                            tone.take(&c, |n, part| ear.bring(n, part));
+                        }
                     }
                 }
             }
             tracing::info!("the wireless display is over, {} packets got lost, sound: {}", stream.lost, ear.about());
+            tracing::info!("nothing came {all}, no sound came {sound}");
         })?;
         Ok(Self(on))
+    }
+}
+
+/// How often nothing came for longer than the sound can wait. If that is so for everything, it is
+/// the link, and otherwise the phone.
+#[derive(Default)]
+struct Gaps {
+    last: Option<Instant>,
+    n: u32,
+    longest: Duration,
+    sum: Duration,
+}
+
+impl Gaps {
+    const LONG: Duration = Duration::from_millis(100);
+
+    fn came(&mut self, now: Instant) -> Option<Duration> {
+        let gap = now.duration_since(self.last.replace(now)?);
+        (gap > Self::LONG).then(|| {
+            (self.n, self.longest, self.sum) = (self.n + 1, self.longest.max(gap), self.sum + gap);
+            gap
+        })
+    }
+}
+
+impl std::fmt::Display for Gaps {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} times for long, {} ms at most and {} ms in all", self.n, self.longest.as_millis(), self.sum.as_millis())
     }
 }
 
@@ -275,6 +312,14 @@ fn look(seen: &mpsc::Receiver<Came>, viewer: &dyn Viewer, key: &UnboundedSender<
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_long_gaps_count() {
+        let (start, mut g) = (std::time::Instant::now(), super::Gaps::default());
+        let long = [0, 90, 190, 400, 401, 701].map(|ms| g.came(start + std::time::Duration::from_millis(ms)).map(|d| d.as_millis()));
+        assert_eq!(long, [None, None, None, Some(210), None, Some(300)]);
+        assert_eq!(g.to_string(), "2 times for long, 300 ms at most and 510 ms in all");
+    }
+
     use tokio::{io::BufReader, net::TcpListener, net::tcp::OwnedReadHalf};
     use wunoo_core::PointerShape;
 
