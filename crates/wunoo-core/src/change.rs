@@ -277,7 +277,7 @@ impl Shared {
                     OpenOptions::new().write(true).open(folders::file(root, place)?)?.set_len(n)?;
                 }
                 if let Some(t) = modified_ms {
-                    File::open(&at)?.set_modified(UNIX_EPOCH + Duration::from_millis(t))?;
+                    set_modified(&at, t)?;
                 }
                 Ok((vec![at], fine(String::new())))
             }
@@ -447,17 +447,55 @@ fn same(a: &Path, b: &Path) -> bool {
 /// the time when it came to be belongs to it.
 type Id = (u64, u64, Option<SystemTime>);
 
+#[cfg(unix)]
 fn id(p: &Path) -> Option<Id> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        p.symlink_metadata().ok().map(|m| (m.dev(), m.ino(), m.created().ok()))
+    use std::os::unix::fs::MetadataExt;
+    p.symlink_metadata().ok().map(|m| (m.dev(), m.ino(), m.created().ok()))
+}
+
+/// Here the number also counts how often it was given. The time would mislead: a new file gets that
+/// of an old one that was called the same a moment ago.
+#[cfg(windows)]
+fn id(p: &Path) -> Option<Id> {
+    use std::os::windows::io::{AsRawHandle, RawHandle};
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        /// Fills in a `BY_HANDLE_FILE_INFORMATION`, which is 13 numbers of 32 bits.
+        fn GetFileInformationByHandle(file: RawHandle, info: *mut [u32; 13]) -> i32;
     }
-    #[cfg(not(unix))]
-    {
-        let _ = p;
-        None
-    }
+    const DISK: usize = 7;
+    const HIGH: usize = 11;
+    const LOW: usize = 12;
+    let (f, mut info) = (at_all(p, 0).ok()?, [0; 13]);
+    // SAFETY: the file is open until the end of this function, and there is room for all of the answer.
+    let known = unsafe { GetFileInformationByHandle(f.as_raw_handle(), &mut info) } != 0;
+    known.then(|| (info[DISK].into(), u64::from(info[HIGH]) << 32 | u64::from(info[LOW]), None))
+}
+
+#[cfg(not(any(unix, windows)))]
+fn id(_: &Path) -> Option<Id> {
+    None
+}
+
+/// Opens whatever is there, also a folder or a link itself, with no more rights than `access`.
+#[cfg(windows)]
+fn at_all(p: &Path, access: u32) -> std::io::Result<File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    OpenOptions::new().access_mode(access).custom_flags(BACKUP_SEMANTICS | OPEN_REPARSE_POINT).open(p)
+}
+
+/// Says when that file or folder was changed. Reading is right enough for its owner, except on Windows.
+fn set_modified(at: &Path, ms: u64) -> std::io::Result<()> {
+    #[cfg(windows)]
+    let f = {
+        const WRITE_ATTRIBUTES: u32 = 0x0100;
+        at_all(at, WRITE_ATTRIBUTES)?
+    };
+    #[cfg(not(windows))]
+    let f = File::open(at)?;
+    f.set_modified(UNIX_EPOCH + Duration::from_millis(ms))
 }
 
 // The one that changes them

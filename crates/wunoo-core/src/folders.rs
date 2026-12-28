@@ -116,6 +116,11 @@ pub(crate) fn inside(root: &Path, path: &str, hidden: bool) -> Result<PathBuf> {
     if !full.starts_with(&root) {
         bail!("that is not in the shared folder");
     }
+    // Windows has short names beside the real ones, such as "PRIVAT~1" for ".private".
+    let is_hidden = |p: &Path| p.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.'));
+    if cfg!(windows) && !hidden && full.strip_prefix(&root).is_ok_and(is_hidden) {
+        bail!("that is not in the shared folder");
+    }
     Ok(full)
 }
 
@@ -195,6 +200,10 @@ pub(crate) fn new_place(root: &Path, path: &str) -> Result<PathBuf> {
     let (within, name) = path.rsplit_once('/').unwrap_or(("", path));
     // What is hidden stays so, and nothing can be hidden from the user either.
     if name.is_empty() || name.starts_with('.') || name.contains(['\0', '\\']) || name.len() > 255 {
+        bail!("it cannot be called so");
+    }
+    // There "C:name" is a place on a disk, wherever it stands, and "name:more" is hidden behind "name".
+    if cfg!(windows) && (name.contains(|c: char| c.is_control() || "<>:\"|?*".contains(c)) || name.ends_with(['.', ' '])) {
         bail!("it cannot be called so");
     }
     Ok(inside(root, within, false)?.join(name))
@@ -293,6 +302,19 @@ mod tests {
             assert!(known_place(&root, p).is_err(), "{p}");
         }
         assert!(known_place(&root, "Trip").is_ok());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn names_of_windows_lead_nowhere_else() {
+        let t = tree();
+        let root = t.path().join("shared");
+        for p in ["C:new.txt", "C:\\new.txt", "Trip/C:new.txt", "b.txt:more", "new.", "new ", "wh?t", "a|b"] {
+            assert!(new_place(&root, p).is_err(), "{p}");
+        }
+        for p in ["C:", "C:/", "C:/Windows", "\\\\?\\C:\\Windows", "PRIVAT~1", "PRIVAT~1/key"] {
+            assert!(list(&root, p).is_err() && known_place(&root, p).is_err() && file(&root, p).is_err(), "{p}");
+        }
     }
 
     #[test]

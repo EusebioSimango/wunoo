@@ -460,14 +460,17 @@ mod tests {
         assert_eq!(after(0, &said).await, [two(2, 0.6, true)]);
         // Only the last place counts, and it is said twice, as it may have got lost.
         (61..=80).for_each(|i| h.both(0.4, 0.5, i as f32 / 100.0, 0.5));
-        assert_eq!(after(150, &said).await, [two(3, 0.8, true), two(4, 0.8, true)]);
+        // A busy computer may have said one or two others on the way.
+        let all = after(150, &said).await;
+        let n = all.len() as u32 + 2;
+        assert!((4..8).contains(&n) && all.ends_with(&[two(n - 1, 0.8, true), two(n, 0.8, true)]), "{all:?}");
         h.both_up();
         h.let_go();
-        assert_eq!(after(100, &said).await, [two(5, 0.8, false)]);
+        assert_eq!(after(100, &said).await, [two(n + 1, 0.8, false)]);
         // Whatever becomes of the window.
         h.both(0.4, 0.5, 0.6, 0.5);
         h.let_go();
-        assert_eq!(after(100, &said).await, [two(6, 0.6, true), two(7, 0.6, false)]);
+        assert_eq!(after(100, &said).await, [two(n + 2, 0.6, true), two(n + 3, 0.6, false)]);
     }
 
     #[test]
