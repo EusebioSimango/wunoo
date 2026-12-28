@@ -45,8 +45,12 @@ ordinary app can offer: a virtual camera takes permissions of the system. Its pi
 as a screen instead, as in 2.
 
 5. Done: a computer as a wireless display for phones without Wunoo, for DeX above all. Tried with one Samsung
-   and one computer. Still to come: other phones, Fedora with its own firewall, and Windows, which has a
-   wireless display of its own that an app can only open.
+   and one computer. Still to come: other phones, and Fedora with its own firewall.
+
+6. Now: DeX on Windows, as the first thing that the app for Windows can do. There are two ways: Windows is
+   the display and gives its picture to the app, or it only links the phone and Wunoo does the rest as on
+   Linux. Its documentation does not say whether an app like this one may do either, so a small program
+   in [tools/wireless-display-windows](../tools/wireless-display-windows) finds out.
 
 ## Next
 - Phone to phone on two real phones.
