@@ -440,6 +440,33 @@ What is heard travels like the sound of a screen, on a stream without pictures. 
 to listen only while somebody looks at it, so that begins with the yes and goes on in the dark
 (`MicrophoneService.kt`). Echoes are left to the program that records: it knows what it plays.
 
+## A wireless display
+
+A phone that shows its screen on a television does so by Wi-Fi Display, also called Miracast, and a
+Samsung with DeX, too. For it a Linux computer can be that television (`linux/display`). Nothing of this goes
+through the core, as the phone is not one of the user's devices and knows nothing of Wunoo.
+
+- **Found and linked.** The Wi-Fi of the computer has to say that it is a display, listen on the three
+  channels where phones look, and let in a direct link. Only root may tell it to. `wunoo-display`
+  does that and nothing else. It is a small program with no libraries of its own, belongs to root, and polkit lets
+  whoever sits at the computer start it. It takes only "yes", "no" and "stop". When its input ends it
+  puts everything back, so also if Wunoo is killed. NetworkManager has to make the link: it removes
+  those that it has not made. The firewall gets one rule, for the port of the pictures and over direct
+  links only.
+- **Agreed.** RTSP over TCP: what the display can do, and what the phone chooses (`talk.rs`). DeX of One UI
+  6.1 has 1080p with 30 pictures a second and nothing faster; whoever offers only 60 gets 640x480.
+- **Seen.** H.264 in an MPEG transport stream over RTP (`stream.rs`). Most pictures do not say how long they are.
+  Their last packet is filled up, which others are not, so they need not wait for the next one. When a packet is lost, a
+  whole picture is asked for, and until then the last good one stays.
+- **Heard.** The phone holds sound back and then sends much of it at once. So it waits in the same queue as
+  the sound of other screens, see `Ear::plain`, and never for a picture. It is handed to the sound system in larger pieces than
+  the sound of other screens: in small ones a busy computer was late thousands of times.
+- **Used.** Mouse and keyboard go back over TCP (UIBC, `hands.rs`). The mouse is said as places on the
+  picture, and its pointer is drawn here. As a mouse of its own it would be drawn there, and be as late as the
+  picture. The keyboard is one that the phone takes for plugged in, so all keys work, and the phone knows their layout.
+- **Not shown.** Films under copy protection want a display that is licensed for HDCP. This one says
+  that it is not.
+
 ## Moving a call
 
 To a phone, a computer can be a Bluetooth hands-free unit, like a car. When one connects

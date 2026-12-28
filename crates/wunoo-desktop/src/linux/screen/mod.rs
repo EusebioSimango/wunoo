@@ -23,7 +23,7 @@ use parking_lot::Mutex;
 use wunoo_core::{Node, Picture, Room, Show, Voice, Watched};
 
 pub use cast::Cast;
-pub use eyes::{Eyes, Planes, Shot};
+pub use eyes::{Eyes, Planes, Shot, Tones};
 pub use glass::Glass;
 pub use grab::Area;
 pub use lens::{Found, Lens, Next, perhaps as has_camera, watch as watch_cameras};

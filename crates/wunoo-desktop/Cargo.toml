@@ -4,10 +4,16 @@ description = "Wunoo for the desktop"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+default-run = "wunoo"
 
 [[bin]]
 name = "wunoo"
 path = "src/main.rs"
+
+# Makes this computer a wireless display. It has to be root for that, and Wunoo itself never is.
+[[bin]]
+name = "wunoo-display"
+path = "src/helper/display.rs"
 
 [dependencies]
 wunoo-core.workspace = true

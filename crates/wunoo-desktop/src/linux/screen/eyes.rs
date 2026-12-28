@@ -321,10 +321,14 @@ impl Common {
 
     /// `chip`: whether the graphics chip should do it, if there is one that can.
     fn new(hevc: bool, chip: bool) -> Result<Self> {
+        Self::of(Self::name(hevc), chip)
+    }
+
+    fn of(name: &CStr, chip: bool) -> Result<Self> {
         let lib = Self::lib().context("the library for it is not there")?;
         // SAFETY: as its documentation says. What is null ends in an error, or is freed as such.
         unsafe {
-            let codec = (lib.avcodec_find_decoder_by_name)(Self::name(hevc).as_ptr());
+            let codec = (lib.avcodec_find_decoder_by_name)(name.as_ptr());
             if codec.is_null() {
                 bail!("the library does not know it");
             }
@@ -369,6 +373,23 @@ impl Common {
         }
     }
 
+    fn send(&self, data: &[u8]) -> Result<()> {
+        let l = self.lib;
+        // SAFETY: a new packet has room for as much as it was asked for.
+        unsafe {
+            if (l.av_new_packet)(self.packet, data.len().try_into()?) < 0 {
+                bail!("no memory");
+            }
+            from_raw_parts_mut((*self.packet).data, data.len()).copy_from_slice(data);
+            let sent = (l.avcodec_send_packet)(self.context, self.packet);
+            (l.av_packet_unref)(self.packet);
+            if sent < 0 {
+                bail!("not taken ({sent})");
+            }
+        }
+        Ok(())
+    }
+
     fn option(&self, name: &CStr) -> i64 {
         let mut v = 0;
         // SAFETY: leaves it as it is if there is none of that name.
@@ -380,18 +401,9 @@ impl Common {
 impl Decode for Common {
     fn decode(&mut self, data: &[u8], show: bool) -> Result<Option<Shot>> {
         let l = self.lib;
-        // SAFETY: a new packet has room for as much as it was asked for. What is received stays
-        // with whoever has the frame.
+        self.send(data)?;
+        // SAFETY: what is received stays with whoever has the frame.
         unsafe {
-            if (l.av_new_packet)(self.packet, data.len().try_into()?) < 0 {
-                bail!("no memory");
-            }
-            from_raw_parts_mut((*self.packet).data, data.len()).copy_from_slice(data);
-            let sent = (l.avcodec_send_packet)(self.context, self.packet);
-            (l.av_packet_unref)(self.packet);
-            if sent < 0 {
-                bail!("not taken ({sent})");
-            }
             let mut any = false;
             loop {
                 match (l.avcodec_receive_frame)(self.context, self.frames[1]) {
@@ -436,6 +448,49 @@ impl Decode for Common {
                 old: matches!(self.option(c"colorspace"), 5 | 6),
                 kept: Kept::Frame { frame: to, two, back: self.used.clone() },
             }))
+        }
+    }
+}
+
+/// The same library knows sound, too: AAC, as a wireless display gets it.
+pub struct Tones(Common);
+
+impl Tones {
+    pub fn aac() -> Result<Self> {
+        Ok(Self(Common::of(c"aac", false)?))
+    }
+
+    pub fn know_aac() -> bool {
+        // SAFETY: only looks into its list.
+        Common::lib().is_some_and(|l| unsafe { !(l.avcodec_find_decoder_by_name)(c"aac".as_ptr()).is_null() })
+    }
+
+    /// Adds what is in `data` to `out`: left and right in turns, 16 bits each, little-endian.
+    pub fn hear(&mut self, data: &[u8], out: &mut Vec<u8>) -> Result<()> {
+        /// One plane for each side, from -1 to 1.
+        const PLANES: c_int = 8;
+        self.0.send(data)?;
+        let l = self.0.lib;
+        // SAFETY: a frame of this kind has as many numbers in each plane as it says. Those that are
+        // not there are null, as the second one of a sound with only one side.
+        unsafe {
+            loop {
+                match (l.avcodec_receive_frame)(self.0.context, self.0.frames[0]) {
+                    0.. => {}
+                    LATER => return Ok(()),
+                    e => bail!("nothing to hear ({e})"),
+                }
+                let f = &*self.0.frames[0];
+                let Ok(n) = usize::try_from(f.samples) else { bail!("no samples") };
+                if f.format != PLANES || f.data[0].is_null() {
+                    bail!("sound of another kind ({})", f.format);
+                }
+                let left = from_raw_parts(f.data[0].cast::<f32>(), n);
+                let right = if f.data[1].is_null() { left } else { from_raw_parts(f.data[1].cast::<f32>(), n) };
+                for v in left.iter().zip(right).flat_map(|(l, r)| [l, r]) {
+                    out.extend(((v * 32767.0) as i16).to_le_bytes());
+                }
+            }
         }
     }
 }

@@ -26,6 +26,7 @@ systems are where it is going; see [the roadmap](docs/ROADMAP.md).
 | **Calls** | See who is calling, with their photo; answer, silence, mute, hang up, dial, search contacts. Music on the computer pauses. With several phones, choose which one calls. Calls inside WhatsApp, Telegram and other apps are shown and answered the same way. |
 | **Move a call** | Talk on the computer, move to another computer, and go back to the phone, without hanging up. Over Bluetooth; if that is off on the phone, Wunoo leads you to the switch, and the call moves as soon as it is on. Tried with a real WhatsApp call, not yet with a normal one. |
 | **Screens** | See the screen of any device on any other, live, or show yours there. It stays quick and readable on slow links too: only what changed is sent, as sharp as it can be there in time, and the rest of the sharpness follows. If it is the Wi-Fi of your computer that holds it up, because it dozes off to save power or keeps looking for other networks, Wunoo notices, says so and puts it right with one click. The device that is shown asks first, every time, and says for as long as it lasts who sees it. If the link breaks in between, the picture comes back by itself as soon as there is one again. The window with the other screen has nothing else in it, so that a call can share it. Its sound can come along: one tap, and the video on that screen is heard where you look, and there again when you are done. |
+| **A wireless display** | A Linux computer can be the display of a phone that has no Wunoo: "Be a wireless display" in Devices, then choose Wunoo on the phone. A Samsung shows DeX there, without a cable, others their screen, with sound, and mouse and keyboard work on it where the phone allows that. The computer asks before anything is shown, stays in its own Wi-Fi meanwhile, and takes the password once to set it up. Films that are copy-protected stay black. Tried with DeX on a Galaxy S21 Ultra; the same without Wunoo, as a script, is in [tools/wireless-display](tools/wireless-display). |
 | **Use what you see** | Click, scroll and type in that window, and it is done there. A finger on the picture works too: on a phone it is a finger, and two are two; on a computer it clicks, drags and scrolls, with a keyboard that has the keys phones lack. Two fingers on the touchpad of a computer, or the wheel with Ctrl, bring a map or a photo on the phone closer. Only while the screen is shown, and a phone has to allow it once, in Android's settings for accessibility. Files dropped on the window are sent to that device. |
 | **One mouse for all** | Push the pointer over the edge of the screen and it goes on to the phone or the computer that lies there, and the keyboard goes with it. Push it back, and both are here again. Nothing is sent but what your hand does: you look at the device itself. Say once in Devices where each one lies. |
 | **Keep a picture** | One button in that window, or on the phone, keeps what is to be seen: the page somebody holds into the camera, or what is on the other screen. On a computer it goes to the downloads and can be pasted right away, on a phone it goes to the photos. |
@@ -48,7 +49,7 @@ systems are where it is going; see [the roadmap](docs/ROADMAP.md).
 | Computer to computer | Works between Linux machines |
 | Phone to phone | Works between two emulated phones; not tried on two real ones |
 | Browsers | Extension for Chrome, Edge, Brave and Firefox. Optional: gives exact links and positions |
-| iOS, Windows, macOS, HarmonyOS | Not started. See [docs/ROADMAP.md](docs/ROADMAP.md) |
+| iOS, Windows, macOS, HarmonyOS | No app yet. The core that all apps share is built for each of them with every change, and tested on Windows and macOS. See [docs/ROADMAP.md](docs/ROADMAP.md) |
 
 ## Try it
 
@@ -105,6 +106,7 @@ The window is not needed; `wunoo --headless` runs without one.
     wunoo see "Pixel 9"              wunoo screen --to "Pixel 9"    wunoo screen --stop
     wunoo screen --call              # to those you talk to in an app on the phone
     wunoo see --camera "Pixel 9"     wunoo camera         # for all programs on this computer
+    wunoo display                    wunoo display --stop   # a wireless display for DeX and others
     wunoo do lock --on "Laptop"      wunoo do light --on "Pixel 9"
     wunoo allow Firefox              wunoo allow Backup --command "rsync -a ~/docs /mnt"
     wunoo allow Backup --no          wunoo allow          # what your devices may start here
@@ -119,7 +121,11 @@ With several devices, say which: `wunoo send photo.jpg --to "Pixel 9"`,
     crates/wunoo-desktop    desktop app and command line (Rust, Slint)
     apps/android           Android app (Kotlin, Compose) on top of wunoo-core
     apps/browser-extension
+    tools/wireless-display  the wireless display alone, as two Python programs
     docs                   architecture, protocol, roadmap
+
+Every push builds and tests all of it, see `.github/workflows/build.yml`: the packages for Linux, the
+APK for Android and the browser extension can be fetched there for two weeks.
 
 Tests: `cargo test`. `cargo test -- --ignored` adds one that searches YouTube.
 

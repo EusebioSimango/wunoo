@@ -243,7 +243,7 @@ impl App {
             self.close_screen(&old);
         }
         let kind = self.peers.iter().find(|p| p.id == peer).map_or("desktop", |p| kind_name(p.kind));
-        let sight = ui::Sight { id: id.clone(), peer: peer.clone(), device: self.name_of(&peer), kind, camera };
+        let sight = ui::Sight { id: id.clone(), peer: peer.clone(), device: self.name_of(&peer), kind, camera, way: None };
         let viewer = ui.open_screen(sight, self.node.use_screen(peer.clone(), id.clone()), self.tx.clone())?;
         self.node.watch_screen(peer.clone(), id.clone(), viewer);
         self.screens.seen.push(Seen { id: id.clone(), peer: peer.clone(), camera, begun: false, again: None, hearable: false, wants: false, sound: None, _first: Hurry::begin() });
@@ -380,7 +380,9 @@ impl App {
 
     /// This computer cannot play it, or cannot let others hear what it plays.
     pub(super) fn no_sound(&mut self, id: &str, why: String) {
-        if self.screens.seen.iter().any(|s| s.id == id) {
+        if self.hear_display(id, false) {
+            self.toast(why);
+        } else if self.screens.seen.iter().any(|s| s.id == id) {
             let _ = self.hear_screen(id, false);
             self.toast(why);
         } else if let Some(s) = self.screens.shown.iter_mut().find(|s| s.id == id) {
@@ -441,6 +443,9 @@ impl App {
 
     /// The user has seen enough, or never got to see anything.
     pub(super) fn close_screen(&mut self, id: &str) {
+        if self.close_display(id) {
+            return;
+        }
         let Some(i) = self.screens.seen.iter().position(|s| s.id == id) else { return };
         let s = self.screens.seen.remove(i);
         self.node.stop_watching(s.id.clone());

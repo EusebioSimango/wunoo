@@ -63,6 +63,11 @@ struct Now {
 }
 
 impl Hand {
+    /// For the mouse on something that is no device of the user, but understands `send`.
+    pub fn elsewhere(runtime: Handle, send: impl Fn(Msg) + Send + Sync + 'static) -> Self {
+        Self::new(String::new(), false, true, runtime, send)
+    }
+
     pub(crate) fn new(id: String, fingers: bool, visits: bool, runtime: Handle, send: impl Fn(Msg) + Send + Sync + 'static) -> Self {
         let now = Now {
             n: 0,

@@ -64,6 +64,17 @@ impl Ear {
     /// Samples a second, of which each has a left and a right one.
     pub const HZ: u32 = HZ;
 
+    /// For sound that does not come from one of the user's devices, and that somebody else has
+    /// made sense of: each part is as long as those of [`Ear::next`], and in the same form.
+    pub fn plain() -> Arc<Self> {
+        Arc::new(Self { queue: Mutex::new(Queue::new(Instant::now())), form: Mutex::new(Form { sense: Sense::Plain(Plain::default()), ..Default::default() }) })
+    }
+
+    /// The part with this number has come.
+    pub fn bring(&self, n: u32, part: Vec<u8>) {
+        self.queue.lock().heard(Instant::now(), n, part, vec![]);
+    }
+
     /// When something came from there last. While it is silent there, that is said once a second.
     pub fn came(&self) -> Option<Instant> {
         self.queue.lock().came
@@ -130,10 +141,77 @@ impl Node {
     }
 }
 
+/// What makes samples of what has come.
+enum Sense {
+    Opus(Decoder),
+    Plain(Plain),
+}
+
+impl Default for Sense {
+    fn default() -> Self {
+        Self::Opus(Decoder::default())
+    }
+}
+
+impl Sense {
+    fn decode(&mut self, data: &[u8]) -> Option<Vec<Sample>> {
+        match self {
+            Self::Opus(d) => d.decode(data),
+            Self::Plain(p) => p.decode(data),
+        }
+    }
+
+    fn guess(&mut self) -> Vec<Sample> {
+        match self {
+            Self::Opus(d) => d.guess(),
+            Self::Plain(p) => p.guess(),
+        }
+    }
+}
+
+/// Samples as they are. What is missing cannot be known, but it can go and come softly.
+#[derive(Default)]
+struct Plain {
+    last: Vec<Sample>,
+    /// Something was missing.
+    silent: bool,
+}
+
+impl Plain {
+    fn decode(&mut self, data: &[u8]) -> Option<Vec<Sample>> {
+        let v = |b: &[u8]| f32::from(i16::from_le_bytes([b[0], b[1]]));
+        let mut part: Vec<Sample> = data.chunks_exact(4).map(|s| [v(s), v(&s[2..])]).collect();
+        if part.len() != PART {
+            return None;
+        }
+        self.last = part.clone();
+        if std::mem::take(&mut self.silent) {
+            fade(part.iter_mut());
+        }
+        Some(part)
+    }
+
+    /// Back the way it came, so that there is no crack, until nothing is left.
+    fn guess(&mut self) -> Vec<Sample> {
+        self.silent = true;
+        let mut part: Vec<_> = std::mem::take(&mut self.last).into_iter().rev().take(SOFT).collect();
+        fade(part.iter_mut().rev());
+        part.resize(PART, [0.0; 2]);
+        part
+    }
+}
+
+/// From nothing to all of it.
+fn fade<'a>(part: impl Iterator<Item = &'a mut Sample>) {
+    for (i, s) in part.take(SOFT).enumerate() {
+        *s = s.map(|v| v * i as f32 / SOFT as f32);
+    }
+}
+
 /// Makes one sound of the parts, without a crack between them.
 #[derive(Default)]
 struct Form {
-    decoder: Decoder,
+    sense: Sense,
     /// The last samples that came in, as each that goes out is between four of them, and how far
     /// it is from the second one of them to the next that goes out.
     past: [Sample; 3],
@@ -148,8 +226,8 @@ impl Form {
         let mut part = match next {
             Next::Silence => vec![[0.0; 2]; PART],
             // What is missing becomes something that fits to what was before.
-            Next::Sound | Next::LeftOut => self.decoder.decode(data).unwrap_or_else(|| self.decoder.guess()),
-            Next::Missing | Next::Ending => self.decoder.guess(),
+            Next::Sound | Next::LeftOut => self.sense.decode(data).unwrap_or_else(|| self.sense.guess()),
+            Next::Missing | Next::Ending => self.sense.guess(),
         };
         if next == Next::LeftOut {
             self.instead = part;
@@ -615,6 +693,23 @@ mod tests {
         // It is as loud as it was, and what is missing is not silent, but the end is.
         assert!((9_000..11_000).contains(&loud(2)) && loud(3) > 5_000 && loud(4) > 8_000, "{} {} {}", loud(2), loud(3), loud(4));
         assert_eq!(loud(14), 0);
+    }
+
+    #[test]
+    fn plain_sound_stays_as_it_is_and_has_no_cracks() {
+        use Next::*;
+        let mut f = Form { sense: Sense::Plain(Plain::default()), ..Default::default() };
+        let (mut all, mut asked) = (vec![], vec![]);
+        for (i, turn) in [Sound, Sound, Missing, Missing, Sound, Sound, Missing, Ending, Silence, Sound].into_iter().enumerate() {
+            let data = bytes(&tone(i * PART, PART));
+            all.extend(left(&f.make(turn, if turn == Sound { &data } else { &[] }, 1.0).unwrap()));
+            asked.extend(left(&data));
+        }
+        assert!(step(&all) < 700, "{}", step(&all));
+        // Two samples wait.
+        assert_eq!(all[2..2 * PART], asked[..2 * PART - 2]);
+        assert_eq!(all[4 * PART + SOFT + 2..6 * PART], asked[4 * PART + SOFT..6 * PART - 2]);
+        assert!(all[3 * PART..4 * PART].iter().all(|v| *v == 0));
     }
 
     #[test]

@@ -102,6 +102,9 @@ enum Cmd {
     /// See the screen of another device here, once someone agrees there
     See { device: Option<String>, /// Through its camera instead
         #[arg(long)] camera: bool },
+    /// Make this computer a wireless display, for DeX of a Samsung or the screen of any phone.
+    /// Nothing is needed on the phone
+    Display { #[arg(long)] stop: bool },
     /// Say on which side of this screen a device lies. Push the pointer over that edge, and mouse
     /// and keyboard go on working there. Without a side, no longer
     Beside { #[arg(long)] device: Option<String>, side: Option<linux::reach::Side> },
@@ -205,6 +208,7 @@ fn main() -> Result<()> {
         Cmd::Folders { device, off } => Request::Folders { device, off },
         Cmd::Keep { device, off } => Request::Keep { device, off },
         Cmd::Microphone { device, off } => Request::Microphone { device, off },
+        Cmd::Display { stop } => Request::Display { stop },
         Cmd::Camera { off } => Request::Camera { off },
         Cmd::Screen { to, call, stop } => Request::Screen { to, call, stop },
         Cmd::Quit => Request::Quit,

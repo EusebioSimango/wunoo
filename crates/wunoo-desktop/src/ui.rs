@@ -22,7 +22,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use wunoo_core::{Hand, MediaAction, MouseButton, Viewer, screen::hand};
 
 use crate::{
-    app::{Action, Input}, kept::Still, linux::{notify::Popup, pinch, portal, reach::{self, May, Side}, screen::{Eyes, Glass, Shot}}, settings::Start,
+    app::{Action, Input}, kept::Still, linux::{display::Way, notify::Popup, pinch, portal, reach::{self, May, Side}, screen::{Eyes, Glass, Shot}}, settings::Start,
     view::{self, Needs, View},
 };
 
@@ -30,6 +30,7 @@ mod flights;
 mod keys;
 mod programs;
 mod tray;
+mod usb;
 
 pub use flights::{Crossing, What};
 
@@ -42,6 +43,9 @@ pub struct Sight {
     pub device: String,
     pub kind: &'static str,
     pub camera: bool,
+    /// It is a phone that uses this computer as a wireless display, and hears the mouse and the
+    /// keyboard this way.
+    pub way: Option<Way>,
 }
 
 #[derive(Clone)]
@@ -172,7 +176,11 @@ impl Handle {
             win.set_camera(s.camera);
             win.set_can_offer(!w.global::<Api>().get_camera_ready());
             let weak = win.as_weak();
-            accept_drops(win.window(), Some(s.peer), tx.clone(), move |on| if let Some(w) = weak.upgrade() { w.set_dragging(on) }, |_| {});
+            let wireless = s.way.is_some();
+            match s.way {
+                Some(way) => be_display(&win, way),
+                None => accept_drops(win.window(), Some(s.peer), tx.clone(), move |on| if let Some(w) = weak.upgrade() { w.set_dragging(on) }, |_| {}),
+            }
             let act = move |a: Action| drop(tx.send(Input::Ui(a)));
             let (ask, offer, stop, hear, open) = (act.clone(), act.clone(), act.clone(), act.clone(), act.clone());
             let id = s.id.clone();
@@ -203,7 +211,7 @@ impl Handle {
                 let _ = answer.send(Input::PopupAction { tag: w.get_hint_tag().into(), action: action.into() });
             });
             let _ = win.show();
-            if !s.camera {
+            if !s.camera && !wireless {
                 hear_pinches(win.as_weak());
             }
             OPEN.with_borrow_mut(|o| o.insert(s.id, Open { win, glass, held }));
@@ -335,6 +343,48 @@ fn use_from(win: &ScreenWindow, by: &std::sync::Arc<Hand>) {
     on!(on_back, |h| h.press(hand::BACK, 0));
     on!(on_home, |h| h.press(hand::HOME, 0));
     on!(on_apps, |h| h.press(hand::APPS, 0));
+}
+
+/// The phone sees a keyboard that is plugged in, so it gets the keys themselves and not what they
+/// type. It does not show its own pointer, so the one here looks like it.
+fn be_display(win: &ScreenWindow, way: Way) {
+    win.set_wireless(true);
+    win.set_pointer(Image::from_rgba8(arrow()));
+    (win.set_hot_x(2.0), win.set_hot_y(2.0));
+    win.set_pointer_shape(1);
+    win.window().on_winit_window_event(move |_, e| {
+        match e {
+            WindowEvent::KeyboardInput { event, is_synthetic, .. } if !event.repeat && !(*is_synthetic && event.state.is_pressed()) => {
+                // That one is for the window.
+                if let Some(k) = usb::number(event.physical_key).filter(|k| *k != usb::F11) {
+                    way.key(k, event.state.is_pressed());
+                }
+            }
+            WindowEvent::Focused(false) => way.no_keys(),
+            _ => {}
+        }
+        EventResult::Propagate
+    });
+}
+
+/// Black with a white edge.
+fn arrow() -> SharedPixelBuffer<Rgba8Pixel> {
+    const ROWS: [&str; 18] = [
+        "#", "##", "###", "####", "#####", "######", "#######", "########", "#########", "##########", "###########", "############", "#######",
+        "###.###", "##..###", "#....###", ".....###", "......##",
+    ];
+    let black = |x: i32, y: i32| usize::try_from(y - 2).ok().and_then(|y| ROWS.get(y)).zip(usize::try_from(x - 2).ok()).is_some_and(|(r, x)| r.as_bytes().get(x) == Some(&b'#'));
+    let mut p = SharedPixelBuffer::<Rgba8Pixel>::new(24, 24);
+    for (i, c) in p.make_mut_slice().iter_mut().enumerate() {
+        let (x, y) = (i as i32 % 24, i as i32 / 24);
+        let near = (-1..=1).any(|a| (-1..=1).any(|b| black(x + a, y + b)));
+        *c = match (black(x, y), near) {
+            (true, _) => Rgba8Pixel::new(0, 0, 0, 255),
+            (false, true) => Rgba8Pixel::new(255, 255, 255, 255),
+            _ => Rgba8Pixel::new(0, 0, 0, 0),
+        };
+    }
+    p
 }
 
 /// Two fingers on a touchpad bring closer what is on that device, or take it further away.
@@ -819,6 +869,9 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_toggle_phone_speaker, || Action::TogglePhoneSpeaker);
     on!(on_toggle_cover_colors, || Action::ToggleCoverColors);
     on!(on_see_screen, |id| Action::SeeScreen { on: id.into() });
+    on!(on_be_display, || Action::BeDisplay);
+    on!(on_no_display, || Action::NoDisplay);
+    on!(on_answer_display, |yes| Action::AnswerDisplay { yes });
     on!(on_see_camera, |id| Action::SeeCamera { on: id.into() });
     on!(on_set_up_camera, |off| Action::SetUpCamera { off });
     on!(on_turn_camera, |on| if on { Action::CameraOn } else { Action::CameraOff });
@@ -1561,6 +1614,13 @@ impl Screen {
             api.set_lent_to(v.camera_shown.join(" and ").into());
         }
         api.set_screen_shown(!v.screen_shown.is_empty());
+        if v.display != old.display {
+            api.set_display_state(v.display.state.as_str().into());
+            // The words stay while the sheet leaves.
+            if !v.display.name.is_empty() {
+                api.set_display_name(v.display.name.as_str().into());
+            }
+        }
         // The words stay while their rows leave.
         let camera = v.camera.clone().unwrap_or_default();
         if !camera.state.is_empty() {

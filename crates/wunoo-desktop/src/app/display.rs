@@ -1,0 +1,188 @@
+//! This computer as a wireless display for a phone that needs nothing installed, such as a
+//! Samsung with DeX. The user begins it here, says yes to the phone here, and sees it in a window.
+
+use super::*;
+use crate::{
+    linux::{display::{Showing, Told, Way, link::{self, Link}}, hurry::Hurry, sound},
+    view::DisplayView,
+};
+use wunoo_core::Ear;
+
+pub enum News {
+    /// The helper is there now, or something was in the way.
+    Ready(Result<()>),
+    /// It takes the password once before that.
+    SetsUp,
+    Link(link::News),
+    /// Mouse and keyboard work on the phone.
+    Hands,
+    /// The phone shows nothing any more, and why if something went wrong.
+    Over(Option<String>),
+}
+
+#[derive(Default)]
+pub(super) struct Display {
+    /// Counts them, as the last words of one may come when there is another.
+    turn: u64,
+    now: Option<Now>,
+}
+
+struct Now {
+    state: &'static str,
+    /// Of the phone.
+    name: String,
+    link: Option<Link>,
+    seen: Option<Seen>,
+}
+
+struct Seen {
+    id: String,
+    ear: Arc<Ear>,
+    sound: Option<sound::Going>,
+    _showing: Showing,
+    _first: Hurry,
+}
+
+impl App {
+    /// Phones can find this computer, once the user has agreed to it with a password.
+    pub(super) fn be_display(&mut self) -> Result<()> {
+        if self.ui.is_none() {
+            bail!("Wunoo runs without a window");
+        }
+        if let Some(n) = &self.display.now {
+            match (&self.ui, &n.seen) {
+                (Some(ui), Some(s)) => ui.raise_screen(&s.id),
+                _ => self.show(),
+            }
+            return Ok(());
+        }
+        self.display.turn += 1;
+        self.display.now = Some(Now { state: "starts", name: String::new(), link: None, seen: None });
+        let tell = self.tell_display();
+        tokio::spawn(async move {
+            let r = if link::is_set_up().await {
+                Ok(())
+            } else {
+                tell(News::SetsUp);
+                link::set_up().await
+            };
+            tell(News::Ready(r));
+        });
+        Ok(())
+    }
+
+    fn tell_display(&self) -> impl Fn(News) + Clone + Send + Sync + 'static {
+        let (tx, turn) = (self.tx.clone(), self.display.turn);
+        move |n| drop(tx.send(Input::Display(turn, n)))
+    }
+
+    pub(super) fn on_display(&mut self, turn: u64, news: News) {
+        let tell = self.tell_display();
+        let Some(now) = self.display.now.as_mut().filter(|_| turn == self.display.turn) else { return };
+        match news {
+            News::SetsUp => now.state = "password",
+            News::Ready(Ok(())) => {
+                now.state = "starts";
+                now.link = Some(Link::begin(move |n| tell(News::Link(n))));
+            }
+            News::Ready(Err(e)) => self.end_display(Some(format!("{e:#}"))),
+            News::Link(link::News::Visible) => now.state = "visible",
+            News::Link(link::News::Linking) => now.state = "links",
+            News::Link(link::News::Asks(name)) => {
+                (now.state, now.name) = ("asks", name.clone());
+                self.popup(Popup {
+                    tag: "display".into(),
+                    title: format!("Show {name} here?"),
+                    body: "It wants to use this computer as a wireless display".into(),
+                    actions: vec![("yes".into(), "Show it".into()), ("no".into(), "Not now".into())],
+                    urgent: true,
+                    ..Default::default()
+                });
+                self.show();
+            }
+            News::Link(link::News::Linked { phone, own }) => {
+                if let Err(e) = self.show_display(phone, own) {
+                    self.end_display(Some(format!("{e:#}")));
+                }
+            }
+            News::Link(link::News::Over(why)) | News::Over(why) => self.end_display(why),
+            News::Hands => {
+                if let (Some(ui), Some(s)) = (&self.ui, &now.seen) {
+                    ui.set_usable(&s.id, true);
+                }
+            }
+        }
+    }
+
+    fn show_display(&mut self, phone: std::net::Ipv4Addr, own: std::net::Ipv4Addr) -> Result<()> {
+        let tell = self.tell_display();
+        let (Some(ui), Some(now)) = (&self.ui, &mut self.display.now) else { return Ok(()) };
+        let (id, way) = (handoff::new_id(), Way::default());
+        let hand = Arc::new(way.hand(tokio::runtime::Handle::current()));
+        let sight = ui::Sight { id: id.clone(), peer: String::new(), device: now.name.clone(), kind: "desktop", camera: false, way: Some(way.clone()) };
+        let viewer = ui.open_screen(sight, hand, self.tx.clone())?;
+        let (hands, over) = (tell.clone(), tell);
+        let told = Told { hands: Box::new(move || hands(News::Hands)), over: Box::new(move |why| over(News::Over(why))) };
+        let ear = Ear::plain();
+        now.state = "shows";
+        now.seen = Some(Seen { id: id.clone(), ear: ear.clone(), sound: None, _showing: Showing::begin(phone, own, way, viewer, ear, told), _first: Hurry::begin() });
+        self.hear_display(&id, true);
+        Ok(())
+    }
+
+    /// False if it is not about this.
+    pub(super) fn hear_display(&mut self, id: &str, on: bool) -> bool {
+        let Some(n) = &mut self.display.now else { return false };
+        let Some(s) = n.seen.as_mut().filter(|s| s.id == id) else { return false };
+        let (tx, this) = (self.tx.clone(), id.to_string());
+        s.sound = on.then(|| sound::hear_calmly(s.ear.clone(), &n.name, move |why| drop(tx.send(Input::NoSound(this, why)))));
+        if let Some(ui) = &self.ui {
+            ui.set_sound(id, on);
+        }
+        true
+    }
+
+    /// The window was closed. False if it is not about this.
+    pub(super) fn close_display(&mut self, id: &str) -> bool {
+        let this = self.display.now.as_ref().and_then(|n| n.seen.as_ref()).is_some_and(|s| s.id == id);
+        if this {
+            self.end_display(None);
+        }
+        this
+    }
+
+    pub(super) fn answer_display(&mut self, yes: bool) {
+        self.close_popup("display".into());
+        let Some(now) = self.display.now.as_mut().filter(|n| n.state == "asks") else { return };
+        if let Some(l) = now.link.as_ref().filter(|_| yes) {
+            now.state = "links";
+            l.answer(true);
+        } else {
+            self.end_display(None);
+        }
+    }
+
+    /// Everything is as before soon after this.
+    pub(super) fn end_display(&mut self, why: Option<String>) {
+        let Some(now) = self.display.now.take() else { return };
+        self.close_popup("display".into());
+        if let Some(s) = now.seen {
+            if let Some(ui) = &self.ui {
+                ui.close_screen(&s.id);
+            }
+            // The phone is told first that it is over, and for that it still needs the link.
+            let link = now.link;
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(700)).await;
+                drop(link);
+            });
+        }
+        if let Some(why) = why {
+            self.toast(why);
+        }
+    }
+
+    pub(super) fn display_view(&self) -> DisplayView {
+        self.display.now.as_ref().map(|n| DisplayView { state: n.state.into(), name: n.name.clone() }).unwrap_or_default()
+    }
+}

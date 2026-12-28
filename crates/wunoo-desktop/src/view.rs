@@ -59,11 +59,19 @@ pub struct View {
     pub screen_used: bool,
     /// With Wayland it takes another yes before a screen is seen.
     pub desktop_asks: bool,
-    /// While a program here wants the camera of a phone.
+    pub display: DisplayView,
     /// What programs here have of other devices.
     pub camera: Option<Lent>,
     pub microphone: Option<Lent>,
     pub settings: SettingsView,
+}
+
+/// This computer as a wireless display for a phone.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct DisplayView {
+    /// "starts", "password", "visible", "asks", "links", "shows" or nothing.
+    pub state: String,
+    pub name: String,
 }
 
 /// A camera of this computer.

@@ -9,6 +9,8 @@ arch=$(dpkg --print-architecture)
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 install -Dm755 target/release/wunoo "$root/deb/usr/bin/wunoo"
+# Root starts it from there, so it is where only root can change it.
+install -Dm755 target/release/wunoo-display "$root/deb/usr/lib/wunoo/wunoo-display"
 target/release/wunoo package "$root/deb" > /dev/null
 
 # dpkg-shlibdeps wants a source package around it.
@@ -25,7 +27,7 @@ Section: net
 Priority: optional
 Installed-Size: $(du -sk "$root/deb" | cut -f1)
 Depends: $needs
-Recommends: pipewire, libspa-0.2-bluetooth, bluez, fuse3
+Recommends: pipewire, libspa-0.2-bluetooth, bluez, fuse3, pkexec | policykit-1, network-manager
 Suggests: v4l2loopback-dkms
 Homepage: https://github.com/Tnsor-Labs/wunoo
 Description: Your phones and computers, working as one

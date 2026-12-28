@@ -159,7 +159,17 @@ impl Drop for Going {
 pub fn hear(ear: Arc<Ear>, device: &str, failed: impl FnOnce(String) + Send + 'static) -> Going {
     let name = device.to_string();
     // It has to get its turn in time, also when this computer is busy.
-    let sizes = Sizes { max: ANY, target: 50 * MS, before: 30 * MS, least: 10 * MS, part: ANY };
+    play(ear, name, Sizes { max: ANY, target: 50 * MS, before: 30 * MS, least: 10 * MS, part: ANY }, failed)
+}
+
+/// The same for what goes on for long, and need not be here at once. The whole sound system
+/// works in larger pieces then, which even a busy computer has ready in time: half of what is left
+/// of `target` without two times `least`.
+pub fn hear_calmly(ear: Arc<Ear>, from: &str, failed: impl FnOnce(String) + Send + 'static) -> Going {
+    play(ear, from.to_string(), Sizes { max: ANY, target: 100 * MS, before: 60 * MS, least: 20 * MS, part: ANY }, failed)
+}
+
+fn play(ear: Arc<Ear>, name: String, sizes: Sizes, failed: impl FnOnce(String) + Send + 'static) -> Going {
     let mut parts = 0u32;
     Going::start(
         move || Stream::open(PLAY, None, &name, sizes),

@@ -54,6 +54,7 @@ pub enum Request {
     See { device: Option<String>, camera: bool },
     Beside { side: Option<Side>, device: Option<String> },
     Camera { off: bool },
+    Display { stop: bool },
     Screen { to: Option<String>, call: bool, stop: bool },
     Quit,
 }

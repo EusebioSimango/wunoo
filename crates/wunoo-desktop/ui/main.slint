@@ -73,6 +73,9 @@ export global Api {
     in property <string> microphone-state;
     in property <string> microphone-app;
     in property <string> microphone-of;
+    // This computer as a wireless display: "starts", "password", "visible", "asks", "links", "shows" or nothing.
+    in property <string> display-state;
+    in property <string> display-name;
     // All programs can choose it, once that is set up.
     in property <bool> camera-ready;
     in property <bool> camera-busy;
@@ -189,6 +192,9 @@ export global Api {
     callback deliver(string);
     callback see-screen(/* device */ string);
     callback see-camera(/* device */ string);
+    callback be-display();
+    callback no-display();
+    callback answer-display(bool);
     callback set-up-camera(/* off */ bool);
     callback turn-camera(/* on */ bool);
     callback turn-microphone(/* on */ bool);
@@ -735,6 +741,70 @@ component LensChoice inherits Rectangle {
         spacing: 10px;
         Txt { text: lens.name; font-weight: lens.used ? 600 : 400; horizontal-stretch: 1; min-width: 0px; }
         if lens.used: VerticalLayout { alignment: center; Icon { source: @image-url("icons/check.svg"); tint: Theme.here-text; width: 20px; height: 20px; } }
+    }
+}
+
+// How a phone gets to show itself on this computer, from the search to the question. Yellow as soon as a
+// phone is meant, and blue before that.
+component DisplaySheet inherits Rectangle {
+    in property <float> t;
+    in property <string> state;
+    property <bool> theirs: state == "asks" || state == "links";
+    background: #12152a.with-alpha(0.55 * t);
+    function no() { if (Api.display-state == "asks") { Api.answer-display(false); } else { Api.no-display(); } }
+    init => { keys.focus(); }
+    TouchArea { }
+    keys := FocusScope { key-pressed(e) => { if (e.text == Key.Escape) { root.no(); return accept; } reject } }
+    Rectangle {
+        width: 480px;
+        height: sheet.preferred-height;
+        y: (parent.height - self.height) / 2 + 28px * (1 - root.t);
+        opacity: root.t;
+        border-radius: 28px;
+        background: Theme.surface;
+        sheet := VerticalLayout {
+            padding: 24px;
+            spacing: 8px;
+            HorizontalLayout {
+                alignment: start;
+                Rectangle {
+                    width: 56px;
+                    height: 56px;
+                    border-radius: 18px;
+                    background: root.theirs ? Theme.there : Theme.here;
+                    animate background { duration: Theme.calm; }
+                    Icon { source: @image-url("icons/desktop.svg"); tint: root.theirs ? Theme.on-there : Theme.on-here; width: 28px; height: 28px; }
+                }
+            }
+            Rectangle { height: 4px; }
+            Txt {
+                text: root.state == "password" ? "Your password is needed once" : root.state == "visible" ? "Now choose Wunoo on the phone" : root.state == "asks" ? "Show " + Api.display-name + " here?" : root.state == "links" ? "Connecting to " + Api.display-name : "One moment";
+                font-size: 22px;
+                font-weight: 700;
+                wrap: word-wrap;
+                overflow: clip;
+            }
+            if root.state != "visible": Txt {
+                text: root.state == "password" ? "Being a display takes a change to the Wi-Fi of this computer, and that needs an administrator. After that it works whenever you want it." : root.state == "asks" ? "It wants to use this computer as its display, with sound, mouse and keyboard, until you close its window." : root.state == "links" ? "This can take a minute. The computer stays in its own Wi-Fi." : "The Wi-Fi of this computer gets ready.";
+                color: Theme.muted;
+                wrap: word-wrap;
+                overflow: clip;
+            }
+            if root.state == "visible": VerticalLayout {
+                spacing: 8px;
+                Txt { text: "On a Samsung: swipe down, hold DeX, and pick the wireless one."; wrap: word-wrap; overflow: clip; }
+                Txt { text: "On other phones: look for Cast, Screen mirroring or Wireless display."; wrap: word-wrap; overflow: clip; }
+                Txt { text: "Not in its list? Turn the Wi-Fi of the phone off and on."; color: Theme.muted; wrap: word-wrap; overflow: clip; }
+            }
+            Rectangle { height: 8px; }
+            HorizontalLayout {
+                spacing: 10px;
+                Btn { height: 48px; border-radius: 24px; horizontal-stretch: 1; text: root.state == "asks" ? "Not now" : "Cancel"; clicked => { root.no(); } }
+                // Where the other button was a moment ago, in case somebody clicks twice.
+                if root.state == "links": Rectangle { horizontal-stretch: 1; }
+                if root.state == "asks": Btn { height: 48px; border-radius: 24px; horizontal-stretch: 1; text: "Show it here"; fill: Theme.there; ink: Theme.on-there; clicked => { Api.answer-display(true); } }
+            }
+        }
     }
 }
 
@@ -1772,6 +1842,13 @@ component FilesPage inherits Rectangle {
     }
 }
 
+// For DeX of a Samsung or the screen of any phone, which needs no Wunoo for that.
+component BeDisplay inherits Btn {
+    text: Api.display-state == "shows" ? "End the wireless display" : "Be a wireless display";
+    icon: @image-url("icons/desktop.svg");
+    clicked => { if (Api.display-state == "shows") { Api.no-display(); } else { Api.be-display(); } }
+}
+
 component PairPanel inherits Rectangle {
     border-radius: 28px;
     background: Theme.surface;
@@ -1826,7 +1903,7 @@ component PairPanel inherits Rectangle {
                 target := Field { placeholder: "192.168.1.20 or wunoo://…"; accepted(t) => { Api.pair-text(t); } }
                 VerticalLayout { alignment: center; Btn { height: 44px; text: "Connect"; enabled: target.text != ""; clicked => { Api.pair-text(target.text); } } }
             }
-            HorizontalLayout { alignment: start; Btn { text: "Copy this computer's link"; clicked => { Api.copy-link(); } } }
+            HorizontalLayout { alignment: start; spacing: 8px; Btn { text: "Copy this computer's link"; clicked => { Api.copy-link(); } } BeDisplay { } }
             if Api.pair-error != "": Txt { text: Api.pair-error; color: Theme.danger; wrap: word-wrap; overflow: clip; }
         }
     }
@@ -1870,7 +1947,12 @@ component DevicesPage inherits Rectangle {
                 }
             }
         }
-        HorizontalLayout { alignment: start; Btn { height: 48px; border-radius: 24px; text: "Pair another device"; fill: Theme.here; ink: Theme.on-here; clicked => { Api.start-pairing(); } } }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 10px;
+            Btn { height: 48px; border-radius: 24px; text: "Pair another device"; fill: Theme.here; ink: Theme.on-here; clicked => { Api.start-pairing(); } }
+            BeDisplay { height: 48px; border-radius: 24px; }
+        }
         Rectangle { vertical-stretch: 1; }
     }
 }
@@ -2586,13 +2668,19 @@ export component MainWindow inherits Window {
     property <float> asks: Api.screen-asked != "" ? 1 : 0;
     property <float> picks: Api.picks-programs ? 1 : 0;
     property <float> puts: Api.puts ? 1 : 0;
-    animate sends, asks, picks, puts { duration: Theme.calm; easing: ease-out; }
+    property <bool> gets-display: Api.display-state != "" && Api.display-state != "shows";
+    property <float> displays: gets-display ? 1 : 0;
+    animate sends, asks, picks, puts, displays { duration: Theme.calm; easing: ease-out; }
     // Still to be read while it leaves.
     property <string> asked: Api.screen-asked;
+    property <string> display-was;
+    property <string> display-now: Api.display-state;
+    changed display-now => { if (root.gets-display) { root.display-was = root.display-now; } }
     property <string> who;
     changed asked => { if (asked != "") { who = asked; } }
     if picks > 0: ProgramSheet { t: root.picks; }
     if puts > 0: PutSheet { t: root.puts; }
+    if displays > 0: DisplaySheet { t: root.displays; state: root.gets-display ? Api.display-state : root.display-was; }
     if sends > 0: SendSheet { t: root.sends; }
     if asks > 0: AskSheet { t: root.asks; who: Api.screen-asked != "" ? Api.screen-asked : root.who; }
     if Air.flies: Flyer { }

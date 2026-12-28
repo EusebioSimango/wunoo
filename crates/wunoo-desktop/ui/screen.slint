@@ -9,6 +9,8 @@ export component ScreenWindow inherits Window {
     in property <string> kind;
     // What its camera sees, and not its screen.
     in property <bool> camera;
+    // It uses this computer as a wireless display, which was agreed to here.
+    in property <bool> wireless;
     // Programs here cannot choose that camera yet.
     in property <bool> can-offer;
     // What is done here is done there. Or: it would be, if that was allowed there.
@@ -230,7 +232,7 @@ export component ScreenWindow inherits Window {
         }
         Rectangle { height: 8px; }
         Txt { text: "Waiting for " + root.device; color: white; font-size: 22px; font-weight: 700; horizontal-alignment: center; wrap: word-wrap; }
-        Txt { text: root.camera ? "Agree there to see through its camera." : "Agree there to see its screen here."; color: #c3c8e2; horizontal-alignment: center; wrap: word-wrap; }
+        Txt { text: root.wireless ? "Its picture comes in a moment." : root.camera ? "Agree there to see through its camera." : "Agree there to see its screen here."; color: #c3c8e2; horizontal-alignment: center; wrap: word-wrap; }
         Rectangle { height: 8px; }
         HorizontalLayout { alignment: center; Btn { text: "Cancel"; fill: #272c54; ink: white; clicked => { root.stop(); } } }
     }

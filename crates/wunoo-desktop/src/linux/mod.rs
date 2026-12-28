@@ -2,6 +2,7 @@
 
 pub mod bin;
 pub mod clipboard;
+pub mod display;
 pub mod drag;
 pub mod driver;
 mod edges;

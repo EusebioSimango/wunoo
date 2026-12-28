@@ -7,6 +7,8 @@ use std::{fs, path::Path};
 use anyhow::{Context, Result};
 use serde_json::json;
 
+use crate::linux::display::link;
+
 const HOST: &str = "app.wunoo.host";
 /// Derived from the public key in the extension's manifest.
 const CHROME_ID: &str = include_str!("../../../apps/browser-extension/chrome-id.txt");
@@ -62,6 +64,7 @@ pub fn package(root: &Path) -> Result<()> {
     write(&at("etc/xdg/autostart/wunoo.desktop"), &menu_entry(EXE, " --hidden"), false)?;
     write(&at("usr/share/icons/hicolor/scalable/apps/wunoo.svg"), ICON, false)?;
     write(&at("usr/share/kio/servicemenus/wunoo.desktop"), &kde_service(EXE), true)?;
+    write(&at(link::POLICY.trim_start_matches('/')), &link::policy(), false)?;
     for dir in ["etc/opt/chrome", "etc/chromium", "etc/opt/edge"] {
         write(&at(&format!("{dir}/native-messaging-hosts/{HOST}.json")), &chrome_host(EXE)?, false)?;
     }

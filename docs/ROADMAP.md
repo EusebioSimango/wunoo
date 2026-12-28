@@ -44,6 +44,10 @@ The camera of the computer inside WhatsApp on the phone is not something an
 ordinary app can offer: a virtual camera takes permissions of the system. Its picture can be shared
 as a screen instead, as in 2.
 
+5. Done: a computer as a wireless display for phones without Wunoo, for DeX above all. Tried with one Samsung
+   and one computer. Still to come: other phones, Fedora with its own firewall, and Windows, which has a
+   wireless display of its own that an app can only open.
+
 ## Next
 - Phone to phone on two real phones.
 - How far a file is, in the status bar of phones with Android 16 and later: to be seen on a real one, as

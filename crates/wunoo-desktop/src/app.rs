@@ -37,6 +37,7 @@ use crate::{
 };
 
 mod camera;
+mod display;
 mod leaves;
 mod microphone;
 mod near;
@@ -80,6 +81,10 @@ impl LocalPlayer {
 #[derive(Debug, Clone)]
 pub enum Action {
     Show,
+    /// This computer is a wireless display for any phone near it, no longer, or for the one that asks.
+    BeDisplay,
+    NoDisplay,
+    AnswerDisplay { yes: bool },
     OpenChatOnWeb { chat: String },
     /// Which phone makes the calls, when there are several.
     UsePhone { id: String },
@@ -266,6 +271,8 @@ pub enum Input {
     CallOver(String),
     /// The first picture of another screen is there.
     ScreenBegun(String),
+    /// About this computer as a wireless display, the time with this number.
+    Display(u64, display::News),
     /// No more pictures of it come.
     ScreenGone(String),
     /// This screen is no longer seen.
@@ -374,6 +381,7 @@ struct App {
     contact_reply: Option<Reply>,
     pairing: Pairing,
     screens: Screens,
+    display: display::Display,
     camera: Camera,
     microphones: Microphones,
     reaching: Reaching,
@@ -538,6 +546,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         contact_reply: None,
         pairing: Pairing::default(),
         screens: Screens::default(),
+        display: Default::default(),
         camera: Camera::default(),
         microphones: Microphones::default(),
         reaching: Reaching::default(),
@@ -1302,6 +1311,7 @@ impl App {
                 }
             }
             Input::ScreenBegun(id) => self.screen_begun(&id),
+            Input::Display(turn, n) => self.on_display(turn, n),
             Input::ScreenGone(id) => self.screen_gone(&id),
             Input::ScreenOver(id) => self.screen_over(&id),
             Input::ScreenAway(id, away) => self.screen_away_now(&id, away),
@@ -2100,6 +2110,13 @@ impl App {
                     Ok(())
                 }
             },
+            "display" => {
+                match action.as_str() {
+                    "yes" | "no" => self.answer_display(action == "yes"),
+                    _ => self.show(),
+                }
+                Ok(())
+            }
             "ring" => {
                 self.ringing = false;
                 Ok(())
@@ -2940,7 +2957,11 @@ impl App {
             Action::StopLending => self.stop_lending(),
             Action::LendCamera { id } => self.choose_lens(id.as_deref()),
             Action::CloseScreen { id } => self.close_screen(&id),
+            Action::BeDisplay => self.be_display()?,
+            Action::AnswerDisplay { yes } => self.answer_display(yes),
+            Action::NoDisplay => self.end_display(None),
             Action::AskHands { id } => self.ask_hands(id)?,
+            Action::HearScreen { id, on } if self.hear_display(&id, on) => {}
             Action::HearScreen { id, on } => {
                 self.settings.hear_screens = on;
                 self.settings.save(&data_dir());
@@ -3089,6 +3110,8 @@ impl App {
                 Request::See { device, camera: false } => Action::SeeScreen { on: self.peer_named(device.as_deref())? },
                 Request::See { device, camera: true } => Action::SeeCamera { on: self.peer_named(device.as_deref())? },
                 Request::Beside { side, device } => Action::PutBeside { id: self.peer_named(device.as_deref())?, side },
+                Request::Display { stop: false } => Action::BeDisplay,
+                Request::Display { stop: true } => Action::NoDisplay,
                 Request::Screen { stop: true, .. } => Action::StopShowing,
                 Request::Screen { call: true, .. } => Action::ShowInCall,
                 Request::Screen { to, .. } => {
@@ -3268,6 +3291,7 @@ impl App {
             screen_heard: self.screen_heard(),
             screen_used: self.screen_used(),
             desktop_asks: self.screens.desktop_asks,
+            display: self.display_view(),
             camera: self.camera_use(),
             microphone: self.microphone_use(),
             settings: SettingsView {
