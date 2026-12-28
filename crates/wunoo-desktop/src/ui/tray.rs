@@ -11,7 +11,7 @@ use slint::{
 };
 
 use super::*;
-use crate::linux::{
+use crate::system::{
     drag::{Drags, Goods, News, Place},
     screen::Area,
 };

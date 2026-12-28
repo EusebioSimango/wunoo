@@ -7,7 +7,7 @@ use wunoo_core::store::InBluetooth;
 use zbus::Connection;
 
 use super::*;
-use crate::linux::{near, session};
+use crate::system::{near, session};
 
 /// The network gets a chance first, and whoever has gone only for a moment.
 const FIRST: Duration = Duration::from_secs(3);

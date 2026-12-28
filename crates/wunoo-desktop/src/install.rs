@@ -7,7 +7,7 @@ use std::{fs, path::Path};
 use anyhow::{Context, Result};
 use serde_json::json;
 
-use crate::linux::display::link;
+use crate::system::display::link;
 
 const HOST: &str = "app.wunoo.host";
 /// Derived from the public key in the extension's manifest.

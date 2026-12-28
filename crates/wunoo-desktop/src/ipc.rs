@@ -15,7 +15,7 @@ use tokio::{
     sync::{mpsc, oneshot},
 };
 
-use crate::{app::Input, linux::reach::Side, settings::socket_path};
+use crate::{app::Input, system::reach::Side, settings::socket_path};
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]

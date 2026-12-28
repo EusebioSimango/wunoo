@@ -2,7 +2,7 @@
 //! wanted, by the Bluetooth of the phone: Wi-Fi reaches through the whole house.
 
 use super::*;
-use crate::linux::{handsfree, news::untouched, session};
+use crate::system::{handsfree, news::untouched, session};
 
 /// Nobody has touched anything here for that long.
 const STILL: Duration = Duration::from_secs(35);

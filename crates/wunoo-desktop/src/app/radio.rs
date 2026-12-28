@@ -3,7 +3,7 @@
 //! would come to think of either, so it is said, together with a way out.
 
 use super::{screens::Until, *};
-use crate::linux::radio::{self, Who};
+use crate::system::radio::{self, Who};
 
 /// Whoever has not done anything about it does not want to hear it all the time.
 const AGAIN: Duration = Duration::from_secs(30 * 60);

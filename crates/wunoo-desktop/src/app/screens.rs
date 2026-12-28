@@ -2,7 +2,7 @@
 //! shown has to say yes, and can see all the time that it is so.
 
 use super::*;
-use crate::linux::{hurry::Hurry, input::{self, Seat}, portal::{self, Allowed}, screen::{Cast, Eyes, Found, Lens, Looks, Next, Showing}, sound};
+use crate::system::{hurry::Hurry, input::{self, Seat}, portal::{self, Allowed}, screen::{Cast, Eyes, Found, Lens, Looks, Next, Showing}, sound};
 
 /// How long a question waits. Whoever asked waits a little longer.
 const PATIENCE: Duration = Duration::from_secs(60);

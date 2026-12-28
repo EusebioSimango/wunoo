@@ -26,7 +26,7 @@ use crate::{
     copies,
     ipc::{self, Reply, Request},
     kept::Still,
-    linux::{
+    system::{
         clipboard::{self, Clipboard}, drag::Goods, elsewhere::Elsewhere, handsfree, input::{self, Hands}, lan, media, motion, news, notify::{Notifier, Popup}, paste::{Pasted, There}, power, programs, reach::Side, screen::{Found, Lens, has_camera, watch_cameras}, session, thumbs, tray,
         volume,
     },
@@ -294,7 +294,7 @@ pub enum Input {
     /// About others who use this computer.
     Hands(input::News),
     /// The pointer goes to another device, or comes back.
-    Reach(crate::linux::reach::News),
+    Reach(crate::system::reach::News),
     /// About the folders of other devices on this computer.
     Shelves(shelves::News),
     /// By now that device should have said whether the pointer may come.

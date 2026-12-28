@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::{
-    linux::{display::{Showing, Told, Way, link::{self, Link}}, hurry::Hurry, sound},
+    system::{display::{Showing, Told, Way, link::{self, Link}}, hurry::Hurry, sound},
     view::DisplayView,
 };
 use wunoo_core::Ear;

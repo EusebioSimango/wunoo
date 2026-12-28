@@ -2,7 +2,7 @@
 //! looks, and has its camera back soon after none does.
 
 use super::*;
-use crate::linux::{screen::Eyes, webcam::{self, Card, Webcam}};
+use crate::system::{screen::Eyes, webcam::{self, Card, Webcam}};
 
 /// Programs look away for a moment when they want it a little different.
 const LINGER: Duration = Duration::from_secs(4);

@@ -22,7 +22,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use wunoo_core::{Hand, MediaAction, MouseButton, Viewer, screen::hand};
 
 use crate::{
-    app::{Action, Input}, kept::Still, linux::{display::Way, notify::Popup, pinch, portal, reach::{self, May, Side}, screen::{Eyes, Glass, Shot}}, settings::Start,
+    app::{Action, Input}, kept::Still, system::{display::Way, notify::Popup, pinch, portal, reach::{self, May, Side}, screen::{Eyes, Glass, Shot}}, settings::Start,
     view::{self, Needs, View},
 };
 

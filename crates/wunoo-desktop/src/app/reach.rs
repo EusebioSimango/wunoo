@@ -2,7 +2,7 @@
 //! `linux/reach.rs`, and those of other computers come here.
 
 use super::{screens::Until, *};
-use crate::linux::{input::Seat, portal, reach::{self, May, Reach, Side, Visit}};
+use crate::system::{input::Seat, portal, reach::{self, May, Reach, Side, Visit}};
 
 /// Whoever holds a phone may have to say yes there first. After this, nobody waits any more.
 const PATIENCE: Duration = Duration::from_secs(2);

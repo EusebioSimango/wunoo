@@ -2,7 +2,7 @@
 //! program records, and has its microphone back soon after none does.
 
 use super::*;
-use crate::linux::{microphone::{Microphone, News as Heard}, volume};
+use crate::system::{microphone::{Microphone, News as Heard}, volume};
 
 /// Programs let go for a moment when they want it a little different.
 const LINGER: Duration = Duration::from_secs(4);

@@ -5,7 +5,7 @@ use std::{path::PathBuf, sync::Arc, time::Instant};
 
 use serde::Serialize;
 
-use crate::linux::reach::{May, Side};
+use crate::system::reach::{May, Side};
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct View {

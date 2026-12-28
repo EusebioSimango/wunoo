@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use slint::{ModelNotify, ModelTracker};
 
 use super::*;
-use crate::linux::programs::{self, Program};
+use crate::system::programs::{self, Program};
 
 #[derive(Default)]
 pub(super) struct Programs {

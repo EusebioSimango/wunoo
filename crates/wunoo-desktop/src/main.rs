@@ -1,5 +1,5 @@
-#[cfg(not(target_os = "linux"))]
-compile_error!("Only Linux is implemented so far. See docs/ROADMAP.md for macOS and Windows.");
+#[cfg(not(any(target_os = "linux", windows)))]
+compile_error!("Only Linux and Windows have what it takes so far. See docs/ROADMAP.md for macOS.");
 
 mod app;
 mod browser;
@@ -7,12 +7,21 @@ mod copies;
 mod install;
 mod ipc;
 mod kept;
+#[cfg(target_os = "linux")]
 mod linux;
 mod log;
 mod recent;
 mod settings;
 mod ui;
 mod view;
+#[cfg(windows)]
+mod windows;
+
+/// What only the system that it runs on can do. Each has the same parts, with the same names.
+#[cfg(target_os = "linux")]
+use linux as system;
+#[cfg(windows)]
+use windows as system;
 
 use std::path::PathBuf;
 
@@ -107,7 +116,7 @@ enum Cmd {
     Display { #[arg(long)] stop: bool },
     /// Say on which side of this screen a device lies. Push the pointer over that edge, and mouse
     /// and keyboard go on working there. Without a side, no longer
-    Beside { #[arg(long)] device: Option<String>, side: Option<linux::reach::Side> },
+    Beside { #[arg(long)] device: Option<String>, side: Option<system::reach::Side> },
     /// Open the folders of another device in the file manager. They stay there while it is near,
     /// and every program can open what is in them
     Folders { device: Option<String>, /// No longer
@@ -159,7 +168,7 @@ fn main() -> Result<()> {
         let lines = log::Log::to(std::io::stderr());
         let _last = lines.last();
         log.with_writer(move || lines.clone()).init();
-        linux::driver::keep_pictures_whole();
+        system::driver::keep_pictures_whole();
         return app::run(cli.headless, cli.hidden);
     };
     log.with_writer(std::io::stderr).init();
