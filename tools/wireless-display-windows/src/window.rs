@@ -4,6 +4,7 @@ use std::{
     cell::Cell,
     sync::{Arc, Mutex, mpsc},
     thread,
+    time::Duration,
 };
 
 use anyhow::{Context, Result};
@@ -54,6 +55,7 @@ pub struct Window {
     tx: mpsc::Sender<Do>,
     at: isize,
     to: To,
+    player: MediaPlayer,
 }
 
 /// Something is in the channel.
@@ -71,8 +73,8 @@ impl Window {
                 let _ = ready.send(Err(e));
             }
         })?;
-        let at = is_ready.recv().context("it broke")??;
-        Ok(Self { tx, at, to })
+        let (at, player) = is_ready.recv().context("it broke")??;
+        Ok(Self { tx, at, to, player })
     }
 
     pub fn show(&self, source: MediaSource, size: (u32, u32), hands: Option<mpsc::Sender<Did>>) {
@@ -94,6 +96,12 @@ impl Window {
 
     pub fn no_hands(&self) {
         *lock(&self.to) = None;
+    }
+
+    /// How far the player is.
+    pub fn now(&self) -> Duration {
+        let at = self.player.PlaybackSession().and_then(|s| s.Position()).map_or(0, |p| p.Duration);
+        Duration::from_nanos(at.max(0) as u64 * 100)
     }
 
     pub fn at(&self) -> HWND {
@@ -168,7 +176,7 @@ impl State {
     }
 }
 
-fn work(rx: mpsc::Receiver<Do>, to: To, ready: &mpsc::Sender<Result<isize>>) -> Result<()> {
+fn work(rx: mpsc::Receiver<Do>, to: To, ready: &mpsc::Sender<Result<(isize, MediaPlayer)>>) -> Result<()> {
     // SAFETY: a window as Windows wants it to be made, all on this thread. The state is never
     // taken away, so the window can always look at it.
     unsafe {
@@ -210,11 +218,12 @@ fn work(rx: mpsc::Receiver<Do>, to: To, ready: &mpsc::Sender<Result<isize>>) -> 
         let surface = player.GetSurface(&compositor)?;
         visual.SetBrush(&compositor.CreateSurfaceBrushWithSurface(&surface.CompositionSurface()?)?)?;
         target.SetRoot(&visual)?;
+        let same = player.clone();
         let state = State { rx, to, player, visual, size: Cell::new((1920, 1080)) };
         state.fit(at)?;
         SetWindowLongPtrW(at, GWLP_USERDATA, Box::into_raw(Box::new(state)) as isize);
         let _ = ShowWindow(at, SW_SHOWNOACTIVATE);
-        let _ = ready.send(Ok(at.0 as isize));
+        let _ = ready.send(Ok((at.0 as isize, same)));
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
             let _ = TranslateMessage(&m);

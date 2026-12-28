@@ -52,7 +52,9 @@ impl Drop for Offer {
 
 impl Offer {
     /// `own`: with a network of its own from the beginning.
-    fn begin(own: bool) -> Result<Self> {
+    /// `display`: says that it is one.
+    fn begin(own: bool, display: bool) -> Result<Self> {
+        write(&format!("2: with a network of its own: {own}, as a display: {display}"));
         let (tx, asks) = mpsc::channel();
         let listener = WiFiDirectConnectionListener::new().context("Windows has no Wi-Fi Direct")?;
         listener
@@ -73,11 +75,13 @@ impl Offer {
         ad.SetIsAutonomousGroupOwnerEnabled(own)?;
         // A tap on the phone is enough then. Otherwise it asks for a number.
         write(&format!("2: by a tap: {:?}", ad.SupportedConfigurationMethods().and_then(|m| m.Append(WiFiDirectConfigurationMethod::PushButton))));
-        let e = WiFiDirectInformationElement::new()?;
-        e.SetOui(&CryptographicBuffer::CreateFromByteArray(&ALLIANCE)?)?;
-        e.SetOuiType(DISPLAY)?;
-        e.SetValue(&CryptographicBuffer::CreateFromByteArray(&ABOUT)?)?;
-        ad.InformationElements()?.Append(&e).context("Windows does not let a program say that it is a display")?;
+        if display {
+            let e = WiFiDirectInformationElement::new()?;
+            e.SetOui(&CryptographicBuffer::CreateFromByteArray(&ALLIANCE)?)?;
+            e.SetOuiType(DISPLAY)?;
+            e.SetValue(&CryptographicBuffer::CreateFromByteArray(&ABOUT)?)?;
+            ad.InformationElements()?.Append(&e).context("Windows does not let a program say that it is a display")?;
+        }
         publisher.Start().context("Windows does not let a program say that it is a display")?;
         let status = wait(Duration::from_secs(8), || publisher.Status().ok().filter(|s| *s != WiFiDirectAdvertisementPublisherStatus::Created));
         write(&format!("2: status {status:?}, says {:?} things of its own", ad.InformationElements().and_then(|i| i.Size())));
@@ -90,13 +94,20 @@ impl Offer {
 
 /// Whether it can be visible at all.
 pub fn try_offer(own: bool) -> Result<()> {
-    Offer::begin(own).map(drop)
+    offer(own).map(drop)
+}
+
+/// If it is refused, it is good to know whether that is because of the display, or of the Wi-Fi.
+fn offer(own: bool) -> Result<Offer> {
+    Offer::begin(own, true).inspect_err(|e| {
+        write(&format!("2: refused: {e:#}"));
+        write(&format!("2: without saying that it is a display it works: {}", Offer::begin(own, false).is_ok()));
+    })
 }
 
 /// Whether it came as far as to a picture, or there is nothing more to try.
 pub fn run(window: &Window, own: bool) -> Result<bool> {
-    write(&format!("2: with a network of its own: {own}"));
-    let offer = Offer::begin(own)?;
+    let offer = offer(own)?;
     let name = std::env::var("COMPUTERNAME").unwrap_or_default();
     println!("On the Samsung, swipe down, hold DeX, and choose this computer: '{name}'.");
     println!("It may take a minute to be there. If it does not come, press Enter here.");

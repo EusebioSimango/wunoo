@@ -2,6 +2,7 @@
 //! sends mouse and keyboard back. Only the player is the one of Windows.
 
 use std::{
+    cell::Cell,
     collections::VecDeque,
     io::{ErrorKind, Read, Write},
     net::{SocketAddr, SocketAddrV4, TcpStream, UdpSocket},
@@ -39,7 +40,10 @@ use crate::{
 const OPENS: Duration = Duration::from_secs(20);
 const NO_MORE: Duration = Duration::from_millis(8);
 const ASKS: Duration = Duration::from_millis(500);
-const MOST_WAITING: usize = 8;
+/// While the player opens, some have to wait.
+const MOST_WAITING: usize = 90;
+/// So long before its time the player gets a picture. Those that come too late it does not show.
+const AHEAD: Duration = Duration::from_millis(40);
 
 /// How much of everything there was.
 #[derive(Default)]
@@ -270,7 +274,7 @@ fn take(from: &UdpSocket, phone: SocketAddrV4, window: &Window, seen: &Arc<Seen>
                         Some(f) => f,
                         None => {
                             let size = *lock(size);
-                            let f = Feed::new(size, seen.clone()).context("Windows cannot play it")?;
+                            let f = Feed::new(size, window.clone(), seen.clone()).context("Windows cannot play it")?;
                             window.show(MediaSource::CreateFromMediaStreamSource(&f.source)?, size, None);
                             feed.insert(f)
                         }
@@ -295,7 +299,9 @@ fn take(from: &UdpSocket, phone: SocketAddrV4, window: &Window, seen: &Arc<Seen>
 struct Feed {
     source: MediaStreamSource,
     waits: Arc<Mutex<Waits>>,
-    begun: Instant,
+    /// The time of the one before.
+    last: Cell<Duration>,
+    window: Window,
     seen: Arc<Seen>,
 }
 
@@ -310,7 +316,7 @@ fn span(d: Duration) -> TimeSpan {
 }
 
 impl Feed {
-    fn new((w, h): (u32, u32), seen: Arc<Seen>) -> windows::core::Result<Self> {
+    fn new((w, h): (u32, u32), window: Window, seen: Arc<Seen>) -> windows::core::Result<Self> {
         let p = VideoEncodingProperties::CreateH264()?;
         p.SetWidth(w)?;
         p.SetHeight(h)?;
@@ -341,14 +347,15 @@ impl Feed {
             s.late.fetch_add(late.max(0) as u64, Relaxed);
             Ok(())
         }))?;
-        Ok(Self { source, waits, begun: Instant::now(), seen })
+        Ok(Self { source, waits, last: Cell::default(), window, seen })
     }
 
     /// Whether it goes on from here. Otherwise only a whole picture helps.
     fn push(&self, data: &[u8], whole: bool) -> windows::core::Result<bool> {
-        let p = MediaStreamSample::CreateFromBuffer(&CryptographicBuffer::CreateFromByteArray(data)?, span(self.begun.elapsed()))?;
+        let at = (self.window.now() + AHEAD).max(self.last.get() + Duration::from_millis(5));
+        self.last.set(at);
+        let p = MediaStreamSample::CreateFromBuffer(&CryptographicBuffer::CreateFromByteArray(data)?, span(at))?;
         p.SetKeyFrame(whole)?;
-        p.SetDuration(span(Duration::from_millis(33)))?;
         let (r, later) = {
             let mut w = lock(&self.waits);
             match w.asks.take() {
