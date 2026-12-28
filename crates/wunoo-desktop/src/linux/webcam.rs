@@ -146,8 +146,8 @@ impl Webcam {
 
     /// Puts the pictures of a phone there. `begun` is told of the first one, and `over` when no
     /// more will come.
-    pub fn feed(&self, begun: impl Fn() + Send + Sync + 'static, over: impl Fn() + Send + Sync + 'static) -> Arc<dyn Viewer> {
-        Arc::new(Feed { to: Arc::downgrade(&self.0), eyes: Default::default(), any: false.into(), begun: Box::new(begun), over: Box::new(over) })
+    pub fn feed(&self, begun: impl Fn() + Send + Sync + 'static, over: impl Fn() + Send + Sync + 'static, still: impl Fn(bool) + Send + Sync + 'static) -> Arc<dyn Viewer> {
+        Arc::new(Feed { to: Arc::downgrade(&self.0), eyes: Default::default(), any: false.into(), begun: Box::new(begun), over: Box::new(over), still: Box::new(still) })
     }
 }
 
@@ -215,6 +215,7 @@ struct Feed {
     any: AtomicBool,
     begun: Box<dyn Fn() + Send + Sync>,
     over: Box<dyn Fn() + Send + Sync>,
+    still: Box<dyn Fn(bool) + Send + Sync>,
 }
 
 impl Viewer for Feed {
@@ -237,7 +238,9 @@ impl Viewer for Feed {
 
     fn on_shape(&self, _: PointerShape) {}
     fn on_pointer(&self, _: f32, _: f32, _: u32) {}
-    fn on_quiet(&self, _: bool) {}
+    fn on_quiet(&self, quiet: bool) {
+        (self.still)(quiet);
+    }
 
     fn on_end(&self) {
         (self.over)();
@@ -512,7 +515,7 @@ mod tests {
 
         let (tx, told) = channel();
         let tx2 = tx.clone();
-        let viewer = cam.feed(move || tx.send("begun").unwrap(), move || tx2.send("over").unwrap());
+        let viewer = cam.feed(move || tx.send("begun").unwrap(), move || tx2.send("over").unwrap(), |_| ());
         let mut encoder = Encoder::with_api_config(OpenH264API::from_source(), EncoderConfig::new()).unwrap();
         for light in [60u8, 180] {
             let mut yuv = vec![light; WIDE * HIGH];

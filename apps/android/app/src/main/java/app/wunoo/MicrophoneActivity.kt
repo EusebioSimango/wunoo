@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
-import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -62,9 +61,9 @@ class MicrophoneActivity : ComponentActivity() {
     /** Opened to see how it is, and not only to answer. */
     private var stays by mutableStateOf(false)
 
-    private var asked = 0L
+    private var asked: Asked? = null
     private val may = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (it) Microphones.agree(this) else refused(Manifest.permission.RECORD_AUDIO, asked, "Allow the microphone there, and come back")
+        if (it) Microphones.agree(this) else asked?.refused("Allow the microphone there, and come back")
     }
 
     override fun onCreate(state: Bundle?) {
@@ -96,7 +95,7 @@ class MicrophoneActivity : ComponentActivity() {
     private fun agree() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) Microphones.agree(this)
         else {
-            asked = SystemClock.elapsedRealtime()
+            asked = Asked(this, Manifest.permission.RECORD_AUDIO)
             may.launch(Manifest.permission.RECORD_AUDIO)
         }
     }

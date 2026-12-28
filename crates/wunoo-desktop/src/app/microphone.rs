@@ -15,6 +15,8 @@ const STAYS: Duration = Duration::from_secs(120);
 const SOON: Duration = Duration::from_secs(1);
 /// Once more does not help if it ended so soon.
 const SHORT: Duration = Duration::from_secs(10);
+/// It says once a second at least that it is there. Some of that may get lost.
+const STILL: Duration = Duration::from_secs(3);
 /// The sound system may start again.
 const AGAIN: Duration = Duration::from_secs(10);
 
@@ -27,6 +29,8 @@ pub enum News {
     Left(u64),
     /// Nothing is heard from there any more.
     Over(String),
+    /// Nothing comes from there for now, or something does again.
+    Still(String, bool),
     /// Somebody there should have answered by now.
     Due(String),
     /// It is time to look again whether it is there, and wanted.
@@ -71,6 +75,8 @@ struct Live {
     /// When it was agreed to there, and whether anything is to be heard now.
     begun: Option<Instant>,
     heard: bool,
+    /// Its link is gone, and may come back.
+    still: bool,
 }
 
 /// There is nothing to be seen, only to be heard.
@@ -179,6 +185,11 @@ impl App {
                     microphone_later(&self.tx, &of, SOON, News::Look);
                 }
             }
+            News::Still(id, still) => {
+                if let Some(l) = one.live.as_mut().filter(|l| l.id == id) {
+                    l.still = still;
+                }
+            }
             News::Due(id) => {
                 if one.live.as_ref().is_some_and(|l| l.id == id && l.begun.is_none()) {
                     let text = format!("{} did not answer", self.name_of(&of));
@@ -242,8 +253,10 @@ impl App {
         self.node.watch_screen(of.into(), id.clone(), Arc::new(Blind(Box::new(move || {
             let _ = tx.send(Input::Microphone(to.clone(), News::Over(over.clone())));
         }))));
-        device.plays(Some(self.node.listen(of.into())));
-        one.live = Some(Live { id: id.clone(), begun: None, heard: false });
+        let ear = self.node.listen(of.into());
+        watch(&self.tx, of, &id, &ear);
+        device.plays(Some(ear));
+        one.live = Some(Live { id: id.clone(), begun: None, heard: false, still: false });
         microphone_later(&self.tx, of, PATIENCE, News::Due(id));
         self.ask_microphone_again(of);
     }
@@ -324,6 +337,7 @@ impl App {
             app: one.app(),
             device: self.name_of(id),
             state: match &one.live {
+                Some(l) if l.heard && l.still => "lost",
                 Some(l) if l.heard => "on",
                 Some(l) if l.begun.is_some() => "muted",
                 Some(_) => "asks",
@@ -333,6 +347,22 @@ impl App {
             .into(),
         })
     }
+}
+
+/// Says whether something comes from there, for as long as somebody has this ear.
+fn watch(tx: &UnboundedSender<Input>, of: &str, id: &str, ear: &Arc<wunoo_core::Ear>) {
+    let (tx, of, id, ear) = (tx.clone(), of.to_string(), id.to_string(), Arc::downgrade(ear));
+    tokio::spawn(async move {
+        let mut was = false;
+        loop {
+            tokio::time::sleep(STILL / 6).await;
+            let Some(e) = ear.upgrade() else { return };
+            let still = e.came().is_some_and(|t| t.elapsed() > STILL);
+            if std::mem::replace(&mut was, still) != still {
+                let _ = tx.send(Input::Microphone(of.clone(), News::Still(id.clone(), still)));
+            }
+        }
+    });
 }
 
 fn microphone_later(tx: &UnboundedSender<Input>, of: &str, after: Duration, n: News) {

@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -35,11 +34,11 @@ import app.wunoo.ui.palette
 
 /** Behind Android's own question, which speaks of recording and does not say what for. */
 class SoundActivity : ComponentActivity() {
-    private var asked = 0L
+    private var asked: Asked? = null
     private var answered = false
 
     private val ask = registerForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
-        if (!yes) refused(Manifest.permission.RECORD_AUDIO, asked, "Allow the microphone there. That is Android's word for all sound, and Wunoo only takes what this phone plays")
+        if (!yes) asked?.refused("Allow the microphone there. That is Android's word for all sound, and Wunoo only takes what this phone plays")
         answer(yes)
         finish()
     }
@@ -71,7 +70,7 @@ class SoundActivity : ComponentActivity() {
             }
         }
         if (state != null) return
-        asked = SystemClock.elapsedRealtime()
+        asked = Asked(this, Manifest.permission.RECORD_AUDIO)
         ask.launch(Manifest.permission.RECORD_AUDIO)
     }
 

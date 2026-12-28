@@ -408,7 +408,8 @@ program, found by its process.
 
 Programs let go for a moment when they want it a little different, so the phone keeps lending it for four
 seconds. A phone that goes out of reach stays in the list for two minutes: a program would go on with
-another microphone otherwise, and nobody would notice. By itself it is never the usual one as long as the
+another microphone otherwise, and nobody would notice. Once nothing has come from there
+for three seconds, Wunoo says so. By itself it is never the usual one as long as the
 computer has another.
 
 "Use its microphone" makes it the usual one. PipeWire keeps that choice in a place of its own

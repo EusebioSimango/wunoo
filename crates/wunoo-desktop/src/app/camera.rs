@@ -23,6 +23,8 @@ pub enum News {
     Begun(String),
     /// No more of them come.
     Gone(String),
+    /// Nothing comes from there for now, or something does again.
+    Still(String, bool),
     /// The phone should have answered by now.
     Due(String),
     Again,
@@ -53,6 +55,8 @@ struct Live {
     peer: String,
     /// When there was something to see.
     begun: Option<Instant>,
+    /// Its link is gone, and may come back.
+    still: bool,
 }
 
 impl Camera {
@@ -109,6 +113,16 @@ impl App {
                 // They have moved on to the program.
                 let peer = l.peer.clone();
                 self.close_camera_window(&peer);
+            }
+            News::Still(id, still) => {
+                let Some(l) = self.camera.live.as_mut().filter(|l| l.id == id && l.begun.is_some()) else { return };
+                l.still = still;
+                if still {
+                    self.camera.say(Card::Lost);
+                } else {
+                    // The next picture is there soon.
+                    self.camera.card = None;
+                }
             }
             News::Gone(id) => {
                 let Some(l) = self.camera.live.take_if(|l| l.id == id) else { return };
@@ -178,14 +192,18 @@ impl App {
             let (tx, id) = (self.tx.clone(), id.clone());
             move || drop(tx.send(Input::Camera(n(id.clone()))))
         };
-        self.node.watch_screen(peer.clone(), id.clone(), device.feed(tell(News::Begun), tell(News::Gone)));
+        let still = {
+            let (tx, id) = (self.tx.clone(), id.clone());
+            move |on| drop(tx.send(Input::Camera(News::Still(id.clone(), on))))
+        };
+        self.node.watch_screen(peer.clone(), id.clone(), device.feed(tell(News::Begun), tell(News::Gone), still));
         self.camera.say(Card::Asks);
         if !self.node.send(peer.clone(), self.asking_for_camera(&id)) {
             self.node.stop_watching(id);
             return self.camera.say(Card::Away);
         }
         self.camera.phone = Some(peer.clone());
-        self.camera.live = Some(Live { id: id.clone(), peer, begun: None });
+        self.camera.live = Some(Live { id: id.clone(), peer, begun: None, still: false });
         self.camera_later(PATIENCE, News::Due(id));
     }
 
@@ -247,6 +265,7 @@ impl App {
             app: self.camera_app(),
             device: c.phone.as_deref().map(|p| self.name_of(p)).unwrap_or_default(),
             state: match &c.live {
+                Some(l) if l.still => "lost",
                 Some(l) if l.begun.is_some() => "on",
                 Some(_) => "asks",
                 None if c.over => "over",

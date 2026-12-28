@@ -33,6 +33,8 @@ const PART: usize = 960;
 
 /// It says so often that silence begins, as some get lost.
 const SILENCE: u32 = 3;
+/// And after so many parts again: otherwise nobody could tell a silent device from one that is gone.
+const STILL_SILENT: u32 = 50;
 /// But first it has been silent for so many parts.
 const QUIET: u32 = 10;
 /// So long, each packet also has what was in the one before, once some get lost.
@@ -61,6 +63,11 @@ pub struct Ear {
 impl Ear {
     /// Samples a second, of which each has a left and a right one.
     pub const HZ: u32 = HZ;
+
+    /// When something came from there last. While it is silent there, that is said once a second.
+    pub fn came(&self) -> Option<Instant> {
+        self.queue.lock().came
+    }
 }
 
 #[cfg_attr(feature = "ffi", uniffi::export)]
@@ -401,7 +408,7 @@ impl Says {
         let n = self.n;
         self.n = n.wrapping_add(1);
         self.silent = if data.is_empty() { self.silent + 1 } else { 0 };
-        if self.silent > SILENCE {
+        if self.silent > SILENCE && !self.silent.is_multiple_of(STILL_SILENT) {
             return None;
         }
         if lost > self.lost {
@@ -633,7 +640,7 @@ mod tests {
             }
             turns.push(t.next(now + MS * 10).0);
         }
-        assert_eq!(sent, 100 + SILENCE);
+        assert_eq!(sent, 100 + SILENCE + 100 / STILL_SILENT);
         assert!(!turns.contains(&Next::Missing));
         let heard: Vec<_> = turns.iter().enumerate().filter(|(_, t)| **t == Next::Sound).map(|(i, _)| i).collect();
         // It begins one turn after what comes first, and nothing of it is left out.

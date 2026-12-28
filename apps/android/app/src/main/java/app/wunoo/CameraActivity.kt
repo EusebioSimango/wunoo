@@ -6,7 +6,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.SurfaceTexture
 import android.os.Bundle
-import android.os.SystemClock
 import android.view.Surface
 import android.view.TextureView
 import android.view.WindowManager
@@ -83,9 +82,12 @@ class CameraActivity : ComponentActivity() {
     /** There was nothing left to ask or to show. A question that comes after that has a page of its own. */
     private var over = false
 
-    private var asked = 0L
+    private var asked: Asked? = null
     private val may = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        if (!allowed(Manifest.permission.CAMERA)) return@registerForActivityResult refused(Manifest.permission.CAMERA, asked, "Allow the camera there, and come back")
+        if (!allowed(Manifest.permission.CAMERA)) {
+            asked?.refused("Allow the camera there, and come back")
+            return@registerForActivityResult
+        }
         if (Microphones.asksWithCamera() && !allowed(Manifest.permission.RECORD_AUDIO)) {
             Microphones.refuse()
             Wunoo.toast("Only the camera is lent. Android does not let Wunoo use the microphone")
@@ -126,7 +128,7 @@ class CameraActivity : ComponentActivity() {
     private fun agree() {
         val needs = listOfNotNull(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO.takeIf { Microphones.asksWithCamera() })
         if (needs.all(::allowed)) return lend()
-        asked = SystemClock.elapsedRealtime()
+        asked = Asked(this, Manifest.permission.CAMERA)
         may.launch(needs.toTypedArray())
     }
 

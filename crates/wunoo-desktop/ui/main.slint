@@ -52,7 +52,7 @@ export global Api {
     // The desktop has a question of its own after that.
     in property <bool> desktop-asks;
     in property <bool> screen-shown;
-    // What a program here has of the camera of a phone: "asks", "on", "over", "away" or nothing.
+    // What a program here has of the camera of a phone: "asks", "on", "lost", "over", "away" or nothing.
     in property <string> camera-state;
     in property <string> camera-app;
     in property <string> camera-of;
@@ -1027,7 +1027,7 @@ component TransferItem inherits Row {
 // A program here uses the camera or the microphone of another device, or would like to.
 component LentItem inherits Rectangle {
     in property <image> sign;
-    // "asks", "on", "muted", "over", "away" or nothing.
+    // "asks", "on", "muted", "lost", "over", "away" or nothing. Lost is one whose link is gone for now.
     in property <string> now;
     in property <string> title;
     in property <string> detail;
@@ -1075,8 +1075,9 @@ component LentItem inherits Rectangle {
 component CameraItem inherits LentItem {
     sign: @image-url("icons/camera.svg");
     now: Api.camera-state;
-    title: Api.camera-app + (self.state == "on" ? " sees through the camera of " + Api.camera-of : " wants a camera");
+    title: Api.camera-app + (self.state == "on" || self.state == "lost" ? " sees through the camera of " + Api.camera-of : " wants a camera");
     detail: self.state == "on" ? "Until it is done, or you stop it here or there."
+        : self.state == "lost" ? "Nothing comes from there right now."
         : self.state == "asks" ? "Say yes on " + Api.camera-of + "."
         : self.state == "over" ? "The one of " + Api.camera-of + " is off."
         : Api.camera-of == "" ? "No phone is within reach. Open Wunoo on the one whose camera you want here."
@@ -1087,9 +1088,10 @@ component CameraItem inherits LentItem {
 component MicrophoneItem inherits LentItem {
     sign: self.state == "muted" ? @image-url("icons/muted.svg") : @image-url("icons/mic.svg");
     now: Api.microphone-state;
-    title: Api.microphone-app + (self.state == "on" || self.state == "muted" ? " hears through the microphone of " + Api.microphone-of : " wants the microphone of " + Api.microphone-of);
+    title: Api.microphone-app + (self.state == "on" || self.state == "muted" || self.state == "lost" ? " hears through the microphone of " + Api.microphone-of : " wants the microphone of " + Api.microphone-of);
     detail: self.state == "on" ? "Until it is done, or you stop it here or there."
         : self.state == "muted" ? "It is muted there."
+        : self.state == "lost" ? "Nothing comes from there right now."
         : self.state == "asks" ? "Say yes on " + Api.microphone-of + "."
         : self.state == "over" ? "It is off."
         : "It is out of reach. It goes on when it is back.";

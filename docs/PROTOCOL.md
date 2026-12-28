@@ -106,7 +106,8 @@ The code in `crates/wunoo-core/src/proto.rs` is the reference.
   (`on`), and whether it could be without anybody having to allow that there first (`may`).
   `screen_sound_ask` asks for it, or ends it. Then `sound` comes in datagrams, each with a part of
   20 ms: Opus, 48 kHz, stereo. Parts are numbered (`n`), and later ones have higher numbers, also
-  those of a new beginning. An empty part begins a silence, in which nothing comes. `before` is
+  those of a new beginning. An empty part begins a silence, in which only one more of them comes
+  each second: otherwise nobody could tell a silent device from one that is gone. `before` is
   the part before that one: on thin links there are two in each packet, and once some got lost,
   each part comes twice for a while. How long parts wait until they are played is up to whoever
   plays them. The shown device is silent itself as long as somebody hears it: if nothing comes back

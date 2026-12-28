@@ -59,6 +59,8 @@ pub(super) struct Queue {
     /// The turns of the last ones that were missing.
     missed: VecDeque<(u32, Instant)>,
     left_out: Instant,
+    /// When something came last, be it only that it is silent there.
+    pub came: Option<Instant>,
     played: u32,
     missing: u32,
 }
@@ -78,6 +80,7 @@ impl Queue {
             usual: BEGIN.0,
             missed: VecDeque::new(),
             left_out: now,
+            came: None,
             played: 0,
             missing: 0,
         }
@@ -89,6 +92,7 @@ impl Queue {
             self.add(now, n - 1, before);
         }
         self.add(now, n, data);
+        self.came = Some(now);
     }
 
     fn add(&mut self, now: Instant, n: u32, data: Vec<u8>) {
