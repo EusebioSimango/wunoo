@@ -124,6 +124,8 @@ jobs:
     # Few at once, as many of them measure time.
     env:
       RUST_TEST_THREADS: "2"
+      # Only those that fail show it.
+      RUST_LOG: wunoo_core=debug
       AWS_LC_SYS_PREBUILT_NASM: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

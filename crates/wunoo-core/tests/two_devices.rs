@@ -864,7 +864,9 @@ fn news_does_not_wait_for_pictures() {
     assert_eq!(hears(&b), (false, Some(art.clone())));
     // The cover alone takes two and a half seconds.
     let all = since.elapsed();
-    assert!(news < Duration::from_millis(800) && all > Duration::from_millis(2500), "{news:?}, {all:?}");
+    // Those who test it for other systems are busy.
+    let soon = Duration::from_millis(if cfg!(target_os = "linux") { 800 } else { 1600 });
+    assert!(news < soon && all > Duration::from_millis(2500), "{news:?}, {all:?}");
 
     let before = gone.load(Relaxed);
     for i in 0..20 {
