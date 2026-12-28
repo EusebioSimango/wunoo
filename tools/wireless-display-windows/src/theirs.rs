@@ -1,0 +1,165 @@
+//! The first way: Windows is the display, and gives its picture and sound to this program.
+
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use anyhow::{Context, Result, bail};
+use windows::{
+    ApplicationModel::Core::{CoreApplication, CoreApplicationView},
+    Foundation::TypedEventHandler,
+    Media::{
+        Core::MediaSource,
+        Miracast::{
+            MiracastReceiver, MiracastReceiverApplySettingsStatus, MiracastReceiverAuthorizationMethod, MiracastReceiverConnection,
+            MiracastReceiverDisconnectReason, MiracastReceiverSession, MiracastReceiverSessionStartStatus, MiracastReceiverSettings,
+        },
+    },
+    core::HSTRING,
+};
+
+use crate::{
+    report::{is_so, lock, say, typed, wait, write},
+    window::Window,
+};
+
+const NAME: &str = "Wunoo test";
+
+#[derive(Default)]
+struct Came {
+    connection: Option<MiracastReceiverConnection>,
+    source: Option<MediaSource>,
+    over: bool,
+}
+
+/// Puts back what was set before.
+struct Before(MiracastReceiver, Option<MiracastReceiverSettings>);
+
+impl Drop for Before {
+    fn drop(&mut self) {
+        if let Some(s) = &self.1 {
+            let r = self.0.DisconnectAllAndApplySettingsAsync(s).and_then(|a| a.join()).and_then(|r| r.Status());
+            write(&format!("1: put back the settings: {r:?}"));
+        }
+    }
+}
+
+/// Listens, if it can. The first is to be kept meanwhile.
+fn listen(came: &Arc<Mutex<Came>>) -> Result<(Before, MiracastReceiverSession)> {
+    let r = MiracastReceiver::new().context("Windows has no such thing")?;
+    look(&r);
+    let before = Before(r.clone(), r.GetCurrentSettingsAsync().and_then(|a| a.join()).inspect_err(|e| write(&format!("1: no settings: {e}"))).ok());
+    let s = r.GetDefaultSettings().context("no settings")?;
+    s.SetFriendlyName(&HSTRING::from(NAME))?;
+    s.SetModelName(&HSTRING::from("Wunoo"))?;
+    s.SetModelNumber(&HSTRING::from("1"))?;
+    // Somebody has to choose it on the phone, and only while this runs.
+    s.SetAuthorizationMethod(MiracastReceiverAuthorizationMethod::None)?;
+    s.SetRequireAuthorizationFromKnownTransmitters(false)?;
+    let a = r.DisconnectAllAndApplySettingsAsync(&s)?.join().context("the settings were not taken")?;
+    write(&format!("1: settings: {:?}, {:?}", a.Status(), a.ExtendedError()));
+    if a.Status()? != MiracastReceiverApplySettingsStatus::Success {
+        say(&format!("Windows did not take the settings: {:?}", a.Status()?));
+    }
+
+    // It wants to know the window of an app from the store. This is none.
+    let session = match r.CreateSessionAsync(None::<&CoreApplicationView>).and_then(|a| a.join()) {
+        Ok(s) => s,
+        Err(e) => {
+            write(&format!("1: no session without a view: {e} {:?}", e.code()));
+            let view = CoreApplication::MainView().context("no session without a view, and there is no view")?;
+            r.CreateSessionAsync(&view)?.join().context("no session with a view either")?
+        }
+    };
+    session.SetAllowConnectionTakeover(true)?;
+    session.SetMaxSimultaneousConnections(1)?;
+    let c = came.clone();
+    session.ConnectionCreated(&TypedEventHandler::new(move |_, a: windows::core::Ref<windows::Media::Miracast::MiracastReceiverConnectionCreatedEventArgs>| {
+        let connection = a.ok()?.Connection()?;
+        write(&format!("1: a phone is linked, with a number: {}", a.ok()?.Pin().is_ok_and(|p| !p.is_empty())));
+        if let Ok(d) = connection.InputDevices() {
+            write(&format!("1: keyboard: {:?}, controller: {:?}", d.Keyboard().and_then(|k| k.SetTransmitInput(true)), d.GameController().and_then(|k| k.SetTransmitInput(true))));
+            if let Ok(k) = d.Keyboard() {
+                let _ = k.Changed(&TypedEventHandler::new(|k: windows::core::Ref<windows::Media::Miracast::MiracastReceiverKeyboardDevice>, _| {
+                    let k = k.ok()?;
+                    write(&format!("1: the phone wants the keyboard: {:?}, gets it: {:?}", k.IsRequestedByTransmitter(), k.IsTransmittingInput()));
+                    Ok(())
+                }));
+            }
+        }
+        lock(&c).connection = Some(connection);
+        Ok(())
+    }))?;
+    let c = came.clone();
+    session.MediaSourceCreated(&TypedEventHandler::new(move |_, a: windows::core::Ref<windows::Media::Miracast::MiracastReceiverMediaSourceCreatedEventArgs>| {
+        write("1: there is a picture");
+        lock(&c).source = Some(a.ok()?.MediaSource()?);
+        Ok(())
+    }))?;
+    let c = came.clone();
+    session.Disconnected(&TypedEventHandler::new(move |_, _| {
+        write("1: the phone is gone");
+        lock(&c).over = true;
+        Ok(())
+    }))?;
+    let a = session.StartAsync()?.join().context("it did not begin")?;
+    write(&format!("1: begun: {:?}, {:?}", a.Status(), a.ExtendedError()));
+    if a.Status()? != MiracastReceiverSessionStartStatus::Success {
+        bail!("Windows said {:?}, {:?}", a.Status()?, a.ExtendedError()?);
+    }
+    Ok((before, session))
+}
+
+fn look(r: &MiracastReceiver) {
+    match r.GetStatusAsync().and_then(|a| a.join()) {
+        Ok(s) => write(&format!(
+            "1: Wi-Fi: {:?} (3 is good, 2 is so so, 1 is none), listens: {:?}, at most {:?}, known phones: {:?}",
+            s.WiFiStatus(),
+            s.ListeningStatus(),
+            s.MaxSimultaneousConnections(),
+            s.KnownTransmitters().and_then(|k| k.Size())
+        )),
+        Err(e) => write(&format!("1: says nothing about itself: {e}")),
+    }
+}
+
+/// Whether it can listen at all.
+pub fn try_listen() -> Result<()> {
+    let (before, session) = listen(&Arc::default())?;
+    look(&before.0);
+    session.Close()?;
+    Ok(())
+}
+
+pub fn run(window: &Window) -> Result<()> {
+    let came: Arc<Mutex<Came>> = Arc::default();
+    let (before, session) = listen(&came)?;
+    look(&before.0);
+    say(&format!("On the Samsung, swipe down, hold DeX, and choose '{NAME}' as the display."));
+    say("It may take a minute to be there. If it does not come, press Enter here.");
+    let source = wait(Duration::from_secs(240), || lock(&came).source.take());
+    look(&before.0);
+    let Some(source) = source else {
+        is_so(&format!("Was '{NAME}' in the list of the phone?"));
+        let _ = session.Close();
+        bail!("No picture came");
+    };
+    window.show(source, (1920, 1080), None);
+    say("Now look at the window that this program has opened, and use it with mouse and keyboard.");
+    is_so("Do you see DeX in that window?");
+    is_so("Do you hear the sound of the phone here, for example of a video?");
+    is_so("Does a pointer move in DeX when you move your mouse over that window?");
+    is_so("Do letters arrive in DeX when you click into the window and type?");
+    is_so("Did it feel quick?");
+    let c = lock(&came).connection.take();
+    if let Some(c) = c {
+        if let Ok(k) = c.InputDevices().and_then(|d| d.Keyboard()) {
+            write(&format!("1: at the end, wants the keyboard: {:?}, gets it: {:?}", k.IsRequestedByTransmitter(), k.IsTransmittingInput()));
+        }
+        let _ = c.Disconnect(MiracastReceiverDisconnectReason::Finished);
+    }
+    session.Close()?;
+    while typed().is_some() {}
+    Ok(())
+}

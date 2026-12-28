@@ -1,0 +1,60 @@
+# Builds the small program that finds out how DeX can be shown on Windows, and tries it with a
+# pretended phone. A machine at GitHub has no Wi-Fi, so the rest is for a real computer.
+name: DeX on Windows, test
+
+on:
+  push:
+    branches: [windows]
+    paths: [tools/wireless-display-windows/**, crates/wunoo-desktop/src/linux/display/**, .github/workflows/dex-on-windows.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: tools/wireless-display-windows
+
+jobs:
+  test:
+    name: Test program
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      CARGO_TERM_COLOR: always
+      # It has to run where nothing else is installed.
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: rustup toolchain install 1.93.0 --profile minimal && rustup default 1.93.0
+        shell: bash
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { workspaces: tools/wireless-display-windows }
+      - run: cargo build --release --locked
+      - name: A pretended phone shows a film
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          New-Item -ItemType Directory seen | Out-Null
+          $p = Start-Process target/release/wunoo-dex-test.exe -ArgumentList '--check', 'check.ts' -PassThru -NoNewWindow
+          $null = $p.Handle
+          foreach ($n in 1..12) {
+            Start-Sleep 3
+            $r = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $b = New-Object System.Drawing.Bitmap $r.Width, $r.Height
+            [System.Drawing.Graphics]::FromImage($b).CopyFromScreen($r.Location, [System.Drawing.Point]::Empty, $r.Size)
+            $b.Save("$PWD/seen/$n.png")
+            if ($p.HasExited) { break }
+          }
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'it does not end' }
+          exit $p.ExitCode
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: seen, path: "tools/wireless-display-windows/seen", retention-days: 7 }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: wunoo-dex-test, path: tools/wireless-display-windows/target/release/wunoo-dex-test.exe, retention-days: 30, if-no-files-found: error }
