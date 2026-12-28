@@ -22,7 +22,8 @@ pub struct Icon {
     pub devices: Vec<(String, String, Option<u8>)>,
     pub playing: Vec<Playing>,
     /// Devices that see this screen.
-    pub shown: Vec<String>,
+    /// Those that see this screen, and those that see through the camera.
+    pub shown: (Vec<String>, Vec<String>),
 }
 
 impl Icon {
@@ -107,9 +108,15 @@ impl Tray for Icon {
             ..Default::default()
         };
         let mut menu = vec![item("Open Wunoo".into(), true, Action::Show), ksni::MenuItem::Separator];
-        if !self.shown.is_empty() {
-            let who = self.shown.join(", ").replace('_', "__");
-            menu.push(item(format!("Stop showing this screen on {who}"), true, Action::StopShowing));
+        let (screen, camera) = (&self.shown.0, &self.shown.1);
+        let who = |all: &[String]| all.join(", ").replace('_', "__");
+        if !screen.is_empty() {
+            menu.push(item(format!("Stop showing this screen on {}", who(screen)), true, Action::StopShowing));
+        }
+        if !camera.is_empty() {
+            menu.push(item(format!("Stop lending the camera to {}", who(camera)), true, Action::StopLending));
+        }
+        if !screen.is_empty() || !camera.is_empty() {
             menu.push(ksni::MenuItem::Separator);
         }
         for p in &self.playing {
@@ -154,5 +161,5 @@ impl Tray for Icon {
 }
 
 pub async fn start(tx: UnboundedSender<Input>) -> anyhow::Result<ksni::Handle<Icon>> {
-    Ok(Icon { tx, devices: vec![], playing: vec![], shown: vec![] }.spawn().await?)
+    Ok(Icon { tx, devices: vec![], playing: vec![], shown: Default::default() }.spawn().await?)
 }

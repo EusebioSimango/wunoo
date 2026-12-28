@@ -177,11 +177,21 @@ pub fn hear(ear: Arc<Ear>, device: &str, failed: impl FnOnce(String) + Send + 's
 
 /// Lets others hear what this computer plays, which is then silent itself.
 pub fn say(voice: Arc<Voice>, failed: impl FnOnce(String) + Send + 'static) -> Said {
+    record(voice, Some(HEARD), "What this computer plays", failed)
+}
+
+/// The same with what the microphone hears. The computer goes on playing.
+pub fn lend(voice: Arc<Voice>, failed: impl FnOnce(String) + Send + 'static) -> Said {
+    record(voice, None, "What the microphone hears", failed)
+}
+
+/// `from`: the usual microphone if there is none.
+fn record(voice: Arc<Voice>, from: Option<&'static CStr>, name: &'static str, failed: impl FnOnce(String) + Send + 'static) -> Said {
     let sizes = Sizes { max: ANY, target: ANY, before: ANY, least: ANY, part: 10 * MS };
-    let hush = Arc::new(Mutex::new(Some(None)));
+    let hush = Arc::new(Mutex::new(from.map(|_| None)));
     let (here, mut b) = (hush.clone(), vec![0; (10 * MS) as usize]);
     let going = Going::start(
-        move || Stream::open(RECORD, Some(HEARD), "What this computer plays", sizes),
+        move || Stream::open(RECORD, from, name, sizes),
         move |s| {
             s.read(&mut b)?;
             let goes_on = voice.say(b.clone());
@@ -200,10 +210,10 @@ pub fn say(voice: Arc<Voice>, failed: impl FnOnce(String) + Send + 'static) -> S
     Said { _going: going, hush }
 }
 
-/// What this computer plays is heard elsewhere until this is dropped.
+/// What this computer plays or hears is heard elsewhere until this is dropped.
 pub struct Said {
     _going: Going,
-    /// Nothing once it is over.
+    /// Nothing once it is over, or if it is the microphone.
     hush: Arc<Mutex<Option<Option<Hush>>>>,
 }
 

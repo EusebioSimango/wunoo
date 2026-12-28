@@ -76,7 +76,8 @@ The code in `crates/wunoo-core/src/proto.rs` is the reference.
   that was closed with `bye` or `unpaired` was not broken.
 - **When it stands still:** as long as a picture should have arrived and nobody says so, a `beat` follows
   it every 80 ms, in a datagram. Whatever comes back for that tells what got lost.
-- **Cameras:** a device that has one it can lend says `camera` in its `hello`. `camera_ask` is
+- **Cameras:** a device that has one it can lend says `camera` in its `hello`, and `lends` with `camera`
+  whenever that changes, as one may be plugged into a computer. `camera_ask` is
   answered like `screen_ask`, with pictures or with `screen_end`. Its `app` is the program that
   wants to use the camera there, for the question; it is empty if somebody looks. If the link is
   lost while a camera is lent, whoever had it asks again when it is back, and within a minute

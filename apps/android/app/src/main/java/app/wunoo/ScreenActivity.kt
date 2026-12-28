@@ -297,7 +297,7 @@ class ScreenActivity : ComponentActivity() {
                 Column(Modifier.widthIn(max = 460.dp).clip(RoundedCornerShape(28.dp)).background(p.there).padding(4.dp)) {
                     Row(Modifier.padding(start = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                         Txt(name, Modifier.weight(1f, fill = two || hint || ask || call != null), Type.strong, p.onThere, 1)
-                        if (!two) Sound(heard, p.onThere)
+                        if (!two) Sound(heard, r.camera, p.onThere)
                         if (!two) Round(R.drawable.ic_keep, "Keep a picture", p.onThere) { keep() }
                         if (hand != null && !two) Round(R.drawable.ic_keys, "Type", p.onThere) { typing = true }
                         Round(R.drawable.ic_close, "Stop looking", p.onThere) { Screens.close() }
@@ -314,7 +314,7 @@ class ScreenActivity : ComponentActivity() {
                         Round(R.drawable.ic_back, "Back", p.onThere) { hand.press(Keys.BACK, 0u) }
                         Round(R.drawable.ic_home, "Home", p.onThere) { hand.press(Keys.HOME, 0u) }
                         Round(R.drawable.ic_apps, "Open apps", p.onThere) { hand.press(Keys.APPS, 0u) }
-                        Sound(heard, p.onThere)
+                        Sound(heard, r.camera, p.onThere)
                         Round(R.drawable.ic_keep, "Keep a picture", p.onThere) { keep() }
                         Round(R.drawable.ic_keys, "Type", p.onThere) { typing = true }
                     }
@@ -329,8 +329,8 @@ class ScreenActivity : ComponentActivity() {
 
     /** Where the other device is heard: here, or there. */
     @Composable
-    private fun Sound(heard: Boolean?, ink: Color) {
-        if (heard != null) Round(if (heard) R.drawable.ic_volume else R.drawable.ic_mute, if (heard) "Hear it there again" else "Hear it here", ink) {
+    private fun Sound(heard: Boolean?, camera: Boolean, ink: Color) {
+        if (heard != null) Round(if (heard) R.drawable.ic_volume else R.drawable.ic_mute, if (!heard) "Hear it here" else if (camera) "Hear it no longer" else "Hear it there again", ink) {
             Screens.wantsSound(this, !heard)
         }
     }

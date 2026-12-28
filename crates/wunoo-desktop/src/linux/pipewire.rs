@@ -374,6 +374,21 @@ impl Comes {
     }
 }
 
+/// What goes wrong with the line itself, or with something that was asked for.
+#[repr(C)]
+pub struct Ends {
+    version: u32,
+    before: [usize; 3],
+    error: extern "C" fn(*mut c_void, u32, c_int, c_int, *const c_char),
+    after: [usize; 4],
+}
+
+impl Ends {
+    pub const fn new(error: extern "C" fn(*mut c_void, u32, c_int, c_int, *const c_char)) -> Self {
+        Self { version: 0, before: [0; 3], error, after: [0; 4] }
+    }
+}
+
 /// How a node does.
 #[repr(C)]
 pub struct NodeInfo {
@@ -419,7 +434,8 @@ unsafe fn ask<'a, T>(o: *mut c_void) -> (&'a T, *mut c_void) {
 #[repr(C)]
 struct AskCore {
     version: u32,
-    others: [usize; 5],
+    listen: unsafe extern "C" fn(*mut c_void, *mut Hook, *const Ends, *mut c_void) -> c_int,
+    others: [usize; 4],
     registry: unsafe extern "C" fn(*mut c_void, u32, usize) -> *mut c_void,
 }
 
@@ -434,6 +450,16 @@ struct AskRegistry {
 struct AskNode {
     version: u32,
     listen: unsafe extern "C" fn(*mut c_void, *mut Hook, *const Tells, *mut c_void) -> c_int,
+}
+
+/// Tells `events` with `data` when the line ends.
+///
+/// SAFETY: as for [`listen`].
+pub unsafe fn mind(core: *mut c_void, hook: *mut Hook, events: &'static Ends, data: *mut c_void) {
+    unsafe {
+        let (c, d) = ask::<AskCore>(core);
+        (c.listen)(d, hook, events, data);
+    }
 }
 
 /// Tells `events` with `data` of everything that is there and that comes later. What it returns

@@ -40,8 +40,16 @@ pub struct View {
     pub toast: Option<String>,
     /// A device that asks to see this screen.
     pub screen_asked: Option<String>,
+    /// What it asks for: screen, camera or microphone. And the program that wants it there, if any.
+    pub asked_for: (&'static str, String),
+    /// The answer is to this one.
+    pub asked_id: String,
     /// Those that see it.
     pub screen_shown: Vec<String>,
+    /// Those that see through the camera of this computer.
+    pub camera_shown: Vec<String>,
+    /// And hear through its microphone.
+    pub camera_heard: bool,
     /// They are out of reach, and see it again when they are back.
     pub screen_away: bool,
     /// And one of those hears this computer, or can use it.

@@ -380,7 +380,7 @@ export component ScreenWindow inherits Window {
                 if root.hearable: RoundBtn {
                     width: root.btn;
                     icon: root.heard ? @image-url("icons/volume.svg") : @image-url("icons/mute.svg");
-                    label: root.heard ? "Hear it there again" : "Hear it here";
+                    label: !root.heard ? "Hear it here" : root.camera ? "Hear it no longer" : "Hear it there again";
                     ink: Theme.on-there;
                     filled: root.heard;
                     clicked => { root.sound-asked = !root.heard && !root.sound-asked; root.hear(root.sound-asked); }

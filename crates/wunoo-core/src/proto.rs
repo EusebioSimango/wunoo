@@ -307,6 +307,9 @@ pub enum Msg {
     },
     /// Says nothing. That it gets there, and that this is confirmed, tells how the link is.
     Beat,
+    /// The sender has a camera now that it had not when it said hello, or the other way around:
+    /// those of computers are plugged in and out.
+    Lends { camera: bool },
     /// Where this device is to be found. Said to one that no network leads to, but something else.
     Here {
         #[serde(default)]

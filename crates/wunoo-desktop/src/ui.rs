@@ -523,22 +523,39 @@ fn draw_now(w: &ScreenWindow) {
 }
 
 /// Says that this screen is seen elsewhere, over everything else.
-fn show_shown(names: &[String], away: bool, heard: bool, used: bool, tx: &UnboundedSender<Input>) {
+/// What the sign says while others see this screen, or through the camera.
+fn seen_by(v: &View) -> Option<String> {
+    let what = match (v.screen_heard, v.screen_used) {
+        (false, false) => "see",
+        (true, false) => "see and hear",
+        (false, true) => "see and use",
+        (true, true) => "see, hear and use",
+    };
+    let sees = if v.camera_heard { "see and hear" } else { "see" };
+    let (screen, camera) = (&v.screen_shown, &v.camera_shown);
+    let (s, c) = (screen.join(" and "), camera.join(" and "));
+    Some(match (screen.is_empty(), camera.is_empty()) {
+        (true, true) => return None,
+        _ if v.screen_away => {
+            let mut all = screen.clone();
+            all.extend(camera.iter().filter(|n| !screen.contains(n)).cloned());
+            format!("Waiting for {} to come back", all.join(" and "))
+        }
+        (false, true) => format!("{s} can {what} this computer"),
+        (true, false) => if v.camera_heard { format!("{c} can see and hear what goes on here") } else { format!("{c} can see through this camera") },
+        _ if screen == camera => format!("{s} can {what} this computer, and {sees} what goes on here"),
+        _ => format!("{s} can {what} this computer, and {c} can {sees} what goes on here"),
+    })
+}
+
+fn show_shown(who: Option<String>, tx: &UnboundedSender<Input>) {
     SHOWN.with_borrow_mut(|s| {
-        if names.is_empty() {
+        let Some(who) = who else {
             if let Some(w) = s.take() {
                 let _ = w.hide();
             }
             return;
-        }
-        let what = match (heard, used) {
-            (false, false) => "see",
-            (true, false) => "see and hear",
-            (false, true) => "see and use",
-            (true, true) => "see, hear and use",
         };
-        let names = names.join(" and ");
-        let who = if away { format!("Waiting for {names} to come back") } else { format!("{names} can {what} this computer") };
         if let Some(w) = s {
             w.set_who(who.into());
             return;
@@ -810,7 +827,8 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_show_screen, || Action::ShowScreen { to: None });
     on!(on_show_in_call, || Action::ShowInCall);
     on!(on_stop_showing, || Action::StopShowing);
-    on!(on_answer_screen, |yes| Action::AnswerScreen { yes });
+    on!(on_stop_lending, || Action::StopLending);
+    on!(on_answer_screen, |id, yes| Action::AnswerScreen { id: id.into(), yes });
     on!(on_dismiss_toast, || Action::DismissToast);
 
     let weak = win.as_weak();
@@ -1523,6 +1541,17 @@ impl Screen {
         }
 
         api.set_screen_asked(v.screen_asked.clone().unwrap_or_default().into());
+        // The words stay while the question leaves.
+        if v.screen_asked.is_some() {
+            api.set_asks_id(v.asked_id.as_str().into());
+            api.set_asks_what(v.asked_for.0.into());
+            api.set_asks_for(v.asked_for.1.as_str().into());
+        }
+        api.set_lent(!v.camera_shown.is_empty());
+        if !v.camera_shown.is_empty() {
+            api.set_lent_heard(v.camera_heard);
+            api.set_lent_to(v.camera_shown.join(" and ").into());
+        }
         api.set_screen_shown(!v.screen_shown.is_empty());
         // The words stay while their rows leave.
         let camera = v.camera.clone().unwrap_or_default();
@@ -1538,10 +1567,9 @@ impl Screen {
         }
         api.set_microphone_state(microphone.state.into());
         api.set_desktop_asks(v.desktop_asks);
-        if (&v.screen_shown, v.screen_away, v.screen_heard, v.screen_used) != (&old.screen_shown, old.screen_away, old.screen_heard, old.screen_used)
-            && let Some(tx) = &self.tx
-        {
-            show_shown(&v.screen_shown, v.screen_away, v.screen_heard, v.screen_used, tx);
+        let seen = seen_by(&v);
+        if seen != seen_by(old) && let Some(tx) = &self.tx {
+            show_shown(seen, tx);
         }
 
         api.set_in_call(v.call.is_some());
@@ -1667,6 +1695,23 @@ mod tests {
         assert_eq!(shown.row_count(), 2);
         update_lines(&shown, vec![line("x")], false);
         assert_eq!(fresh(&shown), [("x".into(), false)]);
+    }
+
+    #[test]
+    fn the_sign_names_whoever_sees_what() {
+        let v = |screen: &[&str], camera: &[&str]| {
+            let all = |n: &[&str]| n.iter().map(|n| n.to_string()).collect();
+            View { screen_shown: all(screen), camera_shown: all(camera), screen_used: !screen.is_empty(), ..Default::default() }
+        };
+        assert_eq!(seen_by(&v(&[], &[])), None);
+        assert_eq!(seen_by(&v(&["A"], &[])).unwrap(), "A can see and use this computer");
+        assert_eq!(seen_by(&v(&[], &["A", "B"])).unwrap(), "A and B can see through this camera");
+        assert_eq!(seen_by(&v(&["A"], &["A"])).unwrap(), "A can see and use this computer, and see what goes on here");
+        assert_eq!(seen_by(&v(&["A"], &["B"])).unwrap(), "A can see and use this computer, and B can see what goes on here");
+        let heard = View { camera_heard: true, ..v(&[], &["A"]) };
+        assert_eq!(seen_by(&heard).unwrap(), "A can see and hear what goes on here");
+        let away = View { screen_away: true, ..v(&["A"], &["A", "B"]) };
+        assert_eq!(seen_by(&away).unwrap(), "Waiting for A and B to come back");
     }
 
     #[test]

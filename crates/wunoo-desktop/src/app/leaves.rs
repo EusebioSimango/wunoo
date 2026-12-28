@@ -102,7 +102,7 @@ async fn watch(node: Arc<Node>, id: String, name: String, tx: UnboundedSender<In
 impl App {
     /// Only while this computer could be used by whoever comes by, and nobody uses it from elsewhere.
     pub(super) fn look_who_leaves(&mut self) {
-        let open = self.session.is_some_and(|s| !s.locked) && self.screen_shown().is_empty() && self.reaching.with().is_none();
+        let open = self.session.is_some_and(|s| !s.locked) && !self.is_seen() && self.reaching.with().is_none();
         let with: Vec<_> = phones(&self.peers)
             .filter(|p| open && self.settings.locks_without.contains(&p.id))
             .map(|p| (p.id.clone(), p.name.clone()))

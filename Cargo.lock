@@ -7075,6 +7075,7 @@ dependencies = [
  "x11rb",
  "yuv",
  "zbus",
+ "zune-jpeg",
 ]
 
 [[package]]

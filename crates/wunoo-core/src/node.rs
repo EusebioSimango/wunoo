@@ -8,7 +8,7 @@ use std::{
     collections::{HashMap, HashSet},
     net::{IpAddr, SocketAddr},
     path::PathBuf,
-    sync::{Arc, atomic::{AtomicU64, Ordering::Relaxed}},
+    sync::{Arc, atomic::{AtomicBool, AtomicU64, Ordering::Relaxed}},
     time::{Duration, Instant},
 };
 
@@ -68,7 +68,7 @@ pub struct NodeConfig {
     pub discovery: bool,
     /// Retry less, and leave it to computers to keep a link warm.
     pub on_battery: bool,
-    /// It has a camera that the other devices may ask for.
+    /// It has a camera that the other devices may ask for. See also [`Node::set_camera`].
     pub camera: bool,
     /// And a microphone.
     pub microphone: bool,
@@ -335,6 +335,8 @@ pub(crate) struct Inner {
     pub(crate) transfers: Mutex<Transfers>,
     /// Held while something is said of a transfer, see `tell` there.
     pub(crate) telling: Mutex<()>,
+    /// As of now, see [`Node::set_camera`].
+    camera: AtomicBool,
     pub(crate) screens: crate::screen::Screens,
     /// There is a link that was not there before.
     came: Notify,
@@ -389,6 +391,13 @@ impl Node {
     pub fn set_name(&self, name: String) {
         self.inner.state.lock().name = name;
         self.network_changed();
+    }
+
+    /// A camera was plugged in, or there is none any more.
+    pub fn set_camera(&self, there: bool) {
+        if self.inner.camera.swap(there, Relaxed) != there {
+            self.broadcast(Msg::Lends { camera: there });
+        }
     }
 
     /// Queues a message. False if that device is not connected.
@@ -661,6 +670,7 @@ impl Node {
             runtime: handle.clone(),
             transfers: Mutex::default(),
             telling: Mutex::default(),
+            camera: cfg.camera.into(),
             screens: Default::default(),
             came: Notify::new(),
             awaited: Mutex::default(),
@@ -1081,6 +1091,7 @@ impl Inner {
         let trusted = since.is_some();
         // Over another connection, while this one began.
         let paired_since = |s: &State| s.store.peers.get(&id).is_some_and(|p| Some(p.since) != since);
+        let lends = self.camera.load(Relaxed);
         let hello = Msg::Hello {
             name,
             kind: self.cfg.kind,
@@ -1088,7 +1099,7 @@ impl Inner {
             version: PROTOCOL_VERSION,
             trusts_you: trusted,
             port: self.port,
-            camera: self.cfg.camera,
+            camera: lends,
             microphone: self.cfg.microphone,
             names: true,
             pairing: by_hand,
@@ -1203,6 +1214,11 @@ impl Inner {
         }
 
         self.came.notify_waiters();
+        // It may have changed while the two said hello.
+        let now = self.camera.load(Relaxed);
+        if now != lends {
+            self.send_unpaired(&id, Msg::Lends { camera: now });
+        }
 
         let writer = tokio::spawn(async move {
             while let Some(m) = rx.recv().await {
@@ -1662,6 +1678,12 @@ impl Inner {
             Msg::Battery { percent, charging } => {
                 if let Some(l) = self.state.lock().live.get_mut(id) {
                     l.battery = Some((percent.min(100), charging));
+                }
+                self.emit_peers();
+            }
+            Msg::Lends { camera } => {
+                if let Some(l) = self.state.lock().live.get_mut(id) {
+                    l.camera = camera;
                 }
                 self.emit_peers();
             }

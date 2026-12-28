@@ -1908,6 +1908,23 @@ fn by_bluetooth(d: &Dev) -> Option<bool> {
     d.node.peers().first().filter(|p| p.status == PeerStatus::Connected).map(|p| p.bluetooth)
 }
 
+/// A computer gets a webcam, and it is taken away again while the other one is out of reach.
+#[test]
+fn a_camera_may_come_and_go() {
+    let (a, b) = paired();
+    let has = |d: &Dev, of: &Dev| d.node.peers().iter().any(|p| p.id == of.node.id() && p.camera);
+    assert!(!has(&b, &a) && has(&a, &b));
+    a.node.set_camera(true);
+    until("the camera to be there", || has(&b, &a));
+    a.node.set_camera(false);
+    until("the camera to be gone", || !has(&b, &a));
+    b.node.set_camera(false);
+    let c = Dev::new("tablet");
+    c.node.pair_with_link(b.link()).unwrap();
+    until("the third one", || c.node.peers().iter().any(|p| p.id == b.node.id() && p.status == PeerStatus::Connected));
+    assert!(!has(&c, &b));
+}
+
 fn until(what: &str, f: impl Fn() -> bool) {
     let end = Instant::now() + WAIT;
     while !f() {

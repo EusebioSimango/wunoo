@@ -7,6 +7,7 @@ mod eyes;
 mod glass;
 mod grab;
 mod grain;
+mod lens;
 mod plain;
 mod pointer;
 mod va;
@@ -25,6 +26,7 @@ pub use cast::Cast;
 pub use eyes::{Eyes, Planes, Shot};
 pub use glass::Glass;
 pub use grab::Area;
+pub use lens::{Found, Lens, perhaps as has_camera, watch as watch_cameras};
 use grab::{Grabber, News, Taken};
 use grain::{Able, Grain, Look, Rest};
 use plain::Plain;
@@ -174,6 +176,19 @@ impl Showing {
         }
     }
 
+    /// The same with what a camera of this computer sees.
+    pub fn camera(
+        node: &Node,
+        peer: &str,
+        id: &str,
+        hevc: bool,
+        lens: Lens,
+        tell: impl Fn(Looks) + Send + Sync + 'static,
+    ) -> Result<Self> {
+        // There is no pointer in it.
+        Self::of(node, peer, id, (hevc, false), lens, pointer::Here::new, tell)
+    }
+
     fn of<M: pointer::Mouse>(
         node: &Node,
         peer: &str,
@@ -199,7 +214,7 @@ impl Showing {
         let taking = Taking { show: show.clone(), kinds, key, over: over.clone(), area: area.clone() };
         thread::Builder::new().name("screen".into()).spawn(move || {
             if let Err(e) = taking.run(source) {
-                tracing::warn!("cannot show this screen: {e:#}");
+                tracing::warn!("no more pictures from here: {e:#}");
             }
             taking.show.stop();
         })?;

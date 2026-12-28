@@ -27,7 +27,7 @@ use crate::{
     ipc::{self, Reply, Request},
     kept::Still,
     linux::{
-        clipboard::{self, Clipboard}, drag::Goods, elsewhere::Elsewhere, handsfree, input::{self, Hands}, lan, media, motion, news, notify::{Notifier, Popup}, paste::{Pasted, There}, power, programs, reach::Side, session, thumbs, tray,
+        clipboard::{self, Clipboard}, drag::Goods, elsewhere::Elsewhere, handsfree, input::{self, Hands}, lan, media, motion, news, notify::{Notifier, Popup}, paste::{Pasted, There}, power, programs, reach::Side, screen::{Found, Lens, has_camera, watch_cameras}, session, thumbs, tray,
         volume,
     },
     recent::Recent,
@@ -205,8 +205,12 @@ pub enum Action {
     ShowScreen { to: Option<String> },
     /// Shows it to those one talks to in an app on the phone.
     ShowInCall,
-    AnswerScreen { yes: bool },
+    /// To the question with this id.
+    AnswerScreen { id: String, yes: bool },
+    /// The screen and the camera.
     StopShowing,
+    /// Only the camera.
+    StopLending,
     /// Stops looking.
     CloseScreen { id: String },
     /// Whoever holds the device that is seen there should allow that it is used from here.
@@ -268,6 +272,10 @@ pub enum Input {
     ScreenAway(String, bool),
     /// The desktop has asked somebody whether this screen may be seen.
     ScreenAllowed(String, anyhow::Result<screens::Given>),
+    /// The camera of this computer that others may ask for now.
+    Lens(Option<Found>),
+    /// It is on, for the one that asked with this id.
+    LensOpen(String, anyhow::Result<Lens>),
     /// Whoever was asked should have answered by now.
     ScreenDue(String),
     /// The sound of the screen with this id does not work here, for this reason.
@@ -453,7 +461,7 @@ struct App {
     notifier: Option<Arc<Notifier>>,
     tray: Option<ksni::Handle<tray::Icon>>,
     in_tray: Vec<tray::Playing>,
-    shown_in_tray: Vec<String>,
+    shown_in_tray: (Vec<String>, Vec<String>),
     ui: Option<ui::Handle>,
     last_view: View,
     ringing: bool,
@@ -499,7 +507,8 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
             port: std::env::var("WUNOO_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(0),
             discovery: std::env::var_os("WUNOO_NO_DISCOVERY").is_none(),
             on_battery: false,
-            camera: false,
+            // Somebody has to be able to agree. More about it in `on_lens`.
+            camera: !headless && has_camera(),
             microphone: false,
         },
         Arc::new(Sink(tx.clone(), hands.clone())),
@@ -583,7 +592,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         notifier: None,
         tray: None,
         in_tray: vec![],
-        shown_in_tray: vec![],
+        shown_in_tray: Default::default(),
         ui: window.as_ref().map(|w| w.handle()),
         last_view: View::default(),
         ringing: false,
@@ -645,6 +654,8 @@ impl App {
             Err(e) => tracing::warn!("clipboard sync is off: {e:#}"),
         }
         self.open_webcam();
+        let tx = self.tx.clone();
+        watch_cameras(move |found| drop(tx.send(Input::Lens(found))));
         self.look_at_radio();
         self.share();
         self.go_on_keeping_photos();
@@ -759,6 +770,7 @@ impl App {
             self.look_for_lost();
             self.let_hear();
             self.still_asks();
+            self.ask_next();
             self.stay_awake();
             self.look_who_leaves();
             self.look_beside();
@@ -771,11 +783,15 @@ impl App {
 
     /// Whoever looks at this screen from elsewhere does not move the pointer here.
     fn stay_awake(&mut self) {
-        let who = self.screen_shown();
-        if who.is_empty() {
+        if !self.is_seen() {
             self.awake = None;
         } else if self.awake.is_none() {
-            self.awake = Some(session::Awake::begin(format!("Its screen is seen on {}", who.join(", "))));
+            let (screen, camera) = (self.screen_shown(), self.camera_shown());
+            self.awake = Some(session::Awake::begin(if screen.is_empty() {
+                format!("Its camera is lent to {}", camera.join(", "))
+            } else {
+                format!("Its screen is seen on {}", screen.join(", "))
+            }));
         }
     }
 
@@ -808,7 +824,7 @@ impl App {
             })
             .collect();
         self.elsewhere.sync(&now).await;
-        let shown = self.screen_shown();
+        let shown = (self.screen_shown(), self.camera_shown());
         if let Some(t) = &self.tray
             && (self.in_tray != playing || self.shown_in_tray != shown)
         {
@@ -1288,6 +1304,8 @@ impl App {
             Input::ScreenOver(id) => self.screen_over(&id),
             Input::ScreenAway(id, away) => self.screen_away_now(&id, away),
             Input::ScreenAllowed(id, given) => self.screen_allowed(&id, given),
+            Input::Lens(found) => self.on_lens(found),
+            Input::LensOpen(id, lens) => self.lens_open(&id, lens),
             Input::ScreenDue(id) => self.screen_due(&id),
             Input::NoSound(id, why) => self.no_sound(&id, why),
             Input::Keep(s) => self.keep(s),
@@ -1755,6 +1773,7 @@ impl App {
                 self.toast(text);
             }
             Msg::ScreenAsk { id, hevc, pointer, .. } => self.on_screen_ask(peer, id, (hevc, pointer)),
+            Msg::CameraAsk { id, hevc, app, .. } => self.on_camera_ask(peer, id, hevc, app),
             Msg::ScreenOffer { id } => self.on_screen_offer(peer, id),
             Msg::ScreenEnd { id, reason } => self.on_screen_end(&peer, &id, reason),
             Msg::ScreenHands { id, on } => self.on_screen_hands(&peer, &id, on),
@@ -2071,9 +2090,9 @@ impl App {
                     Ok(())
                 }
             },
-            "screen" => match action.as_str() {
-                "show" => self.act(Action::AnswerScreen { yes: true }).await,
-                "refuse" => self.act(Action::AnswerScreen { yes: false }).await,
+            "screen" => match action.split_once(' ') {
+                Some(("show", id)) => self.act(Action::AnswerScreen { id: id.into(), yes: true }).await,
+                Some(("refuse", id)) => self.act(Action::AnswerScreen { id: id.into(), yes: false }).await,
                 _ => {
                     self.show();
                     Ok(())
@@ -2914,8 +2933,9 @@ impl App {
             }
             Action::ShowScreen { to } => self.offer(Parcel::Screen, to)?,
             Action::ShowInCall => self.show_in_call()?,
-            Action::AnswerScreen { yes } => self.answer_screen(yes)?,
+            Action::AnswerScreen { id, yes } => self.answer_screen(&id, yes)?,
             Action::StopShowing => self.stop_showing(),
+            Action::StopLending => self.stop_lending(),
             Action::CloseScreen { id } => self.close_screen(&id),
             Action::AskHands { id } => self.ask_hands(id)?,
             Action::HearScreen { id, on } => {
@@ -3235,7 +3255,11 @@ impl App {
             pairing: self.pairing.clone(),
             toast: self.toast.as_ref().map(|t| t.1.clone()),
             screen_asked: self.screen_asked(),
+            asked_for: self.asked_for(),
+            asked_id: self.asked_id(),
             screen_shown: self.screen_shown(),
+            camera_shown: self.camera_shown(),
+            camera_heard: self.camera_heard(),
             screen_away: self.screen_away(),
             screen_heard: self.screen_heard(),
             screen_used: self.screen_used(),

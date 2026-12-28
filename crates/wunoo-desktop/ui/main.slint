@@ -52,6 +52,14 @@ export global Api {
     // The desktop has a question of its own after that.
     in property <bool> desktop-asks;
     in property <bool> screen-shown;
+    // What the question is about, "screen", "camera" or "microphone", and the program there that wants it.
+    in property <string> asks-what: "screen";
+    in property <string> asks-id;
+    in property <string> asks-for;
+    // Others see through it.
+    in property <bool> lent;
+    in property <string> lent-to;
+    in property <bool> lent-heard;
     // What a program here has of the camera of a phone: "asks", "on", "lost", "over", "away" or nothing.
     in property <string> camera-state;
     in property <string> camera-app;
@@ -185,7 +193,8 @@ export global Api {
     // To those one talks to.
     callback show-in-call();
     callback stop-showing();
-    callback answer-screen(bool);
+    callback stop-lending();
+    callback answer-screen(string, bool);
     callback keep-it();
     // An empty device is this one.
     callback media(/* device */ string, string, string);
@@ -709,7 +718,7 @@ component AskSheet inherits Rectangle {
     background: #12152a.with-alpha(0.55 * t);
     init => { keys.focus(); }
     TouchArea { }
-    keys := FocusScope { key-pressed(e) => { if (e.text == Key.Escape) { Api.answer-screen(false); return accept; } reject } }
+    keys := FocusScope { key-pressed(e) => { if (e.text == Key.Escape) { Api.answer-screen(Api.asks-id, false); return accept; } reject } }
     Rectangle {
         width: 440px;
         height: sheet.preferred-height;
@@ -720,15 +729,15 @@ component AskSheet inherits Rectangle {
         sheet := VerticalLayout {
             padding: 24px;
             spacing: 8px;
-            HorizontalLayout { alignment: start; Rectangle { width: 56px; height: 56px; border-radius: 18px; background: Theme.there; Icon { source: @image-url("icons/see.svg"); tint: Theme.on-there; width: 28px; height: 28px; } } }
+            HorizontalLayout { alignment: start; Rectangle { width: 56px; height: 56px; border-radius: 18px; background: Theme.there; Icon { source: Api.asks-what == "camera" ? @image-url("icons/camera.svg") : Api.asks-what == "microphone" ? @image-url("icons/mic.svg") : @image-url("icons/see.svg"); tint: Theme.on-there; width: 28px; height: 28px; } } }
             Rectangle { height: 4px; }
-            Txt { text: "Show this screen on " + root.who + "?"; font-size: 22px; font-weight: 700; wrap: word-wrap; }
-            Txt { text: Api.desktop-asks ? "Everything on it can be seen there, messages too, until you stop. Your desktop asks next, also whether it can be used." : "Everything on it can be seen and used there, messages too, until you stop."; color: Theme.muted; wrap: word-wrap; overflow: clip; }
+            Txt { text: Api.asks-what == "camera" ? "Lend this camera to " + root.who + "?" : Api.asks-what == "microphone" ? "Lend this microphone to " + root.who + ", too?" : "Show this screen on " + root.who + "?"; font-size: 22px; font-weight: 700; wrap: word-wrap; }
+            Txt { text: Api.asks-what == "microphone" ? "What it hears can be heard there until you stop." : Api.asks-what == "camera" ? (Api.asks-for == "" ? "What it sees can be seen there until you stop." : Api.asks-for + " wants to use it there. It sees what the camera sees until you stop.") : Api.desktop-asks ? "Everything on it can be seen there, messages too, until you stop. Your desktop asks next, also whether it can be used." : "Everything on it can be seen and used there, messages too, until you stop."; color: Theme.muted; wrap: word-wrap; overflow: clip; }
             Rectangle { height: 8px; }
             HorizontalLayout {
                 spacing: 10px;
-                Btn { height: 48px; border-radius: 24px; horizontal-stretch: 1; text: "Not now"; clicked => { Api.answer-screen(false); } }
-                Btn { height: 48px; border-radius: 24px; horizontal-stretch: 1; text: "Show it"; fill: Theme.there; ink: Theme.on-there; clicked => { Api.answer-screen(true); } }
+                Btn { height: 48px; border-radius: 24px; horizontal-stretch: 1; text: "Not now"; clicked => { Api.answer-screen(Api.asks-id, false); } }
+                Btn { height: 48px; border-radius: 24px; horizontal-stretch: 1; text: Api.asks-what == "screen" ? "Show it" : "Lend it"; fill: Theme.there; ink: Theme.on-there; clicked => { Api.answer-screen(Api.asks-id, true); } }
             }
         }
     }
@@ -1085,6 +1094,15 @@ component CameraItem inherits LentItem {
     turn(on) => { Api.turn-camera(on); }
 }
 
+// The other way around: somebody sees through the camera of this computer.
+component LensItem inherits LentItem {
+    sign: @image-url("icons/camera.svg");
+    now: Api.lent ? "on" : "";
+    title: (Api.lent-heard ? "Camera and microphone of this computer are lent to " : "The camera of this computer is lent to ") + Api.lent-to;
+    detail: "Until you stop it here or there.";
+    turn(on) => { Api.stop-lending(); }
+}
+
 component MicrophoneItem inherits LentItem {
     sign: self.state == "muted" ? @image-url("icons/muted.svg") : @image-url("icons/mic.svg");
     now: Api.microphone-state;
@@ -1173,6 +1191,7 @@ component NowPage inherits Rectangle {
         VerticalLayout {
             vertical-stretch: 0;
             CameraItem { }
+            LensItem { }
             MicrophoneItem { }
             for t[i] in Api.transfers: Rectangle {
                 property <float> shown: i < 2 && !t.leaves && (t.state == "active" || t.state == "paused" || t.state == "waiting") ? 1 : 0;

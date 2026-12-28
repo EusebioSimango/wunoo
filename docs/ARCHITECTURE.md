@@ -397,6 +397,21 @@ its name and size. Only what a camera of the phone made is meant, not screenshot
 Nothing of it goes by Bluetooth, which would take hours for a film. What is deleted on the phone stays on
 the computer, and what is edited is kept besides the first.
 
+## The camera of a computer
+
+The other devices can look through that, too, from the menu of the computer there. PipeWire knows the
+cameras (`linux/screen/lens.rs`) and tells when one is plugged in or taken away, and the others hear of it at
+once. If there are several, it is the one that the desktop would choose. What programs make themselves, such as
+a virtual camera, counts only if there is no real one, and "Wunoo camera" never does.
+
+It is asked for and shown like the screen, with a question and a sign of its own, so both can be seen at once and
+stopped apart. It is on from the yes until nobody sees it any more, and so is its light. Most cameras are
+fast at 1280 by 720 only as JPEG. That is asked for if they have no other fast way, and becomes the same
+video as a screen.
+
+Whoever sees through it can ask to hear its microphone as well. That takes a second yes there, which holds
+until the camera is stopped.
+
 ## The microphone of a phone
 
 On Linux programs get their sound from PipeWire, and whoever may play there may also offer a microphone,

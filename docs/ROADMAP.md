@@ -36,7 +36,11 @@ says all the time that it is being shown.
    Android's settings for accessibility. To be tried on a real phone. Files dropped on its window
    are sent to it. Still to come: two fingers on a touchpad with Wayland.
 
-The other way around, the camera of the computer inside WhatsApp on the phone, is not something an
+The camera of a computer can be seen on the other devices since then, and used by the programs of another
+computer. Its microphone can be heard with it. Still to come: choosing among several cameras, and the
+microphone of a computer for the programs of others.
+
+The camera of the computer inside WhatsApp on the phone is not something an
 ordinary app can offer: a virtual camera takes permissions of the system. Its picture can be shared
 as a screen instead, as in 2.
 

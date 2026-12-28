@@ -30,6 +30,7 @@ slint = { version = "~1.18", default-features = false, features = ["std", "compa
 openh264 = "0.9"
 openh264-sys2 = "0.9"
 yuv = "0.8"
+zune-jpeg = "0.5"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 arboard = { version = "3", default-features = false, features = ["image-data", "wayland-data-control"] }

@@ -41,14 +41,14 @@ struct BitmapMeta {
 static EVENTS: Events = Events::new(on_state, Some(on_param), Some(on_remove), on_process);
 
 // The numbers are those of its headers.
-const BUFFERS: u32 = 5;
+pub(super) const BUFFERS: u32 = 5;
 const META: u32 = 6;
 
-const VIDEO: u32 = 2;
-const PIXELS: u32 = 0x20001;
+pub(super) const VIDEO: u32 = 2;
+pub(super) const PIXELS: u32 = 0x20001;
 const MODIFIER: u32 = 0x20002;
-const SIZE: u32 = 0x20003;
-const RATE: u32 = 0x20004;
+pub(super) const SIZE: u32 = 0x20003;
+pub(super) const RATE: u32 = 0x20004;
 const MOST_RATE: u32 = 0x20005;
 
 const RGBX: u32 = 7;
@@ -58,9 +58,9 @@ const BGRA: u32 = 12;
 
 const HEADER_META: u32 = 1;
 const CURSOR_META: u32 = 5;
-const MEMORY: u32 = 1;
-const MEMORY_FD: u32 = 2;
-const DMABUF: u32 = 3;
+pub(super) const MEMORY: u32 = 1;
+pub(super) const MEMORY_FD: u32 = 2;
+pub(super) const DMABUF: u32 = 3;
 const CORRUPTED: i32 = 1;
 
 const MANDATORY: u32 = 1 << 3;
@@ -99,20 +99,22 @@ fn format(modifiers: &[u64]) -> Vec<u64> {
 
 /// What to know of a format that was agreed on.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Agreed {
-    size: (u32, u32),
-    pixels: u32,
-    modifier: Option<u64>,
+pub(super) struct Agreed {
+    pub size: (u32, u32),
+    pub pixels: u32,
+    pub modifier: Option<u64>,
+    /// How they are packed, if they are.
+    pub subtype: u32,
 }
 
 /// SAFETY: `p` is an object of theirs.
-unsafe fn agreed(p: *const c_void) -> Option<Agreed> {
+pub(super) unsafe fn agreed(p: *const c_void) -> Option<Agreed> {
     // SAFETY: it says itself how long it is.
     let all = unsafe {
         let p = p.cast::<u32>();
         std::slice::from_raw_parts(p, (*p as usize + 8) / 4)
     };
-    let (mut size, mut pixels, mut modifier, mut i) = (None, 0, None, 4);
+    let (mut size, mut pixels, mut modifier, mut subtype, mut i) = (None, 0, None, RAW, 4);
     while i + 4 <= all.len() {
         let (key, len, kind) = (all[i], all[i + 2] as usize, all[i + 3]);
         let mut v = all.get(i + 4..i + 4 + len / 4)?;
@@ -122,12 +124,13 @@ unsafe fn agreed(p: *const c_void) -> Option<Agreed> {
         match key {
             SIZE => size = Some((*v.first()?, *v.get(1)?)),
             PIXELS => pixels = *v.first()?,
+            SUBTYPE => subtype = *v.first()?,
             MODIFIER => modifier = Some(u64::from(*v.first()?) | u64::from(*v.get(1)?) << 32),
             _ => {}
         }
         i += 4 + len.next_multiple_of(8) / 4;
     }
-    Some(Agreed { size: size?, pixels, modifier })
+    Some(Agreed { size: size?, pixels, modifier, subtype })
 }
 
 /// Where the pointer is, and what it looks like.
@@ -593,6 +596,6 @@ mod tests {
             .with(SIZE, 0, &one(RECTANGLE, &[2560, 1440]))
             .done();
         let a = unsafe { agreed(p.as_ptr().cast()) }.unwrap();
-        assert_eq!(a, Agreed { size: (2560, 1440), pixels: BGRX, modifier: Some(0x0100_0000_0000_0002) });
+        assert_eq!(a, Agreed { size: (2560, 1440), pixels: BGRX, modifier: Some(0x0100_0000_0000_0002), subtype: RAW });
     }
 }
