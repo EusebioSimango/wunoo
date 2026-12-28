@@ -71,7 +71,8 @@ The code in `crates/wunoo-core/src/proto.rs` is the reference.
 - **When the link breaks:** if the header says `stays`, the screen goes on once there is another link
   between the two, within two minutes and without another question. Whoever shows it opens a stream there
   with the same id and `n`, the number of links that broke so far, and begins with a picture that stands
-  alone. A viewer takes the stream with the highest `n`, and refuses the id once it has seen enough. A link
+  alone. The stream before it is reset and stopped with code 1, as the viewer may not know of the new link
+  yet: one that just ends says that there is nothing more to see. A viewer takes the stream with the highest `n`, and refuses the id once it has seen enough. A link
   that was closed with `bye` or `unpaired` was not broken.
 - **When it stands still:** as long as a picture should have arrived and nobody says so, a `beat` follows
   it every 80 ms, in a datagram. Whatever comes back for that tells what got lost.

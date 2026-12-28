@@ -78,6 +78,8 @@ const AWAKE_FOR: Duration = Duration::from_secs(30);
 /// The other side confirms that. If it did not for so many times that long, the link is broken.
 const BEAT: Duration = Duration::from_millis(250);
 const MISSED: u32 = 8;
+/// Says about a stream that what it brought comes by another one from now on.
+const MOVED: u32 = 1;
 /// While a picture is on its way that should have got there, see [`Nudge`].
 const AGAIN: Duration = Duration::from_millis(80);
 
@@ -498,11 +500,40 @@ impl Outs {
     }
 }
 
-async fn send_pictures(conn: &quinn::Connection, header: &Header, outs: &mut Outs, pace: &Mutex<Pace>, watched: &dyn Watched) -> Result<()> {
-    let (mut send, mut recv) = conn.open_bi().await?;
+/// Both ways of a stream with pictures. One that just ends says that there is nothing more to see.
+/// If it `moves` to another link, whoever looks may not know of that link yet.
+struct Way<'a> {
+    send: quinn::SendStream,
+    recv: quinn::RecvStream,
+    moves: &'a AtomicBool,
+}
+
+impl Drop for Way<'_> {
+    fn drop(&mut self) {
+        if self.moves.load(Relaxed) {
+            let _ = self.send.reset(MOVED.into());
+            let _ = self.recv.stop(MOVED.into());
+        }
+    }
+}
+
+/// Whether that is what whoever shows the screen said.
+fn has_moved(e: &anyhow::Error) -> bool {
+    use quinn::{ReadError, ReadExactError, WriteError};
+    let code = match (e.downcast_ref(), e.downcast_ref(), e.downcast_ref()) {
+        (Some(ReadError::Reset(c)), ..) | (_, Some(ReadExactError::ReadError(ReadError::Reset(c))), _) | (.., Some(WriteError::Stopped(c))) => *c,
+        _ => return false,
+    };
+    code == MOVED.into()
+}
+
+async fn send_pictures(conn: &quinn::Connection, header: &Header, outs: &mut Outs, pace: &Mutex<Pace>, watched: &dyn Watched, moves: &AtomicBool) -> Result<()> {
+    let (send, recv) = conn.open_bi().await?;
+    let mut way = Way { send, recv, moves };
+    let Way { send, recv, .. } = &mut way;
     // Before files, after messages.
     let _ = send.set_priority(1);
-    write_frame(&mut send, header).await?;
+    write_frame(send, header).await?;
     let sent = Notify::new();
     let pictures = async {
         while let Some(o) = outs.next().await {
@@ -592,10 +623,14 @@ impl Inner {
         let mut header = Header { id, then: true, looks: true, stays, n: 0 };
         loop {
             let conn = link.conn.lock().clone();
+            let moves = AtomicBool::new(false);
             let r = tokio::select! {
-                r = send_pictures(&conn, &header, &mut outs, pace, watched) => r,
+                r = send_pictures(&conn, &header, &mut outs, pace, watched, &moves) => r,
                 // Whichever is newer is better, and the other one will soon be closed.
-                _ = self.another_way(peer, &conn), if stays => Err(anyhow!("there is another link")),
+                () = async {
+                    self.another_way(peer, &conn).await;
+                    moves.store(true, Relaxed);
+                }, if stays => Err(anyhow!("there is another link")),
             };
             let Err(e) = r else { return Ok(()) };
             let mut next = self.other_way(peer, &conn);
@@ -682,7 +717,7 @@ impl Inner {
         };
         if let Err(e) = r {
             tracing::debug!("the screen has ended: {e:#}");
-            let broken = conn.close_reason().is_some() || self.other_way(&peer, &conn).is_some();
+            let broken = has_moved(&e) || conn.close_reason().is_some() || self.other_way(&peer, &conn).is_some();
             if h.stays && broken && !is_goodbye(&conn) {
                 w.quiet(true);
                 tokio::select! {

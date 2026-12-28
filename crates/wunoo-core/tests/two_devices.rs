@@ -1520,10 +1520,20 @@ fn a_screen_goes_on_when_its_link_broke() {
         // This one builds on one that nobody has seen there.
         assert!(show.send(picture(false, vec![0])));
         assert!(show.send(picture(true, vec![n])));
-        let mut all = vec![];
+        let (mut all, mut last) = (vec![], Instant::now());
         let new = [(true, b"9arrow".to_vec()), (false, b"0.5 0.25 9".to_vec()), (false, b"quiet".to_vec())];
-        while !new.iter().all(|s| all.contains(s)) {
-            all.push(next("something new"));
+        // Both of them dial, so it may go on on one link and then on the other. As long as it does,
+        // whoever shows it is asked for a picture each time.
+        while !new.iter().all(|s| all.contains(s)) || last.elapsed() < Duration::from_millis(700) {
+            assert!(last.elapsed() < WAIT, "{all:?}");
+            if told.try_iter().any(|t| t == Seen::KeyWanted) {
+                assert!(show.send(picture(true, vec![n])));
+                last = Instant::now();
+            }
+            if let Ok(s) = seen.recv_timeout(Duration::from_millis(20)) {
+                all.push(s.expect("it goes on"));
+                last = Instant::now();
+            }
         }
         // What is old is no longer marked as such once there is something new.
         assert_eq!(all[0], (true, b"quiet".to_vec()));
