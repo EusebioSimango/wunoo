@@ -7,12 +7,12 @@ Before a pull request, run `cargo test`. GitHub builds and tests it for the othe
 
 ## Whose it is
 
-Wunoo is under the [GPL, version 3](LICENSE), and its owner may also give other licences for it,
+Wunoo is under the [GPL, version 3](LICENSE), and its owner, Tnsor Labs, Lda, may also give other licences for it,
 such as to a company that wants a closed version. For that to stay possible, with a contribution
 you say that:
 
 - it is your own work, or you may pass it on in this way,
 - it may be used under the GPL, version 3,
-- the owner of Wunoo (hc12r) may also pass it on under other licences, for money too.
+- Tnsor Labs, Lda may also pass it on under other licences, for money too.
 
 You keep your own rights to it. Please write "I agree to CONTRIBUTING.md" in your pull request.

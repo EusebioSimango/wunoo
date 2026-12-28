@@ -15,7 +15,7 @@ target/release/wunoo package "$root/deb" > /dev/null
 mkdir -p "$root/deb/usr/share/doc/wunoo"
 cat > "$root/deb/usr/share/doc/wunoo/copyright" <<EOF
 Wunoo, https://github.com/Tnsor-Labs/wunoo
-Copyright (C) 2026 hc12r
+Copyright (C) 2026 Tnsor Labs, Lda
 
 This is free software under the GNU General Public License, version 3, without any warranty.
 The licence is in /usr/share/common-licenses/GPL-3.
@@ -34,7 +34,7 @@ cat > "$root/deb/DEBIAN/control" <<EOF
 Package: wunoo
 Version: $version
 Architecture: $arch
-Maintainer: Tnsor Labs
+Maintainer: Tnsor Labs, Lda
 Section: net
 Priority: optional
 Installed-Size: $(du -sk "$root/deb" | cut -f1)

@@ -131,7 +131,7 @@ Tests: `cargo test`. `cargo test -- --ignored` adds one that searches YouTube.
 
 ## Licence
 
-Copyright (C) 2026 hc12r
+Copyright (C) 2026 Tnsor Labs, Lda
 
 Wunoo is free software under the [GNU General Public License, version 3](LICENSE). You may use,
 change and pass it on, also for money. Whoever you give it to, changed or not, must get the source
