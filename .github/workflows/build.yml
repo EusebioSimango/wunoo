@@ -136,6 +136,9 @@ jobs:
     name: Core for iOS
     runs-on: macos-latest
     timeout-minutes: 45
+    # The oldest iOS it is for. Without it Rust takes iOS 10 and the C in it the newest, which do not fit together.
+    env:
+      IPHONEOS_DEPLOYMENT_TARGET: "15.0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
