@@ -1,6 +1,9 @@
 //! Local addresses and the UDP socket.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
+use std::{
+    io::ErrorKind,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket},
+};
 
 use anyhow::{Context, Result};
 use socket2::{Domain, Protocol, Socket, Type};
@@ -63,7 +66,9 @@ pub fn bind(port: u16) -> Result<UdpSocket> {
     let v6 = |p| bind_one(SocketAddr::from((Ipv6Addr::UNSPECIFIED, p)));
     let v4 = |p| bind_one(SocketAddr::from((Ipv4Addr::UNSPECIFIED, p)));
     v6(port)
-        .or_else(|_| v4(port))
+        // One that is in use is not tried for IPv4 alone: Windows would give it out again, and each
+        // of both would get a part of what comes.
+        .or_else(|e| if matches!(e.kind(), ErrorKind::AddrInUse | ErrorKind::PermissionDenied) { Err(e) } else { v4(port) })
         .or_else(|_| v6(0))
         .or_else(|_| v4(0))
         .context("no UDP port available")
@@ -103,7 +108,8 @@ mod tests {
     #[test]
     fn the_way_has_a_name() {
         let way = way_to((Ipv4Addr::LOCALHOST, 9).into()).unwrap();
-        assert!(way.starts_with("lo"), "{way}");
+        // "lo", "lo0" or "Loopback Pseudo-Interface 1"
+        assert!(way.to_lowercase().starts_with("lo"), "{way}");
         assert_eq!(way_to("[::ffff:127.0.0.1]:9".parse().unwrap()), Some(way));
     }
 
