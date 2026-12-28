@@ -198,6 +198,9 @@ mod tests {
         for (to, link) in [("..", "way out"), ("../secret", "secret"), (".git/head", "head"), (".git", "git"), ("none", "none")] {
             std::os::unix::fs::symlink(to, at("work").join(link)).unwrap();
         }
+        // Elsewhere a link needs special rights, so there it is a file.
+        #[cfg(not(unix))]
+        fs::copy(at("work/.git/head"), at("work/head")).unwrap();
 
         let copies = Copies::default();
         let id = copies.put(Files::new(&[at("work"), at("a.txt"), at("other/a.txt"), at(".bashrc"), at("not there")]));

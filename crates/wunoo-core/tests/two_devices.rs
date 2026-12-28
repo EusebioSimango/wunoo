@@ -3,7 +3,6 @@
 use std::{
     fs,
     net::{SocketAddr, UdpSocket},
-    os::unix::fs::PermissionsExt,
     path::PathBuf,
     sync::{Arc, atomic::{AtomicBool, AtomicU64, Ordering::Relaxed}, mpsc},
     time::{Duration, Instant, UNIX_EPOCH},
@@ -1267,18 +1266,24 @@ fn a_file_is_whole_over_there_whatever_happens_on_its_way() {
     assert_eq!(reason(put("new.mp4", false)), Some(Why::Exists));
     assert!(fs::read(dir.join("new.mp4")).unwrap() == film);
     // What only its owner may read stays so, whichever way a program saves it.
-    let open = |place: &str| fs::metadata(dir.join(place)).unwrap().permissions().mode() & 0o777;
-    fs::set_permissions(dir.join("new.mp4"), fs::Permissions::from_mode(0o600)).unwrap();
+    #[cfg(unix)]
+    let open = |place: &str| std::os::unix::fs::PermissionsExt::mode(&fs::metadata(dir.join(place)).unwrap().permissions()) & 0o777;
+    #[cfg(unix)]
+    fs::set_permissions(dir.join("new.mp4"), std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
     assert!(put("new.mp4", true).is_ok() && put("Trip/other.mp4", false).unwrap().is_some_and(|e| e.size == 5_000_000));
-    assert!(put("aside.tmp", false).is_ok() && open("aside.tmp") != 0o600);
+    assert!(put("aside.tmp", false).is_ok());
+    #[cfg(unix)]
+    assert_ne!(open("aside.tmp"), 0o600);
     a.node.runtime().block_on(a.node.move_there(&on, "aside.tmp", "new.mp4", true, WAIT)).unwrap();
+    #[cfg(unix)]
     assert_eq!(open("new.mp4"), 0o600);
     assert!(fs::read(dir.join("new.mp4")).unwrap() == film[..5_000_000] && fs::read(dir.join("Trip/other.mp4")).unwrap() == film[..5_000_000]);
     assert_eq!(fs::metadata(dir.join("new.mp4")).unwrap().modified().unwrap().duration_since(UNIX_EPOCH).unwrap().as_millis(), 1_700_000_000_000);
     assert_eq!((reason(put("none/new", true)), reason(put("Trip", true))), (Some(Why::Gone), Some(Why::Exists)));
     assert!(fs::read_dir(&dir).unwrap().chain(fs::read_dir(dir.join("Trip")).unwrap()).all(|e| !e.unwrap().file_name().to_string_lossy().starts_with('.')));
     let (all, free) = a.node.runtime().block_on(a.node.space_there(&on, WAIT)).unwrap();
-    assert!(all > free && free > 0);
+    // Zero says that nobody knows, as on Windows.
+    assert!(if cfg!(unix) { all > free && free > 0 } else { all >= free });
 
     b.node.shutdown();
     let start = Instant::now();
