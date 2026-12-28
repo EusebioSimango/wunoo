@@ -18,6 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use parking_lot::Mutex;
 use quinn::congestion::{Controller, ControllerFactory};
 use quinn_proto::RttEstimator;
 
@@ -82,11 +83,18 @@ impl Drop for Calm {
 pub struct Nudge {
     on_way: Arc<AtomicU64>,
     room: Arc<AtomicU64>,
+    newest: Arc<Mutex<Option<Instant>>>,
 }
 
 impl Nudge {
     pub fn on(conn: &quinn::Connection) -> Option<Self> {
         conn.congestion_state().into_any().downcast::<Flow>().ok().map(|f| f.nudge)
+    }
+
+    /// When that left which got there and left last. That an answer comes does not say that the link
+    /// works both ways: it may be to something from long ago.
+    pub fn newest(&self) -> Option<Instant> {
+        *self.newest.lock()
     }
 
     /// Lets one more packet leave, however much is on its way already.
@@ -155,7 +163,7 @@ impl Flow {
             window: START,
             calm: Arc::default(),
             gently: false,
-            nudge: Nudge { on_way: Arc::default(), room: Arc::default() },
+            nudge: Nudge { on_way: Arc::default(), room: Arc::default(), newest: Arc::default() },
             on_way: 0,
             sent: VecDeque::new(),
             heard: VecDeque::new(),
@@ -204,6 +212,10 @@ impl Flow {
         self.through += bytes;
         self.arrived += bytes;
         self.newest = self.newest.max(Some(sent));
+        {
+            let mut newest = self.nudge.newest.lock();
+            *newest = newest.max(Some(sent));
+        }
         let took = now.duration_since(sent);
         self.least = self.least.min(took);
         // So little that it did not have to wait for something else.

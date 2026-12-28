@@ -223,27 +223,43 @@ struct Speaks {
     quiet: u32,
     says: Says,
     asks: Asks,
+    /// Of the link with this number.
+    nudge: Option<(usize, Nudge)>,
 }
 
-/// Whether anybody still answers.
+impl Speaks {
+    fn nudge(&mut self, conn: &quinn::Connection) -> Option<Nudge> {
+        let link = conn.stable_id();
+        if self.nudge.as_ref().is_none_or(|n| n.0 != link) {
+            self.asks = Asks::default();
+            self.nudge = Nudge::on(conn).map(|n| (link, n));
+        }
+        self.nudge.as_ref().map(|n| n.1.clone())
+    }
+}
+
+/// Whether what is said gets there.
 #[derive(Default)]
 struct Asks {
-    /// So many packets had come by then.
-    came: u64,
-    /// When the first one left that nothing has come back for.
+    /// When the first and the last one left of which nobody knows yet.
     since: Option<Instant>,
+    last: Option<Instant>,
     nudged: Option<Instant>,
 }
 
 impl Asks {
-    fn came(&mut self, packets: u64) {
-        if std::mem::replace(&mut self.came, packets) != packets {
-            self.since = None;
+    /// What left then has got there. After a while without a link that can be something from before it.
+    fn there(&mut self, left: Instant) {
+        if self.last.is_some_and(|l| l <= left) {
+            (self.since, self.last) = (None, None);
+        } else {
+            self.since = self.since.map(|s| s.max(left));
         }
     }
 
     fn says(&mut self, now: Instant) {
         self.since.get_or_insert(now);
+        self.last = Some(now);
     }
 
     fn answered(&self, now: Instant) -> bool {
@@ -314,9 +330,13 @@ impl Voice {
         let conn = self.link.conn.lock().clone();
         let link = conn.stats();
         let lost = link.path.lost_packets;
-        s.asks.came(link.udp_rx.datagrams);
-        if s.asks.nudges(now, link.path.rtt) && let Some(n) = Nudge::on(&conn) {
-            n.give(&conn);
+        if let Some(n) = s.nudge(&conn) {
+            if let Some(left) = n.newest() {
+                s.asks.there(left);
+            }
+            if s.asks.nudges(now, link.path.rtt) {
+                n.give(&conn);
+            }
         }
         let worth = Worth::of(self.pace.lock().rate(now));
         s.quiet = if part.iter().all(|v| v.abs() <= 1) { s.quiet + 1 } else { 0 };
@@ -524,10 +544,10 @@ mod tests {
         a.says(now + NOBODY / 2);
         assert!(a.answered(now + NOBODY / 2));
         assert!(!a.answered(now + NOBODY));
-        a.came(7);
+        a.there(now + NOBODY / 2);
         assert!(a.answered(now + NOBODY));
         a.says(now + 2 * NOBODY);
-        a.came(7);
+        a.there(now + NOBODY / 2);
         assert!(!a.answered(now + 3 * NOBODY), "nothing new has come");
     }
 
@@ -540,8 +560,13 @@ mod tests {
         assert!(!a.nudges(now + ms(900), ms(500)), "it always takes that long");
         let often = (0..500).step_by(20).filter(|t| a.nudges(now + ms(120 + t), ms(10))).count();
         assert!((5..=7).contains(&often), "{often}");
-        a.came(7);
-        assert!(!a.nudges(now + ms(900), ms(10)), "there it is");
+        a.says(now + ms(800));
+        a.there(now - ms(5));
+        assert!(a.nudges(now + ms(900), ms(300)), "that was from before");
+        a.there(now + ms(700));
+        assert!(!a.nudges(now + ms(900), ms(100)) && a.nudges(now + ms(1100), ms(100)), "the last one is still on its way");
+        a.there(now + ms(800));
+        assert!(!a.nudges(now + ms(1900), ms(10)), "there it is");
     }
 
     #[test]
