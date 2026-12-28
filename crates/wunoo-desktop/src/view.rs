@@ -50,7 +50,9 @@ pub struct View {
     /// With Wayland it takes another yes before a screen is seen.
     pub desktop_asks: bool,
     /// While a program here wants the camera of a phone.
-    pub camera: Option<CameraUse>,
+    /// What programs here have of other devices.
+    pub camera: Option<Lent>,
+    pub microphone: Option<Lent>,
     pub settings: SettingsView,
 }
 
@@ -66,6 +68,9 @@ pub struct Device {
     pub signal: Option<(u8, String)>,
     /// One can look through it from here.
     pub camera: bool,
+    /// Programs can use its microphone, and all do that have not chosen one themselves.
+    pub microphone: bool,
+    pub hears: bool,
     /// It is there, but only by Bluetooth.
     pub bluetooth: bool,
     /// What it plays.
@@ -95,12 +100,12 @@ pub struct Ability {
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
-pub struct CameraUse {
+pub struct Lent {
     /// The program.
     pub app: String,
-    /// Whose camera it is, if there is one.
+    /// Whose it is, if there is one.
     pub device: String,
-    /// asks, on, over, away
+    /// asks, on, muted, over, away
     pub state: String,
 }
 
@@ -328,6 +333,7 @@ pub struct SettingsView {
     pub tell_news: bool,
     pub pause_on_call: bool,
     pub low_batteries: bool,
+    pub microphones: bool,
     pub take_drags: bool,
     pub unlock_by_phone: bool,
     pub phone_speaker: bool,

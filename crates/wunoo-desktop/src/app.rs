@@ -2,7 +2,7 @@
 //! Everything else (network, desktop services, window) only sends it inputs.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     os::fd::IntoRawFd,
     path::{Path, PathBuf},
     sync::{
@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use wunoo_core::{
     Ability, CallPhase, DeviceKind, Direction, Entry, Event, EventSink, FileSource, Handoff, MediaAction, Msg, Node,
-    NodeConfig, Notification, Peer, PeerStatus, Player, TransferState, TransferUpdate,
+    NodeConfig, Notification, Peer, PeerStatus, Picture, Player, PointerShape, TransferState, TransferUpdate, Viewer,
     folders, handoff, transfer::sources_from_paths,
 };
 
@@ -38,6 +38,7 @@ use crate::{
 
 mod camera;
 mod leaves;
+mod microphone;
 mod near;
 mod photos;
 mod radio;
@@ -45,6 +46,7 @@ mod reach;
 mod screens;
 pub mod shelves;
 use camera::Camera;
+use microphone::Microphones;
 use reach::Reaching;
 use screens::Screens;
 use shelves::Shelves;
@@ -193,6 +195,12 @@ pub enum Action {
     /// For the program that wants it now.
     CameraOn,
     CameraOff,
+    /// The same with the microphone of another device.
+    MicrophoneOn,
+    MicrophoneOff,
+    /// For all programs that have not chosen one themselves.
+    UseMicrophone { of: String, on: bool },
+    ToggleMicrophones,
     /// Shows this one there.
     ShowScreen { to: Option<String> },
     /// Shows it to those one talks to in an app on the phone.
@@ -283,6 +291,8 @@ pub enum Input {
     Pictures(HashMap<String, Arc<Vec<u8>>>),
     /// About the camera of a phone for the programs here.
     Camera(camera::News),
+    /// About the microphone of this device for the programs here.
+    Microphone(String, microphone::News),
     /// About what the Wi-Fi radio does besides.
     Radio(radio::News),
 }
@@ -355,6 +365,7 @@ struct App {
     pairing: Pairing,
     screens: Screens,
     camera: Camera,
+    microphones: Microphones,
     reaching: Reaching,
     radio: radio::Radio,
     shelves: Shelves,
@@ -489,6 +500,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
             discovery: std::env::var_os("WUNOO_NO_DISCOVERY").is_none(),
             on_battery: false,
             camera: false,
+            microphone: false,
         },
         Arc::new(Sink(tx.clone(), hands.clone())),
     )?;
@@ -516,6 +528,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         pairing: Pairing::default(),
         screens: Screens::default(),
         camera: Camera::default(),
+        microphones: Microphones::default(),
         reaching: Reaching::default(),
         radio: Default::default(),
         shelves: Shelves::default(),
@@ -636,6 +649,7 @@ impl App {
         self.share();
         self.go_on_keeping_photos();
         tokio::task::spawn_blocking(volume::undo_silence);
+        tokio::spawn(volume::usual_microphone());
         match Notifier::start(self.tx.clone()).await {
             Ok(n) => self.notifier = Some(n),
             Err(e) => tracing::warn!("desktop notifications are off: {e:#}"),
@@ -833,6 +847,7 @@ impl App {
         if self.calls.iter().any(|c| c.1.unmute) {
             volume::mute_microphone(false).await;
         }
+        volume::usual_microphone().await;
         if let Some(ui) = &self.ui {
             ui.quit();
         }
@@ -1295,6 +1310,7 @@ impl App {
                 self.tell_offered();
             }
             Input::Camera(n) => self.on_camera(n),
+            Input::Microphone(of, n) => self.on_microphone(of, n),
             Input::Say(text) => self.toast(text),
             Input::BluetoothNews => {
                 self.keep_sound_on_phones();
@@ -1405,6 +1421,7 @@ impl App {
                 self.listen_for_news();
                 // A program may wait for one that is back.
                 self.ask_camera();
+                self.look_at_microphones();
             }
             Event::Joined { name, through, .. } => self.toast(format!("{name} joined your devices, through {through}")),
             Event::Connected { peer } => {
@@ -2888,6 +2905,13 @@ impl App {
             Action::SetUpCamera { off } => self.set_up_camera(off, None),
             Action::CameraOn => self.camera_on(),
             Action::CameraOff => self.camera_off(),
+            Action::MicrophoneOn => self.microphone_on(),
+            Action::MicrophoneOff => self.microphone_off(),
+            Action::UseMicrophone { of, on } => self.use_microphone(of, on)?,
+            Action::ToggleMicrophones => {
+                self.toggle(|s| &mut s.microphones);
+                self.look_at_microphones();
+            }
             Action::ShowScreen { to } => self.offer(Parcel::Screen, to)?,
             Action::ShowInCall => self.show_in_call()?,
             Action::AnswerScreen { yes } => self.answer_screen(yes)?,
@@ -3053,6 +3077,7 @@ impl App {
                     if off { Action::NoShelf { on: Some(on) } } else { Action::ShowShelf { on: Some(on) } }
                 }
                 Request::Keep { device, off } => Action::KeepPhotos { of: self.peer_named(device.as_deref())?, on: !off },
+                Request::Microphone { device, off } => Action::UseMicrophone { of: self.peer_named(device.as_deref())?, on: !off },
                 Request::Allow { name: None, .. } => {
                     let all = self.settings.starts.iter().map(|s| json!({ "name": s.name, "command": s.command }));
                     return Ok(all.collect());
@@ -3117,6 +3142,8 @@ impl App {
             charging: p.charging,
             signal: p.signal.as_ref().map(|s| (s.bars, s.kind.clone())),
             camera: p.camera,
+            microphone: self.microphone_of(&p.id).0,
+            hears: self.microphone_of(&p.id).1,
             bluetooth: p.bluetooth,
             volume: self.volumes.get(&p.id).copied(),
             abilities: self.abilities.get(&p.id).cloned().unwrap_or_default(),
@@ -3214,6 +3241,7 @@ impl App {
             screen_used: self.screen_used(),
             desktop_asks: self.screens.desktop_asks,
             camera: self.camera_use(),
+            microphone: self.microphone_use(),
             settings: SettingsView {
                 name: self.settings.name.clone(),
                 kind: kind_name(own_kind()).into(),
@@ -3223,6 +3251,7 @@ impl App {
                 tell_news: self.settings.tell_news,
                 pause_on_call: self.settings.pause_on_call,
                 low_batteries: self.settings.low_batteries,
+                microphones: self.settings.microphones,
                 take_drags: self.settings.take_drags,
                 unlock_by_phone: self.settings.unlock_by_phone,
                 phone_speaker: self.settings.phone_speaker,
@@ -3488,7 +3517,7 @@ mod tests {
     use super::*;
 
     fn peer(name: &str, kind: DeviceKind, status: PeerStatus) -> Peer {
-        Peer { id: format!("id-{name}"), name: name.into(), kind, os: String::new(), status, battery: None, charging: false, signal: None, camera: false, bluetooth: false }
+        Peer { id: format!("id-{name}"), name: name.into(), kind, os: String::new(), status, battery: None, charging: false, signal: None, camera: false, microphone: false, bluetooth: false }
     }
 
     fn home() -> Vec<Peer> {

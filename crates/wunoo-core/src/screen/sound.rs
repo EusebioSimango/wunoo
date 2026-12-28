@@ -17,11 +17,12 @@ use tokio_util::sync::CancellationToken;
 use unsafe_libopus as opus;
 
 use super::{
-    Link, Show,
+    AGAIN, Link, Show,
     pace::Pace,
     queue::{Next, PART_MS, Queue},
 };
 use crate::{
+    flow::Nudge,
     node::Node,
     proto::{Msg, encode},
 };
@@ -42,6 +43,8 @@ const LARGEST: usize = 480;
 const STUCK: usize = 4000;
 /// Every packet is answered at once. If nothing came back for so long, nobody is there.
 const NOBODY: Duration = Duration::from_secs(3);
+/// And if it is so much later than usual, something may have got lost, see [`Nudge`].
+const LATE: Duration = Duration::from_millis(100);
 /// What goes on somewhere else does so within so many samples.
 const SOFT: usize = 240;
 
@@ -84,15 +87,23 @@ impl Ear {
     }
 }
 
-/// Who is heard here.
+/// Who is heard here: what they play, and what they hear by their microphone.
 #[derive(Default)]
-pub(crate) struct Ears(Mutex<HashMap<String, Weak<Ear>>>);
+pub(crate) struct Ears([Mutex<HashMap<String, Weak<Ear>>>; 2]);
 
 impl Ears {
-    pub(crate) fn heard(&self, peer: &str, n: u32, data: Vec<u8>, before: Vec<u8>) {
-        if let Some(e) = self.0.lock().get(peer).and_then(Weak::upgrade) {
+    pub(crate) fn heard(&self, peer: &str, mic: bool, n: u32, data: Vec<u8>, before: Vec<u8>) {
+        if let Some(e) = self.0[usize::from(mic)].lock().get(peer).and_then(Weak::upgrade) {
             e.queue.lock().heard(Instant::now(), n, data, before);
         }
+    }
+
+    fn open(&self, peer: String, mic: bool) -> Arc<Ear> {
+        let e = Arc::new(Ear { queue: Mutex::new(Queue::new(Instant::now())), form: Default::default() });
+        let mut ears = self.0[usize::from(mic)].lock();
+        ears.retain(|_, e| e.strong_count() > 0);
+        ears.insert(peer, Arc::downgrade(&e));
+        e
     }
 }
 
@@ -102,11 +113,13 @@ impl Node {
     /// one for each device hears something. To be called before asking for it with
     /// [`Msg::ScreenSoundAsk`].
     pub fn hear(&self, peer: String) -> Arc<Ear> {
-        let e = Arc::new(Ear { queue: Mutex::new(Queue::new(Instant::now())), form: Default::default() });
-        let mut ears = self.inner().ears.0.lock();
-        ears.retain(|_, e| e.strong_count() > 0);
-        ears.insert(peer, Arc::downgrade(&e));
-        e
+        self.inner().ears.open(peer, false)
+    }
+
+    /// Hears through the microphone of `peer`, in the same way. To be called before asking for it
+    /// with [`Msg::MicAsk`].
+    pub fn listen(&self, peer: String) -> Arc<Ear> {
+        self.inner().ears.open(peer, true)
     }
 }
 
@@ -191,6 +204,8 @@ impl Form {
 /// What is heard on this device, on its way to one that sees its screen. See [`Show::voice`].
 #[cfg_attr(feature = "ffi", derive(uniffi::Object))]
 pub struct Voice {
+    /// It is what the microphone hears.
+    mic: bool,
     link: Arc<Link>,
     pace: Arc<Mutex<Pace>>,
     stop: CancellationToken,
@@ -217,6 +232,7 @@ struct Asks {
     came: u64,
     /// When the first one left that nothing has come back for.
     since: Option<Instant>,
+    nudged: Option<Instant>,
 }
 
 impl Asks {
@@ -233,13 +249,35 @@ impl Asks {
     fn answered(&self, now: Instant) -> bool {
         self.since.is_none_or(|t| now.saturating_duration_since(t) < NOBODY)
     }
+
+    /// Whether the link is to be nudged now. `way`: as long as an answer takes.
+    fn nudges(&mut self, now: Instant, way: Duration) -> bool {
+        let for_ = |t: Option<Instant>, d| t.map(|t| now.saturating_duration_since(t) >= d);
+        let due = for_(self.since, 2 * way + LATE) == Some(true) && for_(self.nudged, AGAIN) != Some(false);
+        if due {
+            self.nudged = Some(now);
+        }
+        due
+    }
 }
 
 #[cfg_attr(feature = "ffi", uniffi::export)]
 impl Show {
     /// Lets whoever sees the screen hear this device, too.
     pub fn voice(&self) -> Arc<Voice> {
+        self.speak(false)
+    }
+
+    /// Lets them hear through the microphone of this device.
+    pub fn microphone(&self) -> Arc<Voice> {
+        self.speak(true)
+    }
+}
+
+impl Show {
+    fn speak(&self, mic: bool) -> Arc<Voice> {
         Arc::new(Voice {
+            mic,
             link: self.link.clone(),
             pace: self.pace.clone(),
             stop: self.stop.clone(),
@@ -277,6 +315,9 @@ impl Voice {
         let link = conn.stats();
         let lost = link.path.lost_packets;
         s.asks.came(link.udp_rx.datagrams);
+        if s.asks.nudges(now, link.path.rtt) && let Some(n) = Nudge::on(&conn) {
+            n.give(&conn);
+        }
         let worth = Worth::of(self.pace.lock().rate(now));
         s.quiet = if part.iter().all(|v| v.abs() <= 1) { s.quiet + 1 } else { 0 };
         let data = if s.quiet > QUIET { vec![] } else { s.encoder.encode(part, worth.rate, s.says.twice(now)) };
@@ -285,7 +326,7 @@ impl Voice {
         if self.room.saturating_sub(conn.datagram_send_buffer_space()) > STUCK {
             return;
         }
-        let packet = |data, before| encode(&Msg::Sound { n, data, before }).unwrap_or_default();
+        let packet = |data, before| encode(&Msg::Sound { n, data, before, mic: self.mic }).unwrap_or_default();
         let mut b = packet(data.clone(), before);
         if conn.max_datagram_size().is_none_or(|most| b.len() > most) {
             b = packet(data, vec![]);
@@ -488,6 +529,19 @@ mod tests {
         a.says(now + 2 * NOBODY);
         a.came(7);
         assert!(!a.answered(now + 3 * NOBODY), "nothing new has come");
+    }
+
+    #[test]
+    fn nudges_the_link_when_an_answer_is_late() {
+        let (now, mut a, ms) = (Instant::now(), Asks::default(), Duration::from_millis);
+        assert!(!a.nudges(now + ms(900), ms(10)), "it has said nothing that could be answered");
+        a.says(now);
+        assert!(!a.nudges(now + ms(110), ms(10)));
+        assert!(!a.nudges(now + ms(900), ms(500)), "it always takes that long");
+        let often = (0..500).step_by(20).filter(|t| a.nudges(now + ms(120 + t), ms(10))).count();
+        assert!((5..=7).contains(&often), "{often}");
+        a.came(7);
+        assert!(!a.nudges(now + ms(900), ms(10)), "there it is");
     }
 
     #[test]

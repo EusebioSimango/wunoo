@@ -3,10 +3,8 @@ package app.wunoo
 import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
-import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -41,11 +39,7 @@ class SoundActivity : ComponentActivity() {
     private var answered = false
 
     private val ask = registerForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
-        // Without a question: it was refused for good, and only the settings can change that.
-        if (!yes && SystemClock.elapsedRealtime() - asked < AT_ONCE && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
-            Wunoo.toast("Allow the microphone there. That is Android's word for all sound, and Wunoo only takes what this phone plays")
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-        }
+        if (!yes) refused(Manifest.permission.RECORD_AUDIO, asked, "Allow the microphone there. That is Android's word for all sound, and Wunoo only takes what this phone plays")
         answer(yes)
         finish()
     }
@@ -88,9 +82,6 @@ class SoundActivity : ComponentActivity() {
     }
 
     companion object {
-        /** Nobody reads and answers a question this fast. */
-        private const val AT_ONCE = 350L
-
         fun intent(c: Context, id: String, peer: String): Intent = Intent(c, SoundActivity::class.java).putExtra("id", id).putExtra("peer", peer)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
     }

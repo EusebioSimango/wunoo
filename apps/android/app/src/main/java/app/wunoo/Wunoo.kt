@@ -19,6 +19,7 @@ import app.wunoo.device.Calls
 import app.wunoo.device.Copies
 import app.wunoo.device.Elsewhere
 import app.wunoo.device.Media
+import app.wunoo.device.Microphones
 import app.wunoo.device.Near
 import app.wunoo.device.News
 import app.wunoo.device.Notices
@@ -303,6 +304,7 @@ object Wunoo {
                         discovery = true,
                         onBattery = true,
                         camera = Camera.any(context),
+                        microphone = Microphones.any(context),
                     ),
                     object : EventSink {
                         override fun onEvent(event: Event) {
@@ -915,6 +917,7 @@ object Wunoo {
                 Screens.lost(context, e.peer)
                 Visits.lost(context, e.peer)
                 Cameras.lost(context, e.peer)
+                Microphones.lost(context, e.peer)
                 Ringer.stop(context, e.peer)
             }
             is Event.PairCode -> {
@@ -1073,10 +1076,12 @@ object Wunoo {
             is Msg.Ring -> if (msg.on) Ringer.start(context, peer, nameOf(peer)) else Ringer.stop(context, peer)
             is Msg.ScreenAsk -> Screens.onAsk(context, peer, msg.id, Sees(msg.hevc, msg.halves))
             is Msg.CameraAsk -> Cameras.onAsk(context, Cameras.Request(msg.id, peer, Sees(msg.hevc, msg.halves), msg.app))
+            is Msg.MicAsk -> Microphones.onAsk(context, Microphones.Request(msg.id, peer, msg.app))
             is Msg.ScreenOffer -> Screens.onOffer(context, peer, msg.id)
             is Msg.ScreenEnd -> {
-                // About either of them.
+                // About any of them.
                 Cameras.onEnd(context, peer, msg.id)
+                Microphones.onEnd(context, peer, msg.id)
                 Screens.onEnd(context, peer, msg.id, msg.reason)
             }
             is Msg.Problem -> {

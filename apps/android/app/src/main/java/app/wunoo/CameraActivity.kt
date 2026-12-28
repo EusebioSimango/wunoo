@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.SurfaceTexture
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.Surface
 import android.view.TextureView
 import android.view.WindowManager
@@ -62,6 +63,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import app.wunoo.device.Cameras
 import app.wunoo.device.Heat
+import app.wunoo.device.Microphones
 import app.wunoo.device.Video
 import app.wunoo.ui.Pill
 import app.wunoo.ui.Round
@@ -73,13 +75,22 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
-/** Lends a camera of this phone if whoever holds it agrees, and shows them what the others see. */
+/**
+ * Lends a camera of this phone if whoever holds it agrees, and shows them what the others see. The
+ * microphone goes with it if the same device asks for both.
+ */
 class CameraActivity : ComponentActivity() {
     /** There was nothing left to ask or to show. A question that comes after that has a page of its own. */
     private var over = false
 
-    private val may = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (it) Cameras.agree(this) else Wunoo.toast("Allow the camera for Wunoo in the settings of Android")
+    private var asked = 0L
+    private val may = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (!allowed(Manifest.permission.CAMERA)) return@registerForActivityResult refused(Manifest.permission.CAMERA, asked, "Allow the camera there, and come back")
+        if (Microphones.asksWithCamera() && !allowed(Manifest.permission.RECORD_AUDIO)) {
+            Microphones.refuse()
+            Wunoo.toast("Only the camera is lent. Android does not let Wunoo use the microphone")
+        }
+        lend()
     }
 
     override fun onCreate(state: Bundle?) {
@@ -94,6 +105,8 @@ class CameraActivity : ComponentActivity() {
         setContent { WunooTheme { Page() } }
         lifecycleScope.launch {
             combine(Cameras.asked, Cameras.lent) { _, _ -> }.collect {
+                // The camera is not wanted any more, but the microphone may be.
+                if (Cameras.asked.value == null) Microphones.askAlone(this@CameraActivity)
                 // As it is now, not as it was a moment ago.
                 if (Cameras.asked.value != null || Cameras.lent.value != null) return@collect
                 over = true
@@ -104,13 +117,28 @@ class CameraActivity : ComponentActivity() {
 
     override fun onDestroy() {
         // Swept away without an answer. What was agreed to goes on.
-        if (isFinishing && !over) Cameras.refuse()
+        if (isFinishing && !over) refuse()
         super.onDestroy()
     }
 
+    private fun allowed(what: String) = ContextCompat.checkSelfPermission(this, what) == PackageManager.PERMISSION_GRANTED
+
     private fun agree() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) Cameras.agree(this)
-        else may.launch(Manifest.permission.CAMERA)
+        val needs = listOfNotNull(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO.takeIf { Microphones.asksWithCamera() })
+        if (needs.all(::allowed)) return lend()
+        asked = SystemClock.elapsedRealtime()
+        may.launch(needs.toTypedArray())
+    }
+
+    /** All that was asked for. The microphone goes first, or it would seem to be left over. */
+    private fun lend() {
+        if (Microphones.asksWithCamera()) Microphones.agree(this)
+        Cameras.agree(this)
+    }
+
+    private fun refuse() {
+        if (Microphones.asksWithCamera()) Microphones.refuse()
+        Cameras.refuse()
     }
 
     @Composable
@@ -131,7 +159,12 @@ class CameraActivity : ComponentActivity() {
         val p = palette
         val name = Wunoo.nameOf(r.peer)
         var front by remember { mutableStateOf(CameraService.front(this)) }
-        BackHandler { Cameras.refuse() }
+        val stands by Cameras.asked.collectAsStateWithLifecycle()
+        val asks by Microphones.asked.collectAsStateWithLifecycle()
+        // Once it is answered, it says the same until it has faded away.
+        val hears = remember { arrayOf(asks) }.also { if (stands == r) it[0] = asks }[0]
+        val both = hears?.peer == r.peer
+        BackHandler { refuse() }
         Column(
             Modifier.fillMaxSize().systemBarsPadding().padding(24.dp),
             Arrangement.spacedBy(10.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
@@ -140,9 +173,10 @@ class CameraActivity : ComponentActivity() {
                 Icon(painterResource(R.drawable.ic_camera), null, Modifier.size(38.dp), p.onThere)
             }
             Spacer(Modifier.height(8.dp))
-            Txt("Lend this camera to $name?", style = Type.display.copy(textAlign = TextAlign.Center), color = Color.White)
+            Txt(if (both) "Lend camera and microphone to $name?" else "Lend this camera to $name?", style = Type.display.copy(textAlign = TextAlign.Center), color = Color.White)
             Txt(
-                if (r.app.isEmpty()) "It sees what this phone sees until you stop. It hears nothing."
+                if (both) "${hears?.app} wants to use both there. It sees and hears what this phone does until you stop."
+                else if (r.app.isEmpty()) "It sees what this phone sees until you stop. It hears nothing."
                 else "${r.app} wants to use it there. It sees what this phone sees until you stop, and hears nothing.",
                 Modifier.widthIn(max = 420.dp), Type.body.copy(textAlign = TextAlign.Center), Pale,
             )
@@ -157,8 +191,8 @@ class CameraActivity : ComponentActivity() {
             }
             Spacer(Modifier.height(16.dp))
             Row(Modifier.widthIn(max = 420.dp).fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
-                Pill("Not now", Modifier.weight(1f), Slate, Color.White) { Cameras.refuse() }
-                Pill("Lend it", Modifier.weight(1f), p.there, p.onThere) { agree() }
+                Pill("Not now", Modifier.weight(1f), Slate, Color.White) { refuse() }
+                Pill(if (both) "Lend both" else "Lend it", Modifier.weight(1f), p.there, p.onThere) { agree() }
             }
         }
     }
@@ -181,11 +215,11 @@ class CameraActivity : ComponentActivity() {
             val wide = maxWidth > maxHeight
             if (wide) Row(Modifier.fillMaxSize(), Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
                 Seen(live, dark, Modifier.weight(1f, fill = false).aspectRatio(16 / 9f, matchHeightConstraintsFirst = true)) { touched++ }
-                Column(Modifier.fillMaxHeight(), Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) { Buttons(live) { touched++ } }
+                Column(Modifier.fillMaxHeight(), Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) { Buttons(r, live) { touched++ } }
             } else Column(Modifier.fillMaxSize(), Arrangement.spacedBy(20.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
                 Who(r)
                 Seen(live, dark, Modifier.fillMaxWidth().aspectRatio(16 / 9f)) { touched++ }
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { Buttons(live) { touched++ } }
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { Buttons(r, live) { touched++ } }
                 Warm()
             }
             if (wide) Column(Modifier.align(Alignment.TopStart).padding(12.dp), Arrangement.spacedBy(8.dp)) {
@@ -217,18 +251,30 @@ class CameraActivity : ComponentActivity() {
     @Composable
     private fun Who(r: Cameras.Request) {
         val away by Cameras.away.collectAsStateWithLifecycle()
+        val muted by Microphones.muted.collectAsStateWithLifecycle()
+        val hears = heardBy(r) && !muted
+        val name = Wunoo.nameOf(r.peer)
         val ink = if (away) Color.White else palette.onThere
         Row(
             Modifier.clip(CircleShape).background(if (away) Slate else palette.there).padding(16.dp, 8.dp),
             Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
         ) {
             Icon(painterResource(R.drawable.ic_see), null, Modifier.size(20.dp), ink)
-            Txt(if (away) "Waiting for ${Wunoo.nameOf(r.peer)}" else "${Wunoo.nameOf(r.peer)} sees this", style = Type.strong, color = ink, lines = 1)
+            Txt(if (away) "Waiting for $name" else if (hears) "$name sees and hears this" else "$name sees this", style = Type.strong, color = ink, lines = 1)
         }
     }
 
+    /** The microphone is lent to the same device. */
     @Composable
-    private fun Buttons(live: Cameras.Live?, onTouch: () -> Unit) {
+    private fun heardBy(r: Cameras.Request): Boolean {
+        val lent by Microphones.lent.collectAsStateWithLifecycle()
+        return lent?.peer == r.peer
+    }
+
+    @Composable
+    private fun Buttons(r: Cameras.Request, live: Cameras.Live?, onTouch: () -> Unit) {
+        val muted by Microphones.muted.collectAsStateWithLifecycle()
+        val heard = heardBy(r)
         Round(R.drawable.ic_flip, "The other camera", Color.White, large = true, enabled = live != null) {
             onTouch()
             live?.camera?.let {
@@ -236,7 +282,14 @@ class CameraActivity : ComponentActivity() {
                 it.swap()
             }
         }
-        Round(R.drawable.ic_close, "Stop", palette.onThere, large = true, solid = palette.there) { Cameras.stop(this) }
+        if (heard) Round(if (muted) R.drawable.ic_muted else R.drawable.ic_mic, if (muted) "Unmute" else "Mute", Color.White, large = true) {
+            onTouch()
+            Microphones.mute(!muted)
+        }
+        Round(R.drawable.ic_close, "Stop", palette.onThere, large = true, solid = palette.there) {
+            if (heard) Microphones.stop(this)
+            Cameras.stop(this)
+        }
     }
 
     /** What the others see. In the [dark] nobody would see it, so it is not drawn. */

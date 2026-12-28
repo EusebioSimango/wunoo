@@ -3,9 +3,9 @@
 use std::{
     collections::HashMap,
     ffi::{CStr, c_char, c_int, c_void},
-    os::fd::{IntoRawFd, OwnedFd},
+    os::fd::OwnedFd,
     ptr,
-    sync::{Arc, OnceLock},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -13,82 +13,11 @@ use anyhow::{Context, Result, bail};
 use parking_lot::{Condvar, Mutex};
 
 use super::{Source, grab::{Area, News, Taken}, pointer::{self, Mouse, Shape}, va::{Chip, Surface}};
-use crate::linux::load::functions;
+use crate::linux::pipewire::*;
 
 /// The ways in which graphics chips store pictures that video can be made of, as the kernel calls
 /// them: those of Intel, the best one first, and line by line, which all can.
 const STORED: [u64; 4] = [0x0100_0000_0000_0009, 0x0100_0000_0000_0002, 0x0100_0000_0000_0001, 0];
-
-functions! {
-    "libpipewire-0.3.so.0" {
-        pw_init(*mut c_int, *mut c_void) -> ();
-        pw_thread_loop_new(*const c_char, *const c_void) -> *mut c_void;
-        pw_thread_loop_get_loop(*mut c_void) -> *mut c_void;
-        pw_thread_loop_start(*mut c_void) -> c_int;
-        pw_thread_loop_stop(*mut c_void) -> ();
-        pw_thread_loop_lock(*mut c_void) -> ();
-        pw_thread_loop_unlock(*mut c_void) -> ();
-        pw_thread_loop_destroy(*mut c_void) -> ();
-        pw_context_new(*mut c_void, *mut c_void, usize) -> *mut c_void;
-        pw_context_connect_fd(*mut c_void, c_int, *mut c_void, usize) -> *mut c_void;
-        pw_context_destroy(*mut c_void) -> ();
-        pw_core_disconnect(*mut c_void) -> c_int;
-        pw_properties_new_string(*const c_char) -> *mut c_void;
-        pw_stream_new(*mut c_void, *const c_char, *mut c_void) -> *mut c_void;
-        pw_stream_add_listener(*mut c_void, *mut Hook, *const Events, *mut c_void) -> ();
-        pw_stream_connect(*mut c_void, c_int, u32, c_int, *mut *const c_void, u32) -> c_int;
-        pw_stream_update_params(*mut c_void, *mut *const c_void, u32) -> c_int;
-        pw_stream_dequeue_buffer(*mut c_void) -> *mut Buffer;
-        pw_stream_queue_buffer(*mut c_void, *mut Buffer) -> c_int;
-        pw_stream_destroy(*mut c_void) -> ();
-    }
-}
-
-/// In a list of theirs. Its place in memory has to stay the same.
-#[repr(C)]
-pub struct Hook([usize; 6]);
-
-#[repr(C)]
-pub struct Buffer {
-    is: *const Parts,
-    ours: *mut c_void,
-    numbers: [u64; 3],
-}
-
-#[repr(C)]
-struct Parts {
-    metas: u32,
-    datas: u32,
-    meta: *const Meta,
-    data: *const Data,
-}
-
-#[repr(C)]
-struct Meta {
-    kind: u32,
-    size: u32,
-    at: *const u8,
-}
-
-#[repr(C)]
-struct Data {
-    kind: u32,
-    flags: u32,
-    fd: i64,
-    offset: u32,
-    most: u32,
-    at: *const u8,
-    chunk: *const Chunk,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct Chunk {
-    offset: u32,
-    size: u32,
-    stride: i32,
-    flags: i32,
-}
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -109,54 +38,13 @@ struct BitmapMeta {
     offset: u32,
 }
 
-#[repr(C)]
-pub struct Events {
-    version: u32,
-    destroy: usize,
-    state: extern "C" fn(*mut c_void, c_int, c_int, *const c_char),
-    control: usize,
-    io: usize,
-    param: extern "C" fn(*mut c_void, u32, *const c_void),
-    add: usize,
-    remove: extern "C" fn(*mut c_void, *mut Buffer),
-    process: extern "C" fn(*mut c_void),
-    rest: [usize; 3],
-}
-
-static EVENTS: Events = Events {
-    version: 2,
-    destroy: 0,
-    state: on_state,
-    control: 0,
-    io: 0,
-    param: on_param,
-    add: 0,
-    remove: on_remove,
-    process: on_process,
-    rest: [0; 3],
-};
+static EVENTS: Events = Events::new(on_state, Some(on_param), Some(on_remove), on_process);
 
 // The numbers are those of its headers.
-const ID: u32 = 3;
-const INT: u32 = 4;
-const LONG: u32 = 5;
-const RECTANGLE: u32 = 10;
-const FRACTION: u32 = 11;
-const OBJECT: u32 = 15;
-const CHOICE: u32 = 19;
-const RANGE: u32 = 1;
-const ONE_OF: u32 = 3;
-const FLAGS: u32 = 4;
-
-const FORMATS: u32 = 3;
-const FORMAT: u32 = 4;
 const BUFFERS: u32 = 5;
 const META: u32 = 6;
 
-const MEDIA: u32 = 1;
-const SUBTYPE: u32 = 2;
 const VIDEO: u32 = 2;
-const RAW: u32 = 1;
 const PIXELS: u32 = 0x20001;
 const MODIFIER: u32 = 0x20002;
 const SIZE: u32 = 0x20003;
@@ -178,59 +66,12 @@ const CORRUPTED: i32 = 1;
 const MANDATORY: u32 = 1 << 3;
 const LEFT_OPEN: u32 = 1 << 4;
 
-const AUTOCONNECT: c_int = 1;
-const MAP: c_int = 1 << 2;
-const INPUT: c_int = 0;
-const FAILED: c_int = -1;
-const STOPPED: c_int = 0;
-
 /// Pointers are not larger than that.
 const LARGEST: u32 = 1024;
 
 /// What one with such sides takes, with what is said about it.
 const fn pointer_bytes(side: u32) -> u32 {
     size_of::<CursorMeta>() as u32 + size_of::<BitmapMeta>() as u32 + side * side * 4
-}
-
-/// What is said to PipeWire, in its own form.
-struct Pod(Vec<u8>);
-
-impl Pod {
-    fn new(kind: u32, id: u32) -> Self {
-        let mut me = Self(vec![]);
-        me.put(&[0, OBJECT, kind, id]);
-        me
-    }
-
-    fn put(&mut self, all: &[u32]) {
-        self.0.extend(all.iter().flat_map(|v| v.to_ne_bytes()));
-    }
-
-    fn with(mut self, key: u32, flags: u32, value: &[u32]) -> Self {
-        self.put(&[key, flags]);
-        self.put(value);
-        self.0.resize(self.0.len().next_multiple_of(8), 0);
-        self
-    }
-
-    fn done(mut self) -> Vec<u64> {
-        let size = self.0.len() as u32 - 8;
-        self.0[..4].copy_from_slice(&size.to_ne_bytes());
-        // Its place in memory has to be one for the longest numbers.
-        self.0.chunks_exact(8).map(|c| u64::from_ne_bytes(c.try_into().unwrap())).collect()
-    }
-}
-
-fn one(kind: u32, v: &[u32]) -> Vec<u32> {
-    [&[v.len() as u32 * 4, kind], v].concat()
-}
-
-/// The first of `all` is the one that would be best.
-fn choice(way: u32, kind: u32, all: &[&[u32]]) -> Vec<u32> {
-    let each = all[0].len() as u32 * 4;
-    let mut v = vec![16 + each * all.len() as u32, CHOICE, way, 0, each, kind];
-    all.iter().for_each(|a| v.extend_from_slice(a));
-    v
 }
 
 fn long(v: u64) -> [u32; 2] {
@@ -241,7 +82,7 @@ fn long(v: u64) -> [u32; 2] {
 /// Which pictures can be used here: those that stay in the card, stored in one of these ways, or
 /// any in memory.
 fn format(modifiers: &[u64]) -> Vec<u64> {
-    let mut p = Pod::new(0x40003, FORMATS).with(MEDIA, 0, &one(ID, &[VIDEO])).with(SUBTYPE, 0, &one(ID, &[RAW]));
+    let mut p = Pod::new(A_FORMAT, FORMATS).with(MEDIA, 0, &one(ID, &[VIDEO])).with(SUBTYPE, 0, &one(ID, &[RAW]));
     if modifiers.is_empty() {
         p = p.with(PIXELS, 0, &choice(ONE_OF, ID, &[&[BGRX], &[BGRX], &[BGRA], &[RGBX], &[RGBA]]));
     } else {
@@ -325,18 +166,6 @@ struct Shared {
 unsafe impl Send for Shared {}
 unsafe impl Sync for Shared {}
 
-fn lib() -> Result<&'static Lib> {
-    static LIB: OnceLock<Option<Lib>> = OnceLock::new();
-    LIB.get_or_init(|| {
-        let l = Lib::load().inspect_err(|e| tracing::warn!("no pictures: {e:#}")).ok()?;
-        // SAFETY: it may be told nothing.
-        unsafe { (l.pw_init)(ptr::null_mut(), ptr::null_mut()) };
-        Some(l)
-    })
-    .as_ref()
-    .context("This computer lacks PipeWire, which shows the screen under Wayland")
-}
-
 extern "C" fn on_state(d: *mut c_void, _: c_int, now: c_int, why: *const c_char) {
     // SAFETY: `d` is what was given with the listener, which lives longer than the stream.
     let me = unsafe { &*d.cast::<Shared>() };
@@ -415,25 +244,11 @@ extern "C" fn on_process(d: *mut c_void) {
 }
 
 impl Parts {
-    /// SAFETY: it comes from them and was not given back yet.
-    unsafe fn data(&self) -> &[Data] {
-        if self.data.is_null() { &[] } else { unsafe { std::slice::from_raw_parts(self.data, self.datas as usize) } }
-    }
-
     unsafe fn is_picture(&self) -> bool {
         let Some(d) = unsafe { self.data() }.first() else { return false };
         let c = unsafe { *d.chunk };
         // Only the pointer has moved.
         c.flags & CORRUPTED == 0 && (c.size > 0 || d.kind == DMABUF)
-    }
-
-    unsafe fn meta(&self, kind: u32) -> Option<&[u8]> {
-        if self.meta.is_null() {
-            return None;
-        }
-        let all = unsafe { std::slice::from_raw_parts(self.meta, self.metas as usize) };
-        let m = all.iter().find(|m| m.kind == kind && !m.at.is_null())?;
-        Some(unsafe { std::slice::from_raw_parts(m.at, m.size as usize) })
     }
 }
 
@@ -498,10 +313,7 @@ enum Got {
 }
 
 pub struct Cast {
-    lib: &'static Lib,
-    looper: *mut c_void,
-    context: *mut c_void,
-    core: *mut c_void,
+    line: Line,
     stream: *mut c_void,
     shared: Arc<Shared>,
     _hook: Box<Hook>,
@@ -516,74 +328,39 @@ pub struct Cast {
 unsafe impl Send for Cast {}
 unsafe impl Sync for Cast {}
 
-/// While this is there, nothing changes over there.
-struct Still<'a>(&'a Cast);
-impl Drop for Still<'_> {
-    fn drop(&mut self) {
-        // SAFETY: locked in `still`.
-        unsafe { (self.0.lib.pw_thread_loop_unlock)(self.0.looper) };
-    }
-}
-
 impl Cast {
     /// `fd` and `node` are what the desktop gave away. Waits for the first picture.
     pub fn new(fd: OwnedFd, node: u32) -> Result<Self> {
-        let lib = lib()?;
-        // SAFETY: as its headers say. Whatever was made is taken down again by `drop`.
-        unsafe {
-            let looper = (lib.pw_thread_loop_new)(c"screen".as_ptr(), ptr::null());
-            if looper.is_null() {
-                bail!("PipeWire does not start");
-            }
-            let shared = Arc::new(Shared { lib, stream: Mutex::new(ptr::null_mut()), state: Mutex::default(), told: Condvar::new() });
-            let null = ptr::null_mut();
-            let mut me = Self {
-                lib, looper, context: null, core: null, stream: null, shared, _hook: Box::new(Hook([0; 6])), copy: vec![],
-                size: (0, 0), chip: None, known: HashMap::new(),
-            };
-            me.context = (lib.pw_context_new)((lib.pw_thread_loop_get_loop)(looper), null, 0);
-            if me.context.is_null() || (lib.pw_thread_loop_start)(looper) != 0 {
-                bail!("PipeWire does not start");
-            }
-            let still = me.still();
-            // It closes it, also if that does not work.
-            let core = (lib.pw_context_connect_fd)(me.context, fd.into_raw_fd(), null, 0);
-            drop(still);
-            me.core = core;
-            if core.is_null() {
-                bail!("PipeWire does not answer");
-            }
-            let still = me.still();
-            let what = (lib.pw_properties_new_string)(c"media.type=Video media.category=Capture media.role=Screen".as_ptr());
-            let stream = (lib.pw_stream_new)(core, c"Wunoo".as_ptr(), what);
-            if stream.is_null() {
-                bail!("PipeWire has no pictures");
-            }
-            *me.shared.stream.lock() = stream;
-            let hook: *const Hook = &*me._hook;
-            (lib.pw_stream_add_listener)(stream, hook.cast_mut(), &EVENTS, Arc::as_ptr(&me.shared).cast_mut().cast());
-            let all = [format(&STORED), format(&[])];
-            let mut at: Vec<*const c_void> = all.iter().map(|p| p.as_ptr().cast()).collect();
-            let r = (lib.pw_stream_connect)(stream, INPUT, node, AUTOCONNECT | MAP, at.as_mut_ptr(), at.len() as u32);
-            drop(still);
-            me.stream = stream;
-            if r < 0 {
-                bail!("PipeWire does not give away the screen ({r})");
-            }
-            me.until(Duration::from_secs(5), |s| s.agreed.is_some() && s.latest.is_some())?;
-            Ok(me)
+        // It says so itself if it is not there, and this is what it is needed for.
+        let line = Line::new(c"screen", Some(fd)).context("The screen cannot be shown under Wayland")?;
+        let shared = Arc::new(Shared { lib: line.lib, stream: Mutex::new(ptr::null_mut()), state: Mutex::default(), told: Condvar::new() });
+        let mut me = Self {
+            line, stream: ptr::null_mut(), shared, _hook: Box::default(), copy: vec![],
+            size: (0, 0), chip: None, known: HashMap::new(),
+        };
+        let still = me.line.still();
+        let stream = me.line.stream("Wunoo", "media.type=Video media.category=Capture media.role=Screen")?;
+        *me.shared.stream.lock() = stream;
+        let hook: *const Hook = &*me._hook;
+        let all = [format(&STORED), format(&[])];
+        let mut at: Vec<*const c_void> = all.iter().map(|p| p.as_ptr().cast()).collect();
+        // SAFETY: as its headers say, and what it is given stays until the stream is gone.
+        let r = unsafe {
+            (me.line.lib.pw_stream_add_listener)(stream, hook.cast_mut(), &EVENTS, Arc::as_ptr(&me.shared).cast_mut().cast());
+            (me.line.lib.pw_stream_connect)(stream, INPUT, node, AUTOCONNECT | MAP, at.as_mut_ptr(), at.len() as u32)
+        };
+        drop(still);
+        me.stream = stream;
+        if r < 0 {
+            bail!("PipeWire does not give away the screen ({r})");
         }
+        me.until(Duration::from_secs(5), |s| s.agreed.is_some() && s.latest.is_some())?;
+        Ok(me)
     }
 
     /// The pointer, as it comes with the pictures.
     pub fn mouse(&self) -> There {
         There { shared: self.shared.clone(), n: 0, shapes: 0 }
-    }
-
-    fn still(&self) -> Still<'_> {
-        // SAFETY: it can be locked as long as it exists.
-        unsafe { (self.lib.pw_thread_loop_lock)(self.looper) };
-        Still(self)
     }
 
     fn until(&self, wait: Duration, f: impl Fn(&State) -> bool) -> Result<()> {
@@ -605,15 +382,15 @@ impl Cast {
         let memory = format(&[]);
         at[0] = memory.as_ptr().cast();
         {
-            let _still = self.still();
+            let _still = self.line.still();
             // Whatever it is, it is stored the other way.
             let old = self.shared.state.lock().latest.take();
             // SAFETY: the loop stands still.
             unsafe {
                 if let Some(b) = old {
-                    (self.lib.pw_stream_queue_buffer)(self.stream, b);
+                    (self.line.lib.pw_stream_queue_buffer)(self.stream, b);
                 }
-                (self.lib.pw_stream_update_params)(self.stream, at.as_mut_ptr(), 1);
+                (self.line.lib.pw_stream_update_params)(self.stream, at.as_mut_ptr(), 1);
             }
         }
         self.until(Duration::from_secs(5), |s| s.agreed.is_some_and(|a| a.modifier.is_none()) && s.latest.is_some())
@@ -629,7 +406,7 @@ impl Cast {
     }
 
     fn next_to(&self, copy: &mut Vec<u8>) -> Result<(Vec<usize>, Got)> {
-        let _still = self.still();
+        let _still = self.line.still();
         let mut s = self.shared.state.lock();
         s.check()?;
         let gone = std::mem::take(&mut s.gone);
@@ -640,7 +417,7 @@ impl Cast {
             && let Some(old) = s.held.replace(b)
         {
             // SAFETY: the loop stands still.
-            unsafe { (self.lib.pw_stream_queue_buffer)(self.stream, old) };
+            unsafe { (self.line.lib.pw_stream_queue_buffer)(self.stream, old) };
         }
         let (Some(b), Some(a)) = (s.held, s.agreed) else {
             // It was looked at before, and there is no other one.
@@ -678,7 +455,7 @@ impl Cast {
         // It can be drawn on again.
         s.held = None;
         // SAFETY: the loop stands still.
-        unsafe { (self.lib.pw_stream_queue_buffer)(self.stream, b) };
+        unsafe { (self.line.lib.pw_stream_queue_buffer)(self.stream, b) };
         Ok((gone, Got::Memory))
     }
 }
@@ -794,21 +571,11 @@ impl Mouse for There {
 
 impl Drop for Cast {
     fn drop(&mut self) {
-        let l = self.lib;
-        // SAFETY: in this order, each once. The loop does nothing any more.
-        unsafe {
-            (l.pw_thread_loop_stop)(self.looper);
-            let stream = *self.shared.stream.lock();
-            if !stream.is_null() {
-                (l.pw_stream_destroy)(stream);
-            }
-            if !self.core.is_null() {
-                (l.pw_core_disconnect)(self.core);
-            }
-            if !self.context.is_null() {
-                (l.pw_context_destroy)(self.context);
-            }
-            (l.pw_thread_loop_destroy)(self.looper);
+        self.line.stop();
+        let stream = *self.shared.stream.lock();
+        if !stream.is_null() {
+            // SAFETY: once, and nothing is told any more. The line goes after it.
+            unsafe { (self.line.lib.pw_stream_destroy)(stream) };
         }
     }
 }
@@ -819,7 +586,7 @@ mod tests {
 
     #[test]
     fn says_and_understands_formats() {
-        let p = Pod::new(0x40003, FORMAT)
+        let p = Pod::new(A_FORMAT, FORMAT)
             .with(MEDIA, 0, &one(ID, &[VIDEO]))
             .with(PIXELS, 0, &one(ID, &[BGRX]))
             .with(MODIFIER, MANDATORY, &choice(0, LONG, &[&long(0x0100_0000_0000_0002)]))
@@ -827,8 +594,5 @@ mod tests {
             .done();
         let a = unsafe { agreed(p.as_ptr().cast()) }.unwrap();
         assert_eq!(a, Agreed { size: (2560, 1440), pixels: BGRX, modifier: Some(0x0100_0000_0000_0002) });
-        // The size, and then that it is an object of this kind.
-        let f = format(&[1, 2]);
-        assert_eq!((f[0] as u32 as usize + 8, (f[0] >> 32) as u32, f[1] as u32), (f.len() * 8, OBJECT, 0x40003));
     }
 }

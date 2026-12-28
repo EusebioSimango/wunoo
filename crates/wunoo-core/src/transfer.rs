@@ -1206,6 +1206,7 @@ mod tests {
             discovery: false,
             on_battery: false,
             camera: false,
+            microphone: false,
         };
         let node = Node::start(cfg, Arc::new(Heard(tx))).unwrap();
         let (me, peer) = (node.inner().clone(), "c".repeat(64));

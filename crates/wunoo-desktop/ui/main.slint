@@ -18,8 +18,8 @@ export struct Clock { progress: float, elapsed: string }
 export struct Ability { id: string, title: string, sign: string, on: bool, sure: bool, picture: image }
 /* A program of this computer. `on` if other devices may start it. `detail` is the command, if it is one. */
 export struct ProgramRow { id: string, title: string, detail: string, picture: image, on: bool }
-/* `side`: where it lies beside this screen, "left", "right", "above" or "below", if the pointer goes over to it. */
-export struct Device { id: string, name: string, kind: string, online: bool, status: string, bars: int, network: string, has-media: bool, media: Media, volume: int, camera: bool, bluetooth: bool, abilities: [Ability], side: string }
+/* `hears`: programs here use its microphone. `side`: where it lies beside this screen, "left", "right", "above" or "below", if the pointer goes over to it. */
+export struct Device { id: string, name: string, kind: string, online: bool, status: string, bars: int, network: string, has-media: bool, media: Media, volume: int, camera: bool, microphone: bool, hears: bool, bluetooth: bool, abilities: [Ability], side: string }
 /* `name` is for asking, with the folders above it. */
 export struct FolderRow { name: string, title: string, within: string, folder: bool, detail: string, seen: bool, preview: image }
 export struct PhotoRow { on: string, device: string, id: string, name: string, thumb: image }
@@ -56,6 +56,10 @@ export global Api {
     in property <string> camera-state;
     in property <string> camera-app;
     in property <string> camera-of;
+    // The same with the microphone of another device, which can also be "muted".
+    in property <string> microphone-state;
+    in property <string> microphone-app;
+    in property <string> microphone-of;
     // All programs can choose it, once that is set up.
     in property <bool> camera-ready;
     in property <bool> camera-busy;
@@ -140,6 +144,7 @@ export global Api {
     in property <bool> tell-news;
     in property <bool> pause-on-call;
     in property <bool> low-batteries;
+    in property <bool> microphones;
     // What is dragged with the mouse is noticed, and devices may take it.
     in property <bool> can-take;
     in property <bool> take-drags;
@@ -173,6 +178,9 @@ export global Api {
     callback see-camera(/* device */ string);
     callback set-up-camera(/* off */ bool);
     callback turn-camera(/* on */ bool);
+    callback turn-microphone(/* on */ bool);
+    // For all programs that have not chosen one themselves.
+    callback use-microphone(/* device */ string, /* on */ bool);
     callback show-screen();
     // To those one talks to.
     callback show-in-call();
@@ -245,6 +253,7 @@ export global Api {
     callback toggle-tell-news();
     callback toggle-pause-on-call();
     callback toggle-low-batteries();
+    callback toggle-microphones();
     callback toggle-take-drags();
     callback toggle-wifi-awake();
     callback toggle-unlock-by-phone();
@@ -353,7 +362,7 @@ component MoreRow inherits Rectangle {
                 source: root.sign == "lock" ? @image-url("icons/lock.svg") : root.sign == "unlock" ? @image-url("icons/unlock.svg")
                     : root.sign == "sleep" ? @image-url("icons/sleep.svg") : root.sign == "off" ? @image-url("icons/off.svg")
                     : root.sign == "light" ? @image-url("icons/light.svg") : root.sign == "ring" ? @image-url("icons/bell.svg")
-                    : root.sign == "camera" ? @image-url("icons/camera.svg") : root.sign == "pointer" ? @image-url("icons/pointer.svg")
+                    : root.sign == "camera" ? @image-url("icons/camera.svg") : root.sign == "mic" ? @image-url("icons/mic.svg") : root.sign == "pointer" ? @image-url("icons/pointer.svg")
                     : @image-url("icons/app.svg");
             }
         }
@@ -374,7 +383,7 @@ component MoreBtn inherits RoundBtn {
         property <length> rim: 24px;
         x: root.width - self.width + rim;
         y: root.height + 4px - rim;
-        width: 220px + 2 * rim;
+        width: 240px + 2 * rim;
         height: min(rows.preferred-height, 412px) + 2 * rim;
         close-policy: close-on-click-outside;
         Rectangle {
@@ -398,6 +407,7 @@ component MoreBtn inherits RoundBtn {
                 rows := VerticalLayout {
                     padding: 8px;
                     if d.camera: MoreRow { sign: "camera"; text: "See its camera"; clicked => { Api.see-camera(d.id); list.close(); } }
+                    if d.microphone: MoreRow { sign: "mic"; text: "Use its microphone"; on: d.hears; clicked => { Api.use-microphone(d.id, !d.hears); list.close(); } }
                     if Api.can-reach: MoreRow { sign: "pointer"; text: "Share mouse"; on: d.side != "" && (Api.may == "" || Api.may == "asking"); clicked => { Api.put = d; Api.puts = true; list.close(); } }
                     for a in d.abilities: MoreRow {
                         property <bool> asks;
@@ -1014,15 +1024,20 @@ component TransferItem inherits Row {
     }
 }
 
-// A program here sees through the camera of a phone, or would like to.
-component CameraItem inherits Rectangle {
+// A program here uses the camera or the microphone of another device, or would like to.
+component LentItem inherits Rectangle {
+    in property <image> sign;
+    // "asks", "on", "muted", "over", "away" or nothing.
+    in property <string> now;
+    in property <string> title;
+    in property <string> detail;
+    callback turn(/* on */ bool);
     // What it says is still to be read while it leaves.
-    property <string> state;
-    property <string> now: Api.camera-state;
+    out property <string> state;
     init => { state = now; }
     changed now => { if (now != "") { state = now; } }
     property <bool> on: state == "on";
-    property <float> shown: Api.camera-state != "" ? 1 : 0;
+    property <float> shown: root.now != "" ? 1 : 0;
     animate shown { duration: Theme.calm; easing: ease-out; }
     height: 68px * shown;
     opacity: shown;
@@ -1037,32 +1052,48 @@ component CameraItem inherits Rectangle {
                 width: 40px; height: 40px;
                 border-radius: 12px;
                 background: root.on ? Theme.there : Theme.raised;
-                Icon { source: @image-url("icons/camera.svg"); tint: root.on ? Theme.on-there : Theme.muted; }
+                Icon { source: root.sign; tint: root.on ? Theme.on-there : Theme.muted; }
             }
         }
         VerticalLayout {
             alignment: center;
             spacing: 5px;
             horizontal-stretch: 1;
-            Txt { text: Api.camera-app + (root.on ? " sees through the camera of " + Api.camera-of : " wants a camera"); font-weight: 600; }
-            Txt {
-                text: root.on ? "Until it is done, or you stop it here or there."
-                    : root.state == "asks" ? "Say yes on " + Api.camera-of + "."
-                    : root.state == "over" ? "The one of " + Api.camera-of + " is off."
-                    : Api.camera-of == "" ? "No phone is within reach. Open Wunoo on the one whose camera you want here."
-                    : Api.camera-of + " is out of reach. It goes on when it is back.";
-                font-size: Theme.small;
-                color: Theme.muted;
-            }
+            Txt { text: root.title; font-weight: 600; }
+            Txt { text: root.detail; font-size: Theme.small; color: Theme.muted; }
         }
         VerticalLayout {
             alignment: center;
             if root.state != "away": Btn {
-                text: root.on ? "Stop" : root.state == "asks" ? "Cancel" : "Turn it on";
-                clicked => { Api.turn-camera(root.state == "over"); }
+                text: root.state == "asks" ? "Cancel" : root.state == "over" ? "Turn it on" : "Stop";
+                clicked => { root.turn(root.state == "over"); }
             }
         }
     }
+}
+
+component CameraItem inherits LentItem {
+    sign: @image-url("icons/camera.svg");
+    now: Api.camera-state;
+    title: Api.camera-app + (self.state == "on" ? " sees through the camera of " + Api.camera-of : " wants a camera");
+    detail: self.state == "on" ? "Until it is done, or you stop it here or there."
+        : self.state == "asks" ? "Say yes on " + Api.camera-of + "."
+        : self.state == "over" ? "The one of " + Api.camera-of + " is off."
+        : Api.camera-of == "" ? "No phone is within reach. Open Wunoo on the one whose camera you want here."
+        : Api.camera-of + " is out of reach. It goes on when it is back.";
+    turn(on) => { Api.turn-camera(on); }
+}
+
+component MicrophoneItem inherits LentItem {
+    sign: self.state == "muted" ? @image-url("icons/muted.svg") : @image-url("icons/mic.svg");
+    now: Api.microphone-state;
+    title: Api.microphone-app + (self.state == "on" || self.state == "muted" ? " hears through the microphone of " + Api.microphone-of : " wants the microphone of " + Api.microphone-of);
+    detail: self.state == "on" ? "Until it is done, or you stop it here or there."
+        : self.state == "muted" ? "It is muted there."
+        : self.state == "asks" ? "Say yes on " + Api.microphone-of + "."
+        : self.state == "over" ? "It is off."
+        : "It is out of reach. It goes on when it is back.";
+    turn(on) => { Api.turn-microphone(on); }
 }
 
 component NowPage inherits Rectangle {
@@ -1140,6 +1171,7 @@ component NowPage inherits Rectangle {
         VerticalLayout {
             vertical-stretch: 0;
             CameraItem { }
+            MicrophoneItem { }
             for t[i] in Api.transfers: Rectangle {
                 property <float> shown: i < 2 && !t.leaves && (t.state == "active" || t.state == "paused" || t.state == "waiting") ? 1 : 0;
                 property <float> came: t.fresh ? 0 : 1;
@@ -2135,6 +2167,7 @@ component SettingsPage inherits Rectangle {
                 }
                 VerticalLayout { alignment: start; Btn { text: Api.camera-busy ? "Waiting for you" : Api.camera-ready ? "Remove" : "Set up"; enabled: !Api.camera-busy; clicked => { Api.set-up-camera(Api.camera-ready); } } }
             }
+            Toggle { label: "A phone as the microphone of this computer"; hint: "Every program has it in its list of microphones. Your phone asks you each time."; on: Api.microphones; toggled => { Api.toggle-microphones(); } }
             Rectangle { height: 14px; }
             Txt { text: "Browser extension"; font-weight: 600; }
             Txt { text: Api.browser-connected ? "Connected. Videos continue at the exact second." : "Not connected. Add it so videos on any site continue at the exact second."; color: Theme.muted; wrap: word-wrap; overflow: clip; }

@@ -397,6 +397,31 @@ its name and size. Only what a camera of the phone made is meant, not screenshot
 Nothing of it goes by Bluetooth, which would take hours for a film. What is deleted on the phone stays on
 the computer, and what is edited is kept besides the first.
 
+## The microphone of a phone
+
+On Linux programs get their sound from PipeWire, and whoever may play there may also offer a microphone,
+without an administrator. So there is one for each phone within reach (`linux/microphone.rs`), and every
+program has it in its list like that of a headset. The phone is asked once a program records with it:
+PipeWire says who is linked with it and whether that runs. What only shows how loud it is, such as the
+settings of the desktop, says so (`stream.monitor`) and does not count. The question on the phone names the
+program, found by its process.
+
+Programs let go for a moment when they want it a little different, so the phone keeps lending it for four
+seconds. A phone that goes out of reach stays in the list for two minutes: a program would go on with
+another microphone otherwise, and nobody would notice. By itself it is never the usual one as long as the
+computer has another.
+
+"Use its microphone" makes it the usual one. PipeWire keeps that choice in a place of its own
+(`default.configured.audio.source`, see `linux/volume.rs`) and links programs that record already with the
+new one, so a call that goes on is heard through the phone at once. What was chosen before is written down
+first and comes back when the phone says no, when it is stopped here or there, when it has been out of
+reach for two minutes, and when Wunoo ends. If Wunoo could not do that, it does when it starts again.
+Whatever the user has chosen meanwhile stays.
+
+What is heard travels like the sound of a screen, on a stream without pictures. Android lets an app begin
+to listen only while somebody looks at it, so that begins with the yes and goes on in the dark
+(`MicrophoneService.kt`). Echoes are left to the program that records: it knows what it plays.
+
 ## Moving a call
 
 To a phone, a computer can be a Bluetooth hands-free unit, like a car. When one connects

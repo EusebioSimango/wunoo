@@ -12,6 +12,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -25,7 +26,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Everything below is optional and asked for when the feature is turned on -->
     <uses-permission android:name="android.permission.CAMERA" />
-    <!-- To let what this phone plays be heard where its screen is seen. Nothing uses the microphone. -->
+    <!-- To let what this phone plays be heard where its screen is seen, and to lend the microphone to another device -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
@@ -185,6 +186,18 @@
             android:theme="@style/Theme.Wunoo"
             android:turnScreenOn="true" />
 
+        <!-- Asks before another device can hear through the microphone of this one, and says that it does -->
+        <activity
+            android:name=".MicrophoneActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:showWhenLocked="true"
+            android:taskAffinity="app.wunoo.microphone"
+            android:theme="@style/Theme.Wunoo.Invisible"
+            android:turnScreenOn="true" />
+
         <receiver
             android:name=".HomeWidget"
             android:exported="false"
@@ -221,6 +234,11 @@
             android:name=".CameraService"
             android:exported="false"
             android:foregroundServiceType="camera" />
+
+        <service
+            android:name=".MicrophoneService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <!-- Lets a device that sees this screen also use it, if that is allowed in the settings of Android -->
         <service

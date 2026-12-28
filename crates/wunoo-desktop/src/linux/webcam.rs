@@ -20,7 +20,7 @@ use anyhow::{Context, Result, bail};
 use parking_lot::Mutex;
 use wunoo_core::{Picture, PointerShape, Viewer};
 
-use super::screen::{Eyes, Planes, Shot};
+use super::{programs, screen::{Eyes, Planes, Shot}};
 
 /// What other programs call it.
 pub const NAME: &str = "Wunoo camera";
@@ -259,36 +259,7 @@ fn who(device: &Path) -> String {
         let open = fs::read_dir(format!("/proc/{n}/fd")).into_iter().flatten().flatten();
         open.filter_map(|f| fs::read_link(f.path()).ok()).any(|f| f == device)
     });
-    looks.find_map(|n| fs::read_link(format!("/proc/{n}/exe")).ok()).map(|exe| name_of(&exe)).unwrap_or_default()
-}
-
-fn name_of(exe: &Path) -> String {
-    let file = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    let name = file(exe);
-    if ["pipewire", "wireplumber", "xdg-desktop-portal"].iter().any(|s| name.starts_with(s)) {
-        return String::new();
-    }
-    let common = ["/bin", "/usr/bin", "/usr/local/bin"].contains(&exe.parent().and_then(Path::to_str).unwrap_or_default());
-    let own = dirs::data_dir().map(|d| d.join("applications"));
-    let places = ["/usr/share/applications", "/usr/local/share/applications", "/var/lib/snapd/desktop/applications", "/var/lib/flatpak/exports/share/applications"];
-    let entries = places.iter().map(PathBuf::from).chain(own).filter_map(|d| fs::read_dir(d).ok()).flatten().flatten();
-    let mut known: Vec<(bool, String)> = entries
-        .filter_map(|e| {
-            let text = fs::read_to_string(e.path()).ok()?;
-            let line = |key: &str| text.lines().take_while(|l| !l.starts_with("[Desktop Action")).find_map(|l| l.strip_prefix(key));
-            // A page that looks like a program of its own is not the browser.
-            let exec = line("Exec=").filter(|e| !e.contains("--app"))?;
-            let run = exec.split_whitespace().map(|w| w.trim_matches('"')).find(|w| !w.contains('=') && file(Path::new(w)) != "env")?;
-            // What is started is often only a script beside the program.
-            let beside = !common && fs::canonicalize(run).is_ok_and(|r| r.parent() == exe.parent());
-            let same = file(Path::new(run)) == name;
-            (same || beside).then(|| Some((!same, line("Name=")?.trim().to_string()))).flatten()
-        })
-        .collect();
-    known.sort();
-    // Better than nothing, and most often right.
-    let plain = || name.chars().take(1).flat_map(char::to_uppercase).chain(name.chars().skip(1)).collect();
-    known.into_iter().next().map_or_else(plain, |k| k.1)
+    looks.find_map(|n| fs::read_link(format!("/proc/{n}/exe")).ok()).map(|exe| programs::called(&exe)).unwrap_or_default()
 }
 
 /// Makes such a device, now and whenever the computer starts. The system asks for the password of
@@ -506,12 +477,6 @@ mod tests {
             (0..20).for_each(|n| place(w, h, &mut to, &light, w, |x, y| ((x + n) as u8, y as u8)));
             println!("{w}x{h}: {:?} each", begin.elapsed() / 20);
         }
-    }
-
-    #[test]
-    fn programs_have_names() {
-        assert_eq!(name_of(Path::new("/usr/bin/wireplumber")), "");
-        assert_eq!(name_of(Path::new("/opt/some-thing/unheardof")), "Unheardof");
     }
 
     /// To be run where [`SET_UP`] may be: `--ignored other_programs`.

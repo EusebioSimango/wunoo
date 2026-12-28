@@ -269,6 +269,11 @@ pub struct Ability {
     pub picture: Vec<u8>,
 }
 
+/// So that it need not be said.
+fn is_false(b: &bool) -> bool {
+    !b
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 #[serde(tag = "t", rename_all = "snake_case")]
@@ -289,6 +294,9 @@ pub enum Msg {
         /// It has a camera, and answers `CameraAsk`.
         #[serde(default)]
         camera: bool,
+        /// It has a microphone, and answers `MicAsk`.
+        #[serde(default)]
+        microphone: bool,
         /// It keeps the pictures it has seen, and knows them by name, see `pictures.rs`.
         #[serde(default)]
         names: bool,
@@ -614,6 +622,14 @@ pub enum Msg {
         #[serde(default)]
         app: String,
     },
+    /// "Let me hear through your microphone." Whoever is there has to agree to this, too. It comes
+    /// as a screen without a picture, with the sound that is marked as such.
+    MicAsk {
+        id: String,
+        /// What wants to use it there.
+        #[serde(default)]
+        app: String,
+    },
     /// "Look at my screen." Answered with `ScreenAsk`.
     ScreenOffer {
         id: String,
@@ -668,6 +684,9 @@ pub enum Msg {
         /// The one before, if that may have got lost, or did not have a packet of its own.
         #[serde(default, with = "serde_bytes")]
         before: Vec<u8>,
+        /// It is what the microphone hears, and not what the device plays.
+        #[serde(default, skip_serializing_if = "is_false")]
+        mic: bool,
     },
     /// A finger, or a button of the mouse, goes down or up there.
     ScreenTouch {

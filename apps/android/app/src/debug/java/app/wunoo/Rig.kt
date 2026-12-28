@@ -56,7 +56,7 @@ object Rig {
         node = Node.start(
             NodeConfig(
                 "$home/node", "$home/files", o["name"] ?: "Rig", DeviceKind.PHONE, "Android",
-                (o["port"] ?: "47600").toUShort(), false, true, false,
+                (o["port"] ?: "47600").toUShort(), false, true, false, false,
             ),
             object : EventSink {
                 override fun onEvent(event: Event) {

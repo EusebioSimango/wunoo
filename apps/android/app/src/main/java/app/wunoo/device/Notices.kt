@@ -18,6 +18,7 @@ import androidx.core.app.NotificationCompat
 import app.wunoo.ActionReceiver
 import app.wunoo.CameraActivity
 import app.wunoo.MainActivity
+import app.wunoo.MicrophoneActivity
 import app.wunoo.QuickActivity
 import app.wunoo.R
 import app.wunoo.WunooState
@@ -40,6 +41,7 @@ object Notices {
     private const val ID_ASKED = 6
     const val ID_CAMERA = 7
     private const val ID_KEEPS = 8
+    const val ID_MICROPHONE = 9
     private const val LINK = "status"
     private const val ELSEWHERE = "elsewhere"
     private const val ARRIVAL = "arrival"
@@ -57,7 +59,7 @@ object Notices {
                 NotificationChannel(ARRIVAL, "Continue here", NotificationManager.IMPORTANCE_HIGH),
                 NotificationChannel(FILES, "Files", NotificationManager.IMPORTANCE_LOW),
                 // Among the first, but without a sound: it could be heard in a call.
-                NotificationChannel(SCREEN, "Your screen is being seen", NotificationManager.IMPORTANCE_DEFAULT)
+                NotificationChannel(SCREEN, "Seen or heard by another device", NotificationManager.IMPORTANCE_DEFAULT)
                     .apply { setSound(null, null); setShowBadge(false) },
             ),
         )
@@ -218,6 +220,21 @@ object Notices {
         c, R.drawable.ic_camera, if (away) "Waiting for $name" else "$name sees through this camera", if (away) "The camera is off until it is back" else "Until you stop",
         PendingIntent.getActivity(c, ID_CAMERA, CameraActivity.intent(c), FLAGS), ActionReceiver.STOP_LENDING,
     )
+
+    /** And for its microphone. [silent]: another app of this phone has it for now. */
+    fun heard(c: Context, name: String, away: Boolean, muted: Boolean, silent: Boolean): Notification {
+        val (title, text) = when {
+            away -> "Waiting for $name" to "It hears this microphone again when it is back"
+            muted -> "$name hears nothing" to "You have muted this microphone"
+            silent -> "$name hears nothing" to "Another app has the microphone for now"
+            else -> "$name hears through this microphone" to "Until you stop"
+        }
+        return seen(
+            c, if (muted || silent) R.drawable.ic_muted else R.drawable.ic_mic, title, text,
+            PendingIntent.getActivity(c, ID_MICROPHONE, MicrophoneActivity.look(c), FLAGS), ActionReceiver.STOP_HEARING,
+            if (muted) "Unmute" to ActionReceiver.UNMUTE else "Mute" to ActionReceiver.MUTE,
+        )
+    }
 
     private fun act(c: Context, what: String) =
         PendingIntent.getBroadcast(c, what.hashCode(), Intent(c, ActionReceiver::class.java).setAction(what), FLAGS)

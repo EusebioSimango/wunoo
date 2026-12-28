@@ -247,6 +247,7 @@ fn node(name: &str, dir: &std::path::Path) -> (Arc<Node>, mpsc::Receiver<Event>)
         discovery: false,
         on_battery: false,
         camera: false,
+        microphone: false,
     };
     (Node::start(cfg, Arc::new(Sink(Mutex::new(tx)))).unwrap(), rx)
 }

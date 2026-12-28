@@ -67,6 +67,7 @@ impl Dev {
             discovery: false,
             on_battery: false,
             camera: name == "phone",
+            microphone: name == "phone",
         };
         change(&mut cfg);
         let node = Node::start(cfg, Arc::new(Sink(parking_lot::Mutex::new(tx)))).unwrap();
@@ -1640,6 +1641,95 @@ fn a_pointer_does_not_wait_for_pictures() {
     assert_eq!(next().1.len(), 6 << 20);
     show.point(0.0, 0.0, 0);
     assert_eq!(next(), (false, b"0 0 0".to_vec()));
+}
+
+/// Says a tone on both sides for two seconds, a little at a time.
+fn tone(voice: Arc<wunoo_core::Voice>, hz: f64) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        let begin = Instant::now();
+        let v = |i: usize| (10_000.0 * (i as f64 * hz * std::f64::consts::TAU / 48_000.0).sin()) as i16;
+        for i in 0..200 {
+            std::thread::sleep((begin + Duration::from_millis(i as u64 * 10)).saturating_duration_since(Instant::now()));
+            assert!(voice.say((i * 480..(i + 1) * 480).flat_map(|i| [v(i); 2]).flat_map(i16::to_le_bytes).collect()));
+        }
+    })
+}
+
+/// How high the tone is that is heard there within the next seconds.
+fn heard(ear: Arc<wunoo_core::Ear>) -> std::thread::JoinHandle<f64> {
+    std::thread::spawn(move || {
+        let (begin, mut all) = (Instant::now(), vec![]);
+        while all.len() < 48_000 * 5 / 2 {
+            std::thread::sleep((begin + Duration::from_millis(all.len() as u64 / 48)).saturating_duration_since(Instant::now()));
+            all.extend(ear.next().chunks_exact(4).map(|b| i16::from_le_bytes([b[0], b[1]])));
+        }
+        let first = all.iter().position(|s| s.abs() > 1000).expect("something is heard");
+        let last = all.iter().rposition(|s| s.abs() > 1000).unwrap();
+        assert!((48 * 1800..48 * 2300).contains(&(last - first)), "for {} ms", (last - first) / 48);
+        let tone = &all[first + 4800..last - 4800];
+        let turns = tone.windows(2).filter(|w| (w[0] < 0) != (w[1] < 0)).count();
+        turns as f64 / 2.0 / (tone.len() as f64 / 48_000.0)
+    })
+}
+
+#[test]
+fn a_microphone_is_heard_beside_what_is_played() {
+    let (a, b) = paired();
+    // One is seen and heard, and the other one has nothing to be seen.
+    b.node.watch_screen(a.node.id(), "s1".into(), eyes(0).0);
+    let (eyes, seen) = eyes(0);
+    b.node.watch_screen(a.node.id(), "m1".into(), eyes);
+    let screen = a.node.show_screen(b.node.id(), "s1".into(), true, stage().0).unwrap();
+    let mic = a.node.show_screen(b.node.id(), "m1".into(), true, stage().0).unwrap();
+    let (plays, hears) = (heard(b.node.hear(a.node.id())), heard(b.node.listen(a.node.id())));
+    let says = [tone(screen.voice(), 440.0), tone(mic.microphone(), 1000.0)];
+    says.into_iter().for_each(|s| s.join().unwrap());
+    let (plays, hears) = (plays.join().unwrap(), hears.join().unwrap());
+    assert!((425.0..455.0).contains(&plays) && (970.0..1030.0).contains(&hears), "{plays} {hears}");
+    drop(mic);
+    assert_eq!(seen.recv_timeout(WAIT).unwrap(), None);
+}
+
+/// If nothing but sound goes over a link, that has to notice that it works again.
+#[test]
+fn what_is_heard_goes_on_as_soon_as_the_link_does() {
+    let (a, b) = (Dev::new("laptop"), Dev::new("phone"));
+    let (port, open) = way(a.node.port());
+    paired_over(port, &a, &b);
+    b.node.watch_screen(a.node.id(), "m1".into(), eyes(0).0);
+    let mic = a.node.show_screen(b.node.id(), "m1".into(), true, stage().0).unwrap();
+    let ear = b.node.listen(a.node.id());
+    let says = std::thread::spawn({
+        let voice = mic.microphone();
+        move || (0..6).for_each(|_| tone(voice.clone(), 1000.0).join().unwrap())
+    });
+    // From then on, how long it was silent each time.
+    let (begin, mut parts, mut silent, mut gone) = (Instant::now(), 0, Duration::ZERO, vec![]);
+    let mut listen = |until: Duration| {
+        while begin.elapsed() < until {
+            std::thread::sleep((begin + Duration::from_millis(parts * 20)).saturating_duration_since(Instant::now()));
+            let loud = ear.next().chunks_exact(2).any(|b| i16::from_le_bytes([b[0], b[1]]).abs() > 3000);
+            parts += 1;
+            if !loud {
+                silent += Duration::from_millis(20);
+            } else if silent > Duration::from_millis(500) {
+                gone.push(std::mem::take(&mut silent));
+            } else {
+                silent = Duration::ZERO;
+            }
+        }
+    };
+    listen(Duration::from_secs(2));
+    for from in [2, 7] {
+        open.store(false, Relaxed);
+        listen(Duration::from_millis(from * 1000 + 3300));
+        open.store(true, Relaxed);
+        listen(Duration::from_secs(from + 5));
+    }
+    println!("silent for {gone:?}");
+    assert!(gone.len() == 2 && gone.iter().all(|g| (3000..3900).contains(&g.as_millis())), "{gone:?}");
+    drop(mic);
+    let _ = says.join();
 }
 
 #[test]

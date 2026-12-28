@@ -108,6 +108,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.wunoo.Files
 import app.wunoo.Parcel
 import app.wunoo.R
@@ -115,6 +116,7 @@ import app.wunoo.ScreenService
 import app.wunoo.Wunoo
 import app.wunoo.WunooState
 import app.wunoo.device.Hands
+import app.wunoo.device.Microphones
 import app.wunoo.device.Media
 import app.wunoo.device.Screens
 import app.wunoo.isOnline
@@ -141,6 +143,7 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
     }
     val others = s.paired
     val tints = tintsOf(s)
+    val heard by Microphones.lent.collectAsStateWithLifecycle()
     val several = others.size > 1
     val plays = others.filter { d -> d.isOnline && !s.there[d.id]?.players.isNullOrEmpty() }
     val busy = plays.size + if (s.here.isEmpty()) 0 else 1
@@ -192,7 +195,7 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
         status = s.shownTo?.let {
             val name = Wunoo.nameOf(it)
             if (s.shownAway) "Waiting for $name to come back" else "$name sees ${if (Hands.on) "and can use " else ""}this screen"
-        }.orEmpty(),
+        } ?: heard?.let { "${Wunoo.nameOf(it.peer)} hears this microphone" }.orEmpty(),
         online = true,
         player = s.here.firstOrNull(),
         readAt = Media.clock(),

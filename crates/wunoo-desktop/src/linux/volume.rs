@@ -4,8 +4,12 @@ use std::{fs, path::PathBuf, time::Duration};
 
 use tokio::process::Command;
 
+use super::{microphone, pipewire};
+
 const WPCTL: [&str; 2] = ["wpctl", "@DEFAULT_AUDIO_SINK@"];
 const PACTL: [&str; 2] = ["pactl", "@DEFAULT_SINK@"];
+/// Where PipeWire keeps the microphone that somebody has chosen for all programs.
+const CHOSEN: [&str; 2] = ["0", "default.configured.audio.source"];
 
 async fn run(tool: &str, args: &[&str]) -> Option<String> {
     let run = Command::new(tool).args(args).kill_on_drop(true).output();
@@ -31,7 +35,8 @@ pub async fn set(percent: u8) {
 pub async fn microphone_problem() -> Option<String> {
     // Without this tool there is no telling.
     run(WPCTL[0], &["get-volume", WPCTL[1]]).await?;
-    let Some(s) = run(WPCTL[0], &["get-volume", "@DEFAULT_AUDIO_SOURCE@"]).await else {
+    let own = run(WPCTL[0], &["inspect", "@DEFAULT_AUDIO_SOURCE@"]).await.is_some_and(|s| microphone::is_ours(&s));
+    let Some(s) = run(WPCTL[0], &["get-volume", "@DEFAULT_AUDIO_SOURCE@"]).await.filter(|_| !own) else {
         return Some("This computer has no microphone, so callers would not hear you".into());
     };
     // One that is muted can be turned on during the call.
@@ -46,6 +51,41 @@ pub async fn microphone_on() -> bool {
 /// Whether it worked.
 pub async fn mute_microphone(on: bool) -> bool {
     run(WPCTL[0], &["set-mute", "@DEFAULT_AUDIO_SOURCE@", if on { "1" } else { "0" }]).await.is_some()
+}
+
+/// What was chosen before, should Wunoo not get to undo it. Empty if nothing was.
+fn before() -> PathBuf {
+    crate::settings::data_dir().join("chosen-microphone")
+}
+
+/// The microphone that was chosen for all programs, as PipeWire says it. Empty if none was.
+async fn chosen() -> Option<String> {
+    Some(value(&run("pw-metadata", &CHOSEN).await?).into())
+}
+
+async fn choose(what: &str) -> bool {
+    let [of, key] = CHOSEN;
+    let how: &[&str] = if what.is_empty() { &["-d", of, key] } else { &[of, key, what, "Spa:String:JSON"] };
+    run("pw-metadata", how).await.is_some()
+}
+
+/// All programs that have not chosen a microphone themselves use the one of the device with this
+/// `id` from now on. Whether that worked.
+pub async fn use_microphone(id: &str) -> bool {
+    let Some(was) = chosen().await.filter(|_| !pipewire::only_tried()) else { return false };
+    if !microphone::is_ours(&was) && fs::write(before(), was).is_err() {
+        return false;
+    }
+    choose(&format!("{{\"name\":\"{}\"}}", microphone::node(id))).await
+}
+
+/// They use the one they had before again, unless somebody has chosen another one since.
+pub async fn usual_microphone() {
+    let Ok(was) = fs::read_to_string(before()) else { return };
+    let Some(now) = chosen().await.filter(|_| !pipewire::only_tried()) else { return };
+    if !microphone::is_ours(&now) || choose(&was).await {
+        let _ = fs::remove_file(before());
+    }
 }
 
 /// A loudspeaker that Wunoo has silenced, by its number.
@@ -94,6 +134,11 @@ fn number(s: &str) -> Option<String> {
     n.parse::<u32>().is_ok().then(|| n.into())
 }
 
+/// `update: id:0 key:'default.configured.audio.source' value:'{"name":"tone"}' type:'Spa:String:JSON'`
+fn value(s: &str) -> &str {
+    s.split_once(" value:'").and_then(|(_, v)| v.split_once("' type:")).map_or("", |(v, _)| v)
+}
+
 /// `Volume: 0.39` or `Volume: 0.39 [MUTED]`
 fn from_wpctl(s: &str) -> Option<u8> {
     let v: f32 = s.split_whitespace().nth(1)?.parse().ok()?;
@@ -119,5 +164,8 @@ mod tests {
         assert_eq!(from_pactl("nonsense"), None);
         assert_eq!(number("id 52, type PipeWire:Interface:Node\n    alsa.card = \"0\"\n").as_deref(), Some("52"));
         assert_eq!(number("Object '@DEFAULT_AUDIO_SINK@' not found"), None);
+        let said = "Found \"default\" metadata 36\nupdate: id:0 key:'default.configured.audio.source' value:'{\"name\":\"tone\"}' type:'Spa:String:JSON'\n";
+        assert_eq!(value(said), "{\"name\":\"tone\"}");
+        assert_eq!(value("Found \"default\" metadata 36\n"), "");
     }
 }

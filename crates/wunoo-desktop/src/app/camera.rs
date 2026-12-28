@@ -164,10 +164,7 @@ impl App {
     /// Asks a phone for its camera, if a program wants one and there is a phone to ask.
     pub(super) fn ask_camera(&mut self) {
         let c = &self.camera;
-        let (Some(app), Some(device)) = (&c.wanted, &c.device) else { return };
-        if c.live.is_some() || c.over {
-            return;
-        }
+        let Some(device) = c.device.as_ref().filter(|_| c.wanted.is_some() && c.live.is_none() && !c.over) else { return };
         let can = |p: &&Peer| is_online(p) && p.camera;
         let peer = match &c.phone {
             Some(id) => self.peers.iter().filter(can).find(|p| p.id == *id),
@@ -176,7 +173,6 @@ impl App {
         let Some(peer) = peer.map(|p| p.id.clone()) else {
             return self.camera.say(if c.phone.is_some() { Card::Lost } else { Card::Away });
         };
-        let app = if app.is_empty() { "A program" } else { app }.to_string();
         let id = handoff::new_id();
         let tell = |n: fn(String) -> News| {
             let (tx, id) = (self.tx.clone(), id.clone());
@@ -184,13 +180,24 @@ impl App {
         };
         self.node.watch_screen(peer.clone(), id.clone(), device.feed(tell(News::Begun), tell(News::Gone)));
         self.camera.say(Card::Asks);
-        if !self.node.send(peer.clone(), Msg::CameraAsk { id: id.clone(), hevc: Eyes::know_hevc(), halves: true, app }) {
+        if !self.node.send(peer.clone(), self.asking_for_camera(&id)) {
             self.node.stop_watching(id);
             return self.camera.say(Card::Away);
         }
         self.camera.phone = Some(peer.clone());
         self.camera.live = Some(Live { id: id.clone(), peer, begun: None });
         self.camera_later(PATIENCE, News::Due(id));
+    }
+
+    fn asking_for_camera(&self, id: &str) -> Msg {
+        Msg::CameraAsk { id: id.into(), hevc: Eyes::know_hevc(), halves: true, app: self.camera_app() }
+    }
+
+    /// That phone is back, see [`App::ask_again`].
+    pub(super) fn ask_camera_again(&self, peer: &str) {
+        if let Some(l) = self.camera.live.as_ref().filter(|l| l.peer == peer && l.begun.is_none()) {
+            self.node.send(peer.into(), self.asking_for_camera(&l.id));
+        }
     }
 
     /// The phone has its camera back.
@@ -234,9 +241,9 @@ impl App {
         self.camera.wanted.clone().filter(|a| !a.is_empty()).unwrap_or("A program".into())
     }
 
-    pub(super) fn camera_use(&self) -> Option<CameraUse> {
+    pub(super) fn camera_use(&self) -> Option<Lent> {
         let c = &self.camera;
-        (c.wanted.is_some() || c.live.is_some()).then(|| CameraUse {
+        (c.wanted.is_some() || c.live.is_some()).then(|| Lent {
             app: self.camera_app(),
             device: c.phone.as_deref().map(|p| self.name_of(p)).unwrap_or_default(),
             state: match &c.live {

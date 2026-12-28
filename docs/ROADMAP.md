@@ -28,9 +28,10 @@ says all the time that it is being shown.
    button that opens its screen there, and from there one gets back into the call to share it. In
    a call in the browser of the computer, the phone's window is what is shared. To be tried in a
    real call of WhatsApp.
-3. Done: the camera of the phone as a camera of the computer, for calls in the browser, Meet or
-   Zoom. On Linux through v4l2loopback, which needs an administrator once. To be tried with the
-   camera of a real phone. Still to come: its microphone, and the same on other systems.
+3. Done: the camera and the microphone of the phone as those of the computer, for calls in the
+   browser, Meet or Zoom. On Linux the camera goes through v4l2loopback, which needs an administrator
+   once, and the microphone through PipeWire, which needs nobody. To be tried in a real call. Still to
+   come: the same on other systems.
 4. Done: use the shown device with mouse, keyboard and touch. A phone allows that once, in
    Android's settings for accessibility. To be tried on a real phone. Files dropped on its window
    are sent to it. Still to come: two fingers on a touchpad with Wayland.

@@ -50,7 +50,9 @@ object Cameras {
     }
 
     private fun ask(c: Context, r: Request) {
-        // Whoever has it already may want it for something else, or was out of reach for a moment.
+        // It was out of reach for a moment and has not seen anything yet.
+        if (_lent.value?.let { it.id == r.id && it.peer == r.peer } == true) return
+        // Whoever has it already may want it for something else.
         if (_lent.value?.peer == r.peer) return lend(c, r)
         if (_asked.value?.let { it.id == r.id && it.peer == r.peer } == true) return
         if (_asked.value?.let { it.peer != r.peer } == true) {

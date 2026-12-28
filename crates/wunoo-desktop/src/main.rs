@@ -116,6 +116,10 @@ enum Cmd {
     /// such. The system asks for your password
     Camera { /// No longer
         #[arg(long)] off: bool },
+    /// Let all programs on this computer hear through a phone, also those that record already. It
+    /// asks you there
+    Microphone { device: Option<String>, /// They use what they did before
+        #[arg(long)] off: bool },
     /// Show the screen of this computer on another device
     Screen { #[arg(long)] to: Option<String>, /// Show it on the phone where you talk in an app, to be shared there
         #[arg(long)] call: bool, /// No longer show it
@@ -200,6 +204,7 @@ fn main() -> Result<()> {
         Cmd::Beside { device, side } => Request::Beside { side, device },
         Cmd::Folders { device, off } => Request::Folders { device, off },
         Cmd::Keep { device, off } => Request::Keep { device, off },
+        Cmd::Microphone { device, off } => Request::Microphone { device, off },
         Cmd::Camera { off } => Request::Camera { off },
         Cmd::Screen { to, call, stop } => Request::Screen { to, call, stop },
         Cmd::Quit => Request::Quit,

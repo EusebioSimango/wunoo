@@ -80,6 +80,11 @@ The code in `crates/wunoo-core/src/proto.rs` is the reference.
   wants to use the camera there, for the question; it is empty if somebody looks. If the link is
   lost while a camera is lent, whoever had it asks again when it is back, and within a minute
   that takes no second yes.
+- **Microphones:** a device that has one it can lend says `microphone` in its `hello`. `mic_ask`, with
+  the `app` that wants to record, is answered like `camera_ask`, but no pictures come on that stream.
+  What the microphone hears comes as `sound` (see below) that says so with `mic`: it is numbered apart
+  from what is played there, and both can be heard at once. `screen_sound` with the same id says that
+  it begins, and whether anything is to be heard (`on`) or somebody there has muted it.
 - **What fits:** the viewer returns a byte 4 for each picture that has arrived, with two `u32`:
   how many microseconds passed from its first byte to its last, and how many before that since
   the last one. It returns 5 for each it is done with, with how many it took (`u32`), and 2 to

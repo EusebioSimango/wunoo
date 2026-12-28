@@ -790,6 +790,7 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_toggle_tell_news, || Action::ToggleTellNews);
     on!(on_toggle_pause_on_call, || Action::TogglePauseOnCall);
     on!(on_toggle_low_batteries, || Action::ToggleLowBatteries);
+    on!(on_toggle_microphones, || Action::ToggleMicrophones);
     on!(on_toggle_take_drags, || Action::ToggleTakeDrags);
     on!(on_toggle_wifi_awake, || Action::ToggleWifiAwake);
     on!(on_toggle_unlock_by_phone, || Action::ToggleUnlockByPhone);
@@ -804,6 +805,8 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_see_camera, |id| Action::SeeCamera { on: id.into() });
     on!(on_set_up_camera, |off| Action::SetUpCamera { off });
     on!(on_turn_camera, |on| if on { Action::CameraOn } else { Action::CameraOff });
+    on!(on_use_microphone, |of, on| Action::UseMicrophone { of: of.into(), on });
+    on!(on_turn_microphone, |on| if on { Action::MicrophoneOn } else { Action::MicrophoneOff });
     on!(on_show_screen, || Action::ShowScreen { to: None });
     on!(on_show_in_call, || Action::ShowInCall);
     on!(on_stop_showing, || Action::StopShowing);
@@ -1264,6 +1267,8 @@ impl Screen {
             media: media.or_else(|| self.last.get(&d.id).cloned()).unwrap_or_default(),
             volume: d.volume.map_or(-1, i32::from),
             camera: d.camera,
+            microphone: d.microphone,
+            hears: d.hears,
             bluetooth: d.bluetooth,
             abilities: self.abilities(d),
             side: d.side.map_or("", Side::name).into(),
@@ -1519,13 +1524,19 @@ impl Screen {
 
         api.set_screen_asked(v.screen_asked.clone().unwrap_or_default().into());
         api.set_screen_shown(!v.screen_shown.is_empty());
+        // The words stay while their rows leave.
         let camera = v.camera.clone().unwrap_or_default();
-        // The words stay while its row leaves.
         if !camera.state.is_empty() {
             api.set_camera_app(camera.app.into());
             api.set_camera_of(camera.device.into());
         }
         api.set_camera_state(camera.state.into());
+        let microphone = v.microphone.clone().unwrap_or_default();
+        if !microphone.state.is_empty() {
+            api.set_microphone_app(microphone.app.into());
+            api.set_microphone_of(microphone.device.into());
+        }
+        api.set_microphone_state(microphone.state.into());
         api.set_desktop_asks(v.desktop_asks);
         if (&v.screen_shown, v.screen_away, v.screen_heard, v.screen_used) != (&old.screen_shown, old.screen_away, old.screen_heard, old.screen_used)
             && let Some(tx) = &self.tx
@@ -1581,6 +1592,7 @@ impl Screen {
         api.set_tell_news(s.tell_news);
         api.set_pause_on_call(s.pause_on_call);
         api.set_low_batteries(s.low_batteries);
+        api.set_microphones(s.microphones);
         api.set_take_drags(s.take_drags);
         api.set_has_wifi(s.wifi_awake.is_some());
         api.set_wifi_awake(s.wifi_awake == Some(true));

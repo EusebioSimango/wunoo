@@ -70,6 +70,8 @@ pub struct NodeConfig {
     pub on_battery: bool,
     /// It has a camera that the other devices may ask for.
     pub camera: bool,
+    /// And a microphone.
+    pub microphone: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,6 +108,8 @@ pub struct Peer {
     pub signal: Option<Signal>,
     /// It is connected, and its camera can be asked for.
     pub camera: bool,
+    /// The same with its microphone.
+    pub microphone: bool,
     /// It is connected, but no network leads there, only something slower such as Bluetooth.
     pub bluetooth: bool,
 }
@@ -175,6 +179,7 @@ struct Live {
     os: String,
     callback: SocketAddr,
     camera: bool,
+    microphone: bool,
     /// It knows pictures by their names.
     names: bool,
     battery: Option<(u8, bool)>,
@@ -719,6 +724,7 @@ impl Inner {
                     charging: live.and_then(|l| l.battery).is_some_and(|b| b.1),
                     signal: live.and_then(|l| l.signal.clone()),
                     camera: live.is_some_and(|l| l.camera),
+                    microphone: live.is_some_and(|l| l.microphone),
                     bluetooth: live.is_some_and(|l| l.pipe),
                 }
             })
@@ -733,6 +739,7 @@ impl Inner {
             charging: false,
             signal: None,
             camera: false,
+            microphone: false,
             bluetooth: false,
         }));
         let rank = |p: &Peer| match p.status {
@@ -1082,11 +1089,12 @@ impl Inner {
             trusts_you: trusted,
             port: self.port,
             camera: self.cfg.camera,
+            microphone: self.cfg.microphone,
             names: true,
             pairing: by_hand,
         };
         write_frame(&mut send, &hello).await?;
-        let Msg::Hello { name, kind, os, trusts_you, port, camera, names, pairing, .. } =
+        let Msg::Hello { name, kind, os, trusts_you, port, camera, microphone, names, pairing, .. } =
             timeout(HANDSHAKE, read_frame(&mut recv)).await??
         else {
             bail!("peer did not say hello");
@@ -1184,6 +1192,7 @@ impl Inner {
                     os,
                     callback,
                     camera,
+                    microphone,
                     names,
                     battery: known.0,
                     signal: known.1,
@@ -1370,7 +1379,7 @@ impl Inner {
             {
                 match msg {
                     Msg::ScreenPointer { n, x, y, shape } => self.pointed(&id, n, (x, y), shape),
-                    Msg::Sound { n, data, before } => self.ears.heard(&id, n, data, before),
+                    Msg::Sound { n, data, before, mic } => self.ears.heard(&id, mic, n, data, before),
                     // It was only there to be confirmed.
                     Msg::Beat => {}
                     msg => self.emit(Event::Message { peer: id.clone(), msg }),

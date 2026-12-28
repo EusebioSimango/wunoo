@@ -41,6 +41,7 @@ pub enum Request {
     Share { dir: Option<PathBuf>, #[serde(default)] changes: bool },
     Folders { device: Option<String>, off: bool },
     Keep { device: Option<String>, off: bool },
+    Microphone { device: Option<String>, off: bool },
     Allow { name: Option<String>, command: Option<String>, no: bool },
     Volume { percent: u8, on: Option<String> },
     Talk { back: bool },

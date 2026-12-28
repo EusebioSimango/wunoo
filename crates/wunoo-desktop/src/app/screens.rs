@@ -197,6 +197,8 @@ impl App {
         for s in self.screens.seen.iter().filter(|s| s.peer == peer && !s.begun) {
             self.node.send(peer.into(), asking(&s.id, s.camera));
         }
+        self.ask_camera_again(peer);
+        self.ask_microphone_again(peer);
     }
 
     /// Whether what is done in the window is done there.
@@ -208,6 +210,9 @@ impl App {
 
     /// Whether that device is heard here, or can be.
     pub(super) fn on_screen_sound(&mut self, peer: &str, id: &str, may: bool, on: bool) {
+        if self.microphone_heard(peer, id, on) {
+            return;
+        }
         let Some(s) = self.screens.seen.iter_mut().find(|s| s.id == id && s.peer == peer) else { return };
         let first = !std::mem::replace(&mut s.hearable, true);
         if !on {
@@ -562,7 +567,7 @@ impl App {
 
     /// Refused or ended by the other side, whichever of the two it was.
     pub(super) fn on_screen_end(&mut self, peer: &str, id: &str, reason: String) {
-        if self.camera_ended(peer, id, &reason) {
+        if self.camera_ended(peer, id, &reason) || self.microphone_ended(peer, id, &reason) {
             return;
         }
         let s = &mut self.screens;
