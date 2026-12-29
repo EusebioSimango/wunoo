@@ -636,6 +636,9 @@ mod tests {
         let _ = tracing_subscriber::fmt().with_env_filter("wunoo=debug").with_test_writer().try_init();
         let t = std::env::temp_dir().join(format!("wunoo-drag-{}", std::process::id()));
         fs::create_dir_all(t.join("shared")).unwrap();
+        // The Explorer never says such names as RUNNER~1.
+        let long = t.canonicalize().unwrap();
+        let t = PathBuf::from(long.to_str().unwrap().trim_start_matches(r"\\?\"));
         let file = t.join("Olá.txt");
         fs::write(&file, "what is in it").unwrap();
         let (a, b) = two(&t, false);

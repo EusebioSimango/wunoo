@@ -174,7 +174,12 @@ export global Api {
     in property <bool> microphones;
     // What is dragged with the mouse is noticed, and devices may take it.
     in property <bool> can-take;
+    // The screen of a phone that has no Wunoo can come here.
+    in property <bool> can-be-display: true;
     in property <bool> take-drags;
+    // The field for everything opens over any program, with these keys, if the desktop lets it.
+    in property <bool> just-type;
+    in property <string> type-keys;
     // The Wi-Fi radio does not sleep to save power.
     in property <bool> has-wifi;
     in property <bool> wifi-awake;
@@ -306,6 +311,7 @@ export global Api {
     callback toggle-low-batteries();
     callback toggle-microphones();
     callback toggle-take-drags();
+    callback toggle-just-type();
     callback toggle-wifi-awake();
     callback toggle-unlock-by-phone();
     callback lock-without(string, bool);
@@ -557,6 +563,8 @@ component Cover inherits Rectangle {
     in property <Media> media;
     in property <color> ink;
     in property <length> radius;
+    // The colour of the card it lies on.
+    in property <color> around;
     property <image> under;
     property <image> over;
     property <bool> on-top;
@@ -578,6 +586,17 @@ component Cover inherits Rectangle {
         Image { width: 100%; height: 100%; source: root.under; image-fit: cover; }
         Image { width: 100%; height: 100%; source: root.over; image-fit: cover; opacity: root.on-top ? 1 : 0; animate opacity { duration: Theme.grand; } }
         if !root.media.has-art: Icon { source: @image-url("icons/play.svg"); tint: root.ink; width: parent.width / 3; height: self.width; opacity: 0.7; }
+    }
+    // Then its corners are covered instead of cut off.
+    if Theme.flat: Rectangle {
+        property <length> edge: root.radius / 2;
+        x: -edge;
+        y: -edge;
+        width: parent.width + 2 * edge;
+        height: parent.height + 2 * edge;
+        border-radius: root.radius + edge;
+        border-width: edge;
+        border-color: root.around;
     }
 }
 
@@ -634,7 +653,7 @@ component Tile inherits Card {
     property <string> word: root.waits ? "Opening it there" : hint;
     border-radius: 24px;
     // Colour means it is there. Out of reach, it has none.
-    background: @linear-gradient(180deg, fill 0%, low 100%);
+    background: Theme.flat ? fill.mix(low, 0.5) : @linear-gradient(180deg, fill 0%, low 100%);
     clip: true;
     accessible-role: groupbox;
     accessible-label: d.name;
@@ -691,6 +710,7 @@ component Tile inherits Card {
                         radius: 12px + 6px * body.k - (6px + 6px * body.k) * root.far;
                         media: d.media;
                         ink: root.ink;
+                        around: root.fill.mix(root.low, 0.5);
                     }
                 }
                 VerticalLayout {
@@ -958,7 +978,7 @@ component Slab inherits Card {
     property <bool> skips: !media.can-previous && !media.can-next && media.can-seek;
 
     border-radius: 28px;
-    background: @linear-gradient(180deg, fill 0%, low 100%);
+    background: Theme.flat ? fill.mix(low, 0.5) : @linear-gradient(180deg, fill 0%, low 100%);
     clip: true;
 
     // What the button does that one points at.
@@ -1039,6 +1059,7 @@ component Slab inherits Card {
                     radius: 18px - 12px * root.far;
                     media: root.media;
                     ink: root.ink;
+                    around: root.fill.mix(root.low, 0.5);
                 }
             }
             VerticalLayout {
@@ -1381,7 +1402,7 @@ component WishBtn inherits Rectangle {
         spacing: 10px;
         VerticalLayout { alignment: center; Icon { source: @image-url("icons/keys.svg"); tint: Theme.muted; } }
         if !root.small: Txt { text: "Just type"; color: Theme.muted; font-weight: 500; horizontal-stretch: 1; }
-        if !root.small && !Room.narrow: Txt { text: "Ctrl K"; color: Theme.muted; font-size: Theme.small; horizontal-stretch: 0; }
+        if !root.small && !Room.narrow: Txt { text: Platform.os == OperatingSystemType.macos ? "⌘ K" : "Ctrl K"; color: Theme.muted; font-size: Theme.small; horizontal-stretch: 0; }
     }
     keys := FocusScope {
         key-pressed(e) => { if (e.text == Key.Return || e.text == Key.Space) { Api.wish(""); return accept; } reject }
@@ -2084,8 +2105,8 @@ component PairPanel inherits Rectangle {
                 target := Field { placeholder: "192.168.1.20 or wunoo://…"; accepted(t) => { Api.pair-text(t); } }
                 VerticalLayout { alignment: center; Btn { height: 44px; text: "Connect"; enabled: target.text != ""; clicked => { Api.pair-text(target.text); } } }
             }
-            HorizontalLayout { alignment: start; spacing: 8px; Btn { text: "Copy this computer's link"; clicked => { Api.copy-link(); } } if !Room.narrow: BeDisplay { } }
-            if Room.narrow: HorizontalLayout { alignment: start; BeDisplay { } }
+            HorizontalLayout { alignment: start; spacing: 8px; Btn { text: "Copy this computer's link"; clicked => { Api.copy-link(); } } if !Room.narrow && Api.can-be-display: BeDisplay { } }
+            if Room.narrow && Api.can-be-display: HorizontalLayout { alignment: start; BeDisplay { } }
             if Api.pair-error != "": Txt { text: Api.pair-error; color: Theme.danger; wrap: word-wrap; overflow: clip; }
         }
     }
@@ -2148,7 +2169,7 @@ component DevicesPage inherits Rectangle {
             alignment: start;
             spacing: 10px;
             Btn { height: 48px; border-radius: 24px; text: "Pair another device"; fill: Theme.here; ink: Theme.on-here; clicked => { Api.start-pairing(); } }
-            BeDisplay { height: 48px; border-radius: 24px; }
+            if Api.can-be-display: BeDisplay { height: 48px; border-radius: 24px; }
         }
         Rectangle { vertical-stretch: 1; }
     }
@@ -2482,24 +2503,66 @@ component WishItem inherits Rectangle {
 }
 
 // "Just type": a few letters, and Enter.
-component WishSheet inherits Rectangle {
-    in property <float> t;
+component WishBox inherits VerticalLayout {
     property <int> at;
     property <bool> writes: Api.wish-to != "";
-    background: Theme.shade.with-alpha(0.55 * t);
     // Not while it leaves.
-    function done() { if (Api.wishing) { Api.wishing = false; Api.wish-typed(""); } }
+    public function done() { if (Api.wishing) { Api.wishing = false; Api.wish-typed(""); } }
     function it(i: int) { if (Api.wishing && i < Api.wishes.length) { at = i; Api.wish-for(i); } }
+    public function begin() { at = 0; field.begin(Api.wish-begins); }
+    // Whether the key was for this.
+    public function key(e: KeyEvent) -> bool {
+        if (e.text == Key.Escape) { root.done(); return true; }
+        if (root.writes) { return false; }
+        if (e.text == Key.DownArrow) { root.at = min(root.at + 1, max(0, Api.wishes.length - 1)); return true; }
+        if (e.text == Key.UpArrow) { root.at = max(root.at - 1, 0); return true; }
+        return false;
+    }
     changed writes => { if (writes) { field.clear(); field.take-focus(); } }
-    TouchArea { clicked => { root.done(); } }
-    FocusScope {
-        capture-key-pressed(e) => {
-            if (e.text == Key.Escape) { root.done(); return accept; }
-            if (root.writes) { return reject; }
-            if (e.text == Key.DownArrow) { root.at = min(root.at + 1, max(0, Api.wishes.length - 1)); return accept; }
-            if (e.text == Key.UpArrow) { root.at = max(root.at - 1, 0); return accept; }
-            reject
+    padding: 14px;
+    spacing: 2px;
+    if root.writes: VerticalLayout { padding: 8px; Txt { text: "Text " + Api.wish-to; font-weight: 700; } }
+    field := Field {
+        placeholder: root.writes ? "Message" : "What would you like to do?";
+        edited(t) => { if (!root.writes) { root.at = 0; Api.wish-typed(t); } }
+        accepted(t) => {
+            if (!root.writes) { root.it(root.at); }
+            else if (t != "" && Api.wishing) { Api.wish-text(t); root.done(); }
         }
+    }
+    Rectangle { height: 6px; }
+    if !root.writes: VerticalLayout {
+        for w[i] in Api.wishes: WishItem {
+            w: w;
+            chosen: i == root.at;
+            accessible-action-default => { root.it(i); }
+            TouchArea {
+                mouse-cursor: pointer;
+                moved => { root.at = i; }
+                clicked => { root.it(i); }
+            }
+        }
+    }
+    // Not in a layout of its own, which would leave out the last line.
+    if !root.writes && Api.wishes.length == 0: Rectangle {
+        height: hint.preferred-height + 16px;
+        hint := Txt { x: 8px; width: parent.width - 16px; text: "Nothing fits. Try the name of a device or a person, or what you want to do, such as “ring”."; color: Theme.muted; wrap: word-wrap; }
+    }
+    if root.writes: HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+        Btn { text: "Cancel"; clicked => { root.done(); } }
+        Btn { text: "Send"; fill: Theme.here; ink: Theme.on-here; enabled: field.text != ""; clicked => { field.accepted(field.text); } }
+    }
+}
+
+// Over the page that is open.
+component WishSheet inherits Rectangle {
+    in property <float> t;
+    background: Theme.shade.with-alpha(0.55 * t);
+    TouchArea { clicked => { sheet.done(); } }
+    FocusScope {
+        capture-key-pressed(e) => { sheet.key(e) ? accept : reject }
         Rectangle {
             width: Room.sheet(560px);
             height: min(root.height - 2 * self.y, sheet.preferred-height);
@@ -2511,46 +2574,50 @@ component WishSheet inherits Rectangle {
             TouchArea { }
             Flickable {
                 content-height: sheet.preferred-height;
-                sheet := VerticalLayout {
-                    width: parent.width;
-                    padding: 14px;
-                    spacing: 2px;
-                    if root.writes: VerticalLayout { padding: 8px; Txt { text: "Text " + Api.wish-to; font-weight: 700; } }
-                    field := Field {
-                        placeholder: root.writes ? "Message" : "What would you like to do?";
-                        init => { self.begin(Api.wish-begins); }
-                        edited(t) => { if (!root.writes) { root.at = 0; Api.wish-typed(t); } }
-                        accepted(t) => {
-                            if (!root.writes) { root.it(root.at); }
-                            else if (t != "" && Api.wishing) { Api.wish-text(t); root.done(); }
-                        }
-                    }
-                    Rectangle { height: 6px; }
-                    if !root.writes: VerticalLayout {
-                        for w[i] in Api.wishes: WishItem {
-                            w: w;
-                            chosen: i == root.at;
-                            accessible-action-default => { root.it(i); }
-                            TouchArea {
-                                mouse-cursor: pointer;
-                                moved => { root.at = i; }
-                                clicked => { root.it(i); }
-                            }
-                        }
-                    }
-                    // Not in a layout of its own, which would leave out the last line.
-                    if !root.writes && Api.wishes.length == 0: Rectangle {
-                        height: hint.preferred-height + 16px;
-                        hint := Txt { x: 8px; width: parent.width - 16px; text: "Nothing fits. Try the name of a device or a person, or what you want to do, such as “ring”."; color: Theme.muted; wrap: word-wrap; }
-                    }
-                    if root.writes: HorizontalLayout {
-                        alignment: end;
-                        spacing: 8px;
-                        Btn { text: "Cancel"; clicked => { root.done(); } }
-                        Btn { text: "Send"; fill: Theme.here; ink: Theme.on-here; enabled: field.text != ""; clicked => { field.accepted(field.text); } }
-                    }
-                }
+                sheet := WishBox { width: parent.width; init => { self.begin(); } }
             }
+        }
+    }
+}
+
+// Over any other program, once somebody has pressed the shortcut for it.
+export component WishWindow inherits Window {
+    title: "Wunoo";
+    icon: @image-url("../../../assets/wunoo.svg");
+    no-frame: true;
+    always-on-top: true;
+    default-font-family: Theme.font;
+    // Without a graphics chip nothing can be seen through, and its shadow would be a black frame.
+    property <length> edge: Theme.flat ? 0px : 28px;
+    width: 560px + 2 * edge;
+    // As high as it can get, since a window that grows with each letter flickers.
+    height: Theme.flat ? max(120px, sheet.preferred-height) : 14px + 44px + 8px + 8 * 52px + 14px + 2 * edge;
+    background: Theme.flat ? Theme.surface : transparent;
+    // It is in its place.
+    in property <bool> here;
+    property <float> t: here && Api.wishing ? 1 : 0;
+    animate t { duration: Theme.quick; easing: ease-out; }
+    callback gone();
+    property <bool> wishing: Api.wishing;
+    changed wishing => { if (!wishing) { root.gone(); } }
+    public function begin() { sheet.begin(); }
+    // Beside it is as good as elsewhere.
+    TouchArea { clicked => { sheet.done(); } }
+    FocusScope {
+        capture-key-pressed(e) => { sheet.key(e) ? accept : reject }
+        Rectangle {
+            x: root.edge;
+            y: root.edge - 10px * (1 - root.t);
+            width: parent.width - 2 * root.edge;
+            height: Theme.flat ? parent.height : sheet.preferred-height;
+            opacity: Theme.flat ? 1 : root.t;
+            border-radius: Theme.flat ? 0px : 28px;
+            background: Theme.surface;
+            drop-shadow-color: Theme.shade.with-alpha(0.45);
+            drop-shadow-blur: root.edge * 0.8;
+            drop-shadow-offset-y: 6px;
+            TouchArea { }
+            sheet := WishBox { y: 0; width: parent.width; }
         }
     }
 }
@@ -2601,6 +2668,12 @@ component SettingsPage inherits Rectangle {
             }
             Rectangle { height: 14px; }
             Toggle { label: "Share the clipboard"; hint: "Copy on one device, paste on the others. Passwords from password managers are never sent."; on: Api.sync-clipboard; toggled => { Api.toggle-clipboard(); } }
+            Toggle {
+                label: "Just type, from anywhere";
+                hint: !Api.just-type ? "A shortcut opens the field for everything over any program." : Api.type-keys != "" ? Api.type-keys + " opens the field for everything over any program." : "Here only the desktop can do that. Give the command “wunoo type” a shortcut in its settings.";
+                on: Api.just-type;
+                toggled => { Api.toggle-just-type(); }
+            }
             if Api.can-take: Toggle { label: "Devices at the edge while you drag"; hint: "Drag a file, a link or a text to the edge of the screen, and let go over the device that should get it."; on: Api.take-drags; toggled => { Api.toggle-take-drags(); } }
             Toggle { label: "Show phone notifications"; hint: "Pop up on this computer as they arrive."; on: Api.show-notifications; toggled => { Api.toggle-notifications(); } }
             Toggle { label: "Tell your phones what comes in here"; hint: "While nobody is at this computer, on the phones where you have switched that on."; on: Api.tell-news; toggled => { Api.toggle-tell-news(); } }
@@ -2900,7 +2973,7 @@ component CallCard inherits CallInk {
     height: 76px + (room - 76px) * grown;
     border-radius: 38px - 10px * grown;
     clip: true;
-    background: self.tinted ? @linear-gradient(180deg, self.card-fill 0%, (Api.call-here ? Theme.here-low : Theme.there-low) 100%) : self.card-fill;
+    background: self.tinted && !Theme.flat ? @linear-gradient(180deg, self.card-fill 0%, (Api.call-here ? Theme.here-low : Theme.there-low) 100%) : self.card-fill;
     CallBanner { y: 0; height: 76px; visible: root.grown < 0.5; opacity: max(0, 1 - 2.5 * root.grown); }
     stage := CallStage { y: 0; height: root.room; visible: root.grown > 0; there: root.grown == 1; opacity: max(0, (root.grown - 0.3) / 0.7); }
     Avatar {

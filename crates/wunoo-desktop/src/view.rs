@@ -386,6 +386,7 @@ pub struct SettingsView {
     pub low_batteries: bool,
     pub microphones: bool,
     pub take_drags: bool,
+    pub just_type: bool,
     pub unlock_by_phone: bool,
     pub phone_speaker: bool,
     pub cover_colors: bool,

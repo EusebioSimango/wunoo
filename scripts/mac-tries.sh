@@ -6,7 +6,7 @@ exe=$1
 top=$(mktemp -d)
 mkdir -p seen
 pids=()
-trap 'kill "${pids[@]}" 2>/dev/null || true' EXIT
+trap 'kill ${pids[@]+"${pids[@]}"} 2>/dev/null || true' EXIT
 
 shot() { screencapture -x "seen/$1.png" || echo "no picture of the screen"; }
 # One of the two, with a home of its own.
@@ -34,8 +34,17 @@ link=$(as Anna pair | grep -o "wunoo://[^' ]*")
 as Ben pair "$link"
 until_ "Anna knows Ben" knows Anna Ben
 until_ "Ben knows Anna" knows Ben Anna
-sleep 2
+# What its window does meanwhile, in case it is late.
+sample "${pids[1]}" 2 -mayDie -file seen/Ben.sample.txt > /dev/null 2>&1 || true
 shot paired
+sleep 6
+shot later
+
+# The field for everything, over whatever is in front.
+as Anna type
+sleep 2
+shot type
+as Anna type
 
 big="$top/a file, with ä and 👍.bin"
 head -c 50000000 /dev/urandom > "$big"

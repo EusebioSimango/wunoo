@@ -27,6 +27,7 @@ use crate::{
     view::{self, Needs, View},
 };
 
+mod anywhere;
 mod flights;
 #[cfg(debug_assertions)]
 pub mod gallery;
@@ -131,6 +132,11 @@ impl Handle {
             fit(&w);
             front(w.window());
         });
+    }
+
+    /// The field for everything, over whatever is in front.
+    pub fn just_type(&self) {
+        let _ = self.0.upgrade_in_event_loop(|w| anywhere::open(&w));
     }
 
     /// Goes to the messages, and to one conversation if given.
@@ -652,12 +658,16 @@ impl Window {
         let _ = slint::set_xdg_app_id("wunoo");
         let win = MainWindow::new()?;
         dress(&win.global::<Theme>(), (None, None));
+        // Only a graphics chip would tell. Without one it is the processor that draws.
+        win.global::<Theme>().set_flat(win.window().set_rendering_notifier(|_, _| {}).is_err());
         color_emoji();
         wire(&win, tx.clone());
         SCREEN.with_borrow_mut(|s| {
             s.tx = Some(tx.clone());
             let api = win.global::<Api>();
-            api.set_can_take(!portal::is_needed());
+            // Neither works on a Mac yet.
+            api.set_can_take(!portal::is_needed() && !cfg!(target_os = "macos"));
+            api.set_can_be_display(!cfg!(target_os = "macos"));
             api.set_is_gnome(portal::is_gnome());
             if let Ok(((_, _, w, h), _)) = reach::desk() {
                 api.set_can_reach(true);
@@ -957,7 +967,13 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_let_run, |name, line| Action::LetStart(Start { id: name.clone().into(), name: name.into(), command: Some(line.into()) }));
     on!(on_no_longer_start, |id| Action::NoLongerStart { id: id.into() });
     programs::wire(win);
-    wishes::wire(win, send.clone());
+    wishes::wire(win, send.clone(), |w, page, chat| {
+        let api = w.global::<Api>();
+        api.invoke_go(page);
+        if let Some(c) = chat {
+            api.invoke_select_chat(c.into());
+        }
+    });
     on!(on_toggle_phone_speaker, || Action::TogglePhoneSpeaker);
     on!(on_toggle_cover_colors, || Action::ToggleCoverColors);
     on!(on_see_screen, |id| Action::SeeScreen { on: id.into() });
@@ -978,6 +994,7 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_lend_next, || Action::LendCamera { id: None });
     on!(on_answer_screen, |id, yes| Action::AnswerScreen { id: id.into(), yes });
     on!(on_dismiss_toast, || Action::DismissToast);
+    on!(on_toggle_just_type, || Action::ToggleJustType);
 
     let weak = win.as_weak();
     api.on_select_chat(move |id| {
@@ -1715,6 +1732,7 @@ impl Screen {
         if around && api.get_wishing() {
             self.wish(&api);
         }
+        anywhere::around(self, around);
 
         api.set_screen_asked(v.screen_asked.clone().unwrap_or_default().into());
         // The words stay while the question leaves.
@@ -1807,6 +1825,9 @@ impl Screen {
 
         self.look_after_guest(w);
         api.set_toast(v.toast.clone().unwrap_or_default().into());
+        if let (Some(text), Some(tx)) = (v.toast.as_ref().filter(|t| old.toast.as_ref() != Some(*t) && !api.get_focused() && anywhere::lately()), &self.tx) {
+            let _ = tx.send(Input::Ui(Action::Tell { text: text.clone() }));
+        }
         let s = &v.settings;
         api.set_name((&s.name).into());
         api.set_kind((&s.kind).into());
@@ -1822,6 +1843,10 @@ impl Screen {
         api.set_wifi_awake(s.wifi_awake == Some(true));
         if let Some(tx) = self.tx.as_ref().filter(|_| api.get_can_take()) {
             tray::set(s.take_drags, w, tx);
+        }
+        api.set_just_type(s.just_type);
+        if let Some(tx) = &self.tx {
+            anywhere::set(s.just_type, w, tx);
         }
         api.set_unlock_by_phone(s.unlock_by_phone);
         api.set_phone_speaker(s.phone_speaker);

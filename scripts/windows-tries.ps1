@@ -54,6 +54,19 @@ try {
     Start-Sleep 2
     Shot 'paired'
 
+    # A shortcut, a few letters and Enter, with the keys of the keyboard, over what is in front.
+    [System.Windows.Forms.SendKeys]::SendWait('^% ')
+    Start-Sleep 2
+    Shot 'type'
+    [System.Windows.Forms.SendKeys]::SendWait('ring')
+    Start-Sleep 1
+    Shot 'type-ring'
+    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+    Until 'what is typed anywhere is done' { Select-String -Quiet 'wished for: Ring' "$PWD/seen/Anna.log", "$PWD/seen/Ben.log" }
+    Start-Sleep 1
+    Shot 'type-done'
+    foreach ($who in 'Anna', 'Ben') { As $who 'ring', '--off' | Out-Null }
+
     $big = "$top/a file, with ä and 👍.bin"
     $bytes = [byte[]]::new(50MB); [Random]::new(1).NextBytes($bytes); [IO.File]::WriteAllBytes($big, $bytes)
     As Anna 'send', $big, '--to', 'Ben' | Out-Null

@@ -184,6 +184,11 @@ pub enum Action {
     TogglePauseOnCall,
     ToggleLowBatteries,
     ToggleTakeDrags,
+    ToggleJustType,
+    /// Opens the field for everything, over whatever is in front.
+    JustType,
+    /// Says something to somebody who does not look at the window.
+    Tell { text: String },
     ToggleWifiAwake,
     ToggleTellNews,
     ToggleUnlockByPhone,
@@ -3002,6 +3007,13 @@ impl App {
             Action::ToggleNotifications => self.toggle(|s| &mut s.show_notifications),
             Action::TogglePauseOnCall => self.toggle(|s| &mut s.pause_on_call),
             Action::ToggleLowBatteries => self.toggle(|s| &mut s.low_batteries),
+            Action::ToggleJustType => self.toggle(|s| &mut s.just_type),
+            Action::JustType => {
+                if let Some(ui) = &self.ui {
+                    ui.just_type();
+                }
+            }
+            Action::Tell { text } => self.popup(Popup { tag: "said".into(), title: text, ..Default::default() }),
             Action::ToggleTakeDrags => self.toggle(|s| &mut s.take_drags),
             Action::ToggleWifiAwake => self.keep_awake(self.radio.awake != Some(true)),
             Action::ToggleTellNews => {
@@ -3162,6 +3174,7 @@ impl App {
                     Action::Do { id: a.id.clone(), on }
                 }
                 Request::Show => Action::Show,
+                Request::Type => Action::JustType,
                 Request::Continue { player, to } => {
                     let to = to.map(|t| self.peer_named(Some(&t))).transpose()?;
                     Action::ContinueThere { player, to }
@@ -3394,6 +3407,7 @@ impl App {
                 low_batteries: self.settings.low_batteries,
                 microphones: self.settings.microphones,
                 take_drags: self.settings.take_drags,
+                just_type: self.settings.just_type,
                 unlock_by_phone: self.settings.unlock_by_phone,
                 phone_speaker: self.settings.phone_speaker,
                 cover_colors: self.settings.cover_colors,

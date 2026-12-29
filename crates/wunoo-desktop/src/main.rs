@@ -170,6 +170,8 @@ enum Cmd {
     #[cfg(debug_assertions)]
     #[command(hide = true)]
     Gallery { dir: PathBuf, #[arg(default_value = "")] only: String },
+    /// Open the field that does anything, over whatever is in front
+    Type,
     /// Stop the running instance
     Quit,
     /// Used by the browser extension
@@ -257,6 +259,7 @@ fn main() -> Result<()> {
         Cmd::Display { stop } => Request::Display { stop },
         Cmd::Camera { off } => Request::Camera { off },
         Cmd::Screen { to, call, stop } => Request::Screen { to, call, stop },
+        Cmd::Type => Request::Type,
         Cmd::Quit => Request::Quit,
     };
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;

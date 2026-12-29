@@ -42,6 +42,9 @@ export global Theme {
     in property <Colours> night;
     // The covers lend their colours.
     in property <bool> tinted;
+    // The processor draws this, as there is no graphics chip for it. It can round only what has one
+    // colour, and nothing that is cut out.
+    in property <bool> flat;
     property <Colours> now: dark ? night : day;
     out property <color> ground-here: now.ground-here;
     out property <color> ground-there: now.ground-there;

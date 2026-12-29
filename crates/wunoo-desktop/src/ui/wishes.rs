@@ -113,7 +113,11 @@ fn does(w: &Wish) -> Vec<Action> {
     vec![one]
 }
 
-pub(super) fn wire(win: &MainWindow, send: Rc<impl Fn(Action) + 'static>) {
+/// `go` opens a page of the main window, and there the conversation, if one is given.
+pub(super) fn wire<W: ComponentHandle + 'static>(win: &W, send: Rc<impl Fn(Action) + 'static>, go: impl Fn(&W, Page, Option<&str>) + 'static)
+where
+    for<'a> Api<'a>: slint::Global<'a, W>,
+{
     let api = win.global::<Api>();
     api.on_begins(|t| t.chars().next().is_some_and(char::is_alphanumeric));
     let (w, tell) = (win.as_weak(), send.clone());
@@ -153,19 +157,17 @@ pub(super) fn wire(win: &MainWindow, send: Rc<impl Fn(Action) + 'static>) {
             Some(wish)
         });
         let Some(wish) = wish else { return };
+        tracing::debug!("wished for: {:?}", wish.does);
         api.set_wishing(false);
         api.invoke_wish_typed(SharedString::new());
         match wish.does {
-            Does::Chat => {
-                api.invoke_go(Page::Messages);
-                api.invoke_select_chat((&wish.what).into());
-            }
+            Does::Chat => go(&w, Page::Messages, Some(&wish.what)),
             Does::Go => {
                 if let Some(p) = PAGES.iter().find(|p| p.0 == wish.what) {
-                    api.invoke_go(p.2);
+                    go(&w, p.2, None);
                 }
             }
-            Does::Browse | Does::Find => api.invoke_go(Page::Files),
+            Does::Browse | Does::Find => go(&w, Page::Files, None),
             _ => {}
         }
         does(&wish).into_iter().for_each(&*tell);

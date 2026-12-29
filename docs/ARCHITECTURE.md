@@ -103,6 +103,12 @@ will happen before it does. A text, a link or a number that was typed goes along
 or calling somebody whose name was typed without "call", takes another press. The names come from the
 phone, which is asked for them while one types. There is no model and no server in this.
 
+On a computer the same field opens over any program, with Ctrl, Alt and Space, or with J if another program
+has those already, and with ⌃ ⌥ J on a Mac (`ui/anywhere.rs`). Then one is back where one was. Each system has its way
+to hear one shortcut and no other key (`shortcut.rs`), so Wunoo never sees what is typed elsewhere. With
+Wayland only the desktop can do that; there `wunoo type` can be given a shortcut in its settings. What goes
+wrong is told as a message, as nobody looks at the window then.
+
 ## A call when the network drops
 The sound of a moved call travels by Bluetooth, everything else over the network. If a phone
 goes out of reach while its call is talked through a computer, the computer leaves the sound

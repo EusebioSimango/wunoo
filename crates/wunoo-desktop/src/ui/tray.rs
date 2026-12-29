@@ -42,7 +42,7 @@ thread_local! {
 
 /// How these windows are different: the desktop leaves them alone, and they never get the focus.
 pub(super) fn attributes(a: WindowAttributes) -> WindowAttributes {
-    if MAKES.get() { crate::system::drag::apart(a) } else { a }
+    if MAKES.get() { crate::system::drag::apart(a) } else { super::anywhere::attributes(a) }
 }
 
 #[derive(Default)]

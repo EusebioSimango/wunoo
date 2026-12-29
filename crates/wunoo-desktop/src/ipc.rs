@@ -21,6 +21,7 @@ use crate::{app::Input, side::Side};
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum Request {
     Show,
+    Type,
     Status,
     Send { paths: Vec<PathBuf>, to: Option<String> },
     Open { url: String, to: Option<String> },

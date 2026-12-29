@@ -116,6 +116,7 @@ The window is not needed; `wunoo --headless` runs without one.
     wunoo call 600111222             wunoo ring
     wunoo talk                       wunoo talk --back            wunoo mute
     wunoo photo                      wunoo volume 40 --on "Pixel 9"
+    wunoo type                       # the field that does anything, over what is in front
     wunoo ls Documents               wunoo get Documents/notes.txt
     wunoo find invoice               wunoo status    # what was found
     wunoo share ~/Public             wunoo share          # stop sharing
