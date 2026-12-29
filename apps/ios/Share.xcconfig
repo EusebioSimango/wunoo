@@ -1,0 +1,9 @@
+// What appears under Share is an app within the app.
+#include "App.xcconfig"
+PRODUCT_NAME = Share
+PRODUCT_BUNDLE_IDENTIFIER = app.wunoo.share
+INFOPLIST_FILE = Share.plist
+ASSETCATALOG_COMPILER_APPICON_NAME =
+APPLICATION_EXTENSION_API_ONLY = YES
+SKIP_INSTALL = YES
+LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks @executable_path/../../Frameworks

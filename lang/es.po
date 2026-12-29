@@ -3225,6 +3225,16 @@ msgstr "Nada encaja. Prueba con el nombre de un dispositivo, o con lo que quiere
 msgid "Tap again"
 msgstr "Toca otra vez"
 
+#: apps/ios/Share/ShareView.swift
+msgid "This Wunoo was installed without the right to share. Open it, and send from there."
+msgstr "Este Wunoo se instaló sin el derecho a compartir. Ábrelo y envía desde ahí."
+
+msgid "Wunoo is busy. Try again in a moment."
+msgstr "Wunoo está ocupado. Inténtalo de nuevo en un momento."
+
+msgid "It goes over once {} is back and Wunoo is open here."
+msgstr "Se envía cuando {} vuelva y Wunoo esté abierto aquí."
+
 #: apps/ios/Wunoo/App.swift
 msgid "Touchpad"
 msgstr "Panel táctil"

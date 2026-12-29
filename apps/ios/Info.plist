@@ -26,6 +26,7 @@
 		<key>CFBundleURLSchemes</key><array><string>wunoo</string></array>
 	</dict></array>
 	<!-- What was received is in the app Files. -->
+	<key>WunooGroup</key><string>$(WUNOO_GROUP)</string>
 	<key>UIFileSharingEnabled</key><true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key><true/>
 	<key>UIAppFonts</key>

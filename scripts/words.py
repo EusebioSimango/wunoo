@@ -16,7 +16,7 @@ KINDS = [
     ("crates/wunoo-desktop/src", "*.rs", rf"\bsay!\(\s*{TEXT}"),
     ("apps/browser-extension", "*.js", rf"\bsay\(\s*{TEXT}"),
     ("apps/android/app/src/main/java", "*.kt", rf"\bsay\(\s*{TEXT}"),
-    ("apps/ios/Wunoo", "*.swift", rf"\bsay\(\s*{TEXT}"),
+    ("apps/ios", "*.swift", rf"\bsay\(\s*{TEXT}"),
 ]
 
 

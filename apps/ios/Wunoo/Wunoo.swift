@@ -60,7 +60,7 @@ import UserNotifications
     /// Another device wants to show its screen here.
     @Published var offered: Sight.Request?
 
-    @AppStorage("name") private var kept = ""
+    @AppStorage("name", store: Home.settings) private var kept = ""
     @AppStorage("clipboard") var takesClipboard = true
     @AppStorage("files") var showsFiles = false
     @AppStorage("computer") private var chosen = ""
@@ -86,7 +86,8 @@ import UserNotifications
     /// Off the main thread, one after the other.
     private let work = DispatchQueue(label: "wunoo.work", qos: .userInitiated)
 
-    private nonisolated static let home = URL.applicationSupportDirectory.appendingPathComponent("node", isDirectory: true)
+    /// So that only one of both is this device: the app, or what appears under Share.
+    private let turn = Turn()
     /// It is what the app Files shows as Wunoo.
     nonisolated static let downloads = URL.documentsDirectory
 
@@ -109,19 +110,11 @@ import UserNotifications
         let os = "\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)"
         let name = self.name
         let port = UInt16(ProcessInfo.processInfo.environment["WUNOO_PORT"] ?? "") ?? 0
+        let (turn, sink) = (turn, Sink())
         work.async {
-            // Who this is belongs to this device alone, and not to one that is set up from its backup.
-            var home = Self.home
-            try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-            var alone = URLResourceValues()
-            alone.isExcludedFromBackup = true
-            try? home.setResourceValues(alone)
-            let started = Result {
-                try Node.start(cfg: NodeConfig(
-                    dataDir: home.path, downloadDir: Self.downloads.path, name: name, kind: kind, os: os, port: port,
-                    discovery: false, onBattery: true, camera: false, microphone: false
-                ), sink: Sink())
-            }
+            // What is open under Share is this device now, and ends as soon as it is asked to.
+            _ = turn.take(patience: 5)
+            let started = Result { try Home.start(name, kind, os, port: port, sink) }
             DispatchQueue.main.async { MainActor.assumeIsolated { self.begun(started) } }
         }
     }
@@ -135,6 +128,10 @@ import UserNotifications
             node = n
             peers = n.peers()
             look()
+            publish()
+            Turn.onAsked { [weak self] in
+                if UIApplication.shared.applicationState != .active { self?.leave() }
+            }
             #if DEBUG
             if let link = ProcessInfo.processInfo.environment["WUNOO_LINK"] { pair(with: link) }
             #endif
@@ -169,7 +166,10 @@ import UserNotifications
         let n = node
         node = nil
         there = [:]
-        n?.shutdown()
+        if n != nil {
+            n?.shutdown()
+            turn.give()
+        }
         if rest != .invalid { UIApplication.shared.endBackgroundTask(rest) }
         rest = .invalid
     }
@@ -304,9 +304,7 @@ import UserNotifications
     func give(_ files: [URL], to peer: String) {
         guard let node, !files.isEmpty else { return }
         do {
-            let id = try node.sendFiles(peer: peer, files: files.map {
-                FileSource(name: $0.lastPathComponent, size: UInt64((try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0), path: $0.path, fd: nil)
-            })
+            let id = try node.sendFiles(peer: peer, files: Outbox.sources(files))
             Outbox.belongs(files, to: id)
         } catch { say(toast: words(of: error)) }
     }
@@ -404,8 +402,24 @@ import UserNotifications
         transfers = Array(transfers.prefix(50))
         guard u.isOver else { return }
         Outbox.over(u.id)
+        if u.direction == .incoming && u.state == .done { publish() }
         if u.state == .done && UIApplication.shared.applicationState != .active {
             tell(u.title, u.direction == .incoming ? say("From {}", nameOf(u.peer)) : say("To {}", nameOf(u.peer)))
+        }
+    }
+
+    /// What is all there goes to where the app Files shows it.
+    private func publish() {
+        let all = (try? FileManager.default.contentsOfDirectory(at: Home.arrives, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
+        for f in all {
+            let (name, end) = (f.deletingPathExtension().lastPathComponent, f.pathExtension)
+            var (to, n) = (Self.downloads.appendingPathComponent(f.lastPathComponent), 1)
+            while FileManager.default.fileExists(atPath: to.path) {
+                n += 1
+                to = Self.downloads.appendingPathComponent("\(name) (\(n))" + (end.isEmpty ? "" : "." + end))
+            }
+            guard (try? FileManager.default.moveItem(at: f, to: to)) != nil else { continue }
+            for i in transfers.indices { transfers[i].saved = transfers[i].saved.map { $0 == f.path || $0.hasPrefix(f.path + "/") ? to.path + $0.dropFirst(f.path.count) : $0 } }
         }
     }
 

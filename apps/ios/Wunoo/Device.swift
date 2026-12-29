@@ -2,37 +2,6 @@ import AVFoundation
 import QuickLookThumbnailing
 import UIKit
 
-/// Files on their way out. What another app lends can be gone a moment later, so there is a copy, which
-/// takes no room where both are on the same disk. It stays until the other device has it all, even if the
-/// app is ended before.
-enum Outbox {
-    private static let home = URL.applicationSupportDirectory.appendingPathComponent("outbox", isDirectory: true)
-    private static let key = "outbox"
-
-    static func take(_ file: URL) throws -> URL {
-        let lent = file.startAccessingSecurityScopedResource()
-        defer { if lent { file.stopAccessingSecurityScopedResource() } }
-        let dir = home.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let to = dir.appendingPathComponent(file.lastPathComponent)
-        try FileManager.default.copyItem(at: file, to: to)
-        return to
-    }
-
-    static func belongs(_ files: [URL], to transfer: String) {
-        var all = UserDefaults.standard.dictionary(forKey: key) as? [String: [String]] ?? [:]
-        all[transfer] = files.map { $0.deletingLastPathComponent().lastPathComponent }
-        UserDefaults.standard.set(all, forKey: key)
-    }
-
-    static func over(_ transfer: String) {
-        guard var all = UserDefaults.standard.dictionary(forKey: key) as? [String: [String]], let dirs = all.removeValue(forKey: transfer) else { return }
-        UserDefaults.standard.set(all, forKey: key)
-        // Only what is ours: a name, and no way out of the folder.
-        for d in dirs where UUID(uuidString: d) != nil { try? FileManager.default.removeItem(at: home.appendingPathComponent(d)) }
-    }
-}
-
 /// A small picture of what is in a file.
 enum Small {
     static func square(_ file: URL) async -> Data? {

@@ -7,10 +7,11 @@ set -eu
 cd "$(dirname "$0")/.."
 if [ "${1-}" = try ]; then sdk=iphonesimulator how=Debug core=--debug; else sdk=iphoneos how=Release core=; fi
 scripts/build-ios-core.sh $sdk $core
-# Swift is told once what it does not have to do, and not at every line.
+# In the simulator nobody has to be known to Apple, but only what is signed may share files with another app.
+if [ $sdk = iphoneos ]; then sign=CODE_SIGNING_ALLOWED=NO; else sign="CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual"; fi
 xcodebuild -project apps/ios/Wunoo.xcodeproj -scheme Wunoo -configuration $how -sdk $sdk -derivedDataPath target/ios/xcode \
     -destination "generic/platform=$([ $sdk = iphoneos ] && echo iOS || echo iOS Simulator)" \
-    ARCHS="$([ $sdk = iphoneos ] && echo arm64 || uname -m)" CODE_SIGNING_ALLOWED=NO -quiet build
+    ARCHS="$([ $sdk = iphoneos ] && echo arm64 || uname -m)" $sign -quiet build
 app=target/ios/xcode/Build/Products/$how-$sdk/Wunoo.app
 if [ $sdk = iphonesimulator ]; then
     rm -rf target/ios/Wunoo.app

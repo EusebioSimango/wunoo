@@ -22,26 +22,26 @@
 			productRefGroup = A00000000000000000000003;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (A00000000000000000000004);
+			targets = (A00000000000000000000004, A00000000000000000000040);
 		};
 		A00000000000000000000002 = {
 			isa = PBXGroup;
-			children = (A00000000000000000000009, A0000000000000000000000A, A00000000000000000000005, A00000000000000000000006, A00000000000000000000007, A00000000000000000000003);
+			children = (A00000000000000000000009, A0000000000000000000000A, A00000000000000000000043, A00000000000000000000044, A00000000000000000000045, A00000000000000000000005, A00000000000000000000041, A00000000000000000000042, A00000000000000000000006, A00000000000000000000007, A00000000000000000000003);
 			sourceTree = "<group>";
 		};
 		A00000000000000000000003 = {
 			isa = PBXGroup;
-			children = (A00000000000000000000008);
+			children = (A00000000000000000000008, A00000000000000000000046);
 			name = Products;
 			sourceTree = "<group>";
 		};
 		A00000000000000000000004 = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = A00000000000000000000011;
-			buildPhases = (A00000000000000000000020, A00000000000000000000021, A00000000000000000000022);
+			buildPhases = (A00000000000000000000020, A00000000000000000000021, A00000000000000000000022, A00000000000000000000047);
 			buildRules = ();
-			dependencies = ();
-			fileSystemSynchronizedGroups = (A00000000000000000000005, A00000000000000000000006, A00000000000000000000007);
+			dependencies = (A00000000000000000000048);
+			fileSystemSynchronizedGroups = (A00000000000000000000005, A00000000000000000000042, A00000000000000000000006, A00000000000000000000007);
 			name = Wunoo;
 			productName = Wunoo;
 			productReference = A00000000000000000000008;
@@ -152,6 +152,117 @@
 		A00000000000000000000033 = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = A00000000000000000000009;
+			buildSettings = {
+			};
+			name = Release;
+		};
+		A00000000000000000000040 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A00000000000000000000049;
+			buildPhases = (A00000000000000000000050, A00000000000000000000051, A00000000000000000000052);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (A00000000000000000000041, A00000000000000000000042, A00000000000000000000006, A00000000000000000000007);
+			name = Share;
+			productName = Share;
+			productReference = A00000000000000000000046;
+			productType = "com.apple.product-type.app-extension";
+		};
+		A00000000000000000000041 = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Share;
+			sourceTree = "<group>";
+		};
+		A00000000000000000000042 = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		A00000000000000000000043 = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.xcconfig;
+			path = Share.xcconfig;
+			sourceTree = "<group>";
+		};
+		A00000000000000000000044 = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = Share.plist;
+			sourceTree = "<group>";
+		};
+		A00000000000000000000045 = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.entitlements;
+			path = Wunoo.entitlements;
+			sourceTree = "<group>";
+		};
+		A00000000000000000000046 = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.app-extension";
+			includeInIndex = 0;
+			path = Share.appex;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		A00000000000000000000053 = {
+			isa = PBXBuildFile;
+			fileRef = A00000000000000000000046;
+			settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); };
+		};
+		A00000000000000000000047 = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (A00000000000000000000053);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A00000000000000000000048 = {
+			isa = PBXTargetDependency;
+			target = A00000000000000000000040;
+			targetProxy = A00000000000000000000054;
+		};
+		A00000000000000000000054 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A00000000000000000000001;
+			proxyType = 1;
+			remoteGlobalIDString = A00000000000000000000040;
+			remoteInfo = Share;
+		};
+		A00000000000000000000049 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (A00000000000000000000055, A00000000000000000000056);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A00000000000000000000050 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A00000000000000000000051 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A00000000000000000000052 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A00000000000000000000055 = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A00000000000000000000043;
+			buildSettings = {
+			};
+			name = Debug;
+		};
+		A00000000000000000000056 = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A00000000000000000000043;
 			buildSettings = {
 			};
 			name = Release;
