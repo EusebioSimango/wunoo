@@ -28,6 +28,20 @@ struct Anywhere {
     /// Grows each time it is opened, for what is to happen later.
     round: u32,
     wished: Option<Instant>,
+    /// Only a Mac does not go back there by itself.
+    #[cfg(target_os = "macos")]
+    before: Option<shortcut::Before>,
+}
+
+/// What was wished for shows something of this program, so one does not go back to where one was.
+fn stays() {
+    #[cfg(target_os = "macos")]
+    HERE.with_borrow_mut(|h| h.before = None);
+}
+
+/// Whether a window of this program comes from it.
+fn shows(a: &Action) -> bool {
+    matches!(a, Action::PickFiles { .. } | Action::SeeScreen { .. } | Action::SeeCamera { .. } | Action::ShowScreen { .. } | Action::AddMonitor { .. })
 }
 
 thread_local! {
@@ -115,6 +129,10 @@ pub(super) fn open(main: &MainWindow) {
     SCREEN.with_borrow(|s| dress(&theme, s.lends));
     let round = HERE.with_borrow_mut(|h| {
         (h.open, h.focused, h.round) = (true, false, h.round + 1);
+        #[cfg(target_os = "macos")]
+        {
+            h.before = shortcut::Before::now();
+        }
         h.round
     });
     let own = w.global::<Api>();
@@ -149,11 +167,15 @@ fn make(main: &MainWindow) -> Result<WishWindow> {
     let tx = HERE.with_borrow(|h| h.tx.clone()).context("nobody would hear of it")?;
     let send = Rc::new(move |a: Action| {
         HERE.with_borrow_mut(|h| h.wished = Some(Instant::now()));
+        if shows(&a) {
+            stays();
+        }
         let _ = tx.send(Input::Ui(a));
     });
     let weak = main.as_weak();
     wishes::wire(&w, send, move |_, page, chat| {
         let Some(m) = weak.upgrade() else { return };
+        stays();
         let _ = m.show();
         front(m.window());
         let api = m.global::<Api>();
@@ -212,6 +234,11 @@ fn close() {
     api.set_wishing(false);
     api.invoke_wish_typed(SharedString::new());
     let _ = w.hide();
+    // Whoever went elsewhere is where they want to be.
+    #[cfg(target_os = "macos")]
+    if let Some(b) = HERE.with_borrow_mut(|h| h.before.take().filter(|_| h.focused)) {
+        b.back();
+    }
     Timer::single_shot(RESTS, move || {
         // Dropped only outside of here, as it may still tell something.
         let old = HERE.with_borrow_mut(|h| if h.open || h.round != round { None } else { h.window.take() });

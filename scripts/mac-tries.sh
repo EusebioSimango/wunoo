@@ -40,12 +40,18 @@ shot paired
 sleep 6
 shot later
 
-# The field for everything, over whatever is in front.
+# The field for everything, over whatever is in front. And then that is in front again.
+front() { lsappinfo info -only name "$(lsappinfo front)" | grep -q "\"$1\""; }
+echo one > "$top/one.txt"
+open -a TextEdit "$top/one.txt"
+until_ "another program is in front" front TextEdit
 as Anna type
 until_ "one can just type" grep -q "for everything has the keys" seen/Anna.log
 sleep 2
 shot type
 as Anna type
+until_ "the other program is in front again" front TextEdit
+osascript -e 'quit app "TextEdit"' || true
 
 big="$top/a file, with ä and 👍.bin"
 head -c 50000000 /dev/urandom > "$big"

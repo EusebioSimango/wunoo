@@ -4,6 +4,8 @@
 use std::{cell::RefCell, ffi::c_void, ptr::null_mut, rc::Rc};
 
 use anyhow::{Context, Result, ensure};
+use objc2::{MainThreadMarker, rc::Retained, runtime::NSObjectProtocol, sel};
+use objc2_app_kit::{NSApplication, NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
 
 /// The first that no other program has taken: the key by its place, and what is held.
 const KEYS: [(u32, u32, &str); 2] = [(38, CONTROL | OPTION, "⌃ ⌥ J"), (38, CONTROL | OPTION | COMMAND, "⌃ ⌥ ⌘ J")];
@@ -56,7 +58,7 @@ pub struct Shortcut {
 
 impl Shortcut {
     pub fn new(pressed: impl Fn() + Send + 'static) -> Result<Self> {
-        objc2::MainThreadMarker::new().context("only for the thread of the windows")?;
+        MainThreadMarker::new().context("only for the thread of the windows")?;
         // SAFETY: as Apple describes them, and in the thread they are for.
         unsafe {
             if !LISTENS.get() {
@@ -91,4 +93,29 @@ impl Drop for Shortcut {
 /// It counts from below here, and in other steps than windows do. The window comes where macOS puts it.
 pub fn pointer() -> Option<(i32, i32)> {
     None
+}
+
+/// The program that was in front. A Mac leaves this one there when its window goes, and the keys with it.
+pub struct Before(Retained<NSRunningApplication>);
+
+impl Before {
+    /// None if it is this one.
+    pub fn now() -> Option<Self> {
+        let front = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+        (!front.isEqual(Some(&*NSRunningApplication::currentApplication()))).then_some(Self(front))
+    }
+
+    pub fn back(self) {
+        if self.0.isTerminated() {
+            return;
+        }
+        // From macOS 14 on, one program comes to the front only if the other lets it.
+        if let Some(app) = MainThreadMarker::new().map(NSApplication::sharedApplication)
+            && app.respondsToSelector(sel!(yieldActivationToApplication:))
+        {
+            app.yieldActivationToApplication(&self.0);
+        }
+        let went = self.0.activateWithOptions(NSApplicationActivationOptions(0));
+        tracing::debug!("back to the program before: {went}");
+    }
 }
