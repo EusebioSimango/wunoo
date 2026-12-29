@@ -20,10 +20,10 @@ export struct Ability { id: string, title: string, sign: string, on: bool, sure:
 export struct ProgramRow { id: string, title: string, detail: string, picture: image, on: bool }
 /* `hears`: programs here use its microphone. `side`: where it lies beside this screen, "left", "right", "above" or "below", if the pointer goes over to it. */
 export struct Device { id: string, name: string, kind: string, online: bool, status: string, bars: int, network: string, has-media: bool, media: Media, volume: int, camera: bool, microphone: bool, hears: bool, bluetooth: bool, abilities: [Ability], side: string }
-/* `name` is for asking, with the folders above it. */
+/* `name` is for asking, with the folders above it. `on` if it was looked for on all devices, and `lends` if it can be opened there. */
 // A camera of this computer.
 export struct LensRow { id: string, name: string, used: bool }
-export struct FolderRow { name: string, title: string, within: string, folder: bool, detail: string, seen: bool, preview: image }
+export struct FolderRow { on: string, lends: bool, name: string, title: string, within: string, folder: bool, detail: string, seen: bool, preview: image }
 export struct PhotoRow { on: string, device: string, id: string, name: string, thumb: image }
 export struct KeepRow { id: string, name: string, on: bool, coming: int }
 export struct CarriedRow { id: string, name: string, on: bool }
@@ -111,6 +111,10 @@ export global Api {
     in property <bool> folder-loading;
     in property <bool> folder-cut;
     in property <string> folder-find;
+    // On all devices, those that still look, and those that let nobody.
+    in property <bool> folder-everywhere;
+    in property <string> folder-waits;
+    in property <string> folder-closed;
     in property <[FolderRow]> folder;
     // Whether these folders are in the file manager, too: "on", "off", or "" if they cannot be.
     in property <string> folder-shelf;
@@ -1835,18 +1839,22 @@ component Browser inherits Rectangle {
     changed looked-for => {
         if (looked-for == "") { find.clear(); } else if (find.text == "") { find.text = looked-for; }
     }
-    init => { find.text = Api.folder-find; }
-    pause := Timer { interval: 350ms; running: false; triggered => { self.stop(); Api.find-in-folder(find.text); } }
+    init => {
+        find.text = Api.folder-find;
+        if (Api.folder-everywhere) { find.take-focus(); }
+    }
+    // All of them look, so it waits until somebody has typed a bit more.
+    pause := Timer { interval: Api.folder-everywhere ? 600ms : 350ms; running: false; triggered => { self.stop(); Api.find-in-folder(find.text); } }
     VerticalLayout {
         spacing: 12px;
         HorizontalLayout {
             height: 48px;
             spacing: 10px;
-            VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/back.svg"); label: Api.folder-find != "" ? @tr("End the search") : Api.folder-name == "" ? @tr("Back to files") : @tr("Up one folder"); ink: Theme.ink; clicked => { Api.browse-up(); } } }
+            VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/back.svg"); label: Api.folder-find != "" && !Api.folder-everywhere ? @tr("End the search") : Api.folder-name == "" ? @tr("Back to files") : @tr("Up one folder"); ink: Theme.ink; clicked => { Api.browse-up(); } } }
             VerticalLayout {
                 alignment: center;
                 horizontal-stretch: 1;
-                Txt { text: Api.folder-name == "" ? Api.folder-on : Api.folder-name; font-size: Theme.title; font-weight: 700; }
+                Txt { text: Api.folder-everywhere ? @tr("On all your devices") : Api.folder-name == "" ? Api.folder-on : Api.folder-name; font-size: Theme.title; font-weight: 700; }
                 if Api.folder-name != "": Txt { text: Api.folder-cut && Api.folder-find == "" ? @tr("On {}. Too much to show it all; get the folder for the rest.", Api.folder-on) : @tr("On {}", Api.folder-on); color: Theme.muted; font-size: Theme.small; }
             }
             if Api.folder-shelf == "on" && Api.folder-name != "": VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/outside.svg"); label: @tr("Open in the file manager"); ink: Theme.ink; clicked => { Api.show-shelf(); } } }
@@ -1855,7 +1863,7 @@ component Browser inherits Rectangle {
         }
         find := Field {
             vertical-stretch: 0;
-            placeholder: Api.folder-name == "" ? @tr("Find a file or folder on {}", Api.folder-on) : @tr("Find a file or folder in {}", Api.folder-name);
+            placeholder: Api.folder-everywhere ? @tr("Find a file or folder") : Api.folder-name == "" ? @tr("Find a file or folder on {}", Api.folder-on) : @tr("Find a file or folder in {}", Api.folder-name);
             edited => { pause.start(); pause.restart(); }
             accepted(t) => { pause.stop(); Api.find-in-folder(t); }
         }
@@ -1880,13 +1888,20 @@ component Browser inherits Rectangle {
             }
         }
         if Api.folder-cut && Api.folder-find != "" && Api.folder.length > 0: Txt { text: @tr("There is more like this. Add a word to narrow it down."); color: Theme.muted; font-size: Theme.small; }
+        if Api.folder-everywhere && Api.folder-waits != "" && Api.folder.length > 0: Txt { text: @tr("Still looking on {}.", Api.folder-waits); color: Theme.muted; font-size: Theme.small; }
+        if Api.folder-everywhere && Api.folder-closed != "": Txt { text: @tr("Nobody may look through the files on {}.", Api.folder-closed); color: Theme.muted; font-size: Theme.small; }
         if Api.folder-problem != "": Empty { vertical-stretch: 1; title: @tr("Nothing to show yet"); hint: Api.folder-problem + "."; }
-        if Api.folder-problem == "" && !Api.folder-loading && Api.folder.length == 0: Empty {
+        if Api.folder-everywhere && Api.folder-find == "" && Api.folder-problem == "": Empty {
+            vertical-stretch: 1;
+            title: @tr("You need not know where it is");
+            hint: @tr("Type a part of its name. Each of your devices looks through its own files.");
+        }
+        if Api.folder-problem == "" && !Api.folder-loading && Api.folder.length == 0 && !(Api.folder-everywhere && Api.folder-find == ""): Empty {
             vertical-stretch: 1;
             title: Api.folder-find != "" ? @tr("Nothing found") : @tr("This folder is empty");
             hint: Api.folder-find != "" ? @tr("No file or folder has “{}” in its name.", Api.folder-find) : @tr("Drop files on the Files page to send some.");
         }
-        if Api.folder-loading: Empty { vertical-stretch: 1; title: Api.folder-find != "" ? @tr("Looking") : @tr("Opening"); hint: Api.folder-find != "" ? @tr("Going through the folders on {}.", Api.folder-on) : @tr("Asking {} what is in it.", Api.folder-on); }
+        if Api.folder-loading: Empty { vertical-stretch: 1; title: Api.folder-find != "" ? @tr("Looking") : @tr("Opening"); hint: Api.folder-everywhere ? @tr("Each of your devices goes through its folders.") : Api.folder-find != "" ? @tr("Going through the folders on {}.", Api.folder-on) : @tr("Asking {} what is in it.", Api.folder-on); }
         if Api.folder.length > 0: ListView {
             vertical-stretch: 1;
             for e in Api.folder: Rectangle {
@@ -1896,11 +1911,11 @@ component Browser inherits Rectangle {
                 init => { Api.preview(e.name); }
                 changed name => { Api.preview(self.name); }
                 accessible-role: button;
-                accessible-label: (e.folder ? @tr("Open folder {}", e.title) : copies ? @tr("Open {}", e.title) : @tr("Get {}", e.title)) + (e.within != "" ? ", " + e.within : "");
+                accessible-label: (e.folder ? @tr("Open folder {}", e.title) : copies ? @tr("Open {}", e.title) : @tr("Get {}", e.title)) + (e.on != "" ? ", " + e.on : "") + (e.within != "" ? ", " + e.within : "");
                 accessible-action-default => { Api.browse-into(e.name); }
                 Rectangle { width: parent.width - 12px; x: 0; border-radius: 14px; background: touch.has-hover || keys.has-focus ? Theme.surface : transparent; }
                 // Only then can it be opened without a copy.
-                property <bool> copies: !e.folder && Api.folder-shelf != "";
+                property <bool> copies: !e.folder && (Api.folder-shelf != "" || e.lends);
                 HorizontalLayout {
                     padding-left: 8px;
                     padding-right: copies ? 68px : 24px;
@@ -1920,7 +1935,7 @@ component Browser inherits Rectangle {
                         alignment: center;
                         horizontal-stretch: 1;
                         Txt { text: e.title; font-weight: 500; }
-                        if e.within != "": Txt { text: @tr("In {}", e.within); color: Theme.muted; font-size: Theme.small; }
+                        if e.within != "" || e.on != "": Txt { text: e.on == "" ? @tr("In {}", e.within) : e.within == "" ? @tr("On {}", e.on) : @tr("On {}, in {}", e.on, e.within); color: Theme.muted; font-size: Theme.small; }
                     }
                     Txt { text: touch.has-hover && !e.folder ? @tr("Open here") : e.detail; color: touch.has-hover && !e.folder ? Theme.here-words : Theme.muted; font-size: Theme.small; horizontal-stretch: 0; }
                 }
@@ -2023,7 +2038,8 @@ component FilesPage inherits Rectangle {
                 height: 40px;
                 spacing: 8px;
                 alignment: start;
-                VerticalLayout { alignment: center; Txt { text: @tr("Look through"); color: Theme.muted; } }
+                if Api.online > 1: Btn { icon: @image-url("icons/search.svg"); text: @tr("Find on all devices"); fill: Theme.here; ink: Theme.on-here; clicked => { Api.browse(""); } }
+                VerticalLayout { alignment: center; padding-left: Api.online > 1 ? 8px : 0px; Txt { text: @tr("Look through"); color: Theme.muted; } }
                 for d in Api.devices: Rectangle {
                     width: d.online ? b.preferred-width : 0px;
                     height: d.online ? 40px : 0px;

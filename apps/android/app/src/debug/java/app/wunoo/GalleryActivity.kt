@@ -13,6 +13,7 @@ import app.wunoo.device.Media
 import app.wunoo.ui.WunooTheme
 import uniffi.wunoo.DeviceKind
 import uniffi.wunoo.Direction
+import uniffi.wunoo.Entry
 import uniffi.wunoo.Peer
 import uniffi.wunoo.PeerStatus
 import uniffi.wunoo.Player
@@ -47,6 +48,16 @@ class GalleryActivity : ComponentActivity() {
             "quiet", "plain" -> s
             "one" -> s.copy(there = mapOf("d" to WunooState.Remote(listOf(film), at)))
             "send" -> s.copy(peers = listOf(desk, tablet, phone, away), sending = Parcel.Screen)
+            "find" -> {
+                fun has(on: String, vararg all: Pair<String, Int>) = on to WunooState.Folder(on, "", "lisbon", entries = all.map { (name, size) ->
+                    Entry(name, size == 0, size.toULong() * 1000u, size.toULong())
+                })
+                val found = mapOf(
+                    has("d", "Documents/Lisbon tickets.pdf" to 212, "Films/A week in Lisbon.mp4" to 1_100_000),
+                    has("p", "DCIM/Lisbon 2026" to 0, "Download/lisbon map.png" to 3400), "t" to WunooState.Folder("t", "", "lisbon"),
+                )
+                s.copy(peers = listOf(desk, tablet, phone), lends = mapOf("d" to true, "p" to true), search = WunooState.Search("lisbon", found))
+            }
             else -> s.copy(
                 peers = listOf(desk, tablet, phone, away), here = listOf(song), volumes = mapOf("d" to 60),
                 there = mapOf("d" to WunooState.Remote(listOf(film), at)),

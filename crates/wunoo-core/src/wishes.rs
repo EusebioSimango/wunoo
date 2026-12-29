@@ -278,6 +278,10 @@ fn said(typed: &str, a: &Around, found: &mut Vec<(u32, Wish)>) {
     if rest.is_empty() {
         return;
     }
+    // Who looks for something need not know where it is.
+    if matches!(does, Does::Find) && only.is_none() && a.devices.len() > 1 {
+        add(40, does, "", rest, say!("Find “{}” on all your devices", short(rest, 24)), "files");
+    }
     for d in a.devices.iter().filter(|d| only.is_none_or(|o| o == d.id)) {
         match does {
             Does::Copy => add(900, does, &d.id, rest, say!("Copy “{}” to {}", short(rest, 24), d.name), "text"),
@@ -459,6 +463,8 @@ mod tests {
         is("copy See you at 9 to work laptop", Does::Copy, "w", "See you at 9");
         is("copy a letter to Rui", Does::Copy, "p", "a letter to Rui");
         is("find invoice on ana", Does::Find, "p", "invoice");
+        // Nobody has to say where it is.
+        is("find invoice", Does::Find, "", "invoice");
         is("+258 84 555 0199", Does::Call, "p", "+258845550199");
         // Known, so by its name.
         assert_eq!(wishes("+351 555 0102", &around())[0].title, "Call Inês Lopes");

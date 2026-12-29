@@ -153,8 +153,11 @@ fun WishSheet(s: WunooState, open: Boolean, pages: List<Can>, begins: String = "
                 pick.launch(arrayOf("*/*"))
             }
             Does.BROWSE, Does.FIND -> {
-                Wunoo.browse(w.on)
-                if (w.does == Does.FIND) Wunoo.findInFolder(w.what)
+                if (w.on.isEmpty()) Wunoo.findEverywhere(w.what)
+                else {
+                    Wunoo.browse(w.on)
+                    if (w.does == Does.FIND) Wunoo.findInFolder(w.what)
+                }
                 go("files")
             }
             Does.COPY -> Wunoo.offer(Parcel.Text(w.what), on)

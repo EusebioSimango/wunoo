@@ -138,7 +138,7 @@ pub struct Lent {
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct Folder {
-    /// The device it is on.
+    /// The device it is on. Empty if something is looked for on all of them.
     pub on: String,
     pub device: String,
     /// Relative to what that device shares; empty is the top.
@@ -150,9 +150,21 @@ pub struct Folder {
     pub problem: Option<String>,
     /// There is more in it than can be shown.
     pub cut: bool,
+    /// Those that still look for it, and then those that let nobody look.
+    pub waits: Vec<String>,
+    pub closed: Vec<String>,
+    /// It was found when this was looked for on all devices.
+    pub found_by: Option<String>,
 }
 
 impl Folder {
+    /// Which device has the entry with that key, and where.
+    pub fn place(&self, key: &str) -> Option<(String, String, bool)> {
+        let e = self.entries.iter().flatten().find(|e| e.key() == key)?;
+        let place = if e.on.is_empty() { (self.on.clone(), self.full(&e.name)) } else { (e.on.clone(), e.name.clone()) };
+        Some((place.0, place.1, e.folder))
+    }
+
     /// The path of something in it.
     pub fn full(&self, name: &str) -> String {
         if self.path.is_empty() { name.into() } else { format!("{}/{name}", self.path) }
@@ -161,6 +173,14 @@ impl Folder {
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct FolderEntry {
+    /// The device it is on, if it was looked for on all of them.
+    pub on: String,
+    pub device: String,
+    /// That device lets others open it where it is.
+    pub lends: bool,
+    /// What comes first among them.
+    #[serde(skip)]
+    pub rank: (bool, std::cmp::Reverse<u64>),
     /// With the folders above it, for what was found.
     pub name: String,
     pub folder: bool,
@@ -168,6 +188,13 @@ pub struct FolderEntry {
     /// JPEG.
     #[serde(skip)]
     pub preview: Option<Arc<Vec<u8>>>,
+}
+
+impl FolderEntry {
+    /// Two devices may have something of the same name.
+    pub fn key(&self) -> String {
+        if self.on.is_empty() { self.name.clone() } else { format!("{}/{}", self.on, self.name) }
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]

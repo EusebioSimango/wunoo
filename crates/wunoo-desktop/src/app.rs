@@ -887,6 +887,51 @@ impl App {
         Ok(name)
     }
 
+    /// All devices look for that among their files, each for itself, and answer as soon as they can.
+    fn find_everywhere(&mut self, find: String) {
+        self.previews.clear();
+        let mut f = Folder { find, ..Default::default() };
+        if f.find.is_empty() {
+            f.entries = Some(vec![]);
+        } else {
+            f.waits = self.online().map(|p| p.id.clone()).collect();
+            for on in &f.waits {
+                self.node.send(on.clone(), Msg::FolderAsk { path: String::new(), find: f.find.clone() });
+            }
+        }
+        self.folder = Some(f);
+    }
+
+    /// One of them has looked.
+    fn found_there(&mut self, on: &str, allowed: bool, entries: Vec<Entry>, more: bool) {
+        let (device, lends) = (self.name_of(on), self.lends(on).is_some());
+        let Some(f) = &mut self.folder else { return };
+        f.waits.retain(|w| w != on);
+        f.closed.retain(|c| *c != device);
+        if !allowed {
+            f.closed.push(device.clone());
+        }
+        f.cut |= more;
+        // Those that have nothing need not say so while others still look.
+        if entries.is_empty() && f.entries.is_none() && !f.waits.is_empty() {
+            return;
+        }
+        let all = f.entries.get_or_insert_default();
+        let mut seen: HashMap<String, _> =
+            all.extract_if(.., |e| e.on == on).filter_map(|e| Some((e.name, e.preview?))).collect();
+        all.extend(entries.into_iter().map(|e| FolderEntry {
+            on: on.into(),
+            device: device.clone(),
+            lends,
+            rank: (!folders::begins_so(&e.name, &f.find), std::cmp::Reverse(e.modified_ms)),
+            folder: e.folder,
+            detail: if e.folder { String::new() } else { size(e.size) },
+            preview: seen.remove(&e.name),
+            name: e.name,
+        }));
+        all.sort_by_key(|e| e.rank);
+    }
+
     /// The other devices may look through the folder that was chosen for them.
     fn share(&self) {
         match self.settings.shared_folder.clone() {
@@ -1506,10 +1551,13 @@ impl App {
                     self.node.send(peer.clone(), Msg::PhotosAsk);
                 }
                 // It may have changed, or its answer got lost.
-                if let Some(f) = self.folder.as_ref().filter(|f| f.on == peer) {
+                if let Some(f) = self.folder.as_mut().filter(|f| f.on == peer || (f.on.is_empty() && !f.find.is_empty())) {
                     self.node.send(peer.clone(), Msg::FolderAsk { path: f.path.clone(), find: f.find.clone() });
-                    for name in &self.previews {
-                        self.node.send(peer.clone(), Msg::PreviewAsk { path: f.full(name) });
+                    for (_, path, _) in self.previews.iter().filter_map(|k| f.place(k)).filter(|p| p.0 == peer) {
+                        self.node.send(peer.clone(), Msg::PreviewAsk { path });
+                    }
+                    if f.on.is_empty() && !f.waits.contains(&peer) {
+                        f.waits.push(peer.clone());
                     }
                 }
                 for (phone, _) in self.calls.iter().filter(|c| (c.1.here || c.1.at.is_some()) && !self.carries.takes(&c.0)) {
@@ -1660,6 +1708,9 @@ impl App {
                 });
             }
             Msg::Folder { path, find, allowed, entries, more, error } => {
+                if self.folder.as_ref().is_some_and(|f| f.on.is_empty() && !find.is_empty() && f.find == find) {
+                    return self.found_there(&peer, allowed, entries, more);
+                }
                 let phone = self.is_phone(&peer);
                 // Only the answer to the last question counts.
                 let Some(f) = self.folder.as_mut().filter(|f| f.on == peer && f.path == path && f.find == find) else { return };
@@ -1676,6 +1727,7 @@ impl App {
                     detail: if e.folder { String::new() } else { size(e.size) },
                     folder: e.folder,
                     name: e.name,
+                    ..Default::default()
                 };
                 f.cut = more;
                 f.entries = Some(entries.into_iter().map(&mut row).collect());
@@ -1693,10 +1745,11 @@ impl App {
                 });
             }
             Msg::Preview { path, image } => {
-                let Some(f) = self.folder.as_mut().filter(|f| f.on == peer) else { return };
-                let Some(name) = self.previews.iter().find(|n| f.full(n) == path).cloned() else { return };
-                self.previews.remove(&name);
-                if let Some(e) = f.entries.iter_mut().flatten().find(|e| e.name == name) {
+                let Some(f) = self.folder.as_mut() else { return };
+                let is_it = |k: &&String| f.place(k).is_some_and(|p| p.0 == peer && p.1 == path);
+                let Some(key) = self.previews.iter().find(is_it).cloned() else { return };
+                self.previews.remove(&key);
+                if let Some(e) = f.entries.iter_mut().flatten().find(|e| e.key() == key) {
                     // An empty one stays, so that nobody asks again.
                     e.preview = Some(Arc::new(image));
                 }
@@ -2863,6 +2916,10 @@ impl App {
             }
             Action::KeepPhotos { of, on } => self.keep_photos(of, on),
             Action::ShowKept { of } => self.show_kept_photos(&of),
+            Action::Browse { on, .. } if on.is_empty() => {
+                self.folder = Some(Folder { entries: Some(vec![]), ..Default::default() });
+                self.previews.clear();
+            }
             Action::Browse { on, path } => {
                 self.send(&on, Msg::FolderAsk { path: path.clone(), find: String::new() })?;
                 let device = self.name_of(&on);
@@ -2871,11 +2928,14 @@ impl App {
             }
             Action::BrowseInto { name } => {
                 let f = self.folder.as_ref().with_context(|| say!("No folder is open"))?;
-                let entry = f.entries.iter().flatten().find(|e| e.name == name).with_context(|| say!("It is gone"))?;
-                let path = f.full(&name);
-                let (on, folder) = (f.on.clone(), entry.folder);
+                let (on, path, folder) = f.place(&name).with_context(|| say!("It is gone"))?;
                 if folder {
-                    return Box::pin(self.act(Action::Browse { on, path })).await;
+                    let found_by = f.on.is_empty().then(|| f.find.clone());
+                    Box::pin(self.act(Action::Browse { on, path })).await?;
+                    if let Some(f) = &mut self.folder {
+                        f.found_by = found_by;
+                    }
+                    return Ok(());
                 }
                 if !self.open_there(&on, &path) {
                     let name = self.fetch(&on, path)?;
@@ -2884,14 +2944,23 @@ impl App {
             }
             Action::GetCopy { name } => {
                 let f = self.folder.as_ref().with_context(|| say!("No folder is open"))?;
-                let (on, path) = (f.on.clone(), f.full(&name));
+                let (on, path, _) = f.place(&name).with_context(|| say!("It is gone"))?;
                 self.fetch(&on, path)?;
             }
             Action::BrowseUp => {
                 let f = self.folder.as_ref().with_context(|| say!("No folder is open"))?;
+                if f.on.is_empty() {
+                    self.folder = None;
+                    return Ok(());
+                }
                 if !f.find.is_empty() {
                     let (on, path) = (f.on.clone(), f.path.clone());
                     return Box::pin(self.act(Action::Browse { on, path })).await;
+                }
+                // Back to all that was found.
+                if let Some(text) = f.found_by.clone() {
+                    Box::pin(self.act(Action::Browse { on: String::new(), path: String::new() })).await?;
+                    return Box::pin(self.act(Action::FindInFolder { text })).await;
                 }
                 if f.path.is_empty() {
                     self.folder = None;
@@ -2904,7 +2973,9 @@ impl App {
             Action::FindInFolder { text } => {
                 let f = self.folder.as_ref().with_context(|| say!("No folder is open"))?;
                 let find = text.trim().to_string();
-                if find != f.find {
+                if find != f.find && f.on.is_empty() {
+                    self.find_everywhere(find);
+                } else if find != f.find {
                     let (on, path) = (f.on.clone(), f.path.clone());
                     // Asked again when it is back, if it is away now.
                     self.node.send(on.clone(), Msg::FolderAsk { path: path.clone(), find: find.clone() });
@@ -2915,9 +2986,13 @@ impl App {
             }
             Action::Preview { name } => {
                 let Some(f) = &self.folder else { return Ok(()) };
-                let new = f.entries.iter().flatten().any(|e| e.name == name && !e.folder && e.preview.is_none());
-                if new && folders::has_preview(&name) && self.previews.insert(name.clone()) {
-                    self.node.send(f.on.clone(), Msg::PreviewAsk { path: f.full(&name) });
+                let new = f.entries.iter().flatten().any(|e| e.key() == name && !e.folder && e.preview.is_none());
+                if new
+                    && folders::has_preview(&name)
+                    && let Some((on, path, _)) = f.place(&name)
+                    && self.previews.insert(name)
+                {
+                    self.node.send(on, Msg::PreviewAsk { path });
                 }
             }
             Action::FetchFolder => {
@@ -3235,7 +3310,9 @@ impl App {
                     Action::Browse { on, path: path.unwrap_or_default() }
                 }
                 Request::Find { name, path, on } => {
-                    let on = self.peer_named(on.as_deref())?;
+                    // Without a name for it, all of them look.
+                    let all = on.is_none() && path.is_none() && self.online().count() > 1;
+                    let on = if all { String::new() } else { self.peer_named(on.as_deref())? };
                     Box::pin(self.act(Action::Browse { on, path: path.unwrap_or_default() })).await?;
                     Action::FindInFolder { text: name }
                 }
@@ -3355,7 +3432,18 @@ impl App {
         let source = |peer: &str| if several { self.name_of(peer) } else { String::new() };
         View {
             devices,
-            folder: self.folder.clone().filter(|f| self.paired().any(|p| p.id == f.on)).map(|mut f| {
+            folder: self.folder.clone().filter(|f| f.on.is_empty() || self.paired().any(|p| p.id == f.on)).map(|mut f| {
+                if f.on.is_empty() {
+                    // Nobody waits for one that has gone.
+                    f.waits = self.online().filter(|p| f.waits.contains(&p.id)).map(|p| p.name.clone()).collect();
+                    if f.waits.is_empty() {
+                        f.entries.get_or_insert_default();
+                    }
+                    if self.online().next().is_none() {
+                        f.problem = Some(say!("None of your devices is reachable right now"));
+                    }
+                    return f;
+                }
                 // No answer will come from a device that is away.
                 if f.entries.is_none() && !self.online().any(|p| p.id == f.on) {
                     f.problem = Some(say!("{} is out of reach", f.device));

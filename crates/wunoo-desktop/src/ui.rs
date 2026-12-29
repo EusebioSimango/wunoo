@@ -1683,7 +1683,9 @@ impl Screen {
                 let rows = f.entries.iter().flatten().zip(images).map(|(e, image)| FolderRow {
                     seen: image.is_some(),
                     preview: image.unwrap_or_default(),
-                    name: (&e.name).into(),
+                    name: e.key().into(),
+                    on: (&e.device).into(),
+                    lends: e.lends,
                     title: e.name.rsplit('/').next().unwrap_or_default().into(),
                     within: e.name.rsplit_once('/').map_or("", |(w, _)| w).into(),
                     folder: e.folder,
@@ -1707,6 +1709,9 @@ impl Screen {
                 api.set_folder_loading(f.entries.is_none() && f.problem.is_none());
                 api.set_folder_cut(f.cut);
                 api.set_folder_find((&f.find).into());
+                api.set_folder_everywhere(f.on.is_empty());
+                api.set_folder_waits(and(&f.waits).into());
+                api.set_folder_closed(and(&f.closed).into());
             }
             api.set_browsing(v.folder.is_some());
         }

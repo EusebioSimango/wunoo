@@ -31,6 +31,23 @@ const SCENES: &[(&str, Page, bool, Fill)] = &[
     ("messages", Page::Messages, false, |_| ()),
     ("calls", Page::Calls, false, |_| ()),
     ("files", Page::Files, false, |_| ()),
+    ("find", Page::Files, false, |v| {
+        let one = |on: &str, name: &str, folder, detail: &str| FolderEntry {
+            on: on.into(), device: v.devices.iter().find(|d| d.id == on).map(|d| d.name.clone()).unwrap_or_default(),
+            lends: true, name: name.into(), folder, detail: detail.into(), ..Default::default()
+        };
+        v.folder = Some(Folder {
+            find: "lisbon".into(),
+            entries: Some(vec![
+                one("p", "DCIM/Lisbon 2026", true, ""),
+                one("t", "Documents/Lisbon tickets.pdf", false, "212 kB"),
+                one("p", "Download/lisbon map.png", false, "3.4 MB"),
+                one("t", "Films/A week in Lisbon.mp4", false, "1.1 GB"),
+            ]),
+            waits: vec!["Studio computer".into()],
+            ..Default::default()
+        });
+    }),
     ("devices", Page::Devices, false, |_| ()),
     ("settings", Page::Settings, false, |_| ()),
     ("wish", Page::Now, false, |_| ()),

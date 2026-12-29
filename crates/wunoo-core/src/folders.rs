@@ -44,6 +44,14 @@ fn plain(s: &str) -> String {
     split.chars().filter(|c| !('\u{300}'..='\u{36f}').contains(c)).flat_map(char::to_lowercase).collect()
 }
 
+/// Whether what is called `name`, with the folders above it, begins with the first word that was looked
+/// for. That comes first, also if several devices were asked.
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn begins_so(name: &str, find: &str) -> bool {
+    let (own, find) = (plain(name.rsplit('/').next().unwrap_or_default()), plain(find));
+    find.split_whitespace().next().is_some_and(|w| own.starts_with(w))
+}
+
 /// Every word has to be in the name or in the folders above it, and one in the name.
 fn search(top: &Path, find: &str) -> Result<Look> {
     let find = plain(find);

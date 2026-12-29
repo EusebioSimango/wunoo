@@ -400,6 +400,9 @@ msgstr "Volver a los archivos"
 msgid "Up one folder"
 msgstr "Subir una carpeta"
 
+msgid "On all your devices"
+msgstr "En todos tus dispositivos"
+
 msgid "On {}. Too much to show it all; get the folder for the rest."
 msgstr "En {}. Hay demasiado para mostrarlo todo; trae la carpeta para ver el resto."
 
@@ -414,6 +417,9 @@ msgstr "Traer esta carpeta"
 
 msgid "Done"
 msgstr "Listo"
+
+msgid "Find a file or folder"
+msgstr "Buscar un archivo o carpeta"
 
 msgid "Find a file or folder on {}"
 msgstr "Buscar un archivo o carpeta en {}"
@@ -442,8 +448,20 @@ msgstr "Mostrar allí"
 msgid "There is more like this. Add a word to narrow it down."
 msgstr "Hay más como estos. Añade una palabra para acortar la lista."
 
+msgid "Still looking on {}."
+msgstr "Aún se busca en {}."
+
+msgid "Nobody may look through the files on {}."
+msgstr "Nadie puede ver los archivos de {}."
+
 msgid "Nothing to show yet"
 msgstr "Aún no hay nada que mostrar"
+
+msgid "You need not know where it is"
+msgstr "No hace falta que sepas dónde está"
+
+msgid "Type a part of its name. Each of your devices looks through its own files."
+msgstr "Escribe una parte del nombre. Cada uno de tus dispositivos busca entre sus propios archivos."
 
 msgid "Nothing found"
 msgstr "No se ha encontrado nada"
@@ -463,6 +481,9 @@ msgstr "Mirando"
 msgid "Opening"
 msgstr "Abriendo"
 
+msgid "Each of your devices goes through its folders."
+msgstr "Cada uno de tus dispositivos recorre sus carpetas."
+
 msgid "Going through the folders on {}."
 msgstr "Recorriendo las carpetas de {}."
 
@@ -480,6 +501,9 @@ msgstr "Traer {}"
 
 msgid "In {}"
 msgstr "En {}"
+
+msgid "On {}, in {}"
+msgstr "En {}, en {}"
 
 msgid "Open here"
 msgstr "Abrir aquí"
@@ -522,6 +546,9 @@ msgstr "Van directamente a {}."
 
 msgid "They wait until {} is back."
 msgstr "Esperan hasta que vuelva {}."
+
+msgid "Find on all devices"
+msgstr "Buscar en todos"
 
 msgid "Look through"
 msgstr "Explorar"
@@ -1179,6 +1206,9 @@ msgstr "copiar copia"
 msgid "find search look"
 msgstr "buscar busca encontrar"
 
+msgid "Find “{}” on all your devices"
+msgstr "Buscar “{}” en todos tus dispositivos"
+
 msgid "Copy “{}” to {}"
 msgstr "Copiar “{}” a {}"
 
@@ -1692,6 +1722,9 @@ msgstr "Tus dispositivos ya no podían iniciar {}"
 
 msgid "There is no program called {}. Is it a command? Then add --command"
 msgstr "No hay ningún programa llamado {}. ¿Es un comando? Entonces añade --command"
+
+msgid "None of your devices is reachable right now"
+msgstr "Ninguno de tus dispositivos está al alcance ahora mismo"
 
 msgid "Send {} to"
 msgstr "Enviar {} a"
@@ -2858,9 +2891,6 @@ msgstr "Los archivos que recibes se guardan en Descargas, en la carpeta Wunoo."
 
 msgid "Too much to show it all"
 msgstr "Demasiado para mostrarlo todo"
-
-msgid "Find a file or folder"
-msgstr "Buscar un archivo o carpeta"
 
 msgid "Also in the app Files"
 msgstr "También en la aplicación Archivos"

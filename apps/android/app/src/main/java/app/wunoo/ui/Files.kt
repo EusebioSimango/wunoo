@@ -45,6 +45,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.painterResource
@@ -59,6 +61,7 @@ import app.wunoo.device.Received
 import app.wunoo.finished
 import app.wunoo.isOnline
 import app.wunoo.outgoing
+import uniffi.wunoo.Entry
 import uniffi.wunoo.TransferState
 import uniffi.wunoo.TransferUpdate
 import kotlin.math.roundToInt
@@ -66,6 +69,7 @@ import kotlin.math.roundToInt
 @Composable
 fun FilesScreen(s: WunooState, modifier: Modifier = Modifier) {
     s.folder?.takeIf { f -> s.paired.any { it.id == f.on } }?.let { return Browser(it, s.online.none { d -> d.id == it.on }, s.lends[it.on], modifier) }
+    s.search?.let { return Everywhere(it, s, modifier) }
     val p = palette
     val context = LocalContext.current
     val send = { uris: List<Uri> -> Files.send(context, uris, null) }
@@ -114,6 +118,7 @@ fun FilesScreen(s: WunooState, modifier: Modifier = Modifier) {
             }
         }
         if (s.online.isNotEmpty()) item {
+            if (s.online.size > 1) Pill(say("Find on all devices"), Modifier.fillMaxWidth().padding(top = 10.dp), p.here, p.onHere, R.drawable.ic_search) { Wunoo.findEverywhere("") }
             Row(Modifier.fillMaxWidth().padding(top = 10.dp).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 Txt(say("Look through"), Modifier.padding(start = 8.dp), color = p.muted)
                 for (d in s.online) Pill(d.name, fill = p.surface) { Wunoo.browse(d.id) }
@@ -197,33 +202,84 @@ private fun Browser(f: WunooState.Folder, away: Boolean, changes: Boolean?, modi
         }
         if (hint != null) Txt(hint, Modifier.padding(12.dp, 20.dp), color = p.muted)
         LazyColumn(Modifier.weight(1f).padding(top = 8.dp)) {
-            items(f.entries.orEmpty(), key = { it.name }) { e ->
-                LaunchedEffect(e.name, f.path) { Wunoo.preview(e) }
-                val bytes = f.previews[f.full(e)]
-                val image = remember(bytes) { bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap() }
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                        .clickable(onClickLabel = if (e.folder || lends) say("Open") else say("Get it"), role = Role.Button) { Wunoo.browseInto(e) }.padding(8.dp),
-                    Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(if (e.folder) p.idle else p.surface), Alignment.Center) {
-                        if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                        else Icon(painterResource(if (e.folder) R.drawable.ic_files else R.drawable.ic_file), null, Modifier.size(20.dp), if (e.folder) p.onIdle else p.muted)
-                    }
-                    val size = if (e.folder) "" else Formatter.formatShortFileSize(context, e.size.toLong())
-                    Column(Modifier.weight(1f)) {
-                        val within = e.name.substringBeforeLast('/', "")
-                        Txt(e.name.substringAfterLast('/'), lines = 2)
-                        val about = listOf(if (within.isEmpty()) "" else say("In {}", within), if (lends) size else "").filter { it.isNotEmpty() }
-                        if (about.isNotEmpty()) Txt(about.joinToString(", "), style = Type.small, color = p.muted, lines = 1)
-                    }
-                    when {
-                        e.folder -> {}
-                        lends -> Round(R.drawable.ic_down, say("Get a copy of {}", e.name.substringAfterLast('/')), p.ink) { Wunoo.fetch(e) }
-                        else -> Txt(size, style = Type.small, color = p.muted)
-                    }
-                }
+            items(f.entries.orEmpty(), key = { it.name }) { Item(f, it, lends) }
+        }
+    }
+}
+
+/** Something in a folder of another device, or found there. Then [on] says where. */
+@Composable
+private fun Item(f: WunooState.Folder, e: Entry, lends: Boolean, on: String = "") {
+    val p = palette
+    val context = LocalContext.current
+    LaunchedEffect(e.name, f.path) { Wunoo.preview(f, e) }
+    val bytes = f.previews[f.full(e)]
+    val image = remember(bytes) { bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap() }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .clickable(onClickLabel = if (e.folder || lends) say("Open") else say("Get it"), role = Role.Button) { Wunoo.browseInto(f, e) }.padding(8.dp),
+        Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(if (e.folder) p.idle else p.surface), Alignment.Center) {
+            if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else Icon(painterResource(if (e.folder) R.drawable.ic_files else R.drawable.ic_file), null, Modifier.size(20.dp), if (e.folder) p.onIdle else p.muted)
+        }
+        val size = if (e.folder) "" else Formatter.formatShortFileSize(context, e.size.toLong())
+        Column(Modifier.weight(1f)) {
+            val within = e.name.substringBeforeLast('/', "")
+            Txt(e.name.substringAfterLast('/'), lines = 2)
+            val where = when {
+                on.isEmpty() -> if (within.isEmpty()) "" else say("In {}", within)
+                within.isEmpty() -> say("On {}", on)
+                else -> say("On {}, in {}", on, within)
             }
+            val about = listOf(where, if (lends) size else "").filter { it.isNotEmpty() }
+            if (about.isNotEmpty()) Txt(about.joinToString(", "), style = Type.small, color = p.muted, lines = if (on.isEmpty()) 1 else 2)
+        }
+        when {
+            e.folder -> {}
+            lends -> Round(R.drawable.ic_down, say("Get a copy of {}", e.name.substringAfterLast('/')), p.ink) { Wunoo.fetch(f, e) }
+            else -> Txt(size, style = Type.small, color = p.muted)
+        }
+    }
+}
+
+/** Looks on all devices at once. Nobody has to know where something is. */
+@Composable
+private fun Everywhere(q: WunooState.Search, s: WunooState, modifier: Modifier) {
+    val p = palette
+    var typed by remember { mutableStateOf(q.find) }
+    val focus = LocalFocusManager.current
+    val field = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (q.find.isEmpty()) field.requestFocus() }
+    LaunchedEffect(typed) {
+        // All of them look, so it waits until somebody has typed a bit more.
+        delay(600)
+        Wunoo.findEverywhere(typed)
+    }
+    BackHandler { Wunoo.browseUp() }
+    fun name(id: String) = s.paired.find { it.id == id }?.name ?: Wunoo.nameOf(id)
+    val waits = q.all.values.filter { f -> f.entries == null && s.online.any { it.id == f.on } }.map { name(it.on) }
+    val closed = q.all.values.filter { it.problem != null }.map { name(it.on) }
+    Column(modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Round(R.drawable.ic_back, say("Back to files"), p.ink) { Wunoo.browseUp() }
+            Txt(say("On all your devices"), Modifier.weight(1f).padding(start = 4.dp), Type.title, lines = 1)
+            Pill(say("Done")) { Wunoo.stopBrowsing() }
+        }
+        Field(typed, say("Find a file or folder"), Modifier.fillMaxWidth().padding(top = 8.dp).focusRequester(field), onDone = { focus.clearFocus(); Wunoo.findEverywhere(typed) }) { typed = it }
+        val hint = when {
+            s.online.isEmpty() -> say("None of your devices is reachable right now") + "."
+            q.find.isEmpty() -> say("Type a part of its name. Each of your devices looks through its own files.")
+            waits.isNotEmpty() -> say("Still looking on {}.", waits.joinToString(", "))
+            q.found.isEmpty() -> say("No file or folder has “{}” in its name.", q.find)
+            q.all.values.any { it.more } -> say("There is more like this. Add a word to narrow it down.")
+            else -> null
+        }
+        if (hint != null) Txt(hint, Modifier.padding(12.dp, 20.dp, 12.dp, 4.dp), color = p.muted)
+        if (closed.isNotEmpty()) Txt(say("Nobody may look through the files on {}.", closed.joinToString(", ")), Modifier.padding(12.dp, 8.dp), Type.small, p.muted)
+        LazyColumn(Modifier.weight(1f).padding(top = 8.dp)) {
+            items(q.found, key = { it.first.on + "/" + it.second.name }) { (f, e) -> Item(f, e, f.on in s.lends, name(f.on)) }
         }
     }
 }

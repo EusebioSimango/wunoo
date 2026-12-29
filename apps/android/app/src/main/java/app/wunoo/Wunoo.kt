@@ -59,6 +59,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import uniffi.wunoo.Ability
+import uniffi.wunoo.beginsSo
 import uniffi.wunoo.hasPreview
 import uniffi.wunoo.DeviceKind
 import uniffi.wunoo.Direction
@@ -140,6 +141,8 @@ data class WunooState(
     val photos: Map<String, List<Photo>?> = emptyMap(),
     /** The folder on another device that is open here. */
     val folder: Folder? = null,
+    /** Under the folder, if one was opened out of it. */
+    val search: Search? = null,
     /** Files that were copied on another device last, unless something else was since. */
     val copied: Copied? = null,
     val code: PairCode? = null,
@@ -173,6 +176,8 @@ data class WunooState(
         val path: String,
         /** What is looked for below it, if anything. */
         val find: String = "",
+        /** One gets no further up than here. */
+        val top: String = "",
         val entries: List<Entry>? = null,
         val more: Boolean = false,
         val problem: String? = null,
@@ -181,6 +186,20 @@ data class WunooState(
     ) {
         fun full(e: Entry) = if (path.isEmpty()) e.name else "$path/${e.name}"
     }
+    /** What is looked for on all devices, and what each of them has found so far. */
+    data class Search(val find: String, val all: Map<String, Folder>) {
+        /** What begins that way, then the newest, whoever has it. */
+        val found by lazy {
+            all.values.flatMap { f -> f.entries.orEmpty().map { f to it } }
+                .sortedWith(compareBy({ !beginsSo(it.second.name, find) }, { -it.second.modifiedMs.toLong() }))
+        }
+    }
+
+    /** Whatever is open of that device. */
+    fun inFolders(on: String, change: (Folder) -> Folder) = copy(
+        folder = folder?.let { if (it.on == on) change(it) else it },
+        search = search?.let { s -> s.all[on]?.let { s.copy(all = s.all + (on to change(it))) } ?: s },
+    )
     data class PairCode(val peer: String, val name: String, val code: String, val waiting: Boolean = false)
 
     /** Everything paired, reachable ones first. */
@@ -530,9 +549,10 @@ object Wunoo {
         broadcast(Msg.PhotosAsk)
     }
 
-    fun browse(on: String, path: String = "") {
+    /** With [top] it was found by looking on all devices, and one gets no further up from there. */
+    fun browse(on: String, path: String = "", top: String = "") {
         if (!send(Msg.FolderAsk(path, ""), on)) return toast(unreachable(on))
-        _state.update { it.copy(folder = WunooState.Folder(on, path)) }
+        _state.update { it.copy(folder = WunooState.Folder(on, path, top = top)) }
     }
 
     /** Looks for a name in the folder that is open and below; an empty one ends that. */
@@ -542,17 +562,25 @@ object Wunoo {
         if (find == f.find) return
         // Asked again when it is back, if it is away now.
         send(Msg.FolderAsk(f.path, find), f.on)
-        _state.update { it.copy(folder = WunooState.Folder(f.on, f.path, find)) }
+        _state.update { it.copy(folder = WunooState.Folder(f.on, f.path, find, f.top)) }
+    }
+
+    /** Every device looks for that among its files, and answers as soon as it can. */
+    fun findEverywhere(text: String) {
+        val find = text.trim()
+        if (_state.value.search?.find == find) return
+        val on = if (find.isEmpty()) emptyList() else _state.value.online.map { it.id }
+        _state.update { s -> s.copy(folder = null, search = WunooState.Search(find, on.associateWith { WunooState.Folder(it, "", find) })) }
+        for (d in on) send(Msg.FolderAsk("", find), d)
     }
 
     /** Opens a folder in the one that is open, or a file: where it is, if that device can do that. */
-    fun browseInto(e: Entry) {
-        val f = _state.value.folder ?: return
+    fun browseInto(f: WunooState.Folder, e: Entry) {
         val path = f.full(e)
         when {
-            e.folder -> browse(f.on, path)
+            e.folder -> browse(f.on, path, if (_state.value.folder == null) path else f.top)
             // Whatever no app here can open is at least there then.
-            f.on !in _state.value.lends || !FarFolders.open(context, f.on, path) -> fetch(e)
+            f.on !in _state.value.lends || !FarFolders.open(context, f.on, path) -> fetch(f, e)
         }
     }
 
@@ -561,9 +589,8 @@ object Wunoo {
         if (!FarFolders.show(context, on)) toast(say("There is no app for files on this {}", mine))
     }
 
-    /** A copy of a file in the folder that is open. */
-    fun fetch(e: Entry) {
-        val f = _state.value.folder ?: return
+    /** A copy of a file in that folder. */
+    fun fetch(f: WunooState.Folder, e: Entry) {
         trySend(Msg.FileWant(f.full(e)), f.on)
         toast(say("Getting {} from {}", e.name.substringAfterLast('/'), nameOf(f.on)))
     }
@@ -573,23 +600,22 @@ object Wunoo {
         toast(say("Getting {} from {}", c.all, nameOf(c.on)))
     }
 
-    /** A file of the folder that is open came into view. */
-    fun preview(e: Entry) {
-        val f = _state.value.folder ?: return
+    /** A file of that folder came into view. */
+    fun preview(f: WunooState.Folder, e: Entry) {
         val path = f.full(e)
         if (e.folder || path in f.previews || !hasPreview(e.name)) return
-        _state.update { s -> s.copy(folder = s.folder?.let { it.copy(previews = it.previews + (path to null)) }) }
+        _state.update { s -> s.inFolders(f.on) { it.copy(previews = it.previews + (path to null)) } }
         send(Msg.PreviewAsk(path), f.on)
     }
 
     fun browseUp() {
-        val f = _state.value.folder ?: return
-        if (f.find.isNotEmpty()) browse(f.on, f.path)
-        else if (f.path.isEmpty()) stopBrowsing()
-        else browse(f.on, f.path.substringBeforeLast('/', ""))
+        val f = _state.value.folder ?: return _state.update { it.copy(search = null) }
+        if (f.find.isNotEmpty()) browse(f.on, f.path, f.top)
+        else if (f.path == f.top) _state.update { it.copy(folder = null) }
+        else browse(f.on, f.path.substringBeforeLast('/', ""), f.top)
     }
 
-    fun stopBrowsing() = _state.update { it.copy(folder = null) }
+    fun stopBrowsing() = _state.update { it.copy(folder = null, search = null) }
 
     fun fetchPhoto(on: String, photo: Photo) {
         trySend(Msg.PhotoWant(photo.id), on)
@@ -934,7 +960,12 @@ object Wunoo {
                 Calls.send(e.peer)
                 if (looking) send(Msg.PhotosAsk, e.peer)
                 // It may have changed, or its answer got lost.
-                _state.value.folder?.takeIf { it.on == e.peer }?.let { f ->
+                _state.update { s ->
+                    // Also one that was away when the others began to look.
+                    val new = s.search?.takeIf { it.find.isNotEmpty() && e.peer !in it.all } ?: return@update s
+                    s.copy(search = new.copy(all = new.all + (e.peer to WunooState.Folder(e.peer, "", new.find))))
+                }
+                listOfNotNull(_state.value.folder?.takeIf { it.on == e.peer }, _state.value.search?.all?.get(e.peer)).forEach { f ->
                     send(Msg.FolderAsk(f.path, f.find), e.peer)
                     f.previews.filterValues { it == null }.keys.forEach { send(Msg.PreviewAsk(it), e.peer) }
                 }
@@ -1039,20 +1070,20 @@ object Wunoo {
             is Msg.FolderAsk -> scope.launch(Dispatchers.IO) { Folders.answer(peer, msg.path, msg.find) }
             is Msg.PreviewAsk -> scope.launch(Folders.few) { Folders.preview(peer, msg.path) }
             is Msg.Preview -> _state.update { s ->
-                val f = s.folder?.takeIf { it.on == peer && msg.path in it.previews } ?: return@update s
-                s.copy(folder = f.copy(previews = f.previews + (msg.path to msg.image)))
+                s.inFolders(peer) { f -> if (msg.path in f.previews) f.copy(previews = f.previews + (msg.path to msg.image)) else f }
             }
             is Msg.FileWant -> scope.launch(Dispatchers.IO) { Folders.send(peer, msg.path) }
             is Msg.Folder -> _state.update { s ->
                 // Only the answer to the last question counts.
-                val f = s.folder?.takeIf { it.on == peer && it.path == msg.path && it.find == msg.find } ?: return@update s
                 val phone = s.peers.find { it.id == peer }?.kind in listOf(DeviceKind.PHONE, DeviceKind.TABLET)
                 val problem = when {
                     msg.allowed -> msg.error
                     phone -> say("Allow \"All files\" in Wunoo's settings on {} first", nameOf(peer))
                     else -> say("Choose a folder to share in Wunoo's settings on {} first", nameOf(peer))
                 }
-                s.copy(folder = f.copy(entries = msg.entries, more = msg.more, problem = problem))
+                s.inFolders(peer) { f ->
+                    if (f.path == msg.path && f.find == msg.find) f.copy(entries = msg.entries, more = msg.more, problem = problem) else f
+                }
             }
             Msg.PhotosAsk -> Photos.ask(context, peer)
             is Msg.PhotosKeep -> Keep.asked(context, peer, msg.on)

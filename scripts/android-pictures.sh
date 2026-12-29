@@ -41,6 +41,7 @@ for size in "phone 1080x2400 420 1.0" "small 720x1280 320 1.3" "tablet 2000x1200
     take "$1-wish" several 0 no desk
     take "$1-touchpad" several 1 no
     take "$1-files" several 2 no
+    take "$1-find" find 2 no
     take "$1-settings" several 3 no
 done
 # French has the longest words: once more on the small one with large letters. Android 13 knows how.
