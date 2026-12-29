@@ -3,6 +3,7 @@
 //! What Wunoo cannot do here yet is in `later.rs`, all in one place. It says so to whoever asks for
 //! it, and nothing else in Wunoo has to know.
 
+pub mod bin;
 pub mod clipboard;
 pub mod display;
 pub mod driver;
@@ -29,7 +30,7 @@ pub mod thumbs;
 pub mod tray;
 pub mod volume;
 
-pub use later::{bin, drag, elsewhere, microphone, mount, near, pinch, portal, radio, relay, webcam};
+pub use later::{drag, elsewhere, microphone, mount, near, pinch, portal, radio, relay, webcam};
 
 use std::{
     thread,

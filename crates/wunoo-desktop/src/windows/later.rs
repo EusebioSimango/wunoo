@@ -3,22 +3,6 @@
 
 #![allow(dead_code, reason = "they have all that their parts for Linux have")]
 
-/// What other devices delete here.
-pub mod bin {
-    use std::path::{Path, PathBuf};
-
-    use anyhow::{Result, bail};
-
-    /// Nothing is deleted if it cannot come back.
-    pub fn put(_: &Path) -> Result<PathBuf> {
-        bail!("nothing goes to the bin of Windows from elsewhere yet")
-    }
-
-    pub fn take_back(_: &Path, _: &Path) -> Result<()> {
-        bail!("nothing comes out of the bin of Windows yet")
-    }
-}
-
 /// Devices at the edge of the screen while something is dragged.
 pub mod drag {
     use anyhow::{Result, bail};
