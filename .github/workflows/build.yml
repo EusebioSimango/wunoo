@@ -154,8 +154,11 @@ jobs:
       - run: rustup toolchain install ${{ env.RUST }} --profile minimal && rustup default ${{ env.RUST }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with: { cache-on-failure: true }
-      # Its questions for whoever has just bought it lie over everything else.
-      - run: Get-Process WWAHost, UserOOBEBroker, CloudExperienceHostBroker -ErrorAction SilentlyContinue | Stop-Process -Force
+      # Its questions for whoever has just bought it lie over everything else, and so does the one of the
+      # firewall.
+      - run: |
+          Get-Process WWAHost, UserOOBEBroker, CloudExperienceHostBroker, wsl, WindowsTerminal -ErrorAction SilentlyContinue | Stop-Process -Force
+          Set-NetFirewallProfile -All -NotifyOnListen False
         shell: pwsh
       - run: cargo test --locked -p wunoo-camera -- --nocapture
       - run: cargo build --locked -p wunoo-camera && cargo build --locked -p wunoo-desktop --bin wunoo

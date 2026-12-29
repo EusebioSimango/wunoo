@@ -491,6 +491,7 @@ unsafe extern "system" fn on_delete(i: *const CF_CALLBACK_INFO, p: *const CF_CAL
     let Some((s, ask, place, own)) = (unsafe { asked(i) }) else { return };
     // SAFETY: as before.
     let back = unsafe { (*p).Anonymous.Delete.Flags }.0 & CF_CALLBACK_DELETE_FLAG_IS_UNDELETE.0 != 0;
+    tracing::debug!(own, back, known = s.known(&place).is_some(), "something is about to be deleted");
     if own || back || s.over.load(Relaxed) {
         return ask.deleted(STATUS_SUCCESS);
     }

@@ -26,6 +26,8 @@ use crate::{pictures::{self, Pictures}, wire::{HIGH, PICTURE, WIDE}};
 /// So many each second.
 const PACE: u32 = 30;
 const EACH: Duration = Duration::from_nanos(1_000_000_000 / PACE as u64);
+/// Whoever has not asked for a picture for that long does not look any more.
+const PATIENCE: Duration = Duration::from_secs(3);
 const NONE: GUID = GUID::zeroed();
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -340,7 +342,7 @@ impl Stream {
         let (tx, rx) = mpsc::channel();
         let news = Free(self.news.0.clone());
         let pictures = Pictures::new()?;
-        thread::Builder::new().name("wunoo camera".into()).spawn(move || hand_on(&rx, &pictures, two, &news)).map_err(windows::core::Error::from)?;
+        thread::Builder::new().name("wunoo camera".into()).spawn(move || hand_on(&rx, pictures, two, &news)).map_err(windows::core::Error::from)?;
         *lock(&self.wants) = Some(tx);
         *lock(&self.state) = MF_STREAM_STATE_RUNNING;
         // SAFETY: a plain call.
@@ -359,11 +361,25 @@ impl Stream {
 }
 
 /// One picture for each that is asked for, but no more in a second than a camera has.
-fn hand_on(wants: &mpsc::Receiver<Free<Option<IUnknown>>>, from: &Pictures, two: bool, to: &Free<IMFMediaEventQueue>) {
+fn hand_on(wants: &mpsc::Receiver<Free<Option<IUnknown>>>, from: Pictures, two: bool, to: &Free<IMFMediaEventQueue>) {
     // SAFETY: once in this thread.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let mut next = Instant::now();
-    while let Ok(token) = wants.recv() {
+    let mut from = Some(from);
+    loop {
+        let token = match wants.recv_timeout(PATIENCE) {
+            Ok(t) => t,
+            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                // Windows may keep a camera running for somebody who has gone. No phone is to go on for that.
+                from = None;
+                continue;
+            }
+        };
+        if from.is_none() {
+            from = Pictures::new().ok();
+        }
+        let Some(from) = &from else { continue };
         let now = Instant::now();
         match next.checked_duration_since(now) {
             Some(rest) => thread::sleep(rest),

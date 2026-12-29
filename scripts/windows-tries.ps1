@@ -34,18 +34,18 @@ function Until($what, [scriptblock]$is, $seconds = 30) {
     }
 }
 
-# What a Windows that nobody has used yet puts over everything else, and its question about the network.
+# What a Windows that nobody has used yet puts over everything else.
 Get-Process WWAHost, UserOOBEBroker, CloudExperienceHostBroker -ErrorAction SilentlyContinue | Stop-Process -Force
-New-NetFirewallRule -DisplayName 'Wunoo tries' -Program $Exe -Direction Inbound -Action Allow | Out-Null
 function Note($when) { "$when, Ben has: $((Get-ChildItem "$top/Ben-has/Photos" -Force).Name -join ', ')" }
 
 $all = @{}
 try {
     foreach ($who in 'Anna', 'Ben') {
+        if ($who -eq 'Ben') { "Anna has: $((Get-ChildItem "$top/Anna-has/Photos" -Force).Name -join ', ')" }
         New-Item -ItemType Directory -Force "$top/$who", "$top/$who-gets" | Out-Null
         # Each lets the other look through a folder, and change it.
         New-Item -ItemType Directory -Force "$top/$who-has/Photos" | Out-Null
-        Set-Content -NoNewline "$top/$who-has/Photos/note.txt" "from $who"
+        [IO.File]::WriteAllText("$top/$who-has/Photos/note.txt", "from $who")
         @{ name = $who; download_dir = "$top/$who-gets"; shared_folder = "$top/$who-has"; shared_changes = $true } | ConvertTo-Json | Set-Content -Encoding utf8NoBOM "$top/$who/settings.json"
         $env:WUNOO_HOME = "$top/$who"
         $env:WUNOO_LOG = 'info,wunoo=debug'

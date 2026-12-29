@@ -419,7 +419,7 @@ mod tests {
     use super::*;
 
     /// The camera, as any other program finds it.
-    unsafe fn camera() -> Option<IMFMediaSource> {
+    unsafe fn camera() -> Option<(IMFActivate, IMFMediaSource)> {
         unsafe {
             let mut a = None;
             MFCreateAttributes(&mut a, 1).unwrap();
@@ -427,14 +427,18 @@ mod tests {
             a.SetGUID(&MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE, &MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID).unwrap();
             let (mut all, mut n) = (ptr::null_mut(), 0);
             MFEnumDeviceSources(&a, &mut all, &mut n).unwrap();
-            for d in std::slice::from_raw_parts(all, n as usize).iter().flatten() {
+            // Each of them is let go of, and so is what is made of it, or Windows thinks that somebody needs it.
+            let found: Vec<_> = (0..n as usize).filter_map(|i| all.add(i).read()).collect();
+            windows::Win32::System::Com::CoTaskMemFree(Some(all.cast_const().cast()));
+            for d in found {
                 let mut b = [0; 200];
                 d.GetString(&MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, &mut b, None).unwrap();
                 let name = String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0).unwrap()]);
                 println!("there is a camera called {name}");
                 // Windows says after it what it is, in its own language.
                 if name.starts_with(NAME) {
-                    return Some(d.ActivateObject().unwrap());
+                    let source = d.ActivateObject().unwrap();
+                    return Some((d, source));
                 }
             }
             None
@@ -472,7 +476,7 @@ mod tests {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             MFStartup(MF_VERSION, MFSTARTUP_FULL).unwrap();
-            let source = camera().expect("no program finds it");
+            let (one, source) = camera().expect("no program finds it");
             let r = MFCreateSourceReaderFromMediaSource(&source, None).unwrap();
             let t = MFCreateMediaType().unwrap();
             t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video).unwrap();
@@ -513,6 +517,7 @@ mod tests {
             until("that the link broke", &|p| same(p, Card::Lost));
             drop(r);
             let _ = source.Shutdown();
+            let _ = one.ShutdownObject();
         }
         let begin = Instant::now();
         assert_eq!(news.recv_timeout(Duration::from_secs(20)).unwrap(), None);
