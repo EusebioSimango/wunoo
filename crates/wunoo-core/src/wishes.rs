@@ -279,7 +279,7 @@ fn said(typed: &str, a: &Around, found: &mut Vec<(u32, Wish)>) {
         return;
     }
     // Who looks for something need not know where it is.
-    if matches!(does, Does::Find) && only.is_none() && a.devices.len() > 1 {
+    if matches!(does, Does::Find) && only.is_none() && !a.devices.is_empty() {
         add(40, does, "", rest, say!("Find “{}” on all your devices", short(rest, 24)), "files");
     }
     for d in a.devices.iter().filter(|d| only.is_none_or(|o| o == d.id)) {

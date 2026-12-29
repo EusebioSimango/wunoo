@@ -97,16 +97,16 @@ object Folders : Keeper {
 
     private fun Bitmap.jpeg() = ByteArrayOutputStream().also { compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
 
-    /** What is in a photo, a video, a song or a document, as a small square. */
+    /** What is in a photo, a video, a song or a document, as a small square. Empty if nobody can say. */
+    fun square(path: String): ByteArray = runCatching {
+        val file = File(fileInFolder(root, path))
+        // Pages begin at the top.
+        val square = if (type(file) == PDF) firstPage(file, SIDE, true) else ThumbnailUtils.extractThumbnail(small(file, SIDE * 2), SIDE, SIDE)
+        square.jpeg()
+    }.getOrDefault(ByteArray(0))
+
     fun preview(peer: String, path: String) {
-        if (!allowed()) return
-        val image = runCatching {
-            val file = File(fileInFolder(root, path))
-            // Pages begin at the top.
-            val square = if (type(file) == PDF) firstPage(file, SIDE, true) else ThumbnailUtils.extractThumbnail(small(file, SIDE * 2), SIDE, SIDE)
-            square.jpeg()
-        }
-        Wunoo.send(Msg.Preview(path, image.getOrDefault(ByteArray(0))), peer)
+        if (allowed()) Wunoo.send(Msg.Preview(path, square(path)), peer)
     }
 
     /** All of it, at most [side] wide and high, for whoever reads the files here from another device. */
@@ -204,6 +204,11 @@ object Folders : Keeper {
     private const val PDF = "application/pdf"
 
     private const val SIDE = 144
+
+    /** Something in there, in whatever app does that here. */
+    fun open(c: Context, path: String, folder: Boolean) = File(root, path).path.let {
+        if (folder) Received(it, null).open(c) else Received(it.substringBeforeLast('/'), it).open(c)
+    }
 
     fun send(peer: String, path: String) {
         if (!allowed()) return

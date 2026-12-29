@@ -451,6 +451,9 @@ msgstr "Hay más como estos. Añade una palabra para acortar la lista."
 msgid "Still looking on {}."
 msgstr "Aún se busca en {}."
 
+msgid "Still looking on this computer."
+msgstr "Aún se busca en este ordenador."
+
 msgid "Nobody may look through the files on {}."
 msgstr "Nadie puede ver los archivos de {}."
 
@@ -460,8 +463,8 @@ msgstr "Aún no hay nada que mostrar"
 msgid "You need not know where it is"
 msgstr "No hace falta que sepas dónde está"
 
-msgid "Type a part of its name. Each of your devices looks through its own files."
-msgstr "Escribe una parte del nombre. Cada uno de tus dispositivos busca entre sus propios archivos."
+msgid "Type a part of its name. This computer and your other devices each look through their own files."
+msgstr "Escribe una parte del nombre. Este ordenador y tus otros dispositivos buscan cada uno entre sus propios archivos."
 
 msgid "Nothing found"
 msgstr "No se ha encontrado nada"
@@ -498,6 +501,12 @@ msgstr "Abrir {}"
 
 msgid "Get {}"
 msgstr "Traer {}"
+
+msgid "On this computer"
+msgstr "En este ordenador"
+
+msgid "On this computer, in {}"
+msgstr "En este ordenador, en {}"
 
 msgid "In {}"
 msgstr "En {}"
@@ -1723,9 +1732,6 @@ msgstr "Tus dispositivos ya no podían iniciar {}"
 msgid "There is no program called {}. Is it a command? Then add --command"
 msgstr "No hay ningún programa llamado {}. ¿Es un comando? Entonces añade --command"
 
-msgid "None of your devices is reachable right now"
-msgstr "Ninguno de tus dispositivos está al alcance ahora mismo"
-
 msgid "Send {} to"
 msgstr "Enviar {} a"
 
@@ -2909,6 +2915,18 @@ msgstr "{} está fuera de alcance."
 
 msgid "This folder is empty."
 msgstr "Esta carpeta está vacía."
+
+msgid "On this {}, in {}"
+msgstr "En este {}, en {}"
+
+msgid "Type a part of its name. This {} and your other devices each look through their own files."
+msgstr "Escribe una parte del nombre. Este {} y tus otros dispositivos buscan cada uno entre sus propios archivos."
+
+msgid "Still looking on this {}."
+msgstr "Aún se busca en este {}."
+
+msgid "Allow “All files” in Settings to look on this {} too."
+msgstr "Permite “Todos los archivos” en los ajustes para buscar también en este {}."
 
 msgid "In the bin"
 msgstr "En la papelera"

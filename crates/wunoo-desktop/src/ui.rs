@@ -1686,6 +1686,7 @@ impl Screen {
                     name: e.key().into(),
                     on: (&e.device).into(),
                     lends: e.lends,
+                    here: e.here,
                     title: e.name.rsplit('/').next().unwrap_or_default().into(),
                     within: e.name.rsplit_once('/').map_or("", |(w, _)| w).into(),
                     folder: e.folder,
@@ -1711,6 +1712,7 @@ impl Screen {
                 api.set_folder_find((&f.find).into());
                 api.set_folder_everywhere(f.on.is_empty());
                 api.set_folder_waits(and(&f.waits).into());
+                api.set_folder_looks_here(f.looks_here);
                 api.set_folder_closed(and(&f.closed).into());
             }
             api.set_browsing(v.folder.is_some());

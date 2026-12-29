@@ -10,6 +10,7 @@ use std::{
 };
 
 use anyhow::{Result, anyhow, bail};
+use parking_lot::RwLock;
 
 use crate::{change::Because, far::Why, node::FileSource, proto::Entry, transfer::sources_from_paths};
 
@@ -52,6 +53,17 @@ pub fn begins_so(name: &str, find: &str) -> bool {
     find.split_whitespace().next().is_some_and(|w| own.starts_with(w))
 }
 
+/// Where nobody looks for anything, whatever is above it.
+static CLOSED: RwLock<Vec<PathBuf>> = RwLock::new(vec![]);
+
+/// Nothing is looked for in there. The folders of other devices are such a place: each of them looks for
+/// itself, and would be asked by everybody else over and over.
+pub fn never_search(places: impl IntoIterator<Item = PathBuf>) {
+    // It may not be there yet, but what it is in is.
+    let real = |p: PathBuf| Some(fs::canonicalize(p.parent()?).ok()?.join(p.file_name()?));
+    *CLOSED.write() = places.into_iter().filter_map(real).collect();
+}
+
 /// Every word has to be in the name or in the folders above it, and one in the name.
 fn search(top: &Path, find: &str) -> Result<Look> {
     let find = plain(find);
@@ -82,7 +94,7 @@ fn search(top: &Path, find: &str) -> Result<Look> {
                     found.push((!own.starts_with(words[0]), described(&m, path.clone())));
                 }
             }
-            if kind.is_dir() {
+            if kind.is_dir() && !CLOSED.read().contains(&e.path()) {
                 next.push_back((e.path(), format!("{path}/")));
             }
         }
@@ -281,6 +293,20 @@ mod tests {
         }
         let many = look(&root, "", "note").unwrap();
         assert!(many.more && many.entries.len() == MAX_FOUND);
+    }
+
+    #[test]
+    fn nobody_looks_where_the_others_are() {
+        let t = tempfile::tempdir().unwrap();
+        for d in ["Wunoo/Phone", "Photos/Wunoo"] {
+            fs::create_dir_all(t.path().join(d)).unwrap();
+            fs::write(t.path().join(d).join("harbour.jpg"), "x").unwrap();
+        }
+        never_search([t.path().join("Wunoo"), t.path().join("not there")]);
+        let found = look(t.path(), "", "harbour").unwrap().entries;
+        assert_eq!(found.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["Photos/Wunoo/harbour.jpg"]);
+        // Whoever goes there still sees what is in it.
+        assert_eq!(look(t.path(), "Wunoo/Phone", "").unwrap().entries.len(), 1);
     }
 
     #[test]

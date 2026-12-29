@@ -43,6 +43,7 @@ const SCENES: &[(&str, Page, bool, Fill)] = &[
                 one("t", "Documents/Lisbon tickets.pdf", false, "212 kB"),
                 one("p", "Download/lisbon map.png", false, "3.4 MB"),
                 one("t", "Films/A week in Lisbon.mp4", false, "1.1 GB"),
+                FolderEntry { here: true, device: "This computer".into(), lends: false, ..one("me", "Documents/Notes from Lisbon.odt", false, "38 kB") },
             ]),
             waits: vec!["Studio computer".into()],
             ..Default::default()

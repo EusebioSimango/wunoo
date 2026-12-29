@@ -451,6 +451,9 @@ msgstr "Há mais como estes. Junte uma palavra para reduzir a lista."
 msgid "Still looking on {}."
 msgstr "Ainda a procurar em {}."
 
+msgid "Still looking on this computer."
+msgstr "Ainda a procurar neste computador."
+
 msgid "Nobody may look through the files on {}."
 msgstr "Ninguém pode ver os ficheiros de {}."
 
@@ -460,8 +463,8 @@ msgstr "Ainda não há nada para mostrar"
 msgid "You need not know where it is"
 msgstr "Não precisa de saber onde está"
 
-msgid "Type a part of its name. Each of your devices looks through its own files."
-msgstr "Escreva uma parte do nome. Cada um dos seus dispositivos procura nos seus próprios ficheiros."
+msgid "Type a part of its name. This computer and your other devices each look through their own files."
+msgstr "Escreva uma parte do nome. Este computador e os seus outros dispositivos procuram cada um nos seus próprios ficheiros."
 
 msgid "Nothing found"
 msgstr "Nada encontrado"
@@ -498,6 +501,12 @@ msgstr "Abrir {}"
 
 msgid "Get {}"
 msgstr "Obter {}"
+
+msgid "On this computer"
+msgstr "Neste computador"
+
+msgid "On this computer, in {}"
+msgstr "Neste computador, em {}"
 
 msgid "In {}"
 msgstr "Em {}"
@@ -1723,9 +1732,6 @@ msgstr "Os seus dispositivos já não podiam iniciar {}"
 msgid "There is no program called {}. Is it a command? Then add --command"
 msgstr "Não há nenhum programa chamado {}. É um comando? Então junte --command"
 
-msgid "None of your devices is reachable right now"
-msgstr "Nenhum dos seus dispositivos está ao alcance neste momento"
-
 msgid "Send {} to"
 msgstr "Enviar {} para"
 
@@ -2909,6 +2915,18 @@ msgstr "{} está fora de alcance."
 
 msgid "This folder is empty."
 msgstr "Esta pasta está vazia."
+
+msgid "On this {}, in {}"
+msgstr "Neste {}, em {}"
+
+msgid "Type a part of its name. This {} and your other devices each look through their own files."
+msgstr "Escreva uma parte do nome. Este {} e os seus outros dispositivos procuram cada um nos seus próprios ficheiros."
+
+msgid "Still looking on this {}."
+msgstr "Ainda a procurar neste {}."
+
+msgid "Allow “All files” in Settings to look on this {} too."
+msgstr "Permita “Todos os ficheiros” nas definições para procurar também neste {}."
 
 msgid "In the bin"
 msgstr "No lixo"

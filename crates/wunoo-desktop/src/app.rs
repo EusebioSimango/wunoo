@@ -696,6 +696,10 @@ impl App {
         let tx = self.tx.clone();
         watch_cameras(move |found| drop(tx.send(Input::Lens(found))));
         self.look_at_radio();
+        // Windows and the Mac keep there what programs have written for themselves.
+        let own = [cfg!(windows).then_some("AppData"), cfg!(target_os = "macos").then_some("Library")];
+        let own = own.into_iter().flatten().filter_map(|n| Some(dirs::home_dir()?.join(n)));
+        folders::never_search(shelves::dir().into_iter().chain(own));
         self.share();
         self.go_on_keeping_photos();
         tokio::task::spawn_blocking(volume::undo_silence);
@@ -898,14 +902,27 @@ impl App {
             for on in &f.waits {
                 self.node.send(on.clone(), Msg::FolderAsk { path: String::new(), find: f.find.clone() });
             }
+            // So does this computer, and it answers like the others.
+            if let Some(home) = dirs::home_dir() {
+                f.looks_here = true;
+                let (tx, peer, find) = (self.tx.clone(), self.node.id(), f.find.clone());
+                tokio::task::spawn_blocking(move || {
+                    let folders::Look { entries, more } = folders::look(&home, "", &find).unwrap_or_default();
+                    let msg = Msg::Folder { path: String::new(), find, allowed: true, entries, more, error: None };
+                    let _ = tx.send(Input::Node(Event::Message { peer, msg }));
+                });
+            }
         }
         self.folder = Some(f);
     }
 
     /// One of them has looked.
     fn found_there(&mut self, on: &str, allowed: bool, entries: Vec<Entry>, more: bool) {
-        let (device, lends) = (self.name_of(on), self.lends(on).is_some());
+        let here = on == self.node.id();
+        let device = if here { say!("This computer") } else { self.name_of(on) };
+        let lends = self.lends(on).is_some();
         let Some(f) = &mut self.folder else { return };
+        f.looks_here &= !here;
         f.waits.retain(|w| w != on);
         f.closed.retain(|c| *c != device);
         if !allowed {
@@ -913,7 +930,7 @@ impl App {
         }
         f.cut |= more;
         // Those that have nothing need not say so while others still look.
-        if entries.is_empty() && f.entries.is_none() && !f.waits.is_empty() {
+        if entries.is_empty() && f.entries.is_none() && (f.looks_here || !f.waits.is_empty()) {
             return;
         }
         let all = f.entries.get_or_insert_default();
@@ -922,6 +939,7 @@ impl App {
         all.extend(entries.into_iter().map(|e| FolderEntry {
             on: on.into(),
             device: device.clone(),
+            here,
             lends,
             rank: (!folders::begins_so(&e.name, &f.find), std::cmp::Reverse(e.modified_ms)),
             folder: e.folder,
@@ -1736,12 +1754,8 @@ impl App {
                 let Some(root) = self.settings.shared_folder.clone() else { return };
                 let node = self.node.clone();
                 tokio::spawn(async move {
-                    // Whoever scrolls through a thousand pictures must not keep this computer busy.
-                    static FEW: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
-                    let _turn = FEW.acquire().await;
-                    let p = path.clone();
-                    let image = tokio::task::spawn_blocking(move || preview(&folders::file(&root, &p).ok()?)).await;
-                    node.send(peer, Msg::Preview { path, image: image.ok().flatten().unwrap_or_default() });
+                    let image = preview_in_turn(root, path.clone()).await;
+                    node.send(peer, Msg::Preview { path, image });
                 });
             }
             Msg::Preview { path, image } => {
@@ -2929,6 +2943,10 @@ impl App {
             Action::BrowseInto { name } => {
                 let f = self.folder.as_ref().with_context(|| say!("No folder is open"))?;
                 let (on, path, folder) = f.place(&name).with_context(|| say!("It is gone"))?;
+                if on == self.node.id() {
+                    open_file(&dirs::home_dir().unwrap_or_default().join(path).display().to_string());
+                    return Ok(());
+                }
                 if folder {
                     let found_by = f.on.is_empty().then(|| f.find.clone());
                     Box::pin(self.act(Action::Browse { on, path })).await?;
@@ -2945,7 +2963,9 @@ impl App {
             Action::GetCopy { name } => {
                 let f = self.folder.as_ref().with_context(|| say!("No folder is open"))?;
                 let (on, path, _) = f.place(&name).with_context(|| say!("It is gone"))?;
-                self.fetch(&on, path)?;
+                if on != self.node.id() {
+                    self.fetch(&on, path)?;
+                }
             }
             Action::BrowseUp => {
                 let f = self.folder.as_ref().with_context(|| say!("No folder is open"))?;
@@ -2992,7 +3012,15 @@ impl App {
                     && let Some((on, path, _)) = f.place(&name)
                     && self.previews.insert(name)
                 {
-                    self.node.send(on, Msg::PreviewAsk { path });
+                    if on != self.node.id() {
+                        self.node.send(on, Msg::PreviewAsk { path });
+                    } else if let Some(home) = dirs::home_dir() {
+                        let tx = self.tx.clone();
+                        tokio::spawn(async move {
+                            let image = preview_in_turn(home, path.clone()).await;
+                            let _ = tx.send(Input::Node(Event::Message { peer: on, msg: Msg::Preview { path, image } }));
+                        });
+                    }
                 }
             }
             Action::FetchFolder => {
@@ -3311,7 +3339,7 @@ impl App {
                 }
                 Request::Find { name, path, on } => {
                     // Without a name for it, all of them look.
-                    let all = on.is_none() && path.is_none() && self.online().count() > 1;
+                    let all = on.is_none() && path.is_none();
                     let on = if all { String::new() } else { self.peer_named(on.as_deref())? };
                     Box::pin(self.act(Action::Browse { on, path: path.unwrap_or_default() })).await?;
                     Action::FindInFolder { text: name }
@@ -3436,11 +3464,8 @@ impl App {
                 if f.on.is_empty() {
                     // Nobody waits for one that has gone.
                     f.waits = self.online().filter(|p| f.waits.contains(&p.id)).map(|p| p.name.clone()).collect();
-                    if f.waits.is_empty() {
+                    if f.waits.is_empty() && !f.looks_here {
                         f.entries.get_or_insert_default();
-                    }
-                    if self.online().next().is_none() {
-                        f.problem = Some(say!("None of your devices is reachable right now"));
                     }
                     return f;
                 }
@@ -3690,6 +3715,14 @@ fn shrink(bytes: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// What is in the file, as a small square.
+async fn preview_in_turn(root: PathBuf, path: String) -> Vec<u8> {
+    // Whoever scrolls through a thousand pictures must not keep this computer busy.
+    static FEW: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+    let _turn = FEW.acquire().await;
+    let image = tokio::task::spawn_blocking(move || preview(&folders::file(&root, &path).ok()?)).await;
+    image.ok().flatten().unwrap_or_default()
+}
+
 fn preview(file: &Path) -> Option<Vec<u8>> {
     // Pages begin at the top.
     let page = file.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"));

@@ -451,6 +451,9 @@ msgstr "Il y en a d’autres comme ceux-ci. Ajoutez un mot pour réduire la list
 msgid "Still looking on {}."
 msgstr "Recherche en cours sur {}."
 
+msgid "Still looking on this computer."
+msgstr "Recherche en cours sur cet ordinateur."
+
 msgid "Nobody may look through the files on {}."
 msgstr "Personne ne peut parcourir les fichiers de {}."
 
@@ -460,8 +463,8 @@ msgstr "Encore rien à afficher"
 msgid "You need not know where it is"
 msgstr "Pas besoin de savoir où il se trouve"
 
-msgid "Type a part of its name. Each of your devices looks through its own files."
-msgstr "Écrivez une partie de son nom. Chacun de vos appareils cherche dans ses propres fichiers."
+msgid "Type a part of its name. This computer and your other devices each look through their own files."
+msgstr "Écrivez une partie de son nom. Cet ordinateur et vos autres appareils cherchent chacun dans leurs propres fichiers."
 
 msgid "Nothing found"
 msgstr "Rien trouvé"
@@ -498,6 +501,12 @@ msgstr "Ouvrir {}"
 
 msgid "Get {}"
 msgstr "Récupérer {}"
+
+msgid "On this computer"
+msgstr "Sur cet ordinateur"
+
+msgid "On this computer, in {}"
+msgstr "Sur cet ordinateur, dans {}"
 
 msgid "In {}"
 msgstr "Dans {}"
@@ -1723,9 +1732,6 @@ msgstr "Vos appareils ne pouvaient déjà pas lancer {}"
 msgid "There is no program called {}. Is it a command? Then add --command"
 msgstr "Aucun programme ne s’appelle {}. Est-ce une commande ? Ajoutez alors --command"
 
-msgid "None of your devices is reachable right now"
-msgstr "Aucun de vos appareils n'est joignable pour le moment"
-
 msgid "Send {} to"
 msgstr "Envoyer {} à"
 
@@ -2909,6 +2915,18 @@ msgstr "{} est hors de portée."
 
 msgid "This folder is empty."
 msgstr "Ce dossier est vide."
+
+msgid "On this {}, in {}"
+msgstr "Sur cet appareil, dans {1}"
+
+msgid "Type a part of its name. This {} and your other devices each look through their own files."
+msgstr "Écrivez une partie de son nom. Cet appareil et vos autres appareils cherchent chacun dans leurs propres fichiers."
+
+msgid "Still looking on this {}."
+msgstr "Recherche en cours sur cet appareil."
+
+msgid "Allow “All files” in Settings to look on this {} too."
+msgstr "Autorisez “Tous les fichiers” dans les paramètres pour chercher aussi sur cet appareil."
 
 msgid "In the bin"
 msgstr "Dans la corbeille"

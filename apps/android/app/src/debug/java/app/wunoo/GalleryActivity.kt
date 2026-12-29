@@ -55,6 +55,7 @@ class GalleryActivity : ComponentActivity() {
                 val found = mapOf(
                     has("d", "Documents/Lisbon tickets.pdf" to 212, "Films/A week in Lisbon.mp4" to 1_100_000),
                     has("p", "DCIM/Lisbon 2026" to 0, "Download/lisbon map.png" to 3400), "t" to WunooState.Folder("t", "", "lisbon"),
+                    has(HERE, "Documents/Notes from Lisbon.pdf" to 38),
                 )
                 s.copy(peers = listOf(desk, tablet, phone), lends = mapOf("d" to true, "p" to true), search = WunooState.Search("lisbon", found))
             }

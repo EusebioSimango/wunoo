@@ -61,6 +61,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import uniffi.wunoo.Ability
 import uniffi.wunoo.beginsSo
 import uniffi.wunoo.hasPreview
+import uniffi.wunoo.lookInFolder
 import uniffi.wunoo.DeviceKind
 import uniffi.wunoo.Direction
 import uniffi.wunoo.Ear
@@ -109,6 +110,9 @@ class WunooApp : Application() {
 
 /** Whether this is one, as Android draws the line. */
 val isTablet get() = Resources.getSystem().configuration.smallestScreenWidthDp >= 600
+
+/** The device this runs on, among those that something is looked for on. */
+const val HERE = ""
 
 /** What people call the device in their hands. */
 val mine get() = if (isTablet) say("tablet") else say("phone")
@@ -570,14 +574,24 @@ object Wunoo {
         val find = text.trim()
         if (_state.value.search?.find == find) return
         val on = if (find.isEmpty()) emptyList() else _state.value.online.map { it.id }
-        _state.update { s -> s.copy(folder = null, search = WunooState.Search(find, on.associateWith { WunooState.Folder(it, "", find) })) }
+        // Here, too, as far as Android lets this app look.
+        val all = if (find.isEmpty() || !Folders.allowed()) on else on + HERE
+        _state.update { s -> s.copy(folder = null, search = WunooState.Search(find, all.associateWith { WunooState.Folder(it, "", find) })) }
         for (d in on) send(Msg.FolderAsk("", find), d)
+        if (HERE in all) scope.launch(Dispatchers.IO) {
+            val look = runCatching { lookInFolder(Folders.root, "", find) }.getOrNull()
+            _state.update { s ->
+                // Only for what is still looked for.
+                s.inFolders(HERE) { if (it.find == find) it.copy(entries = look?.entries.orEmpty(), more = look?.more == true) else it }
+            }
+        }
     }
 
     /** Opens a folder in the one that is open, or a file: where it is, if that device can do that. */
     fun browseInto(f: WunooState.Folder, e: Entry) {
         val path = f.full(e)
         when {
+            f.on == HERE -> Folders.open(context, path, e.folder)
             e.folder -> browse(f.on, path, if (_state.value.folder == null) path else f.top)
             // Whatever no app here can open is at least there then.
             f.on !in _state.value.lends || !FarFolders.open(context, f.on, path) -> fetch(f, e)
@@ -605,7 +619,11 @@ object Wunoo {
         val path = f.full(e)
         if (e.folder || path in f.previews || !hasPreview(e.name)) return
         _state.update { s -> s.inFolders(f.on) { it.copy(previews = it.previews + (path to null)) } }
-        send(Msg.PreviewAsk(path), f.on)
+        if (f.on != HERE) send(Msg.PreviewAsk(path), f.on)
+        else scope.launch(Folders.few) {
+            val image = Folders.square(path)
+            _state.update { s -> s.inFolders(HERE) { it.copy(previews = it.previews + (path to image)) } }
+        }
     }
 
     fun browseUp() {

@@ -152,6 +152,8 @@ pub struct Folder {
     pub cut: bool,
     /// Those that still look for it, and then those that let nobody look.
     pub waits: Vec<String>,
+    /// This computer still looks among its own files.
+    pub looks_here: bool,
     pub closed: Vec<String>,
     /// It was found when this was looked for on all devices.
     pub found_by: Option<String>,
@@ -176,6 +178,8 @@ pub struct FolderEntry {
     /// The device it is on, if it was looked for on all of them.
     pub on: String,
     pub device: String,
+    /// It is on this computer.
+    pub here: bool,
     /// That device lets others open it where it is.
     pub lends: bool,
     /// What comes first among them.

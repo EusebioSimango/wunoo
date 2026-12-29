@@ -23,7 +23,7 @@ export struct Device { id: string, name: string, kind: string, online: bool, sta
 /* `name` is for asking, with the folders above it. `on` if it was looked for on all devices, and `lends` if it can be opened there. */
 // A camera of this computer.
 export struct LensRow { id: string, name: string, used: bool }
-export struct FolderRow { on: string, lends: bool, name: string, title: string, within: string, folder: bool, detail: string, seen: bool, preview: image }
+export struct FolderRow { on: string, here: bool, lends: bool, name: string, title: string, within: string, folder: bool, detail: string, seen: bool, preview: image }
 export struct PhotoRow { on: string, device: string, id: string, name: string, thumb: image }
 export struct KeepRow { id: string, name: string, on: bool, coming: int }
 export struct CarriedRow { id: string, name: string, on: bool }
@@ -113,6 +113,8 @@ export global Api {
     in property <string> folder-find;
     // On all devices, those that still look, and those that let nobody.
     in property <bool> folder-everywhere;
+    // This computer still goes through its own files.
+    in property <bool> folder-looks-here;
     in property <string> folder-waits;
     in property <string> folder-closed;
     in property <[FolderRow]> folder;
@@ -1889,12 +1891,13 @@ component Browser inherits Rectangle {
         }
         if Api.folder-cut && Api.folder-find != "" && Api.folder.length > 0: Txt { text: @tr("There is more like this. Add a word to narrow it down."); color: Theme.muted; font-size: Theme.small; }
         if Api.folder-everywhere && Api.folder-waits != "" && Api.folder.length > 0: Txt { text: @tr("Still looking on {}.", Api.folder-waits); color: Theme.muted; font-size: Theme.small; }
+        if Api.folder-everywhere && Api.folder-waits == "" && Api.folder-looks-here && Api.folder.length > 0: Txt { text: @tr("Still looking on this computer."); color: Theme.muted; font-size: Theme.small; }
         if Api.folder-everywhere && Api.folder-closed != "": Txt { text: @tr("Nobody may look through the files on {}.", Api.folder-closed); color: Theme.muted; font-size: Theme.small; }
         if Api.folder-problem != "": Empty { vertical-stretch: 1; title: @tr("Nothing to show yet"); hint: Api.folder-problem + "."; }
         if Api.folder-everywhere && Api.folder-find == "" && Api.folder-problem == "": Empty {
             vertical-stretch: 1;
             title: @tr("You need not know where it is");
-            hint: @tr("Type a part of its name. Each of your devices looks through its own files.");
+            hint: @tr("Type a part of its name. This computer and your other devices each look through their own files.");
         }
         if Api.folder-problem == "" && !Api.folder-loading && Api.folder.length == 0 && !(Api.folder-everywhere && Api.folder-find == ""): Empty {
             vertical-stretch: 1;
@@ -1911,14 +1914,14 @@ component Browser inherits Rectangle {
                 init => { Api.preview(e.name); }
                 changed name => { Api.preview(self.name); }
                 accessible-role: button;
-                accessible-label: (e.folder ? @tr("Open folder {}", e.title) : copies ? @tr("Open {}", e.title) : @tr("Get {}", e.title)) + (e.on != "" ? ", " + e.on : "") + (e.within != "" ? ", " + e.within : "");
+                accessible-label: (e.folder ? @tr("Open folder {}", e.title) : copies || e.here ? @tr("Open {}", e.title) : @tr("Get {}", e.title)) + (e.on != "" ? ", " + e.on : "") + (e.within != "" ? ", " + e.within : "");
                 accessible-action-default => { Api.browse-into(e.name); }
                 Rectangle { width: parent.width - 12px; x: 0; border-radius: 14px; background: touch.has-hover || keys.has-focus ? Theme.surface : transparent; }
                 // Only then can it be opened without a copy.
                 property <bool> copies: !e.folder && (Api.folder-shelf != "" || e.lends);
                 HorizontalLayout {
                     padding-left: 8px;
-                    padding-right: copies ? 68px : 24px;
+                    padding-right: copies || e.here ? 68px : 24px;
                     spacing: 14px;
                     VerticalLayout {
                         alignment: center;
@@ -1935,7 +1938,7 @@ component Browser inherits Rectangle {
                         alignment: center;
                         horizontal-stretch: 1;
                         Txt { text: e.title; font-weight: 500; }
-                        if e.within != "" || e.on != "": Txt { text: e.on == "" ? @tr("In {}", e.within) : e.within == "" ? @tr("On {}", e.on) : @tr("On {}, in {}", e.on, e.within); color: Theme.muted; font-size: Theme.small; }
+                        if e.within != "" || e.on != "": Txt { text: e.here ? (e.within == "" ? @tr("On this computer") : @tr("On this computer, in {}", e.within)) : e.on == "" ? @tr("In {}", e.within) : e.within == "" ? @tr("On {}", e.on) : @tr("On {}, in {}", e.on, e.within); color: Theme.muted; font-size: Theme.small; }
                     }
                     Txt { text: touch.has-hover && !e.folder ? @tr("Open here") : e.detail; color: touch.has-hover && !e.folder ? Theme.here-words : Theme.muted; font-size: Theme.small; horizontal-stretch: 0; }
                 }
@@ -2038,8 +2041,8 @@ component FilesPage inherits Rectangle {
                 height: 40px;
                 spacing: 8px;
                 alignment: start;
-                if Api.online > 1: Btn { icon: @image-url("icons/search.svg"); text: @tr("Find on all devices"); fill: Theme.here; ink: Theme.on-here; clicked => { Api.browse(""); } }
-                VerticalLayout { alignment: center; padding-left: Api.online > 1 ? 8px : 0px; Txt { text: @tr("Look through"); color: Theme.muted; } }
+                Btn { icon: @image-url("icons/search.svg"); text: @tr("Find on all devices"); fill: Theme.here; ink: Theme.on-here; clicked => { Api.browse(""); } }
+                VerticalLayout { alignment: center; padding-left: 8px; Txt { text: @tr("Look through"); color: Theme.muted; } }
                 for d in Api.devices: Rectangle {
                     width: d.online ? b.preferred-width : 0px;
                     height: d.online ? 40px : 0px;
