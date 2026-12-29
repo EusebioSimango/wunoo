@@ -57,7 +57,8 @@ since December 2026 a first version for Windows. Other systems are where it is g
 | Phone to phone | Works between two emulated phones; not tried on two real ones |
 | Browsers | Extension for Chrome, Edge, Brave and Firefox. Optional: gives exact links and positions |
 | macOS 13+ | A first one. GitHub builds it and opens it with every change, and nobody has used it on a Mac of their own yet. It is meant to do devices, files both ways, messages with answers, the clipboard, Music and Spotify, volume, screens both ways with sound, mouse and keyboard, and one mouse for all devices, where Command does what Ctrl does elsewhere. Not yet: calls, dragging, and the phone as camera or microphone |
-| iOS, HarmonyOS | No app yet. The core that all apps share is built for both with every change. See [docs/ROADMAP.md](docs/ROADMAP.md) |
+| iOS and iPadOS 16+ | Just begun. GitHub builds it and tries it in the simulator, and it has not run on a real iPhone yet. It is meant to do devices, files both ways, Share from any app, links and texts, what plays elsewhere and bringing it here, touchpad and keyboard, folders of other devices, and their screens and cameras with sound, also as a second monitor. iOS stops an app soon after one leaves it, so it is there while it is open, or while one shares something |
+| HarmonyOS | No app yet. The core that all apps share is built for it with every change. See [docs/ROADMAP.md](docs/ROADMAP.md) |
 
 ## Try it
 
@@ -92,6 +93,14 @@ with what it is for; all of them are optional.
 
 Android blocks notification access for apps installed from a file. If the switch is
 greyed out: phone Settings, Apps, Wunoo, the three-dot menu, "Allow restricted settings".
+
+iPhone or iPad (needs a Mac with Xcode 16 or newer):
+
+    scripts/build-ios-core.sh                          # the core, and what Swift has to know of it
+    open apps/ios/Wunoo.xcodeproj                      # choose your account under Signing, then Run
+
+Apple only lets apps onto a phone that somebody has signed, a free account does. It wants names of your own for the app
+and its group, both in `apps/ios/App.xcconfig` and `Share.xcconfig`.
 
 Browser extension: open `chrome://extensions`, turn on developer mode, "Load unpacked",
 choose `apps/browser-extension`.

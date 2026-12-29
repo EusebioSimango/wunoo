@@ -4,7 +4,7 @@ One Rust core does everything two devices must agree on. Each platform adds a na
 interface and the parts only its operating system can provide.
 
     Android (Kotlin, Compose) ─┐
-    iOS (Swift), later ────────┤ UniFFI ─┐
+    iOS (Swift, SwiftUI) ──────┤ UniFFI ─┐
     HarmonyOS (ArkTS), later ──┘         ├─ wunoo-core
     Linux, Windows, macOS (Slint) ───────┘
 
@@ -725,5 +725,9 @@ notification says that it is on its way, or that it was not sent, and offers to 
   pass them on only to apps that also act as an audio route. Hence the slider on the card.
 - **Wayland:** the desktop has to be asked for its screen and its pointer, see above. Not every one
   has an answer: those without the "remote desktop" portal can only be seen.
-- **iOS:** no app may read other apps' notifications or control calls, and background time
-  is short. Handoff through sharing, files and clipboard will be possible.
+- **iOS:** no app may read other apps' notifications, see what they play, or control calls.
+  About half a minute after it was left it is stopped, so it says goodbye by then and is back as soon as it is opened;
+  files go on from where they were. Only iOS itself may look around on the network, so the core is told
+  what it finds (`Node::found`). What appears under Share is a program of its own. It runs the core with
+  the same key, so what is shared goes over without opening the app. As a device can only be there once,
+  the two take turns: whoever needs it asks, and an app that nobody sees gives way.

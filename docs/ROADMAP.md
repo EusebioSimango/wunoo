@@ -88,7 +88,9 @@ The installer needs a certificate, or Windows warns everybody who opens it.
 - macOS: a first app is there, and to be tried on real Macs. Then its video through the chip instead of
   the processor, Macs with Intel, dragging, pasting files of other
   devices in the Finder, calls, and the phone as camera. It is not signed, which costs a yearly fee.
-- iOS app: Swift interface over the same core. Share sheet, files, clipboard, handoff.
+- iOS: a first app is there, tried only in the simulator. To be tried on real iPhones and iPads, which takes somebody
+  who signs it with their own account. Then: showing its screen to others (iOS lets an app do that with an extension), its
+  camera and microphone for computers, messages and calls of other phones, a widget, and Siri.
 - The cover across the whole media card in the notification shade, as the home screen widget has
   it. Not possible as of 2026-12-25: the system draws that card, white and with a small picture on
   HyperOS, and an app gives it only the title, the cover, the progress and the buttons. A
