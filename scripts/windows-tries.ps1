@@ -45,7 +45,7 @@ try {
     }
     Start-Sleep 3
     Shot 'window'
-    if ((As Anna pair) -notmatch '(wunoo://\S+?)''?\s') { throw 'no link to pair with' }
+    if ((As Anna pair) -notmatch "(wunoo://[^'\s]+)") { throw 'no link to pair with' }
     Shot 'pairing'
     As Ben 'pair', $Matches[1] | Out-Null
     Until 'both see the code' { (State Anna).pairing.code -and (State Anna).pairing.code -eq (State Ben).pairing.code }
