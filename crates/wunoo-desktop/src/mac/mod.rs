@@ -22,6 +22,7 @@ pub mod power;
 pub mod programs;
 pub mod reach;
 pub mod screen;
+mod services;
 pub mod session;
 pub mod shortcut;
 pub mod sound;

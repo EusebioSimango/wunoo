@@ -964,11 +964,11 @@ msgstr "Desligar"
 msgid "Make it small"
 msgstr "Tornar pequeno"
 
-msgid "You are talking on this computer"
-msgstr "Está a falar neste computador"
-
 msgid "Make it large"
 msgstr "Tornar grande"
+
+msgid "You are talking on this computer"
+msgstr "Está a falar neste computador"
 
 msgid "Show this screen in the call"
 msgstr "Mostrar este ecrã na chamada"
@@ -1662,6 +1662,9 @@ msgstr "Mostrar"
 
 msgid "There is no such photo, or the phone does not allow it"
 msgstr "Não existe essa foto, ou o telemóvel não o permite"
+
+msgid "Sent to {}'s clipboard"
+msgstr "Enviado para a área de transferência de {}"
 
 msgid "Send to {}"
 msgstr "Enviar para {}"
@@ -2536,9 +2539,6 @@ msgstr "À procura de {}"
 msgid "your devices"
 msgstr "os seus dispositivos"
 
-msgid "Sent to {}'s clipboard"
-msgstr "Enviado para a área de transferência de {}"
-
 msgid "Will be sent when {} is back"
 msgstr "Será enviado quando {} voltar"
 
@@ -3333,6 +3333,16 @@ msgstr "{} está à procura deste dispositivo"
 
 msgid "Found it"
 msgstr "Encontrei-o"
+
+#: crates/wunoo-desktop/src/mac/install.rs
+msgid "Your other devices can then control what plays here, and turn this Mac off when you ask for it."
+msgstr "Os seus outros dispositivos podem então controlar o que toca aqui, e desligar este Mac quando o pedir."
+
+msgid "Your devices find each other on your own network, and talk to each other directly."
+msgstr "Os seus dispositivos encontram-se na sua própria rede e falam diretamente entre si."
+
+msgid "Another device can then hear you, when you talk to it from here."
+msgstr "Outro dispositivo pode então ouvi-lo, quando falar com ele a partir daqui."
 
 #: apps/ios/Wunoo/Siri.swift
 msgid "Device"

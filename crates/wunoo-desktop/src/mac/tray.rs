@@ -72,9 +72,10 @@ impl Drop for Handle {
 }
 
 pub async fn start(tx: UnboundedSender<Input>) -> Result<Handle> {
-    let icon = Arc::new(Mutex::new(Icon::new(tx)));
+    let icon = Arc::new(Mutex::new(Icon::new(tx.clone())));
     let (i, back) = (icon.clone(), icon.clone());
     on_main(move |m| {
+        super::services::offer(m, tx);
         // -1: as wide as it is.
         let item = NSStatusBar::systemStatusBar().statusItemWithLength(-1.0);
         let chooses = Chooses::alloc(m).set_ivars(Own { icon: i, all: RefCell::default() });

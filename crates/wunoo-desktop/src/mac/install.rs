@@ -5,9 +5,9 @@ use std::{fs, path::{Path, PathBuf}};
 
 use anyhow::{Context, Result, bail};
 use serde_json::json;
-use wunoo_core::say;
+use wunoo_core::{say, words};
 
-use super::ID;
+use super::{ID, services::SEND};
 
 const HOST: &str = "app.wunoo.host";
 /// Derived from the public key in the extension's manifest.
@@ -112,8 +112,25 @@ pub fn package(root: &Path) -> Result<()> {
     fs::create_dir_all(of.join("Resources"))?;
     fs::write(&icon, icons()?)?;
     println!("  {}", icon.display());
+    // What the Mac itself says about Wunoo. English is one of them, or whoever speaks another language that is
+    // not there gets the first one that is.
+    for (language, _) in words::languages() {
+        let all = words::words(language);
+        let said = |english: &str| all.get(english).map_or(english, String::as_str).replace('"', "\\\"");
+        let line = |of: &str, english: &str| format!("\"{of}\" = \"{}\";\n", said(english));
+        let of = of.join(format!("Resources/{language}.lproj"));
+        write(&of.join("InfoPlist.strings"), &ASKS.map(|(k, v)| line(k, v)).concat())?;
+        write(&of.join("ServicesMenu.strings"), &line(SEND, SEND))?;
+    }
     Ok(())
 }
+
+/// What the Mac says when it asks the user.
+const ASKS: [(&str, &str); 3] = [
+    ("NSAppleEventsUsageDescription", "Your other devices can then control what plays here, and turn this Mac off when you ask for it."),
+    ("NSLocalNetworkUsageDescription", "Your devices find each other on your own network, and talk to each other directly."),
+    ("NSMicrophoneUsageDescription", "Another device can then hear you, when you talk to it from here."),
+];
 
 fn about() -> String {
     let texts = [
@@ -129,12 +146,8 @@ fn about() -> String {
         ("LSApplicationCategoryType", "public.app-category.utilities"),
         ("LSMinimumSystemVersion", "13.0"),
         ("NSHumanReadableCopyright", "Copyright (C) 2026 Tnsor Labs, Lda. GPL-3.0"),
-        // What the Mac says when it asks the user.
-        ("NSAppleEventsUsageDescription", "Your other devices can then control what plays here, and turn this Mac off when you ask for it."),
-        ("NSLocalNetworkUsageDescription", "Your devices find each other on your own network, and talk to each other directly."),
-        ("NSMicrophoneUsageDescription", "Another device can then hear you, when you talk to it from here."),
     ];
-    let all: String = texts.iter().map(|(k, v)| format!("<key>{k}</key><string>{}</string>\n", escape(v))).collect();
+    let all: String = texts.iter().chain(&ASKS).map(|(k, v)| format!("<key>{k}</key><string>{}</string>\n", escape(v))).collect();
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
@@ -142,6 +155,13 @@ fn about() -> String {
          <key>NSBonjourServices</key><array><string>_wunoo._udp</string></array>\n\
          <key>NSHighResolutionCapable</key><true/>\n\
          <key>NSSupportsAutomaticGraphicsSwitching</key><true/>\n\
+         <key>NSServices</key><array><dict>\n\
+         <key>NSMenuItem</key><dict><key>default</key><string>{SEND}</string></dict>\n\
+         <key>NSMessage</key><string>send</string>\n\
+         <key>NSPortName</key><string>Wunoo</string>\n\
+         <key>NSRequiredContext</key><dict/>\n\
+         <key>NSSendFileTypes</key><array><string>public.item</string></array>\n\
+         </dict></array>\n\
          </dict></plist>\n"
     )
 }

@@ -18,6 +18,8 @@ KINDS = [
     ("apps/android/app/src/main/java", "*.kt", rf"\bsay\(\s*{TEXT}"),
     ("apps/ios", "*.swift", rf"\bsay\(\s*{TEXT}"),
     ("apps/harmony", "*.ets", rf"\bsay\(\s*{TEXT}"),
+    # What a Mac itself shows.
+    ("crates/wunoo-desktop/src/mac", "install.rs", rf"UsageDescription\", {TEXT}"),
     # What iOS itself shows.
     ("apps/ios", "*.swift", rf"(?:LocalizedStringResource = |IntentDescription\(|@Parameter\(title: |shortTitle: |Representation\(name: ){TEXT}"),
     ("apps/ios", "Info.plist", r"UsageDescription</key><string>([^<]+)</string>"),

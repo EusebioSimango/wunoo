@@ -58,6 +58,29 @@ head -c 50000000 /dev/urandom > "$big"
 as Anna send "$big" --to Ben
 came() { local f; f=$(find "$top/Ben-gets" -name '*.bin'); [ -n "$f" ] && cmp "$f" "$big"; }
 until_ "the file is there, and whole" came
+
+# "Send with Wunoo", as the Finder asks for it. Which of the two is asked is up to the Mac.
+echo "by the Finder" > "$top/by the Finder, ä.txt"
+app=${exe%/Contents/MacOS/*}
+if [ -d "$app" ]; then
+    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
+    /System/Library/CoreServices/pbs -update || true
+    serve() {
+        [ -z "$(find "$top" -path '*-gets/*' -name 'by the Finder*')" ] || return 0
+        osascript -l JavaScript - "$top/by the Finder, ä.txt" << 'END'
+ObjC.import("AppKit");
+function run(files) {
+    const board = $.NSPasteboard.pasteboardWithUniqueName;
+    board.clearContents;
+    board.writeObjects($([$.NSURL.fileURLWithPath(files[0])]));
+    if (!$.NSPerformService("Send with Wunoo", board)) throw new Error("nobody does that");
+}
+END
+        sleep 1
+        [ -n "$(find "$top" -path '*-gets/*' -name 'by the Finder*')" ]
+    }
+    until_ "what the Finder gives is sent" serve
+fi
 sleep 1
 shot sent
 as Anna status | python3 -c "
