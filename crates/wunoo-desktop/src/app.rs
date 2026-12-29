@@ -2750,7 +2750,10 @@ impl App {
             Action::Give { to, goods } => match goods {
                 Goods::Files(paths) => self.deliver(Parcel::Files { paths }, to)?,
                 Goods::Page { url, title } => self.deliver(Parcel::Page { url, title }, to)?,
-                Goods::Text(text) => self.send(&to, Msg::Clipboard { text })?,
+                Goods::Text(text) => {
+                    self.send(&to, Msg::Clipboard { text })?;
+                    self.toast(say!("Sent to {}'s clipboard", self.name_of(&to)));
+                }
                 Goods::Made(m) => {
                     let (size, file) = (m.file.metadata()?.len(), m.file.try_clone()?);
                     #[cfg(unix)]

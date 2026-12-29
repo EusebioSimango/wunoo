@@ -3121,6 +3121,15 @@ component CallStage inherits CallInk {
 // The same in one line, above whichever page is open. It grows when it is clicked.
 component CallBanner inherits CallInk {
     TouchArea { mouse-cursor: pointer; clicked => { Api.call-big = true; } }
+    // With more room there is a button for it.
+    if Room.narrow: Reach {
+        corner: 38px;
+        ring: root.ink;
+        accessible-role: button;
+        accessible-label: @tr("Make it large");
+        accessible-action-default => { Api.call-big = true; }
+        does => { Api.call-big = true; }
+    }
     HorizontalLayout {
         padding: 12px;
         spacing: 10px;
