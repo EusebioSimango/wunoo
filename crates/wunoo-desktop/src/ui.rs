@@ -592,7 +592,6 @@ fn draw_now(w: &ScreenWindow) {
     w.window().with_winit_window(|w| w.request_redraw());
 }
 
-/// Says that this screen is seen elsewhere, over everything else.
 /// What the sign says while others see this screen, or through the camera.
 fn seen_by(v: &View) -> Option<String> {
     let (screen, camera) = (&v.screen_shown, &v.camera_shown);
@@ -628,6 +627,7 @@ fn and(names: &[String]) -> String {
     }
 }
 
+/// Says that this screen is seen elsewhere, over everything else.
 fn show_shown(who: Option<String>, tx: &UnboundedSender<Input>) {
     SHOWN.with_borrow_mut(|s| {
         let Some(who) = who else {
@@ -1815,6 +1815,8 @@ impl Screen {
         api.set_microphone_state(microphone.state.into());
         api.set_desktop_asks(v.desktop_asks);
         let seen = seen_by(&v);
+        // Under Wayland the sign goes below any window that is clicked.
+        api.set_seen_by(seen.as_deref().filter(|_| portal::is_needed()).unwrap_or_default().into());
         if seen != seen_by(old) && let Some(tx) = &self.tx {
             show_shown(seen, tx);
         }

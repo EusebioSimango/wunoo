@@ -58,6 +58,8 @@ export global Api {
     // The desktop has a question of its own after that.
     in property <bool> desktop-asks;
     in property <bool> screen-shown;
+    // Who sees this computer, where the sign of its own cannot stay above other windows.
+    in property <string> seen-by;
     // What the question is about, "screen", "camera" or "microphone", and the program there that wants it.
     in property <string> asks-what: "screen";
     in property <string> asks-id;
@@ -3180,6 +3182,27 @@ component Toast inherits Rectangle {
     TouchArea { enabled: root.now != ""; clicked => { Api.dismiss-toast(); } }
 }
 
+// On every page, for as long as somebody sees this computer.
+component SeenBar inherits Rectangle {
+    // Still to be read while it leaves.
+    property <string> who: Api.seen-by;
+    property <string> said: who;
+    changed who => { if (who != "") { said = who; } }
+    height: 48px;
+    border-radius: 16px;
+    background: Theme.there;
+    accessible-role: groupbox;
+    accessible-label: said;
+    HorizontalLayout {
+        padding: 6px;
+        padding-left: 16px;
+        spacing: 12px;
+        VerticalLayout { alignment: center; Icon { source: @image-url("icons/see.svg"); tint: Theme.on-there; width: 22px; height: 22px; } }
+        Txt { text: root.said; color: Theme.on-there; font-weight: 600; horizontal-stretch: 1; min-width: 0px; }
+        VerticalLayout { alignment: center; Btn { height: 36px; text: @tr("Stop"); fill: Theme.on-there; ink: Theme.there; clicked => { Api.stop-showing(); } } }
+    }
+}
+
 export component MainWindow inherits Window {
     title: "Wunoo";
     icon: @image-url("../../../assets/wunoo.svg");
@@ -3283,8 +3306,12 @@ export component MainWindow inherits Window {
             property <float> grown: Api.in-call && Api.call-big ? 1 : 0;
             animate grown { duration: Theme.grand; easing: ease-in-out; }
             property <bool> has-page: grown < 1;
+            property <float> seen: Api.seen-by != "" ? 1 : 0;
+            animate seen { duration: Theme.calm; easing: ease-out; }
+            property <length> below: 62px * area.seen;
+            if area.seen > 0: SeenBar { y: area.below - 62px; opacity: area.seen; }
             Rectangle {
-                y: 94px * area.bar;
+                y: area.below + 94px * area.bar;
                 height: parent.height - self.y;
                 opacity: 1 - area.grown;
                 if area.has-page && Api.has-device && Api.page == Page.now: Arrive { from-y: area.from; NowPage { } }
@@ -3296,7 +3323,7 @@ export component MainWindow inherits Window {
                 if area.has-page && !Api.has-device && Api.page != Page.settings: Arrive { from-y: area.from; PairPanel { } }
                 if area.has-page && Api.page == Page.settings: Arrive { from-y: area.from; SettingsPage { } }
             }
-            if area.bar > 0: CallCard { y: 100px * (area.bar - 1); grown: area.grown; room: area.height; }
+            if area.bar > 0: CallCard { y: area.below + 100px * (area.bar - 1); grown: area.grown; room: area.height - area.below; }
         }
     }
 

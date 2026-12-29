@@ -29,6 +29,8 @@ const SCENES: &[(&str, Page, bool, Fill)] = &[
     ("call", Page::Now, true, |v| v.call = Some(Call { here: true, ..call() })),
     ("call-there", Page::Now, true, |v| v.call = Some(call())),
     ("messages", Page::Messages, false, |_| ()),
+    ("seen", Page::Messages, false, |_| ()),
+    ("seen-call", Page::Now, false, |v| v.call = Some(Call { here: true, ..call() })),
     ("calls", Page::Calls, false, |_| ()),
     ("files", Page::Files, false, |_| ()),
     ("find", Page::Files, false, |v| {
@@ -204,6 +206,8 @@ pub fn take(dir: &Path, only: &str) -> Result<()> {
                 api.set_wishing(false);
                 match scene.0 {
                     "wish" => api.invoke_wish("".into()),
+                    // As under Wayland.
+                    "seen" | "seen-call" => api.set_seen_by(wunoo_core::say!("{} can see and use this computer", "Living room tablet").into()),
                     "wishes" => api.invoke_wish("ana".into()),
                     _ => {}
                 }
