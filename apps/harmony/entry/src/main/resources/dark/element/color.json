@@ -1,0 +1,48 @@
+{
+  "color": [
+    {
+      "name": "ground",
+      "value": "#12152A"
+    },
+    {
+      "name": "surface",
+      "value": "#1C2040"
+    },
+    {
+      "name": "raised",
+      "value": "#2B3059"
+    },
+    {
+      "name": "ink",
+      "value": "#EDEFFA"
+    },
+    {
+      "name": "muted",
+      "value": "#A3AACC"
+    },
+    {
+      "name": "danger",
+      "value": "#FF7D90"
+    },
+    {
+      "name": "here",
+      "value": "#445EE8"
+    },
+    {
+      "name": "on_here",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "here_words",
+      "value": "#94A6FF"
+    },
+    {
+      "name": "there",
+      "value": "#FFBE45"
+    },
+    {
+      "name": "on_there",
+      "value": "#2A1C00"
+    }
+  ]
+}

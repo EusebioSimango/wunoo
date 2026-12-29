@@ -3309,6 +3309,43 @@ msgstr "{} ainda não pode mostrar o seu ecrã"
 msgid "{} cannot lend its camera yet"
 msgstr "{} ainda não pode emprestar a sua câmara"
 
+#: apps/harmony/entry/src/main/ets/pages/Index.ets
+msgid "Not here right now"
+msgstr "De momento não está cá"
+
+msgid "Add your phone, your computer or a tablet, and they are one."
+msgstr "Junte o seu telemóvel, computador ou tablet, e passam a ser um só."
+
+msgid "What plays on your other devices can go on here."
+msgstr "O que toca nos seus outros dispositivos pode continuar aqui."
+
+msgid "Goes once {} is back"
+msgstr "Segue quando {} voltar"
+
+msgid "Goes on once {} is back"
+msgstr "Continua quando {} voltar"
+
+msgid "It did not arrive"
+msgstr "Não chegou"
+
+msgid "Press the arrow on a device to send files to it. What it sends you is here."
+msgstr "Toque na seta de um dispositivo para lhe enviar ficheiros. O que ele lhe enviar aparece aqui."
+
+msgid "Show a code for another phone"
+msgstr "Mostrar um código para outro telemóvel"
+
+msgid "This device"
+msgstr "Este dispositivo"
+
+msgid "What is copied elsewhere can be pasted here"
+msgstr "O que se copia noutro lado pode ser colado aqui"
+
+msgid "{} is looking for this device"
+msgstr "{} está à procura deste dispositivo"
+
+msgid "Found it"
+msgstr "Encontrei-o"
+
 #: apps/ios/Wunoo/Siri.swift
 msgid "Device"
 msgstr "Dispositivo"

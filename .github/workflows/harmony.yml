@@ -1,0 +1,49 @@
+# The app for HarmonyOS. It is signed by nobody, so no device takes it as it is; that it is built shows that
+# all of it fits together.
+name: HarmonyOS
+
+on:
+  push:
+    branches: [main, windows, harmony]
+    paths: ["apps/harmony/**", "crates/wunoo-core/**", "crates/wunoo-harmony/**", "lang/**", "scripts/harmony-app.sh", ".github/workflows/harmony.yml", "Cargo.lock"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST: "1.93.0"
+
+jobs:
+  app:
+    name: App
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: openharmony-rs/setup-ohos-sdk@b312caf8a43bb836aa24c08f65f97e1f09a89cad # v1.0.1
+        id: sdk
+        with: { version: "6.1", fixup-path: true }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      # What builds apps for it. Huawei has it in a place of its own, for everybody.
+      - run: |
+          mkdir -p ~/hvigor && cd ~/hvigor
+          echo "@ohos:registry=https://repo.harmonyos.com/npm/" > .npmrc
+          npm install --no-fund --no-audit "@ohos/hvigor@5" "@ohos/hvigor-ohos-plugin@5"
+          echo "HVIGOR_PATH=$PWD" >> "$GITHUB_ENV"
+      - run: rustup toolchain install "$RUST" --profile minimal --target aarch64-unknown-linux-ohos && rustup default "$RUST"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { cache-on-failure: true }
+      - run: cargo test --locked -p wunoo-harmony
+      - run: scripts/harmony-app.sh "${{ steps.sdk.outputs.ohos_sdk_native }}"
+        env: { OHOS_BASE_SDK_HOME: "${{ steps.sdk.outputs.ohos-base-sdk-home }}" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: wunoo-harmony, path: target/harmony/Wunoo-unsigned.hap, retention-days: 14, if-no-files-found: error }

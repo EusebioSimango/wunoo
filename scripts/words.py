@@ -9,7 +9,7 @@ import json, pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TEXT = r'"((?:[^"\\]|\\.)*)"'
-# Slint, Rust, the extension of the browser, Kotlin and Swift, each as it says that something is for people.
+# Slint, Rust, the extension of the browser, Kotlin, Swift and ArkTS, each as it says that something is for people.
 KINDS = [
     ("crates/wunoo-desktop/ui", "*.slint", rf"@tr\(\s*{TEXT}"),
     ("crates/wunoo-core/src", "*.rs", rf"\b(?:say|also)!\(\s*{TEXT}"),
@@ -17,6 +17,7 @@ KINDS = [
     ("apps/browser-extension", "*.js", rf"\bsay\(\s*{TEXT}"),
     ("apps/android/app/src/main/java", "*.kt", rf"\bsay\(\s*{TEXT}"),
     ("apps/ios", "*.swift", rf"\bsay\(\s*{TEXT}"),
+    ("apps/harmony", "*.ets", rf"\bsay\(\s*{TEXT}"),
     # What iOS itself shows.
     ("apps/ios", "*.swift", rf"(?:LocalizedStringResource = |IntentDescription\(|@Parameter\(title: |shortTitle: |Representation\(name: ){TEXT}"),
     ("apps/ios", "Info.plist", r"UsageDescription</key><string>([^<]+)</string>"),
@@ -40,14 +41,19 @@ def collect():
     return found
 
 
-def extension(found):
-    """A browser reads no .po files, so it has its own words as they are there."""
-    here = [t for t, _ in found.items() if any(t in f for f in SAID["apps/browser-extension"])]
+def own(found, folder):
+    """Some can read no .po files, and have their own words as they are there."""
+    here = [t for t, _ in found.items() if any(t in f for f in SAID[folder])]
     all = {}
     for f in sorted((ROOT / "lang").glob("*.po")):
         old = read(f.read_text())
         all[f.stem] = {t: old[t] for t in here if old.get(t)}
     return json.dumps(all, ensure_ascii=False, indent=1) + "\n"
+
+
+def for_harmony(found):
+    """Its language knows JSON only as it is written in the program."""
+    return "// Made by scripts/words.py\nexport const WORDS: Record<string, Record<string, string>> = " + own(found, "apps/harmony").rstrip() + ";\n"
 
 
 def of_ios():
@@ -93,7 +99,11 @@ def main():
         elif out != f.read_text():
             f.write_text(out)
     # These are made of the others, so they are only to be brought up to date.
-    for to, now in {ROOT / "apps/browser-extension/words.json": extension(found), **of_ios()}.items():
+    for to, now in {
+        ROOT / "apps/browser-extension/words.json": own(found, "apps/browser-extension"),
+        ROOT / "apps/harmony/entry/src/main/ets/parts/Words.ets": for_harmony(found),
+        **of_ios(),
+    }.items():
         if to.exists() and to.read_text() == now:
             continue
         if check:

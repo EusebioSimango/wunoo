@@ -1,7 +1,6 @@
 # Builds and tests what there is for each system, and keeps what can be installed for two weeks.
 #
-# HarmonyOS has no app yet: for it only the core that all apps share is built, so that it stays ready.
-# What needs a computer from Apple is in apple.yml.
+# What needs a computer from Apple is in apple.yml and ios.yml, and the app for HarmonyOS in harmony.yml.
 name: Build
 
 on:
@@ -317,19 +316,6 @@ jobs:
       - run: rustup toolchain install ${{ env.RUST }} --profile minimal && rustup default ${{ env.RUST }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo test --locked --no-fail-fast -p wunoo-core
-
-  core-harmony:
-    name: Core for HarmonyOS
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: openharmony-rs/setup-ohos-sdk@b312caf8a43bb836aa24c08f65f97e1f09a89cad # v1.0.1
-        id: sdk
-      - run: rustup toolchain install "$RUST" --profile minimal --target aarch64-unknown-linux-ohos && rustup default "$RUST"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: scripts/build-harmony-core.sh "${{ steps.sdk.outputs.ohos_sdk_native }}"
 
   browser:
     name: Browser extension

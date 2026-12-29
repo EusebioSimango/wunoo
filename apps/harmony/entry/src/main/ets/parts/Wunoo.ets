@@ -1,0 +1,495 @@
+import { common, wantAgent } from '@kit.AbilityKit';
+import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
+import { batteryInfo, deviceInfo, pasteboard } from '@kit.BasicServicesKit';
+import { fileIo as fs, picker } from '@kit.CoreFileKit';
+import { connection } from '@kit.NetworkKit';
+import { notificationManager } from '@kit.NotificationKit';
+import { preferences } from '@kit.ArkData';
+import core from 'libwunoo_harmony.so';
+import { Ringer } from './Ringer';
+import { say } from './Say';
+import { Ask, Config, Handoff, Msg, OneFile, Peer, Player, Told } from './Told';
+
+/** A question whether the same number is shown on both devices. */
+export interface Code {
+  peer: string;
+  name: string;
+  code: string;
+}
+
+export interface Arrival {
+  from: string;
+  item: Handoff;
+}
+
+const OVER: string[] = ['done', 'failed', 'cancelled'];
+
+export function isOver(t: Told): boolean {
+  return OVER.includes(t.state ?? '');
+}
+
+function wordsOf(e: Error): string {
+  const m = e.message;
+  return m.charAt(0).toUpperCase() + m.substring(1);
+}
+
+/** All that the app knows, and all it can do. There is one. */
+@ObservedV2
+export class Wunoo {
+  @Trace peers: Peer[] = [];
+  /** What plays on the others, by device. */
+  @Trace plays: Map<string, Player[]> = new Map();
+  @Trace transfers: Told[] = [];
+  @Trace toast: string = '';
+  @Trace code: Code | null = null;
+  @Trace pairs: boolean = false;
+  @Trace wrong: string = '';
+  @Trace arrival: Arrival | null = null;
+  /** The device that lets this one ring. */
+  @Trace rings: string = '';
+  @Trace name: string = deviceInfo.marketName;
+  @Trace link: string = '';
+  /** What others copy can be pasted here. */
+  @Trace pastes: boolean = true;
+
+  private context: common.UIAbilityContext | null = null;
+  private seen: boolean = false;
+  private runs: boolean = false;
+  private kept: preferences.Preferences | null = null;
+  private ringer: Ringer = new Ringer();
+  private net: connection.NetConnection | null = null;
+  private clears: number = 0;
+  private waiting: string = '';
+
+  get paired(): Peer[] {
+    return this.peers.filter(p => p.status !== 'nearby');
+  }
+
+  get nearby(): Peer[] {
+    return this.peers.filter(p => p.status === 'nearby');
+  }
+
+  get online(): Peer[] {
+    return this.peers.filter(p => p.status === 'connected');
+  }
+
+  nameOf(id: string): string {
+    return this.peers.find(p => p.id === id)?.name ?? say("the other device");
+  }
+
+  private ask(what: Ask): string | boolean | null {
+    return JSON.parse(core.ask(JSON.stringify(what))) as string | boolean | null;
+  }
+
+  // Its life
+
+  start(context: common.UIAbilityContext): void {
+    this.context = context;
+    if (this.runs) {
+      return;
+    }
+    this.kept = preferences.getPreferencesSync(context, { name: 'settings' });
+    this.name = this.kept.getSync('name', this.name) as string;
+    this.pastes = this.kept.getSync('pastes', true) as boolean;
+    const gets = context.filesDir + '/received';
+    if (!fs.accessSync(gets)) {
+      fs.mkdirSync(gets);
+    }
+    const c: Config = {
+      data_dir: context.filesDir + '/core',
+      download_dir: gets,
+      name: this.name,
+      kind: deviceInfo.deviceType === 'tablet' ? 'tablet' : deviceInfo.deviceType === '2in1' ? 'laptop' : 'phone',
+      os: 'HarmonyOS'
+    };
+    try {
+      core.start(JSON.stringify(c), (said: string) => this.hear(JSON.parse(said) as Told));
+      this.runs = true;
+    } catch (e) {
+      this.tell(say("Wunoo could not start: {}", wordsOf(e as Error)));
+      return;
+    }
+    this.net = connection.createNetConnection();
+    this.net.register(() => {
+      // It says nothing before that.
+    });
+    this.net.on('netAvailable', () => {
+      this.ask({ do: 'awake' });
+    });
+    notificationManager.requestEnableNotification(context).catch(() => {
+      // Then there are none.
+    });
+    if (this.waiting !== '') {
+      this.pairWith(this.waiting);
+      this.waiting = '';
+    }
+  }
+
+  /** Whether somebody sees the app. */
+  see(on: boolean): void {
+    this.seen = on;
+    if (on) {
+      if (this.runs) {
+        this.ask({ do: 'awake' });
+        this.tellBattery('');
+      }
+    } else {
+      this.stay();
+    }
+  }
+
+  /** HarmonyOS lets an app go on while it is not seen, if it says what for. It shows that to its user. */
+  private async stay(): Promise<void> {
+    const context = this.context;
+    if (context === null || this.paired.length === 0) {
+      return;
+    }
+    try {
+      const agent = await wantAgent.getWantAgent({
+        wants: [{ bundleName: context.abilityInfo.bundleName, abilityName: context.abilityInfo.name }],
+        actionType: wantAgent.OperationType.START_ABILITY,
+        requestCode: 0
+      });
+      await backgroundTaskManager.startBackgroundRunning(context, backgroundTaskManager.BackgroundMode.MULTI_DEVICE_CONNECTION, agent);
+    } catch (e) {
+      console.warn(`it sleeps while it is not seen: ${(e as Error).message}`);
+    }
+  }
+
+  end(): void {
+    this.ringer.stop();
+    if (this.runs) {
+      core.stop();
+      this.runs = false;
+    }
+  }
+
+  // Saying something
+
+  send(peer: string, msg: Msg): boolean {
+    return this.runs && this.ask({ do: 'send', peer: peer, msg: msg }) === true;
+  }
+
+  /** And says so if it cannot. */
+  trySend(peer: string, msg: Msg): boolean {
+    const ok = this.send(peer, msg);
+    if (!ok) {
+      this.tell(say("{} is not reachable right now", this.nameOf(peer)));
+    }
+    return ok;
+  }
+
+  tell(text: string): void {
+    this.toast = text;
+    clearTimeout(this.clears);
+    this.clears = setTimeout(() => {
+      this.toast = '';
+    }, Math.max(4000, text.length * 70));
+  }
+
+  private tellBattery(peer: string): void {
+    const msg: Msg = {
+      t: 'battery',
+      percent: batteryInfo.batterySOC,
+      charging: batteryInfo.chargingStatus === batteryInfo.BatteryChargeState.ENABLE || batteryInfo.chargingStatus === batteryInfo.BatteryChargeState.FULL
+    };
+    for (const p of this.online) {
+      if (peer === '' || p.id === peer) {
+        this.send(p.id, msg);
+      }
+    }
+  }
+
+  rename(to: string): void {
+    const name = to.trim();
+    if (name === '') {
+      return;
+    }
+    this.name = name;
+    this.keep('name', name);
+    this.ask({ do: 'set_name', name: name });
+  }
+
+  setPastes(on: boolean): void {
+    this.pastes = on;
+    this.keep('pastes', on);
+  }
+
+  private keep(what: string, is: string | boolean): void {
+    this.kept?.putSync(what, is);
+    this.kept?.flush();
+  }
+
+  // Pairing
+
+  /** A link, or an address on this network. */
+  pairWith(text: string): void {
+    if (!this.runs) {
+      this.waiting = text;
+      return;
+    }
+    this.wrong = '';
+    try {
+      this.ask({ do: 'pair_with', text: text });
+      this.pairs = true;
+    } catch (e) {
+      this.wrong = wordsOf(e as Error);
+    }
+  }
+
+  pair(p: Peer): void {
+    this.wrong = '';
+    this.pairs = true;
+    this.ask({ do: 'pair', peer: p.id });
+  }
+
+  confirm(matches: boolean): void {
+    const c = this.code;
+    if (c === null) {
+      return;
+    }
+    this.ask({ do: 'confirm', peer: c.peer, matches: matches });
+    this.code = null;
+    this.pairs = matches;
+  }
+
+  unpair(p: Peer): void {
+    this.ask({ do: 'unpair', peer: p.id });
+  }
+
+  makeLink(): void {
+    this.link = this.ask({ do: 'link' }) as string;
+  }
+
+  closeLink(): void {
+    this.link = '';
+    this.ask({ do: 'close_link' });
+  }
+
+  // What plays, and links
+
+  control(on: string, p: Player, action: string): void {
+    this.trySend(on, { t: 'media_command', player: p.id, action: action });
+  }
+
+  continueHere(on: string, p: Player): void {
+    this.trySend(on, { t: 'handoff_request', player: p.id });
+  }
+
+  async open(a: Arrival): Promise<void> {
+    this.arrival = null;
+    const link = this.ask({ do: 'open', item: a.item }) as string | null;
+    let ok = false;
+    if (link !== null && this.context !== null) {
+      try {
+        await this.context.openLink(link);
+        ok = true;
+      } catch (e) {
+        console.warn(`nothing opens it: ${(e as Error).message}`);
+      }
+    }
+    const why = link === null ? say("{} refused to open that kind of link", this.name) : say("{} has no app for this link", this.name);
+    this.send(a.from, { t: 'handoff_result', id: a.item.id, ok: ok, detail: ok ? '' : why });
+    if (!ok) {
+      this.tell(why);
+    }
+  }
+
+  ring(on: string): void {
+    if (this.trySend(on, { t: 'ring', on: true })) {
+      this.tell(say("{} is ringing", this.nameOf(on)));
+    }
+  }
+
+  found(): void {
+    if (this.rings !== '') {
+      this.send(this.rings, { t: 'ring', on: false });
+    }
+    this.rings = '';
+    this.ringer.stop();
+  }
+
+  /** What was copied here: a link opens there, a text can be pasted there. HarmonyOS asks before it lets an app read it. */
+  give(text: string, to: Peer): void {
+    if (this.trySend(to.id, { t: 'clipboard', text: text.substring(0, 1000000) })) {
+      this.tell(say("Copied on {}", to.name));
+    }
+  }
+
+  // Files
+
+  async sendFiles(to: Peer): Promise<void> {
+    try {
+      const uris = await new picker.DocumentViewPicker(this.context!).select();
+      const files: OneFile[] = [];
+      for (const uri of uris) {
+        const f = fs.openSync(uri, fs.OpenMode.READ_ONLY);
+        // The core closes it.
+        files.push({ name: f.name, size: fs.statSync(f.fd).size, fd: f.fd });
+      }
+      if (files.length > 0) {
+        this.ask({ do: 'send_files', peer: to.id, files: files });
+      }
+    } catch (e) {
+      this.tell(wordsOf(e as Error));
+    }
+  }
+
+  cancel(t: Told): void {
+    this.ask({ do: 'cancel', id: t.id });
+  }
+
+  clear(): void {
+    this.transfers = this.transfers.filter(t => !isOver(t));
+  }
+
+  /** To where the user wants it. Until then only this app sees it. */
+  async save(t: Told): Promise<void> {
+    try {
+      const saved = (t.saved ?? []).filter(p => !fs.statSync(p).isDirectory());
+      const names = saved.map(p => p.substring(p.lastIndexOf('/') + 1));
+      const uris = await new picker.DocumentViewPicker(this.context!).save({ newFileNames: names });
+      for (let i = 0; i < uris.length; i++) {
+        const to = fs.openSync(uris[i], fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
+        try {
+          await fs.copyFile(saved[i], to.fd);
+        } finally {
+          fs.closeSync(to);
+        }
+      }
+    } catch (e) {
+      this.tell(wordsOf(e as Error));
+    }
+  }
+
+  // What comes in
+
+  private notify(title: string, text: string): void {
+    if (this.seen) {
+      return;
+    }
+    notificationManager.publish({
+      id: Date.now() % 1000000,
+      content: { notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT, normal: { title: title, text: text } }
+    }).catch(() => {
+      // They are not allowed.
+    });
+  }
+
+  private hear(t: Told): void {
+    const peer = t.peer ?? '';
+    switch (t.e) {
+      case 'peers':
+        this.peers = t.peers ?? [];
+        break;
+      case 'connected':
+        this.tellBattery(peer);
+        this.send(peer, { t: 'media', players: [] });
+        break;
+      case 'disconnected':
+        this.plays.delete(peer);
+        if (this.rings === peer) {
+          this.rings = '';
+          this.ringer.stop();
+        }
+        break;
+      case 'joined':
+        this.tell(say("{} joined your devices, through {}", t.name ?? '', t.through ?? ''));
+        break;
+      case 'pair_code':
+        this.code = { peer: peer, name: t.name ?? '', code: t.code ?? '' };
+        this.pairs = true;
+        break;
+      case 'pair_finished':
+        this.code = null;
+        this.pairs = false;
+        this.link = '';
+        this.wrong = t.ok === true ? '' : t.reason ?? '';
+        if (t.ok === true) {
+          this.tell(say("Paired with {}", t.name ?? ''));
+        }
+        break;
+      case 'transfer':
+        this.moved(t);
+        break;
+      case 'message':
+        if (t.msg !== undefined) {
+          this.told(peer, t.msg);
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  private moved(t: Told): void {
+    const at = this.transfers.findIndex(o => o.id === t.id);
+    if (at >= 0) {
+      this.transfers[at] = t;
+    } else {
+      this.transfers.unshift(t);
+      this.transfers.splice(50);
+    }
+    if (t.state === 'done') {
+      this.notify(t.title ?? '', t.outgoing === true ? say("To {}", this.nameOf(t.peer ?? '')) : say("From {}", this.nameOf(t.peer ?? '')));
+    }
+  }
+
+  private told(peer: string, m: Msg): void {
+    switch (m.t) {
+      case 'media':
+        this.plays.set(peer, m.players ?? []);
+        break;
+      case 'handoff':
+        if (m.item !== undefined) {
+          const a: Arrival = { from: peer, item: m.item };
+          if (this.seen && m.item.waits !== true) {
+            this.open(a);
+          } else {
+            this.arrival = a;
+            this.notify(m.item.title === '' ? say("Open the link") : m.item.title, say("From {}", this.nameOf(peer)));
+          }
+        }
+        break;
+      case 'handoff_request':
+        this.send(peer, { t: 'problem', text: say("Nothing is playing on {}", this.name) });
+        break;
+      case 'handoff_result':
+        if (m.ok !== true) {
+          this.tell(m.detail !== undefined && m.detail !== '' ? m.detail : say("{} could not open it", this.nameOf(peer)));
+        }
+        break;
+      case 'clipboard':
+        if (this.pastes) {
+          pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, m.text ?? '')).catch(() => {
+            // Then it stays as it was.
+          });
+        }
+        break;
+      case 'ring':
+        if (m.on === true) {
+          this.rings = peer;
+          this.ringer.start().catch(() => {
+            // The page says it anyway.
+          });
+        } else if (this.rings === peer) {
+          this.rings = '';
+          this.ringer.stop();
+        }
+        break;
+      case 'screen_ask':
+        this.send(peer, { t: 'screen_end', id: m.id, reason: say("{} cannot show its screen yet", this.name) });
+        break;
+      case 'camera_ask':
+        this.send(peer, { t: 'screen_end', id: m.id, reason: say("{} cannot lend its camera yet", this.name) });
+        break;
+      case 'problem':
+        this.tell(m.text ?? '');
+        break;
+      default:
+        break;
+    }
+  }
+}
+
+export const wunoo: Wunoo = new Wunoo();

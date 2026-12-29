@@ -8,7 +8,11 @@ use anyhow::{Context, Result};
 use data_encoding::BASE64;
 use serde::{Deserialize, Serialize};
 use serde_json::{Serializer, Value, json, ser::Formatter};
-use wunoo_core::{DeviceKind, Event, EventSink, FileSource, Msg, Node, NodeConfig, Peer, PeerStatus, TransferState, TransferUpdate};
+use wunoo_core::{
+    handoff::{is_safe_to_open, link_at_position},
+    DeviceKind, Event, EventSink, FileSource, Msg, Node, NodeConfig, Peer, PeerStatus, TransferState, TransferUpdate,
+    Handoff,
+};
 
 #[cfg(target_env = "ohos")]
 mod napi;
@@ -132,6 +136,8 @@ enum Ask {
     SendFiles { peer: String, files: Vec<File> },
     Cancel { id: String },
     SetName { name: String },
+    /// What opens it at the right place, or `null` if nobody should open it.
+    Open { item: Handoff },
     /// Another network, or the app is in front again.
     Awake,
 }
@@ -154,6 +160,7 @@ pub fn ask(node: &Node, what: &str) -> Result<String> {
         }
         Ask::Cancel { id } => json!(node.cancel_transfer(id)),
         Ask::SetName { name } => json!(node.set_name(name)),
+        Ask::Open { item } => json!(is_safe_to_open(&item.url).then(|| link_at_position(&item))),
         Ask::Awake => {
             node.network_changed();
             json!(node.reconnect())

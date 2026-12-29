@@ -58,7 +58,7 @@ since December 2026 a first version for Windows. Other systems are where it is g
 | Browsers | Extension for Chrome, Edge, Brave and Firefox. Optional: gives exact links and positions |
 | macOS 13+ | A first one. GitHub builds it and opens it with every change, and nobody has used it on a Mac of their own yet. It is meant to do devices, files both ways, messages with answers, the clipboard, Music and Spotify, volume, screens both ways with sound, mouse and keyboard, and one mouse for all devices, where Command does what Ctrl does elsewhere. Not yet: calls, dragging, and the phone as camera or microphone |
 | iOS and iPadOS 16+ | Just begun. GitHub builds it and tries it in the simulator, and it has not run on a real iPhone yet. It is meant to do devices, files both ways, Share from any app, links and texts, what plays elsewhere and bringing it here, touchpad and keyboard, folders of other devices, and their screens and cameras with sound, also as a second monitor. iOS stops an app soon after one leaves it, so it is there while it is open, or while one shares something |
-| HarmonyOS | No app yet. The core that all apps share is built for it with every change. See [docs/ROADMAP.md](docs/ROADMAP.md) |
+| HarmonyOS | A first app, built with every change by `scripts/harmony-app.sh`. Nobody has tried it on a device yet, and to install it an account at Huawei is needed, which signs it |
 
 ## Try it
 

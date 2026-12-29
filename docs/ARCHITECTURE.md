@@ -5,7 +5,7 @@ interface and the parts only its operating system can provide.
 
     Android (Kotlin, Compose) ─┐
     iOS (Swift, SwiftUI) ──────┤ UniFFI ─┐
-    HarmonyOS (ArkTS), later ──┘         ├─ wunoo-core
+    HarmonyOS (ArkTS) ─────────┘         ├─ wunoo-core
     Linux, Windows, macOS (Slint) ───────┘
 
 **Why Rust and native, not Flutter or React Native.** Nearly everything here is about the
