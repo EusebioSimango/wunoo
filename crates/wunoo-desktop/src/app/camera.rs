@@ -277,7 +277,7 @@ impl App {
 
     pub(super) fn set_up_camera(&mut self, off: bool, reply: Option<Reply>) {
         if self.camera.busy {
-            let text = "Your password is needed first. The window for it may be behind another one";
+            let text = "Your computer asks you something first. Its window may be behind another one";
             self.toast(text);
             if let Some(r) = reply {
                 let _ = r.send(Err(text.into()));

@@ -138,6 +138,7 @@ pub fn uninstall() -> Result<()> {
         remove(&format!(r"{b}\NativeMessagingHosts\{HOST}"))?;
     }
     remove(&names())?;
+    super::webcam::forget();
     // SAFETY: texts with their ends. It may not be there.
     let _ = unsafe { windows::Win32::System::Registry::RegDeleteKeyValueW(HKEY_CURRENT_USER, &wide(START), &wide("Wunoo")) };
     match fs::remove_file(start_menu()?) {

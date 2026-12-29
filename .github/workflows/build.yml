@@ -126,6 +126,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with: { cache-on-failure: true }
       - run: cargo build --release --locked -p wunoo-desktop -p wunoo-calls --bin wunoo --bin wunoo-calls
+      - run: cargo build --release --locked -p wunoo-camera
       - run: scripts/windows-calls.ps1
         shell: pwsh
       - name: Installer
@@ -142,6 +143,32 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: wunoo-windows-setup, path: target/installer/*.exe, retention-days: 14, if-no-files-found: error }
 
+  # The only Windows 11 there is here. It can have a camera that is none.
+  windows-arm:
+    name: Windows 11 on ARM
+    runs-on: windows-11-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: rustup toolchain install ${{ env.RUST }} --profile minimal && rustup default ${{ env.RUST }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { cache-on-failure: true }
+      - run: cargo test --locked -p wunoo-camera -- --nocapture
+      - run: cargo build --locked -p wunoo-camera && cargo build --locked -p wunoo-desktop --bin wunoo
+      - run: scripts/windows-camera-try.ps1 target/debug
+        shell: pwsh
+        timeout-minutes: 15
+      - if: always()
+        run: cargo test --locked --no-fail-fast -p wunoo-desktop --bin wunoo -- --nocapture
+      - if: always()
+        run: scripts/windows-tries.ps1 target/debug/wunoo.exe
+        shell: pwsh
+        timeout-minutes: 8
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: wunoo-windows-arm-seen, path: seen, retention-days: 7 }
+
   windows-tests:
     name: Windows, tests
     runs-on: windows-latest
@@ -156,6 +183,8 @@ jobs:
         with: { cache-on-failure: true }
       # First, as it is quick.
       - run: cargo test --locked -p wunoo-calls
+      - if: always()
+        run: cargo test --locked -p wunoo-camera -- --nocapture
       - run: cargo build --locked -p wunoo-calls
       - run: |
           scripts/windows-calls.ps1 -To target/debug/wunoo-calls.msix

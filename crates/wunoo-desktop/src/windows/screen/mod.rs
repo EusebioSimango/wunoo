@@ -13,7 +13,7 @@ use parking_lot::Mutex;
 use wunoo_core::Node;
 
 pub use crate::film::{Area, Looks, Showing};
-pub use crate::film::eyes::{Eyes, Glass, Shot};
+pub use crate::film::eyes::{Eyes, Glass, Planes as Seen, Shot};
 pub use grab::Taken;
 use crate::film::{Able, Look, Part, Plain, Planes, fit};
 use grab::Grabber;

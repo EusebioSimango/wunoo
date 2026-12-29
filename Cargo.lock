@@ -7115,6 +7115,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "wunoo-camera"
+version = "0.1.0"
+dependencies = [
+ "windows",
+ "windows-core",
+]
+
+[[package]]
 name = "wunoo-core"
 version = "0.1.0"
 dependencies = [

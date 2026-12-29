@@ -34,6 +34,8 @@ mod side;
 mod status;
 mod ui;
 mod view;
+#[cfg(not(target_os = "macos"))]
+mod webcam;
 #[cfg(windows)]
 mod windows;
 
@@ -174,6 +176,10 @@ enum Cmd {
     Type,
     /// Stop the running instance
     Quit,
+    /// Whether all users can have the camera of a phone. Only for an administrator, whom Wunoo asks
+    #[cfg(windows)]
+    #[command(hide = true)]
+    CameraForAll { on: String },
     /// Used by the browser extension
     #[command(hide = true)]
     NativeHost,
@@ -215,6 +221,8 @@ fn main() -> Result<()> {
     let q = match cmd {
         Cmd::NativeHost => unreachable!("handled above"),
         Cmd::Install => return system::install::install(),
+        #[cfg(windows)]
+        Cmd::CameraForAll { on } => return system::webcam::for_all(on != "off"),
         #[cfg(not(target_os = "linux"))]
         Cmd::Uninstall => return system::install::uninstall(),
         Cmd::Package { root } => return system::install::package(&root),

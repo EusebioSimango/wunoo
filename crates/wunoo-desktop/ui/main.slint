@@ -2741,7 +2741,7 @@ component SettingsPage inherits Rectangle {
             HorizontalLayout {
                 spacing: 8px;
                 Txt {
-                    text: Api.camera-ready ? "Choose \"Wunoo camera\" in any program. Your phone asks you each time." : "For calls in the browser and in all other programs. It is set up once, with your password.";
+                    text: Api.camera-ready ? "Choose \"Wunoo camera\" in any program. Your phone asks you each time." : Platform.os == OperatingSystemType.windows ? "For calls in the browser and in all other programs. It is set up once, and Windows asks you whether it may be." : "For calls in the browser and in all other programs. It is set up once, with your password.";
                     color: Theme.muted;
                     horizontal-stretch: 1;
                     wrap: word-wrap;

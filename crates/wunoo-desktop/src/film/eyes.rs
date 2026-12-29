@@ -4,7 +4,7 @@ use std::ffi::{CStr, c_void};
 
 use anyhow::{Result, bail};
 use openh264::{decoder::Decoder, formats::YUVSource};
-use yuv::{YuvPlanarImage, YuvRange, YuvStandardMatrix};
+use yuv::{YuvBiPlanarImage, YuvPlanarImage, YuvRange, YuvStandardMatrix};
 
 /// A picture that can be shown: three planes in a row, and how long their lines are.
 pub struct Shot {
@@ -23,18 +23,36 @@ impl Shot {
         (self.width / part, self.height / part)
     }
 
-    pub fn to_rgba(&self, to: &mut [u8]) -> Result<()> {
+    /// Only what there is to see of them.
+    #[cfg_attr(target_os = "macos", allow(dead_code, reason = "it is no camera for other programs there yet"))]
+    pub fn planes(&self) -> Planes<'_> {
+        Planes::Three(self.three())
+    }
+
+    fn three(&self) -> YuvPlanarImage<'_, u8> {
         let (width, height) = self.seen();
         let (y, colours) = self.data.split_at(self.strides[0] * self.height as usize);
         let (u, v) = colours.split_at(self.strides[1] * self.height.div_ceil(2) as usize);
-        let rows = |part: &'_ [u8], stride: usize, rows: u32| part[..stride * rows as usize].to_vec();
-        let (y, u, v) = (rows(y, self.strides[0], height), rows(u, self.strides[1], height.div_ceil(2)), rows(v, self.strides[2], height.div_ceil(2)));
-        let i = YuvPlanarImage {
-            y_plane: &y, y_stride: self.strides[0] as u32, u_plane: &u, u_stride: self.strides[1] as u32, v_plane: &v, v_stride: self.strides[2] as u32,
+        let (rows, half) = (height as usize, height.div_ceil(2) as usize);
+        YuvPlanarImage {
+            y_plane: &y[..self.strides[0] * rows], y_stride: self.strides[0] as u32,
+            u_plane: &u[..self.strides[1] * half], u_stride: self.strides[1] as u32,
+            v_plane: &v[..self.strides[2] * half], v_stride: self.strides[2] as u32,
             width, height,
-        };
-        Ok(yuv::yuv420_to_rgba(&i, to, width * 4, YuvRange::Limited, YuvStandardMatrix::Bt709)?)
+        }
     }
+
+    pub fn to_rgba(&self, to: &mut [u8]) -> Result<()> {
+        Ok(yuv::yuv420_to_rgba(&self.three(), to, self.seen().0 * 4, YuvRange::Limited, YuvStandardMatrix::Bt709)?)
+    }
+}
+
+/// As a processor makes them, and as graphics chips do: with both colours in one.
+#[cfg_attr(target_os = "macos", allow(dead_code, reason = "see `planes`"))]
+pub enum Planes<'a> {
+    Three(YuvPlanarImage<'a, u8>),
+    #[allow(dead_code, reason = "nothing makes these here yet")]
+    Two(YuvBiPlanarImage<'a, u8>),
 }
 
 /// Makes pictures of video, with what comes with Wunoo: H.264 only.

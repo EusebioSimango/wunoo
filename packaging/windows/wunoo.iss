@@ -32,6 +32,7 @@ RestartApplications=no
 [Files]
 Source: "..\..\target\release\wunoo.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\target\release\wunoo-calls.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\target\release\wunoo_camera.dll"; DestDir: "{app}"; DestName: "wunoo-camera.dll"; Flags: ignoreversion
 Source: "..\..\target\wunoo-calls.msix"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\fonts\OFL.txt"; DestDir: "{app}"; DestName: "Font licence.txt"; Flags: ignoreversion

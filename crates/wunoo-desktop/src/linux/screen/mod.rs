@@ -20,7 +20,7 @@ use wunoo_core::Node;
 use wunoo_core::{Picture, Room};
 
 pub use cast::Cast;
-pub use eyes::{Eyes, Planes, Shot, Tones};
+pub use eyes::{Eyes, Planes as Seen, Shot, Tones};
 pub use glass::Glass;
 pub use grab::Taken;
 pub use lens::{Found, Lens, Next, perhaps as has_camera, watch as watch_cameras};

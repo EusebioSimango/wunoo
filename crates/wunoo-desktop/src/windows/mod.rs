@@ -31,8 +31,9 @@ pub mod sound;
 pub mod thumbs;
 pub mod tray;
 pub mod volume;
+pub mod webcam;
 
-pub use crate::later::{elsewhere, microphone, near, pinch, portal, radio, relay, webcam};
+pub use crate::later::{elsewhere, microphone, near, pinch, portal, radio, relay};
 
 use std::{
     thread,
