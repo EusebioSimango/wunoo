@@ -945,6 +945,30 @@ component Credits inherits VerticalLayout {
 }
 
 // One device on the stage. What it is playing, and the button that moves it across.
+// Something to do with the device on whose card it is, said in words.
+component ActTile inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <color> ink;
+    callback clicked();
+    horizontal-stretch: 1;
+    // The same width for all, whatever they say.
+    preferred-width: 0px;
+    border-radius: 18px;
+    background: ink.with-alpha(touch.pressed ? 0.24 : touch.has-hover ? 0.18 : 0.1);
+    animate background { duration: Theme.quick; }
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { clicked(); }
+    keys := FocusScope {
+        key-pressed(e) => { if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; } reject }
+    }
+    Icon { x: 14px; y: 11px; source: root.icon; tint: root.ink; }
+    Txt { x: 14px; y: parent.height - self.height - 9px; width: parent.width - 20px; text: root.text; color: root.ink; font-size: 14px; font-weight: 600; }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    if keys.has-focus: Rectangle { border-radius: 18px; border-width: 2px; border-color: root.ink; }
+}
+
 component Slab inherits Card {
     in property <bool> remote;
     in property <bool> online: true;
@@ -1001,10 +1025,10 @@ component Slab inherits Card {
             }
             // Below, the name would have to make room for it first.
             if root.status == "" && root.bars < 0 && !root.bluetooth && root.word != "": Txt { text: root.word; color: root.ink; font-weight: 500; horizontal-stretch: 0; }
-            if root.remote && root.online && !Room.tight: RoundBtn { icon: @image-url("icons/see.svg"); label: "See the screen of " + root.device; ink: root.ink; changed meant => { root.hint = self.meant ? "See its screen" : ""; } clicked => { Api.see-screen(root.id); } }
-            if root.remote && !(Room.tight && root.online): RoundBtn { icon: @image-url("icons/up.svg"); label: "Send files to " + root.device; ink: root.ink; changed meant => { root.hint = self.meant ? "Send files" : ""; } clicked => { Api.pick-files(root.id); } }
-            if root.remote && root.online: MoreBtn { d: Api.device; all: Room.tight; ink: root.ink; changed meant => { root.hint = self.meant ? "More" : ""; } }
-            if !root.remote && (Api.online > 0 || Api.screen-shown): RoundBtn {
+            if root.remote && root.online && !Room.tight && root.has > 0: RoundBtn { icon: @image-url("icons/see.svg"); label: "See the screen of " + root.device; ink: root.ink; changed meant => { root.hint = self.meant ? "See its screen" : ""; } clicked => { Api.see-screen(root.id); } }
+            if root.remote && !(Room.tight && root.online) && !(root.online && root.has == 0): RoundBtn { icon: @image-url("icons/up.svg"); label: "Send files to " + root.device; ink: root.ink; changed meant => { root.hint = self.meant ? "Send files" : ""; } clicked => { Api.pick-files(root.id); } }
+            if root.remote && root.online: MoreBtn { d: Api.device; all: Room.tight && root.has > 0; ink: root.ink; changed meant => { root.hint = self.meant ? "More" : ""; } }
+            if !root.remote && (Api.online > 0 || Api.screen-shown) && (root.has > 0 || Api.screen-shown): RoundBtn {
                 icon: Api.screen-shown ? @image-url("icons/close.svg") : @image-url("icons/show.svg");
                 label: Api.screen-shown ? "Stop showing this screen" : Api.online > 1 ? "Show this screen on another device" : "Show this screen on " + Api.device.name;
                 ink: root.ink;
@@ -1105,14 +1129,42 @@ component Slab inherits Card {
                 clicked => { root.move(); }
             }
         }
-        if root.has == 0: VerticalLayout {
+        if root.has == 0: empty := VerticalLayout {
             property <float> t: 0;
             init => { t = 1; }
             animate t { duration: Theme.calm; easing: ease-out; }
             opacity: t;
+            vertical-stretch: 0;
+            property <length> tile: max(60px, min(128px + max(0px, root.height - 700px) * 0.2, (root.height - 300px) / 2));
             spacing: 6px;
-            Txt { text: root.empty-title; color: root.ink; font-size: 22px; font-weight: 700; wrap: word-wrap; }
-            Txt { text: root.empty-hint; color: root.ink; wrap: word-wrap; overflow: clip; }
+            Txt { text: root.empty-title; color: root.ink; font-size: root.height > 620px ? 34px : 22px; font-weight: 700; wrap: word-wrap; vertical-stretch: 0; }
+            Txt { text: root.empty-hint; color: root.ink; wrap: word-wrap; overflow: clip; vertical-stretch: 0; }
+            // What there is to do instead, rather than nothing.
+            if !root.remote || root.online: Rectangle { height: 10px; vertical-stretch: 0; }
+            if root.remote && root.online: HorizontalLayout {
+                height: empty.tile;
+                spacing: 6px;
+                ActTile { icon: @image-url("icons/up.svg"); text: "Send files"; ink: root.ink; clicked => { Api.pick-files(root.id); } }
+                ActTile { icon: @image-url("icons/files.svg"); text: "Open its files"; ink: root.ink; clicked => { Api.browse(root.id); Api.go(Page.files); } }
+            }
+            if root.remote && root.online: HorizontalLayout {
+                height: empty.tile;
+                spacing: 6px;
+                ActTile { icon: @image-url("icons/see.svg"); text: "See its screen"; ink: root.ink; clicked => { Api.see-screen(root.id); } }
+                ActTile { icon: @image-url("icons/bell.svg"); text: "Make it ring"; ink: root.ink; clicked => { Api.ring(root.id); } }
+            }
+            if !root.remote: HorizontalLayout {
+                height: empty.tile;
+                spacing: 6px;
+                if Api.online > 0: ActTile { icon: @image-url("icons/show.svg"); text: "Show screen"; ink: root.ink; clicked => { Api.show-screen(); } }
+                ActTile { icon: @image-url("icons/devices.svg"); text: "Add a device"; ink: root.ink; clicked => { Api.go(Page.devices); } }
+            }
+            if !root.remote: HorizontalLayout {
+                height: empty.tile;
+                spacing: 6px;
+                ActTile { icon: @image-url("icons/files.svg"); text: Api.shared-folder == "" ? "Share a folder" : "Shared folder"; ink: root.ink; clicked => { Api.pick-shared-folder(); } }
+                if Api.can-be-display: ActTile { icon: @image-url("icons/desktop.svg"); text: Api.display-state == "shows" ? "End display" : "Be a display"; ink: root.ink; clicked => { if (Api.display-state == "shows") { Api.no-display(); } else { Api.be-display(); } } }
+            }
         }
     }
 
@@ -1426,10 +1478,10 @@ component NowPage inherits Rectangle {
             WishBtn { }
             VerticalLayout {
                 spacing: 6px;
-                HereSlab { height: Api.has-here ? 292px + Api.art-size : 190px; }
+                HereSlab { height: Api.has-here ? 292px + Api.art-size : 318px; }
                 if Api.several && !Api.dragging: VerticalLayout { spacing: 6px; for d in Api.devices: Tile { d: d; room: 116px; } }
                 if Api.several && Api.dragging: DropAny { height: 240px; }
-                if !Api.several: ThereSlab { height: self.filled ? 292px + Api.art-size : 190px; }
+                if !Api.several: ThereSlab { height: self.filled ? 292px + Api.art-size : Api.device.online ? 318px : 190px; }
             }
             Goings { }
             Txt { text: Api.alerts.length == 0 ? "No notifications" : "Notifications"; color: Api.alerts.length == 0 ? Theme.muted : Theme.ink; font-size: Api.alerts.length == 0 ? Theme.body : Theme.title; font-weight: Api.alerts.length == 0 ? 400 : 700; }
