@@ -63,6 +63,8 @@ use super::wide;
 /// For so long it is still true what is in a folder. Then it is asked again, which costs little if
 /// it is.
 const FRESH: Duration = Duration::from_secs(2);
+/// Whoever looks into a folder may go on looking at it. So it is asked again after these, too.
+const LOOKS: [Duration; 5] = [Duration::from_secs(3), Duration::from_secs(5), Duration::from_secs(12), Duration::from_secs(30), Duration::from_secs(60)];
 /// So long a program waits for a device that gives no sign of life. If it gives any, only the link
 /// is slow, and all will come.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -109,6 +111,8 @@ impl Mount {
     /// them away here.
     pub fn new(node: Arc<Node>, d: Device, within: &Path, gone: impl FnOnce() + Send + 'static) -> Result<Self> {
         drop(gone);
+        // Windows takes no other strokes.
+        let within = &std::path::absolute(within)?;
         let name = name_for(within, &d.id)?;
         // Those from another time, if this program was ended in the middle of it.
         static FIRST: Once = Once::new();
@@ -460,8 +464,13 @@ unsafe extern "system" fn on_read(i: *const CF_CALLBACK_INFO, p: *const CF_CALLB
 
 unsafe extern "system" fn on_open(i: *const CF_CALLBACK_INFO, _: *const CF_CALLBACK_PARAMETERS) {
     // SAFETY: from Windows.
-    if let Some((s, _, _, false)) = unsafe { asked(i) } {
+    if let Some((s, _, place, false)) = unsafe { asked(i) } {
         s.open.fetch_add(1, Relaxed);
+        // The top one may have no other way to be asked again.
+        let old = |f: &Folder| f.at.is_none_or(|t| t.elapsed() > *LOOKS.last().unwrap_or(&FRESH));
+        if !place.contains('/') && s.folders.lock().get("").is_some_and(old) {
+            s.goes_on(String::new());
+        }
     }
 }
 
@@ -543,8 +552,17 @@ struct Shelf {
     over: AtomicBool,
 }
 
+struct News {
+    new: Vec<(String, Entry)>,
+    gone: Vec<String>,
+    /// Other in size or time.
+    other: Vec<(String, Entry)>,
+}
+
 #[derive(Default)]
 struct Folder {
+    /// Counts how often somebody looked into it.
+    looks: u64,
     /// None: something may be new in it.
     at: Option<Instant>,
     mark: u64,
@@ -617,51 +635,125 @@ impl Shelf {
 
     /// Tells what is in a folder.
     async fn list(self: Arc<Self>, ask: Ask, place: String) {
-        let (mark, fresh) = {
-            let all = self.folders.lock();
-            all.get(&place).map_or((0, false), |f| (f.mark, f.at.is_some_and(|t| t.elapsed() < FRESH)))
-        };
-        let seen = if fresh { Ok(None) } else { self.node.look_there(&self.peer, &self.there(&place), mark, PATIENCE).await };
-        let seen = match seen {
-            Ok(s) => s,
+        let news = match self.news(&place).await {
+            Ok(n) => n,
             Err(e) => {
                 tracing::debug!("nothing to be seen there: {e}");
                 return told(self.list_them(ask, &place, status(&e), vec![]));
             }
         };
-        let Some(seen) = seen else {
-            if let Some(f) = self.folders.lock().get_mut(&place).filter(|_| !fresh) {
-                f.at = Some(Instant::now());
-            }
-            return told(self.list_them(ask, &place, STATUS_SUCCESS, vec![]));
+        let Some(News { new, gone, other }) = news else {
+            told(self.list_them(ask, &place, STATUS_SUCCESS, vec![]));
+            return self.goes_on(place);
         };
-        let now: HashMap<String, Entry> = seen.entries.into_iter().filter(|e| !matches!(e.name.as_str(), "" | "." | "..")).map(|e| (name_here(&e.name), e)).collect();
-        let was = {
+        tracing::debug!("{} of them are told", new.len());
+        told(self.list_them(ask, &place, STATUS_SUCCESS, new));
+        self.clone().here_too(place.clone(), News { new: vec![], gone, other }).await;
+        self.goes_on(place);
+    }
+
+    /// Looks into it a few more times, as somebody may still have it before them. And it is to be asked
+    /// again when the next one does. Until then Windows takes it that all is known which is in there:
+    /// it lets nobody make something new in a folder where that is not so.
+    fn goes_on(self: &Arc<Self>, place: String) {
+        let n = {
             let mut all = self.folders.lock();
             let f = all.entry(place.clone()).or_default();
-            (f.at, f.mark) = (Some(Instant::now()), seen.mark);
-            std::mem::replace(&mut f.entries, now.clone())
+            f.looks += 1;
+            f.looks
         };
-        let new: Vec<(String, Entry)> = now.iter().filter(|(n, _)| !was.contains_key(*n)).map(|(n, e)| (n.clone(), e.clone())).collect();
-        told(self.list_them(ask, &place, STATUS_SUCCESS, new));
-        let gone: Vec<String> = was.keys().filter(|n| !now.contains_key(*n)).cloned().collect();
-        let other: Vec<(String, Entry)> = now.into_iter().filter(|(n, e)| was.get(n).is_some_and(|w| !e.folder && w != e)).collect();
-        if gone.is_empty() && other.is_empty() {
+        let me = self.clone();
+        self.spawn(async move {
+            let goes = |me: &Self| !me.over.load(Relaxed) && me.folders.lock().get(&place).is_some_and(|f| f.looks == n);
+            for (i, after) in LOOKS.iter().enumerate() {
+                tokio::time::sleep(*after).await;
+                if !goes(&me) {
+                    return;
+                }
+                if i == 0 {
+                    let (own, at) = (me.clone(), place.clone());
+                    let _ = tokio::task::spawn_blocking(move || own.ask_again(&at)).await;
+                }
+                match me.news(&place).await {
+                    Ok(Some(n)) => me.clone().here_too(place.clone(), n).await,
+                    Ok(None) => {}
+                    Err(_) => return,
+                }
+            }
+        });
+    }
+
+    /// The next one who looks into that folder makes Windows ask what is in it.
+    fn ask_again(&self, place: &str) {
+        let at = self.path(place);
+        let r = Held::open(&at, CF_OPEN_FILE_FLAG_WRITE_ACCESS).and_then(|h| {
+            let how = CF_UPDATE_FLAG_ENABLE_ON_DEMAND_POPULATION | CF_UPDATE_FLAG_MARK_IN_SYNC;
+            // SAFETY: open until this is done.
+            Ok(unsafe { CfUpdatePlaceholder(h.0, None, None, 0, None, how, None, None) }?)
+        });
+        if let Err(e) = r {
+            // Then it is seen when somebody opens anything in it, see `on_open`.
+            tracing::debug!("a folder is not asked again{}: {e:#}", if place.is_empty() { ", the top one" } else { "" });
+        }
+    }
+
+    /// Puts here what is new there, and takes away what is gone there.
+    async fn here_too(self: Arc<Self>, place: String, n: News) {
+        if n.new.is_empty() && n.gone.is_empty() && n.other.is_empty() {
             return;
         }
         // It waits for the disk.
-        tokio::task::spawn_blocking(move || {
-            for n in gone {
+        let _ = tokio::task::spawn_blocking(move || {
+            if self.over.load(Relaxed) {
+                return;
+            }
+            for n in n.gone {
                 self.take_away(&join(&place, &n));
             }
-            for (n, e) in other {
+            for (n, e) in n.other {
                 let p = join(&place, &n);
                 self.reads.lock().remove(&p);
                 if let Err(e) = self.update(&p, &e) {
                     tracing::debug!("something is not as it is there: {e:#}");
                 }
             }
-        });
+            if !n.new.is_empty() {
+                let r = self.these(&place, &n.new, |all| {
+                    // SAFETY: what they point to stays until this is done.
+                    unsafe { CfCreatePlaceholders(&wide(self.path(&place)), all, CF_CREATE_FLAG_NONE, None) }
+                });
+                told(r);
+            }
+        })
+        .await;
+    }
+
+    /// What has changed in a folder since the last time, or None if nothing has.
+    async fn news(&self, place: &str) -> Result<Option<News>, Unread> {
+        let (mark, fresh) = {
+            let all = self.folders.lock();
+            all.get(place).map_or((0, false), |f| (f.mark, f.at.is_some_and(|t| t.elapsed() < FRESH)))
+        };
+        if fresh {
+            return Ok(None);
+        }
+        let Some(seen) = self.node.look_there(&self.peer, &self.there(place), mark, PATIENCE).await? else {
+            if let Some(f) = self.folders.lock().get_mut(place) {
+                f.at = Some(Instant::now());
+            }
+            return Ok(None);
+        };
+        let now: HashMap<String, Entry> = seen.entries.into_iter().filter(|e| !matches!(e.name.as_str(), "" | "." | "..")).map(|e| (name_here(&e.name), e)).collect();
+        let was = {
+            let mut all = self.folders.lock();
+            let f = all.entry(place.into()).or_default();
+            (f.at, f.mark) = (Some(Instant::now()), seen.mark);
+            std::mem::replace(&mut f.entries, now.clone())
+        };
+        let new = now.iter().filter(|(n, _)| !was.contains_key(*n)).map(|(n, e)| (n.clone(), e.clone())).collect();
+        let gone = was.keys().filter(|n| !now.contains_key(*n)).cloned().collect();
+        let other = now.into_iter().filter(|(n, e)| was.get(n).is_some_and(|w| !e.folder && w != e)).collect();
+        Ok(Some(News { new, gone, other }))
     }
 
     fn about(&self, e: &Entry) -> CF_FS_METADATA {
@@ -681,6 +773,22 @@ impl Shelf {
 
     /// Those are new in that folder.
     fn list_them(&self, ask: Ask, place: &str, is: NTSTATUS, new: Vec<(String, Entry)>) -> windows::core::Result<()> {
+        self.these(place, &new, |all| {
+            let d = CF_OPERATION_PARAMETERS_0_4 {
+                // With them all is known that is in it, see `goes_on`.
+                Flags: if is == STATUS_SUCCESS { CF_OPERATION_TRANSFER_PLACEHOLDERS_FLAG_DISABLE_ON_DEMAND_POPULATION } else { CF_OPERATION_TRANSFER_PLACEHOLDERS_FLAG_NONE },
+                CompletionStatus: is,
+                PlaceholderTotalCount: all.len() as i64,
+                PlaceholderArray: if all.is_empty() { std::ptr::null_mut() } else { all.as_mut_ptr() },
+                PlaceholderCount: all.len() as u32,
+                EntriesProcessed: 0,
+            };
+            ask.answer(CF_OPERATION_TYPE_TRANSFER_PLACEHOLDERS, size_of_val(&d), CF_OPERATION_PARAMETERS_0 { TransferPlaceholders: d }).map(drop)
+        })
+    }
+
+    /// Has Windows put them there, in one way or the other.
+    fn these(&self, place: &str, new: &[(String, Entry)], put: impl FnOnce(&mut [CF_PLACEHOLDER_CREATE_INFO]) -> windows::core::Result<()>) -> windows::core::Result<()> {
         let names: Vec<HSTRING> = new.iter().map(|(n, _)| HSTRING::from(n)).collect();
         let mut all: Vec<CF_PLACEHOLDER_CREATE_INFO> = (new.iter().zip(&names))
             .map(|((_, e), n)| CF_PLACEHOLDER_CREATE_INFO {
@@ -693,18 +801,9 @@ impl Shelf {
                 ..Default::default()
             })
             .collect();
-        let d = CF_OPERATION_PARAMETERS_0_4 {
-            // More may be there the next time that somebody looks.
-            Flags: CF_OPERATION_TRANSFER_PLACEHOLDERS_FLAG_NONE,
-            CompletionStatus: is,
-            PlaceholderTotalCount: all.len() as i64,
-            PlaceholderArray: if all.is_empty() { std::ptr::null_mut() } else { all.as_mut_ptr() },
-            PlaceholderCount: all.len() as u32,
-            EntriesProcessed: 0,
-        };
-        let r = ask.answer(CF_OPERATION_TYPE_TRANSFER_PLACEHOLDERS, size_of_val(&d), CF_OPERATION_PARAMETERS_0 { TransferPlaceholders: d });
+        let r = put(&mut all);
         let there = |c: &CF_PLACEHOLDER_CREATE_INFO| [ERROR_ALREADY_EXISTS, ERROR_FILE_EXISTS].iter().any(|e| c.Result == e.to_hresult());
-        for (c, (n, e)) in all.iter().zip(&new).filter(|(c, _)| c.Result.is_err()) {
+        for (c, (n, e)) in all.iter().zip(new).filter(|(c, _)| c.Result.is_err()) {
             if !there(c) {
                 tracing::debug!("one of them cannot be shown: {}", c.Result);
             } else if !e.folder {
@@ -712,12 +811,14 @@ impl Shelf {
                 let _ = self.update(&join(place, n), e);
             }
         }
-        r.map(drop)
+        r
     }
 
     /// Gives a file here the size and time that it has there, and forgets what was in it.
     fn update(&self, place: &str, e: &Entry) -> Result<()> {
-        let h = Held::open(&self.path(place), CF_OPEN_FILE_FLAG_WRITE_ACCESS)?;
+        let at = self.path(place);
+        may_change(&at);
+        let h = Held::open(&at, CF_OPEN_FILE_FLAG_WRITE_ACCESS)?;
         // SAFETY: open until this is done.
         unsafe {
             if !h.is()?.same {
@@ -742,12 +843,7 @@ impl Shelf {
             }
             let _ = fs::remove_dir(&at);
         } else if is(&at).is_ok_and(|i| i.placeholder && i.same) {
-            if m.file_attributes() & FILE_ATTRIBUTE_READONLY.0 != 0 {
-                let mut p = m.permissions();
-                #[allow(clippy::permissions_set_readonly_false, reason = "Windows has no others")]
-                p.set_readonly(false);
-                let _ = fs::set_permissions(&at, p);
-            }
+            may_change(&at);
             let _ = fs::remove_file(&at);
         } else {
             tracing::warn!("a file stays, as it is only here");
@@ -975,6 +1071,16 @@ impl Shelf {
     }
 }
 
+/// Not even Wunoo may change one that is only for reading. It gets that sign again later.
+fn may_change(at: &Path) {
+    if let Ok(m) = fs::symlink_metadata(at) && m.file_attributes() & FILE_ATTRIBUTE_READONLY.0 != 0 {
+        let mut p = m.permissions();
+        #[allow(clippy::permissions_set_readonly_false, reason = "Windows has no others")]
+        p.set_readonly(false);
+        let _ = fs::set_permissions(at, p);
+    }
+}
+
 /// From now on it stands for the one on the other device.
 fn settled(at: &Path, placeholder: bool) -> Result<()> {
     let h = Held::open(at, CF_OPEN_FILE_FLAG_WRITE_ACCESS)?;
@@ -1080,7 +1186,7 @@ fn watch(shelf: Arc<Shelf>) -> Result<(isize, JoinHandle<()>)> {
 
 #[cfg(test)]
 mod tests {
-    use std::process::Command;
+    use std::{os::windows::process::CommandExt, process::Command};
 
     use super::*;
     use crate::pair::two;
@@ -1088,7 +1194,8 @@ mod tests {
     /// What another program says to that. This one is not told anything new, as it is the one that
     /// tells.
     fn other(script: &str) -> String {
-        let o = Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", script]).output().unwrap();
+        // Without a window, which would take the keys away from other tests.
+        let o = Command::new("powershell").creation_flags(0x0800_0000).args(["-NoProfile", "-NonInteractive", "-Command", script]).output().unwrap();
         let (said, wrong) = (String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
         assert!(o.status.success() && wrong.trim().is_empty(), "{script}: {said} {wrong}");
         said.trim().replace("\r\n", "\n")
