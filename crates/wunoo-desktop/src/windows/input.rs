@@ -415,7 +415,7 @@ mod tests {
             h.text("Olá, Wunoo! ^~ 你好 👍\n2").unwrap();
             h.done().unwrap();
             goes_on();
-            assert_eq!(says(), "Olá, Wunoo! ^~ 你好 👍\r\n2");
+            assert_eq!(says(), "Olá, Wunoo! ^~ 你好 👍\r\n2", "there is {}", super::super::whose(p.x, p.y).1);
             // Two keys that only move, and one that takes away.
             for sym in [0xff51, 0xff08] {
                 h.stroke(sym, &[]).unwrap();

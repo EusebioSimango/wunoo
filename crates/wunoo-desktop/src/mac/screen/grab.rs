@@ -21,8 +21,9 @@ use crate::{film::{Area, News, Source, fit}, system::input};
 
 /// Monitors may be changed.
 const LOOK_ANYWAY: Duration = Duration::from_millis(500);
-/// So long the first picture may take.
-const TO_BEGIN: Duration = Duration::from_millis(1500);
+/// So long the first picture may take. After that all begins again, so it has to be enough for a slow Mac,
+/// or nothing would ever be seen of it.
+const TO_BEGIN: Duration = Duration::from_secs(6);
 /// How bright each dot is, and two colours for every four of them.
 const KIND: u32 = u32::from_be_bytes(*b"420v");
 

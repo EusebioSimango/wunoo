@@ -629,10 +629,22 @@ mod tests {
         unsafe { SendInput(&[i], size_of::<INPUT>() as i32) };
     }
 
+    /// The next test needs the button as well, also if this one fails.
+    struct Up;
+
+    impl Drop for Up {
+        fn drop(&mut self) {
+            if thread::panicking() {
+                mouse(MOUSEEVENTF_LEFTUP, 0, 0);
+            }
+        }
+    }
+
     /// With the real mouse of whoever runs it: files that are there, and one that comes only then.
     #[test]
     fn what_is_dragged_is_known_and_can_be_let_go_here() {
         let _mouse = super::super::MOUSE.lock();
+        let _up = Up;
         let _ = tracing_subscriber::fmt().with_env_filter("wunoo=debug").with_test_writer().try_init();
         let t = std::env::temp_dir().join(format!("wunoo-drag-{}", std::process::id()));
         fs::create_dir_all(t.join("shared")).unwrap();
@@ -705,13 +717,11 @@ mod tests {
             // Until it is there, which takes a slow computer a while.
             let begin = std::time::Instant::now();
             loop {
-                let mut whose = 0;
-                // SAFETY: only numbers.
-                unsafe { GetWindowThreadProcessId(WindowFromPoint(POINT { x: 400, y: 460 }), Some(&mut whose)) };
+                let (whose, is) = super::super::whose(400, 460);
                 if whose == std::process::id() {
                     break;
                 }
-                assert!(begin.elapsed() < Duration::from_secs(5), "the places are not there");
+                assert!(begin.elapsed() < Duration::from_secs(10), "the places are not there, but {is}");
                 thread::sleep(Duration::from_millis(20));
             }
             for _ in 0..30 {

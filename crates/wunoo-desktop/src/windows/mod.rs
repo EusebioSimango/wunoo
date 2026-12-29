@@ -55,6 +55,23 @@ pub const ID: &str = "app.wunoo";
 #[cfg(test)]
 static MOUSE: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
+/// Whose window is there, for a test that finds another one than its own.
+#[cfg(test)]
+fn whose(x: i32, y: i32) -> (u32, String) {
+    use windows::Win32::{
+        Foundation::POINT,
+        UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, GetClassNameW, GetWindowTextW, GetWindowThreadProcessId, WindowFromPoint},
+    };
+    let (mut whose, mut class, mut title) = (0, [0; 100], [0; 100]);
+    // SAFETY: only numbers, and it writes there.
+    let (c, t) = unsafe {
+        let w = GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT);
+        GetWindowThreadProcessId(w, Some(&mut whose));
+        (GetClassNameW(w, &mut class) as usize, GetWindowTextW(w, &mut title) as usize)
+    };
+    (whose, format!("{} \"{}\" of program {whose}", String::from_utf16_lossy(&class[..c]), String::from_utf16_lossy(&title[..t])))
+}
+
 /// Held by tests that copy something. There is only one clipboard.
 #[cfg(test)]
 static COPIES: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
