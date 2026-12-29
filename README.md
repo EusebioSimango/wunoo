@@ -53,7 +53,8 @@ since December 2026 a first version for Windows. Other systems are where it is g
 | Computer to computer | Works between Linux machines |
 | Phone to phone | Works between two emulated phones; not tried on two real ones |
 | Browsers | Extension for Chrome, Edge, Brave and Firefox. Optional: gives exact links and positions |
-| iOS, macOS, HarmonyOS | No app yet. The core that all apps share is built for each of them with every change, and tested on Windows and macOS. See [docs/ROADMAP.md](docs/ROADMAP.md) |
+| macOS 13+ | A first one. GitHub builds it and opens it with every change, and nobody has used it on a Mac of their own yet. It is meant to do devices, files both ways, messages with answers, the clipboard, Music and Spotify, volume, and screens both ways with sound, mouse and keyboard. Not yet: calls, dragging, one mouse for several computers, and the phone as camera or microphone |
+| iOS, HarmonyOS | No app yet. The core that all apps share is built for both with every change. See [docs/ROADMAP.md](docs/ROADMAP.md) |
 
 ## Try it
 
@@ -71,6 +72,12 @@ and `./target/wunoo-*.rpm`, with `dnf install` or `zypper install`.
 On Windows the first two lines are the same, with the build tools of Visual Studio. There is an installer
 with every [build](https://github.com/Tnsor-Labs/wunoo/actions/workflows/build.yml) under *wunoo-windows-setup*. It
 needs no administrator. As it is not signed yet, Windows warns about it.
+
+On a Mac, `scripts/mac-app.sh` makes `target/Wunoo.app` and a disk image, which is also with every
+[build](https://github.com/Tnsor-Labs/wunoo/actions/workflows/apple.yml) under *wunoo-mac* or, for Macs with Intel,
+*wunoo-mac-intel*. Drag Wunoo to the programs and open it from there. Apple does not know who made it, so the
+first time macOS refuses: System Settings, Privacy & Security, "Open Anyway". Wunoo asks for the screen
+and for the use of mouse and keyboard only when another device wants them.
 
 Phone (needs the Android SDK and NDK):
 
@@ -135,7 +142,7 @@ With several devices, say which: `wunoo send photo.jpg --to "Pixel 9"`,
     tools/wireless-display  the wireless display alone, as two Python programs
     docs                   architecture, protocol, roadmap
 
-Every push builds and tests all of it, see `.github/workflows/build.yml`: the packages for Linux, the
+Every push builds and tests all of it, see `.github/workflows`: the packages for Linux, the
 APK for Android and the browser extension can be fetched there for two weeks.
 
 Tests: `cargo test`. `cargo test -- --ignored` adds one that searches YouTube.

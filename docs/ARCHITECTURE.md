@@ -229,6 +229,17 @@ pictures and to the pointer (`screen/`, `input.rs` in the folder for it).
 - **Sound.** What the computer plays is taken from the loudspeaker, which is silent meanwhile. Should that silence
   it for the other device as well, it is turned on again.
 
+## The screen of a Mac
+
+ScreenCaptureKit gives the pictures (`mac/screen/grab.rs`), already in the size that goes over and in the
+colours that video has, both made by the graphics chip. It gives one only when something has changed. The pointer is
+left out of them and told apart, as with other computers. The same service gives what the Mac plays
+(`mac/sound.rs`), so no driver is needed for that.
+
+macOS allows none of this to a program by itself. Its user does so once in the system settings, for the
+screen and for the use of mouse and keyboard, and only there. Wunoo cannot see for sure whether somebody has
+been asked, so whoever wants to see or use the Mac is told what is missing.
+
 ## The screen of a computer with Wayland
 
 There no program sees more than its own windows, or touches others. The desktop itself gives its

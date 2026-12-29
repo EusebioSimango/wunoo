@@ -1,0 +1,90 @@
+# What only a computer from Apple can build and try: the app for the Mac, and the core for iOS, which
+# has no app yet.
+#
+# GitHub has few of them. If none is free within a quarter of an hour the job counts as failed, and only
+# has to be started again. So this is apart from the rest, and a push does not stop what runs already.
+name: Apple
+
+on:
+  push:
+    branches: [main, all-devices, dex, windows]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST: "1.93.0"
+
+jobs:
+  mac:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Mac, os: macos-latest, keep: wunoo-mac }
+          # They have a queue of their own.
+          - { name: Mac with Intel, os: macos-15-intel, keep: wunoo-mac-intel }
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: rustup toolchain install ${{ env.RUST }} --profile minimal && rustup default ${{ env.RUST }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { cache-on-failure: true }
+      - run: cargo test --locked --no-fail-fast -p wunoo-desktop --bin wunoo -- --nocapture
+      - if: always()
+        run: scripts/mac-app.sh
+      - if: always()
+        run: scripts/mac-tries.sh target/Wunoo.app/Contents/MacOS/wunoo
+        timeout-minutes: 6
+      - if: always()
+        run: cargo build --locked -p wunoo-desktop --bin wunoo && target/debug/wunoo gallery seen/pages
+        timeout-minutes: 12
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: "${{ matrix.keep }}-seen", path: seen, retention-days: 7 }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: "${{ matrix.keep }}", path: target/Wunoo-*.dmg, retention-days: 14, if-no-files-found: error }
+
+  core-ios:
+    name: Core for iOS
+    runs-on: macos-latest
+    timeout-minutes: 45
+    # The oldest iOS it is for. Without it Rust takes iOS 10 and the C in it the newest, which do not fit together.
+    env:
+      IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: rustup toolchain install "$RUST" --profile minimal --target aarch64-apple-ios,aarch64-apple-ios-sim && rustup default "$RUST"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --locked -p wunoo-core --lib --features ffi --target aarch64-apple-ios --target aarch64-apple-ios-sim
+
+  core:
+    name: Core on macOS
+    runs-on: macos-latest
+    timeout-minutes: 45
+    # Few at once, as many of them measure time.
+    env:
+      RUST_TEST_THREADS: "2"
+      # Only those that fail show it.
+      RUST_LOG: wunoo_core=debug
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo test --locked --no-fail-fast -p wunoo-core
