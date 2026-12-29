@@ -197,7 +197,7 @@ export struct SightView {
   }
 
   @Builder
-  key(name: string, held: boolean, does: () => void) {
+  oneKey(name: string, held: boolean, does: () => void) {
     Text(name).fontFamily(FONT).fontSize(16).fontWeight(FontWeight.Medium).fontColor(held ? $r('app.color.on_there') : Color.White).textAlign(TextAlign.Center)
       .constraintSize({ minWidth: 48 }).height(48).padding({ left: 12, right: 12 }).borderRadius(12).backgroundColor(held ? $r('app.color.there') : '#272C54')
       .onClick(() => does())
@@ -205,7 +205,7 @@ export struct SightView {
 
   @Builder
   hold(name: string, bit: number) {
-    this.key(name, (this.with & bit) !== 0, () => {
+    this.oneKey(name, (this.with & bit) !== 0, () => {
       this.with = this.with ^ bit;
     })
   }
@@ -236,16 +236,16 @@ export struct SightView {
             this.typing = false;
           } })
           if (!this.phone) {
-            this.key('Esc', false, () => this.press(Keys.escape))
-            this.key('Tab', false, () => this.press(Keys.tab))
+            this.oneKey('Esc', false, () => this.press(Keys.escape))
+            this.oneKey('Tab', false, () => this.press(Keys.tab))
             this.hold('Ctrl', 2)
             this.hold('Alt', 4)
             this.hold('Shift', 1)
-            this.key('←', false, () => this.press(Keys.left))
-            this.key('↑', false, () => this.press(Keys.up))
-            this.key('↓', false, () => this.press(Keys.down))
-            this.key('→', false, () => this.press(Keys.right))
-            this.key('Del', false, () => this.press(Keys.remove))
+            this.oneKey('←', false, () => this.press(Keys.left))
+            this.oneKey('↑', false, () => this.press(Keys.up))
+            this.oneKey('↓', false, () => this.press(Keys.down))
+            this.oneKey('→', false, () => this.press(Keys.right))
+            this.oneKey('Del', false, () => this.press(Keys.remove))
           }
         }
         .padding(6)
