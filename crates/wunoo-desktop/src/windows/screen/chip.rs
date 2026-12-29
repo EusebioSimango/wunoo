@@ -293,6 +293,7 @@ impl Maker {
             let off = differs(&now, &seen).context("another size came out")?;
             let most = if qp > 30 { 20.0 } else { 8.0 };
             ensure!(off < most, "picture {n} differs by {off:.1}");
+            tracing::trace!(n, off, "tried");
             sizes.push(data.len());
         }
         // How coarse it is has to do as it was told, or it would never fit a slow link.
@@ -397,7 +398,7 @@ mod tests {
     #[test]
     fn what_is_not_the_same_is_noticed() {
         let mut by = crate::film::Plain::new().unwrap();
-        let (one, two) = (trial((640, 480), 0), trial((640, 480), 5));
+        let (one, two) = (trial((640, 480), 0), trial((640, 480), 1));
         let mut eyes = Decoder::new().unwrap();
         let data = by.make(&one, true, 24).unwrap();
         let seen = eyes.decode(&data).unwrap().unwrap();

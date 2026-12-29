@@ -2,7 +2,7 @@
 //! sees its screen.
 
 use std::{
-    sync::{Arc, atomic::{AtomicBool, Ordering::Relaxed}},
+    sync::{Arc, atomic::{AtomicBool, AtomicU32, Ordering::Relaxed}},
     thread,
     time::{Duration, Instant},
 };
@@ -95,9 +95,8 @@ impl Loud {
     }
 
     /// Plays until nobody wants it any more.
-    fn play(&self, ear: &Ear, on: &AtomicBool) -> Result<()> {
+    fn play(&self, mut next: impl FnMut() -> Vec<u8>, on: &AtomicBool) -> Result<()> {
         let mut rest: Vec<u8> = vec![];
-        let mut parts = 0u32;
         // SAFETY: only as much is written as there is room for.
         unsafe {
             self.client.Start()?;
@@ -108,11 +107,7 @@ impl Loud {
                         if room < PART {
                             break;
                         }
-                        rest = ear.next();
-                        parts += 1;
-                        if parts.is_multiple_of(500) {
-                            tracing::debug!("sound: {}", ear.about());
-                        }
+                        rest = next();
                     }
                     let n = room.min(rest.len() as u32 / SAMPLE);
                     if n == 0 {
@@ -146,8 +141,14 @@ impl Drop for Going {
 
 /// Plays what is heard on `device`.
 pub fn hear(ear: Arc<Ear>, device: &str, failed: impl FnOnce(String) + Send + 'static) -> Going {
-    let name = device.to_string();
-    start(move |on| Loud::open(&name)?.play(&ear, on).map(|()| true), failed)
+    let (name, parts) = (device.to_string(), AtomicU32::new(1));
+    let next = move || {
+        if parts.fetch_add(1, Relaxed).is_multiple_of(500) {
+            tracing::debug!("sound: {}", ear.about());
+        }
+        ear.next()
+    };
+    start(move |on| Loud::open(&name)?.play(&next, on).map(|()| true), failed)
 }
 
 /// `each` goes on for as long as it is wanted, and says whether that is all. If it fails again and
@@ -220,8 +221,8 @@ impl Heard {
         now.map_err(anyhow::Error::from).and_then(|d| id(&d)).is_ok_and(|i| i != self.id)
     }
 
-    /// Hands it over until nobody wants it any more. False if another one has to go on with it.
-    fn go(&self, v: &Voice, on: &AtomicBool, hush: &Mutex<Option<Silent>>) -> Result<bool> {
+    /// Hands it to `say` until that does not want it any more. False if another one has to go on with it.
+    fn go(&self, mut say: impl FnMut(Vec<u8>) -> bool, is_heard: impl Fn() -> bool, on: &AtomicBool, hush: &Mutex<Option<Silent>>) -> Result<bool> {
         // SAFETY: only as much is read as there is.
         unsafe { self.client.Start()? };
         let (begun, mut handed, mut looked) = (Instant::now(), 0u64, Instant::now());
@@ -250,9 +251,9 @@ impl Heard {
             }
             handed = (handed + b.len() as u64 / u64::from(SAMPLE)).max(now.saturating_sub(SILENCE));
             if let Some(h) = &mut *hush.lock() {
-                h.heard(&b, v.is_heard());
+                h.heard(&b, is_heard());
             }
-            if !b.is_empty() && !v.say(b) {
+            if !b.is_empty() && !say(b) {
                 return Ok(true);
             }
             if looked.elapsed() > Duration::from_secs(1) {
@@ -352,13 +353,15 @@ pub fn lend(voice: Arc<Voice>, failed: impl FnOnce(String) + Send + 'static) -> 
 fn record(voice: Arc<Voice>, mic: bool, failed: impl FnOnce(String) + Send + 'static) -> Said {
     let hush = Arc::new(Mutex::new((!mic).then(Silent::default)));
     let here = hush.clone();
-    let going = start(move |on| Heard::open(mic)?.go(&voice, on, &here), failed);
+    let going = start(move |on| Heard::open(mic)?.go(|b| voice.say(b), || voice.is_heard(), on, &here), failed);
     Said { _going: going, hush }
 }
 
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc;
+
+    use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 
     use super::*;
 
@@ -373,5 +376,69 @@ mod tests {
             Err(mpsc::RecvTimeoutError::Timeout) => println!("it plays"),
             Err(e) => panic!("its thread broke: {e}"),
         }
+    }
+
+    /// What comes out of the loudspeaker arrives as it is, also while the computer is silent itself.
+    #[test]
+    fn what_plays_here_is_heard_elsewhere() {
+        super::super::driver::keep_pictures_whole();
+        const TONE: f32 = 480.0;
+        let on = AtomicBool::new(true);
+        let hush = Mutex::new(Some(Silent::default()));
+        let got = Mutex::new(vec![]);
+        let muted = || {
+            // SAFETY: only asks.
+            let v = unsafe {
+                let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).unwrap();
+                all.GetDefaultAudioEndpoint(eRender, eConsole).and_then(|d| d.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None))
+            };
+            // SAFETY: only asks.
+            v.is_ok_and(|v| unsafe { v.GetMute() }.is_ok_and(|m| m.as_bool()))
+        };
+        let (heard, loud) = match (Heard::open(false), Loud::open("Anna's phone")) {
+            (Ok(h), Ok(l)) => (h, l),
+            (Err(e), _) | (_, Err(e)) => {
+                println!("no sound can be tried here: {e:#}");
+                assert!(format!("{e:#}").contains("nothing to play sound with"));
+                return;
+            }
+        };
+        // SAFETY: Windows lets all threads use these.
+        struct All<T>(T);
+        unsafe impl<T> Sync for All<T> {}
+        let (heard, loud) = (All(heard), All(loud));
+        let before = muted();
+        thread::scope(|s| {
+            let (heard, loud, on, hush, got) = (&heard, &loud, &on, &hush, &got);
+            s.spawn(move || {
+                let mut n = 0u32;
+                let next = || {
+                    n += PART;
+                    let of = |i: u32| ((i as f32 / Ear::HZ as f32 * TONE * std::f32::consts::TAU).sin() * 8000.0) as i16;
+                    (n - PART..n).flat_map(|i| [of(i), of(i)]).flat_map(i16::to_le_bytes).collect()
+                };
+                loud.0.play(next, on).unwrap();
+            });
+            // It plays before somebody listens, as always.
+            thread::sleep(Duration::from_millis(400));
+            s.spawn(move || {
+                let begun = Instant::now();
+                let say = |b: Vec<u8>| { got.lock().push((begun.elapsed(), b)); true };
+                heard.0.go(say, || begun.elapsed() > Duration::from_millis(600), on, hush).unwrap();
+            });
+            thread::sleep(Duration::from_millis(3000));
+            println!("silent itself: {}, and that silences all: {}", muted(), SILENCES_ALL.load(Relaxed));
+            on.store(false, Relaxed);
+        });
+        *hush.lock() = None;
+        assert_eq!(muted(), before, "it can be heard here again");
+        let all = got.into_inner();
+        let late: Vec<i16> = all.iter().filter(|p| p.0 > Duration::from_millis(2000)).flat_map(|p| p.1.chunks_exact(4).map(|b| i16::from_le_bytes([b[0], b[1]]))).collect();
+        let samples: usize = all.iter().map(|p| p.1.len() / 4).sum();
+        let ups = late.windows(2).filter(|w| w[0] < 0 && w[1] >= 0).count() as f32;
+        let hz = ups * Ear::HZ as f32 / late.len().max(1) as f32;
+        println!("{samples} samples in 3 s, in the end with {hz:.0} Hz");
+        assert!((samples as f32 / (Ear::HZ as f32 * 3.0) - 1.0).abs() < 0.1, "{samples}");
+        assert!((hz - TONE).abs() < 8.0, "{hz}");
     }
 }

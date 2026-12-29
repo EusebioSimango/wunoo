@@ -74,12 +74,12 @@ $n = 0; $t = New-Object System.Windows.Forms.Timer -Property @{ Interval = 30 }
 $t.Add_Tick({ $script:n++; $f.BackColor = [System.Drawing.Color]::FromArgb(($n * 9) % 256, 120, 200) }); $t.Start(); [System.Windows.Forms.Application]::Run($f)
 '@
     $what = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($what))
-    $moves = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-EncodedCommand', $what
+    $moves = Start-Process pwsh -PassThru -NoNewWindow -ArgumentList '-NoProfile', '-EncodedCommand', $what
     $all['moves'] = $moves
     As Anna 'screen', '--to', 'Ben' | Out-Null
     Until 'Ben sees the screen of Anna' { (State Anna).screen_shown -contains 'Ben' }
     Until 'pictures of it come' { Select-String -Quiet 'screen: 60 pictures' "$PWD/seen/Anna.log" }
-    Start-Sleep 2
+    Start-Sleep 5
     Shot 'screen'
     $all.Anna.Refresh(); $was = $all.Anna.TotalProcessorTime.TotalMilliseconds
     Start-Sleep 5
