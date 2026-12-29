@@ -1190,6 +1190,34 @@ fn many_read_the_same_file_at_once() {
     }
 }
 
+/// None of them takes the place of another that is still waiting, or all would ask again and again.
+#[test]
+fn many_places_of_a_file_are_read_at_once() {
+    let (a, b) = paired();
+    shares(&b, 1000);
+    let film: Vec<u8> = (0..20_000_003u64).map(|i| (i.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 56) as u8).collect();
+    fs::write(b.dir.path().join("shared/Trip/large.mp4"), &film).unwrap();
+    let (on, wait, film) = (b.node.id(), a.node.runtime(), Arc::new(film));
+    let start = Instant::now();
+    for _ in 0..5 {
+        let f = Arc::new(a.node.open_there(&on, "Trip/large.mp4"));
+        let all: Vec<_> = (0..24usize)
+            .map(|i| {
+                let (f, film) = (f.clone(), film.clone());
+                wait.spawn(async move {
+                    let from = i * 800_000;
+                    let b = f.read(from as u64, 700_000).await.unwrap();
+                    assert!(b == film[from..from + 700_000]);
+                })
+            })
+            .collect();
+        for t in all {
+            wait.block_on(async { tokio::time::timeout(Duration::from_secs(20), t).await.expect("they are in each other's way").unwrap() });
+        }
+    }
+    println!("all of it after {:?}", start.elapsed());
+}
+
 #[test]
 fn a_device_copies_its_own_files() {
     let (a, b) = paired();

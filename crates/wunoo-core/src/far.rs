@@ -44,7 +44,8 @@ const AHEAD: u64 = 4 * 1024 * 1024;
 /// So much stays for a while after it was read. Programs ask for a little here and there, and
 /// not always in that order.
 const BEHIND: u64 = 1024 * 1024;
-/// So many places in a file are kept in mind, from which somebody reads on.
+/// So many places in a file are kept in mind, from which somebody reads on. There are more only while
+/// more are waited for.
 const RUNS: usize = 4;
 /// Nobody waits any longer for a part whose device is away for so long.
 pub(crate) const GIVES_UP: Duration = Duration::from_secs(30);
@@ -542,6 +543,9 @@ struct Reading {
 struct Runs {
     all: Vec<Run>,
     ids: u64,
+    /// Where those begin that somebody waits for, each with a number of its own. What they wait for
+    /// stays: whoever lost it would ask again, and take it from the next one.
+    waited: Vec<(u64, u64)>,
     /// As the other device said last.
     size: Option<u64>,
 }
@@ -577,9 +581,22 @@ impl Drop for Part {
     }
 }
 
+/// As long as this is there, somebody waits.
+struct Waits<'a>(&'a Reading, u64);
+
+impl Drop for Waits<'_> {
+    fn drop(&mut self) {
+        self.0.runs.lock().waited.retain(|w| w.0 != self.1);
+    }
+}
+
 impl Run {
     fn from(&self) -> u64 {
         self.parts.front().map_or(self.end, |p| p.from)
+    }
+
+    fn has(&self, at: u64) -> bool {
+        (self.from()..=self.end).contains(&at)
     }
 
     /// These bytes, if they are here. Fewer only at the end of the file.
@@ -642,18 +659,29 @@ impl Run {
 }
 
 impl Reading {
+    fn waits(&self, from: u64) -> Waits<'_> {
+        let mut s = self.runs.lock();
+        s.ids += 1;
+        let id = s.ids;
+        s.waited.push((id, from));
+        Waits(self, id)
+    }
+
     /// These bytes if they are here, and asks for them if nobody has yet.
     fn take(self: &Arc<Self>, from: u64, much: usize) -> Option<Result<Vec<u8>, Unread>> {
         let mut s = self.runs.lock();
-        let Runs { all, ids, size } = &mut *s;
+        let Runs { all, ids, waited, size } = &mut *s;
         let most = size.unwrap_or(u64::MAX);
         let end = from.saturating_add(much as u64).min(most);
         if from >= end {
             return Some(Ok(vec![]));
         }
-        let i = all.iter().position(|r| (r.from()..=r.end).contains(&from)).unwrap_or_else(|| {
-            if all.len() >= RUNS
-                && let Some(oldest) = (0..all.len()).min_by_key(|i| all[*i].used)
+        // What ends there would have to ask for what another has already.
+        let here = all.iter().position(|r| r.has(from) && from < r.end).or_else(|| all.iter().position(|r| r.has(from)));
+        let i = here.unwrap_or_else(|| {
+            let idle = |all: &[Run]| (0..all.len()).filter(|i| !waited.iter().any(|w| all[*i].has(w.1))).min_by_key(|i| all[*i].used);
+            while all.len() >= RUNS
+                && let Some(oldest) = idle(all)
             {
                 all.swap_remove(oldest);
             }
@@ -679,7 +707,8 @@ impl Reading {
             r.end = wanted;
         }
         let got = r.copy(from, end)?;
-        r.forget(from.saturating_sub(BEHIND));
+        let first = waited.iter().map(|w| w.1).filter(|w| r.has(*w)).min().unwrap_or(from);
+        r.forget(first.min(from.saturating_sub(BEHIND)));
         Some(got)
     }
 
@@ -744,6 +773,7 @@ impl FarFile {
     /// So many bytes from there on, or fewer if the file ends before. Waits for the device if it
     /// is away.
     pub async fn read(&self, from: u64, much: usize) -> Result<Vec<u8>, Unread> {
+        let _waits = self.0.waits(from);
         loop {
             let came = self.0.came.notified();
             tokio::pin!(came);
