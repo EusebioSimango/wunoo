@@ -98,6 +98,7 @@ mod tests {
         let c = u32::from('c');
         assert_eq!((k.key(8, command), k.key(8, command | shift)), (Some(Stroke::Key(c, 2 | MAC)), Some(Stroke::Key(c, 3 | MAC))));
         assert_eq!(k.key(8, control), Some(Stroke::Key(c, 8 | MAC)));
+        assert_eq!(k.holds(59, none), None);
         // Command alone leads home, but not if something was pressed with it.
         assert_eq!((k.holds(55, command), k.holds(55, none)), (None, Some(Stroke::Logo)));
         assert_eq!((k.holds(55, command), k.key(8, command), k.holds(55, none)), (None, Some(Stroke::Key(c, 2 | MAC)), None));
