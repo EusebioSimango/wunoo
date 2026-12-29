@@ -5,10 +5,21 @@ continue it there at the same second, send files, answer messages and calls, sha
 clipboard. Everything goes directly between your own devices, encrypted, with no account
 and no server.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/wunoo-dark.webp">
+  <img alt="Wunoo on a computer and on a phone. Each shows all devices, and what plays on every one of them." src="docs/pictures/wunoo-light.webp">
+</picture>
+
 Today that means computers with Linux and phones with Android, as many of each as you like, and
-since December 2026 a first version for Windows. Other systems are where it is going; see
-[the roadmap](docs/ROADMAP.md). What we measured on the way, above all on slow links, is in
+since December 2026 a first version for Windows. There are first apps for the Mac, the iPhone and HarmonyOS,
+too, which nobody has used on a real one yet; see [the roadmap](docs/ROADMAP.md). What we measured on the way, above all on slow links, is in
 [what we found out](docs/RESEARCH.md).
+
+| Just type what you want | Answer from any device | Files, wherever they are |
+|---|---|---|
+| ![One field: ring a phone, call somebody, continue a song elsewhere](docs/pictures/just-type.png) | ![A conversation of the phone on the computer, in the dark](docs/pictures/messages.png) | ![The latest photos of all phones, and what is on its way](docs/pictures/files.png) |
+
+These devices and people are made up, and the colours are those of the cover of what plays.
 
 ## What it does
 
@@ -57,8 +68,8 @@ since December 2026 a first version for Windows. Other systems are where it is g
 | Phone to phone | Works between two emulated phones; not tried on two real ones |
 | Browsers | Extension for Chrome, Edge, Brave and Firefox. Optional: gives exact links and positions |
 | macOS 13+ | A first one. GitHub builds it and opens it with every change, and nobody has used it on a Mac of their own yet. It is meant to do devices, files both ways, messages with answers, the clipboard, Music and Spotify, volume, screens both ways with sound, mouse and keyboard, and one mouse for all devices, where Command does what Ctrl does elsewhere. Not yet: calls, dragging, and the phone as camera or microphone |
-| iOS and iPadOS 16+ | Just begun. GitHub builds it and tries it in the simulator, and it has not run on a real iPhone yet. It is meant to do devices, files both ways, Share from any app, links and texts, what plays elsewhere and bringing it here, touchpad and keyboard, folders of other devices, and their screens and cameras with sound, also as a second monitor. iOS stops an app soon after one leaves it, so it is there while it is open, or while one shares something |
-| HarmonyOS | A first app, built with every change by `scripts/harmony-app.sh`. Nobody has tried it on a device yet, and to install it an account at Huawei is needed, which signs it |
+| iOS and iPadOS 16+ | Just begun. GitHub builds it and tries it in the simulator, and it has not run on a real iPhone yet. It is meant to do devices, files both ways, Share from any app, links and texts, what plays elsewhere and bringing it here, messages and calls of other phones with answers, touchpad and keyboard, folders of other devices, and their screens and cameras with sound, also as a second monitor. Siri and Shortcuts can ring a device, pause what plays there, or bring it here. iOS stops an app soon after one leaves it, so it is there while it is open, or while one shares something |
+| HarmonyOS | A first app, built with every change by `scripts/harmony-app.sh`. It is meant to do devices, files both ways, what plays elsewhere and bringing it here, messages and calls of other phones with answers, folders of other devices, and their screens and cameras with sound, to look at and to use. Nobody has tried it on a device yet, and to install it an account at Huawei is needed, which signs it |
 
 ## Try it
 

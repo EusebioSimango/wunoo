@@ -1270,6 +1270,8 @@ component TransferItem inherits Row {
     leaves: t.leaves;
     HorizontalLayout {
         spacing: 14px;
+        // For the ring around a button that the keys are on.
+        padding-right: 4px;
         VerticalLayout {
             alignment: center;
             Rectangle {
@@ -2116,6 +2118,7 @@ component FilesPage inherits Rectangle {
         }
         if Api.no-photos != "": Txt { text: @tr("To see the latest photos here, allow Photos in Wunoo's settings on {}.", Api.no-photos); color: Theme.muted; wrap: word-wrap; overflow: clip; }
         if Api.transfers.length > 0: HorizontalLayout {
+            padding-right: 4px;
             Txt { text: @tr("Transfers"); font-size: Theme.title; font-weight: 700; horizontal-stretch: 1; }
             Btn { text: @tr("Clear finished"); clicked => { Api.clear-transfers(); } }
         }
