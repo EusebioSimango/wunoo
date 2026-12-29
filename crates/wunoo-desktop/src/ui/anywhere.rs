@@ -130,6 +130,7 @@ pub(super) fn open(main: &MainWindow) {
     // Where the monitors are is known only once it is there.
     Timer::single_shot(Duration::from_millis(16), move || {
         let Some(w) = weak.upgrade().filter(|_| HERE.with_borrow(|h| h.open && h.round == round)) else { return };
+        tracing::debug!("the field for everything comes");
         place(&w);
         front(w.window());
         #[cfg(target_os = "linux")]
@@ -169,6 +170,7 @@ fn make(main: &MainWindow) -> Result<WishWindow> {
     w.window().on_winit_window_event(|_, e| {
         if let WindowEvent::Focused(on) = e {
             let was = HERE.with_borrow_mut(|h| std::mem::replace(&mut h.focused, *on));
+            tracing::debug!("the field for everything {} the keys", if *on { "has" } else { "has not" });
             // Whoever goes elsewhere does not want it any more.
             if was && !on {
                 Timer::single_shot(Duration::ZERO, || if !HERE.with_borrow(|h| h.focused) { close() });
@@ -205,6 +207,7 @@ fn close() {
         (h.window.as_ref().filter(|_| was).map(ComponentHandle::clone_strong), h.round)
     });
     let Some(w) = w else { return };
+    tracing::debug!("the field for everything goes");
     let api = w.global::<Api>();
     api.set_wishing(false);
     api.invoke_wish_typed(SharedString::new());
