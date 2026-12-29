@@ -13,7 +13,7 @@
 use std::{
     collections::HashMap,
     fs::{self, File},
-    os::windows::fs::{MetadataExt, OpenOptionsExt},
+    os::windows::{fs::{MetadataExt, OpenOptionsExt}, io::AsRawHandle},
     path::{Path, PathBuf},
     sync::{
         Arc, Once,
@@ -45,7 +45,7 @@ use windows::{
             FileSystem::{
                 FILE_ACTION_REMOVED, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_TAG_INFO, FILE_BASIC_INFO,
                 FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_LIST_DIRECTORY, FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME,
-                FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE, FILE_NOTIFY_INFORMATION, FILE_READ_ATTRIBUTES, FileAttributeTagInfo,
+                FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE, FILE_NOTIFY_INFORMATION, FILE_READ_ATTRIBUTES, FILE_WRITE_ATTRIBUTES, FILE_WRITE_DATA, FileAttributeTagInfo,
                 GetFileInformationByHandleEx, ReadDirectoryChangesW,
             },
         },
@@ -259,7 +259,7 @@ fn name_for(within: &Path, id: &str) -> Result<HSTRING> {
     Ok(format!("Wunoo!{}!{:x}", user()?, h.finish()).into())
 }
 
-fn user() -> Result<String> {
+pub(super) fn user() -> Result<String> {
     // SAFETY: as Windows has it, and what it gives is given back.
     unsafe {
         let mut token = HANDLE::default();
@@ -563,6 +563,9 @@ struct News {
 struct Folder {
     /// Counts how often somebody looked into it.
     looks: u64,
+    /// Two who look at the same time are told one after the other, or the second would be told that
+    /// all is there before the first one has it.
+    turn: Arc<tokio::sync::Mutex<()>>,
     /// None: something may be new in it.
     at: Option<Instant>,
     mark: u64,
@@ -635,6 +638,8 @@ impl Shelf {
 
     /// Tells what is in a folder.
     async fn list(self: Arc<Self>, ask: Ask, place: String) {
+        let turn = self.folders.lock().entry(place.clone()).or_default().turn.clone();
+        let _turn = turn.lock().await;
         let news = match self.news(&place).await {
             Ok(n) => n,
             Err(e) => {
@@ -646,7 +651,7 @@ impl Shelf {
             told(self.list_them(ask, &place, STATUS_SUCCESS, vec![]));
             return self.goes_on(place);
         };
-        tracing::debug!("{} of them are told", new.len());
+        tracing::debug!("{} of them are told, {} folders down", new.len(), place.split('/').filter(|p| !p.is_empty()).count());
         told(self.list_them(ask, &place, STATUS_SUCCESS, new));
         self.clone().here_too(place.clone(), News { new: vec![], gone, other }).await;
         self.goes_on(place);
@@ -686,10 +691,10 @@ impl Shelf {
     /// The next one who looks into that folder makes Windows ask what is in it.
     fn ask_again(&self, place: &str) {
         let at = self.path(place);
-        let r = Held::open(&at, CF_OPEN_FILE_FLAG_WRITE_ACCESS).and_then(|h| {
+        let r = Held::open(&at, false).and_then(|h| {
             let how = CF_UPDATE_FLAG_ENABLE_ON_DEMAND_POPULATION | CF_UPDATE_FLAG_MARK_IN_SYNC;
             // SAFETY: open until this is done.
-            Ok(unsafe { CfUpdatePlaceholder(h.0, None, None, 0, None, how, None, None) }?)
+            Ok(unsafe { CfUpdatePlaceholder(h.handle(), None, None, 0, None, how, None, None) }?)
         });
         if let Err(e) = r {
             // Then it is seen when somebody opens anything in it, see `on_open`.
@@ -713,8 +718,13 @@ impl Shelf {
             for (n, e) in n.other {
                 let p = join(&place, &n);
                 self.reads.lock().remove(&p);
-                if let Err(e) = self.update(&p, &e) {
-                    tracing::debug!("something is not as it is there: {e:#}");
+                if let Err(why) = self.update(&p, &e) {
+                    tracing::debug!("something is not as it is there: {why:#}");
+                    // Somebody has it open. The next look finds it new once more.
+                    if let Some(f) = self.folders.lock().get_mut(&place) {
+                        (f.at, f.mark) = (None, 0);
+                        f.entries.insert(n, Entry { modified_ms: 1, ..e });
+                    }
                 }
             }
             if !n.new.is_empty() {
@@ -818,13 +828,13 @@ impl Shelf {
     fn update(&self, place: &str, e: &Entry) -> Result<()> {
         let at = self.path(place);
         may_change(&at);
-        let h = Held::open(&at, CF_OPEN_FILE_FLAG_WRITE_ACCESS)?;
+        let h = Held::open(&at, true)?;
         // SAFETY: open until this is done.
         unsafe {
             if !h.is()?.same {
                 bail!("it was changed here");
             }
-            Ok(CfUpdatePlaceholder(h.0, Some(&self.about(e)), None, 0, None, CF_UPDATE_FLAG_MARK_IN_SYNC | CF_UPDATE_FLAG_DEHYDRATE, None, None)?)
+            Ok(CfUpdatePlaceholder(h.handle(), Some(&self.about(e)), None, 0, None, CF_UPDATE_FLAG_MARK_IN_SYNC | CF_UPDATE_FLAG_DEHYDRATE, None, None)?)
         }
     }
 
@@ -1062,9 +1072,9 @@ impl Shelf {
             }
             let at = me.path(&place);
             let _ = tokio::task::spawn_blocking(move || {
-                let h = Held::open(&at, CF_OPEN_FILE_FLAG_EXCLUSIVE).ok()?;
+                let h = Held::open(&at, true).ok()?;
                 // SAFETY: open until this is done.
-                unsafe { CfDehydratePlaceholder(h.0, 0, -1, CF_DEHYDRATE_FLAG_BACKGROUND, None) }.ok()
+                unsafe { CfDehydratePlaceholder(h.handle(), 0, -1, CF_DEHYDRATE_FLAG_BACKGROUND, None) }.ok()
             })
             .await;
         });
@@ -1083,43 +1093,37 @@ fn may_change(at: &Path) {
 
 /// From now on it stands for the one on the other device.
 fn settled(at: &Path, placeholder: bool) -> Result<()> {
-    let h = Held::open(at, CF_OPEN_FILE_FLAG_WRITE_ACCESS)?;
+    let h = Held::open(at, false)?;
     // SAFETY: open until this is done.
     unsafe {
         if placeholder {
-            CfSetInSyncState(h.0, CF_IN_SYNC_STATE_IN_SYNC, CF_SET_IN_SYNC_FLAG_NONE, None)?;
+            CfSetInSyncState(h.handle(), CF_IN_SYNC_STATE_IN_SYNC, CF_SET_IN_SYNC_FLAG_NONE, None)?;
         } else {
             let how = if at.is_dir() { CF_CONVERT_FLAG_MARK_IN_SYNC | CF_CONVERT_FLAG_ENABLE_ON_DEMAND_POPULATION } else { CF_CONVERT_FLAG_MARK_IN_SYNC };
-            CfConvertToPlaceholder(h.0, Some(b"w".as_ptr().cast()), 1, how, None, None)?;
+            CfConvertToPlaceholder(h.handle(), Some(b"w".as_ptr().cast()), 1, how, None, None)?;
         }
     }
     Ok(())
 }
 
-/// A file or folder that is open in the way that Windows has for this.
-struct Held(HANDLE);
+/// A file or folder that is open as it is here, so nothing comes over because of that.
+struct Held(File);
 
 impl Held {
-    fn open(at: &Path, how: CF_OPEN_FILE_FLAGS) -> Result<Self> {
-        // SAFETY: only a name.
-        Ok(Self(unsafe { CfOpenFileWithOplock(&wide(at), how) }?))
+    /// `alone`: nobody else has it open, nor can before this is over.
+    fn open(at: &Path, alone: bool) -> Result<Self> {
+        let how = FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS;
+        let may = FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES | FILE_WRITE_DATA;
+        Ok(Self(fs::OpenOptions::new().access_mode(may.0).share_mode(if alone { 0 } else { 7 }).custom_flags(how.0).open(at)?))
     }
 
-    /// # Safety
-    /// It has to be open.
-    unsafe fn is(&self) -> Result<Is> {
-        // SAFETY: as said above. It is no longer used than it is lent.
-        unsafe {
-            let h = CfGetWin32HandleFromProtectedHandle(self.0);
-            state(h)
-        }
+    fn handle(&self) -> HANDLE {
+        HANDLE(self.0.as_raw_handle())
     }
-}
 
-impl Drop for Held {
-    fn drop(&mut self) {
-        // SAFETY: what `CfOpenFileWithOplock` gave, once.
-        unsafe { CfCloseHandle(self.0) };
+    fn is(&self) -> Result<Is> {
+        // SAFETY: it is open.
+        unsafe { state(self.handle()) }
     }
 }
 
@@ -1137,7 +1141,6 @@ unsafe fn state(h: HANDLE) -> Result<Is> {
 }
 
 fn is(at: &Path) -> Result<Is> {
-    use std::os::windows::io::AsRawHandle;
     let how = FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS;
     let f = fs::OpenOptions::new().access_mode(FILE_READ_ATTRIBUTES.0).custom_flags(how.0).open(at)?;
     // SAFETY: open until this is done.
@@ -1146,7 +1149,6 @@ fn is(at: &Path) -> Result<Is> {
 
 /// Looks for what is new here, in a thread of its own. The handle is there for as long as that is.
 fn watch(shelf: Arc<Shelf>) -> Result<(isize, JoinHandle<()>)> {
-    use std::os::windows::io::AsRawHandle;
     let dir = fs::OpenOptions::new().access_mode(FILE_LIST_DIRECTORY.0).share_mode(7).custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0).open(&shelf.at)?;
     let h = dir.as_raw_handle() as isize;
     let thread = thread::Builder::new().name("folders".into()).spawn(move || {
@@ -1296,6 +1298,8 @@ mod tests {
         let at = m.path().to_path_buf();
         let q = |p: &str| format!("'{}'", at.join(p).display().to_string().replace('\'', "''"));
         let has = |p: &str, what: &str| fs::read_to_string(shared.join(p)).is_ok_and(|s| s == what);
+        // Nobody has looked into these folders yet.
+        assert_eq!(other(&format!("Get-Content -Raw -LiteralPath {}", q("DCIM/note.txt"))), "hello");
         other(&format!("Get-ChildItem -Recurse -LiteralPath {}", q("")));
 
         other(&format!("[IO.File]::WriteAllText({}, 'new one')", q("new.txt")));

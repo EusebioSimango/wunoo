@@ -84,6 +84,9 @@ try {
     Copy-Item seen/paired.png "$top/Ben-has/Photos/"
     As Anna 'folders', 'Ben' | Out-Null
     $folders = "$top/Anna/Wunoo/Ben"
+    Start-Sleep 2
+    try { "directly: $([IO.File]::ReadAllText("$folders/Photos/note.txt"))" } catch { "directly: $_" }
+    Get-ChildItem -Recurse "$top/Ben-has", $folders | Out-Host
     Until 'the folders of Ben are here' { (Get-Content -Raw "$folders/Photos/note.txt") -eq 'from Ben' }
     Set-Content -NoNewline "$folders/Photos/new.txt" 'from Anna'
     Until 'what is new in there is with Ben' { (Get-Content -Raw "$top/Ben-has/Photos/new.txt") -eq 'from Anna' }
