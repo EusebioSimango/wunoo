@@ -7,7 +7,8 @@ and no server.
 
 Today that means computers with Linux and phones with Android, as many of each as you like, and
 since December 2026 a first version for Windows. Other systems are where it is going; see
-[the roadmap](docs/ROADMAP.md).
+[the roadmap](docs/ROADMAP.md). What we measured on the way, above all on slow links, is in
+[what we found out](docs/RESEARCH.md).
 
 ## What it does
 

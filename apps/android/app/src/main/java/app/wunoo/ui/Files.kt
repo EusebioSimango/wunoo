@@ -310,7 +310,8 @@ private fun Transfer(t: TransferUpdate) {
                 when (t.state) {
                     TransferState.WAITING -> say("Starts when {} is back", name)
                     TransferState.PAUSED -> say("Paused, resumes by itself")
-                    TransferState.ACTIVE -> say("{} of {}, {}/s", size(t.doneBytes), size(t.totalBytes), size(t.bytesPerSecond))
+                    // No line ends within what is moved in a second.
+                    TransferState.ACTIVE -> say("{} of {}, {}/s", size(t.doneBytes), size(t.totalBytes), size(t.bytesPerSecond)).replace("/", "\u2060/\u2060")
                     TransferState.DONE -> if (t.outgoing) say("{} sent to {}", size(t.totalBytes), name) else say("{} from {}", size(t.totalBytes), name)
                     TransferState.FAILED -> t.error ?: say("It did not work")
                     TransferState.CANCELLED -> say("Cancelled")
