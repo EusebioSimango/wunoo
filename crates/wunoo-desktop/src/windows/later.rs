@@ -74,6 +74,32 @@ pub mod elsewhere {
     }
 }
 
+/// The sound of a call for another device. Windows keeps it to itself, see `crates/wunoo-calls`.
+pub mod relay {
+    use std::sync::Arc;
+
+    use anyhow::{Result, bail};
+    use wunoo_core::{Ear, Voice};
+
+    pub const CAN: bool = false;
+
+    pub enum Relay {}
+
+    impl Relay {
+        pub fn new() -> Result<Self> {
+            bail!("Windows gives the sound of a call to no other device");
+        }
+
+        pub fn leads(&self, _: Arc<Voice>, _: Arc<Ear>) {
+            match *self {}
+        }
+
+        pub fn about(&self) -> String {
+            match *self {}
+        }
+    }
+}
+
 /// Microphones of other devices for the programs here.
 pub mod microphone {
     use std::sync::Arc;

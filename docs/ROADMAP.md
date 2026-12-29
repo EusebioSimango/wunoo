@@ -58,7 +58,9 @@ Its first version has what `README.md` says. What it does not have is in `src/wi
    computers with different graphics chips, and with several monitors.
 2. Copied files, dragging to the edge of the screen, what comes in on the computer for the phone.
 3. The folders of other devices in the Explorer, one mouse for several computers, the phone as camera and
-   microphone, talking on the computer in a call, and Bluetooth.
+   microphone, and Bluetooth.
+4. Talking on the computer in a call is there. To be tried with real phones and on different versions of
+   Windows: nothing official says how far it lets other programs do that.
 
 The installer needs a certificate, or Windows warns everybody who opens it.
 
@@ -66,8 +68,11 @@ The installer needs a certificate, or Windows warns everybody who opens it.
 - Phone to phone on two real phones.
 - How far a file is, in the status bar of phones with Android 16 and later: to be seen on a real one, as
   on HyperOS in its island.
-- Calls from phone to phone. Android gives apps no way to the sound; forwarding by the carrier
-  works but may cost money, so it has to be a clear choice.
+- Calls on another phone go through a computer with Linux that is near the first one. To be tried with two
+  real phones: how long the voices take, and whether there is an echo. Without such a computer only the
+  carrier can forward a call, which may cost money, so it would have to be a clear choice.
+- The same through a computer with Windows. It gives nobody the sound of the call, so it would have to
+  play it on a loudspeaker that does not exist, which takes a driver.
 - Copies within the folders of another device go through this one so far, there and back.
 - The folders of other devices in KDE's file manager, where nobody has tried them yet.
 - Wayland on desktops other than GNOME, where nobody has tried it yet: the clipboard while no window of

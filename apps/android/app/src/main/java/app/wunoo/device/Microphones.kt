@@ -177,7 +177,13 @@ object Microphones {
 }
 
 /** Listens, and lets another device hear it, until it is stopped or [voice] is no longer wanted. */
-class Listens(private val voice: Voice, private val silent: (Boolean) -> Unit, private val failed: () -> Unit) {
+class Listens(
+    private val voice: Voice,
+    private val source: Int = MediaRecorder.AudioSource.MIC,
+    private val muted: () -> Boolean = { Microphones.muted.value },
+    private val silent: (Boolean) -> Unit,
+    private val failed: () -> Unit,
+) {
     @Volatile private var on = true
 
     private val given = object : AudioManager.AudioRecordingCallback() {
@@ -191,7 +197,7 @@ class Listens(private val voice: Voice, private val silent: (Boolean) -> Unit, p
             val works = runCatching {
                 val (channel, coding) = AudioFormat.CHANNEL_IN_MONO to AudioFormat.ENCODING_PCM_16BIT
                 val least = AudioRecord.getMinBufferSize(HZ, channel, coding)
-                val record = AudioRecord(MediaRecorder.AudioSource.MIC, HZ, channel, coding, maxOf(least, 100 * PART))
+                val record = AudioRecord(source, HZ, channel, coding, maxOf(least, 100 * PART))
                 try {
                     record.registerAudioRecordingCallback(Runnable::run, given)
                     record.startRecording()
@@ -219,12 +225,12 @@ class Listens(private val voice: Voice, private val silent: (Boolean) -> Unit, p
                 for (i in 0 until n / 2 step 4) peak = maxOf(peak, abs((heard[2 * i + 1].toInt() shl 8) or (heard[2 * i].toInt() and 255)))
                 if (++parts % 5 == 0) {
                     // Speech at arm's length is far from the loudest there is.
-                    Microphones.level.value = if (Microphones.muted.value) 0f else sqrt(peak / 32768f)
+                    Microphones.level.value = if (muted()) 0f else sqrt(peak / 32768f)
                     peak = 0
                 }
             }
             // The same on both sides. Nothing at all is said while it is muted, not even noise.
-            if (Microphones.muted.value) said.fill(0) else for (i in 0 until n / 2) for (side in 0..1) {
+            if (muted()) said.fill(0) else for (i in 0 until n / 2) for (side in 0..1) {
                 said[4 * i + 2 * side] = heard[2 * i]
                 said[4 * i + 2 * side + 1] = heard[2 * i + 1]
             }

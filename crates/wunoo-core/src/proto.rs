@@ -130,6 +130,12 @@ pub struct Notification {
     pub icon: Option<Vec<u8>>,
 }
 
+/// By what name a call that is carried as `id` comes back, see [`Msg::CallCarry`].
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn carried(id: &str) -> String {
+    format!("{id}.call")
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 #[serde(rename_all = "snake_case")]
@@ -480,6 +486,45 @@ pub enum Msg {
     CallSound {
         phone: String,
         here: bool,
+        /// The device on which they talk, if it is not the computer itself, see [`Msg::CallCarry`].
+        #[serde(default)]
+        at: String,
+    },
+    /// From a computer, to everyone: the phones whose calls it can bring to other devices, as it
+    /// hears them by Bluetooth. Whoever cannot do that itself asks one that can.
+    CallWays {
+        phones: Vec<String>,
+    },
+    /// "Let me talk in the call of `phone`, through you." What the microphone of the sender hears
+    /// goes there as `id`, and what is heard in the call comes back as [`carried`] says.
+    CallCarry {
+        id: String,
+        phone: String,
+    },
+    /// First it says that it is ready to hear, and then, with `on`, that the call is there.
+    CallCarried {
+        id: String,
+        on: bool,
+    },
+    /// From either side: it is over. `why` is for the user, and empty if they did it.
+    CallCarryEnd {
+        id: String,
+        #[serde(default)]
+        why: String,
+    },
+    /// From the computer to the phone, before it does any of that: may `who` talk in its call?
+    CallGuest {
+        id: String,
+        who: String,
+    },
+    /// The phone says yes for those it is paired with, as they are told of its calls anyway.
+    CallGuestMay {
+        id: String,
+        may: bool,
+    },
+    /// "Take this call over", to a device that then asks whoever holds it.
+    CallOffer {
+        phone: String,
     },
     /// Whether Bluetooth is on there: only that carries the sound of a call to a computer. From
     /// a phone, as soon as it is connected and whenever that changes.

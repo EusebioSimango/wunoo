@@ -41,6 +41,7 @@ use crate::{
 };
 
 mod camera;
+mod carry;
 mod display;
 mod leaves;
 mod microphone;
@@ -51,6 +52,7 @@ mod reach;
 mod screens;
 pub mod shelves;
 use camera::Camera;
+use carry::Carries;
 use microphone::Microphones;
 use reach::Reaching;
 use screens::Screens;
@@ -155,6 +157,8 @@ pub enum Action {
     Silence,
     /// Brings the sound of the call here, answering first if it rings, or gives it back.
     Talk { here: bool },
+    /// Asks on that device whether somebody there wants to go on with the call.
+    OfferCall { to: String },
     Dial { number: String },
     FindContacts { query: String },
     Sms { number: String, text: String },
@@ -315,6 +319,10 @@ pub enum Input {
     Pictures(HashMap<String, Arc<Vec<u8>>>),
     /// About the camera of a phone for the programs here.
     Camera(camera::News),
+    /// About the call with this number that one device carries for another.
+    Carry(String, carry::News),
+    /// The phones whose calls this computer can bring to others.
+    Ways(Vec<String>),
     /// About the microphone of this device for the programs here.
     Microphone(String, microphone::News),
     /// About what the Wi-Fi radio does besides.
@@ -457,6 +465,7 @@ struct App {
     calls_need_at: Needs,
     /// Phones on which Bluetooth is off, as they say.
     no_bluetooth: HashSet<String>,
+    carries: Carries,
     /// To be fetched once the phones have told what they have.
     photo_wanted: Option<Option<String>>,
     /// Asked for here: opened when they arrive. Device and file name.
@@ -596,6 +605,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         calls_need: None,
         calls_need_at: Needs::default(),
         no_bluetooth: HashSet::new(),
+        carries: Carries::default(),
         photo_wanted: None,
         fetching: vec![],
         volume_wanted: tokio::sync::watch::Sender::new(false),
@@ -1279,6 +1289,7 @@ impl App {
     async fn handle(&mut self, input: Input) {
         match input {
             Input::Node(e) => self.on_node(e).await,
+            Input::Talking { peer, here, error } if self.carries.gives(&peer) => self.given(&peer, here, error),
             Input::Talking { peer, here, error } => {
                 let failed = error.is_some();
                 if let Some(e) = error {
@@ -1290,14 +1301,16 @@ impl App {
                 match self.calls.iter_mut().find(|c| c.0 == peer) {
                     Some((_, c)) => {
                         c.moving = false;
+                        c.at = None;
                         // It was off already: show it, and leave it to the user.
                         c.muted |= silent;
                         c.here = if failed { c.here } else { here };
+                        c.held.take_if(|_| here && !failed);
                         let here = c.here;
                         if here && !failed && c.ringing && !c.app.is_empty() {
                             self.node.send(peer.clone(), Msg::CallAnswer);
                         }
-                        self.node.broadcast(Msg::CallSound { phone: peer, here });
+                        self.node.broadcast(Msg::CallSound { phone: peer, here, at: String::new() });
                     }
                     // It ended on the way here.
                     None if here && !failed => {
@@ -1342,11 +1355,14 @@ impl App {
                 self.tell_offered();
             }
             Input::Camera(n) => self.on_camera(n),
+            Input::Carry(id, n) => self.on_carry(id, n),
+            Input::Ways(phones) => self.tell_ways(phones),
             Input::Microphone(of, n) => self.on_microphone(of, n),
             Input::Say(text) => self.toast(text),
             Input::BluetoothNews => {
                 self.keep_sound_on_phones();
-                for (peer, c) in self.calls.iter().filter(|c| c.1.here && !c.1.moving) {
+                self.look_for_ways();
+                for (peer, c) in self.calls.iter().filter(|c| (c.1.here || c.1.at.is_some()) && !c.1.moving && !self.carries.takes(&c.0)) {
                     let (tx, peer, name) = (self.tx.clone(), peer.clone(), c.device.clone());
                     tokio::spawn(async move {
                         if handsfree::is_gone(&name).await {
@@ -1477,9 +1493,11 @@ impl App {
                         self.node.send(peer.clone(), Msg::PreviewAsk { path: f.full(name) });
                     }
                 }
-                for (phone, _) in self.calls.iter().filter(|c| c.1.here) {
-                    self.node.send(peer.clone(), Msg::CallSound { phone: phone.clone(), here: true });
+                for (phone, _) in self.calls.iter().filter(|c| (c.1.here || c.1.at.is_some()) && !self.carries.takes(&c.0)) {
+                    let at = self.carries.guest(phone).unwrap_or_default();
+                    self.node.send(peer.clone(), Msg::CallSound { phone: phone.clone(), here: true, at });
                 }
+                self.ways_for(&peer);
                 // A phone shows that there is something to get.
                 if let Some(files) = self.node.copied_last().filter(|_| self.settings.sync_clipboard) {
                     self.node.send(peer.clone(), files);
@@ -1505,13 +1523,14 @@ impl App {
                 self.photos.remove(&peer);
                 self.passing.remove(&peer);
                 self.no_bluetooth.remove(&peer);
+                self.carries.lost(&peer);
                 self.screens_lost(&peer);
                 self.visits_lost(&peer);
                 self.shelf_lost(&peer);
                 while let Some(i) = self.replies.iter().position(|r| r.peer == peer) {
                     self.reply_lost(i);
                 }
-                let talking = self.calls.iter().any(|c| c.0 == peer && c.1.here);
+                let talking = self.calls.iter().any(|c| c.0 == peer && (c.1.here || c.1.at.is_some()));
                 if talking && self.paired().any(|p| p.id == peer) {
                     self.lost_calls.push(peer);
                 } else {
@@ -1753,11 +1772,26 @@ impl App {
             }
             Msg::CallTalk { here } => self.talk(&peer, here),
             // Another computer took it over; the phone has already moved the sound.
-            Msg::CallSound { phone, here: true } => {
-                if self.calls.iter().any(|c| c.0 == phone && c.1.here) {
+            Msg::CallSound { phone, here: false, .. } => {
+                if let Some((_, c)) = self.calls.iter_mut().find(|c| c.0 == phone) {
+                    c.held.take_if(|h| h.0 == peer);
+                }
+            }
+            Msg::CallSound { phone, here: true, at } => {
+                let who = self.name_of(if at.is_empty() { &peer } else { &at });
+                if at != self.node.id() && let Some((_, c)) = self.calls.iter_mut().find(|c| c.0 == phone) {
+                    c.held = Some((peer, who));
+                }
+                if at != self.node.id() && self.calls.iter().any(|c| c.0 == phone && c.1.here) {
                     self.talk(&phone, false);
                 }
             }
+            Msg::CallWays { phones } => self.carries.know(peer, phones),
+            Msg::CallCarry { id, phone } => self.carry(peer, id, phone),
+            Msg::CallGuestMay { id, may } => self.on_guest_may(&peer, &id, may),
+            Msg::CallCarried { id, on } => self.on_carried(&peer, &id, on),
+            Msg::CallCarryEnd { id, why } => self.on_carry_end(&peer, &id, why),
+            Msg::CallOffer { phone } => self.on_call_offer(&peer, &phone),
             Msg::Bluetooth { on } => self.on_bluetooth(&peer, on),
             Msg::ContactsResult { id, contacts } if id == self.contact_query => {
                 self.contacts = contacts
@@ -2104,6 +2138,13 @@ impl App {
                     Ok(())
                 }
             },
+            "take" => {
+                match action.strip_prefix("take ") {
+                    Some(phone) => self.talk_here(phone),
+                    None => self.show(),
+                }
+                Ok(())
+            }
             "screen" => match action.split_once(' ') {
                 Some(("show", id)) => self.act(Action::AnswerScreen { id: id.into(), yes: true }).await,
                 Some(("refuse", id)) => self.act(Action::AnswerScreen { id: id.into(), yes: false }).await,
@@ -2244,18 +2285,19 @@ impl App {
         let before = self.calls.iter().find(|c| c.0 == peer).map(|c| c.1.clone()).unwrap_or_default();
         self.calls.retain(|c| c.0 != peer);
         let mut now =
-            Call { here: before.here, moving: before.moving, muted: before.muted, unmute: before.unmute, waits: before.waits, ..call };
+            Call { here: before.here, at: before.at, held: before.held, moving: before.moving, muted: before.muted, unmute: before.unmute, waits: before.waits, ..call };
         // A phone whose app was started again during the call no longer knows who it is.
         if !now.ringing && now.who == UNKNOWN && !before.who.is_empty() {
             now = Call { who: before.who, number: before.number, photo: before.photo, since: before.since, ..now };
         }
         // A phone that finds this computer by itself connects to it, and would send the sound of
         // every call here. That is for the user to say.
-        if !now.here && !now.moving {
+        if !now.comes_here() {
             let name = now.device.clone();
             tokio::spawn(async move { handsfree::leave(&name, false, true).await });
         }
         self.calls.push((peer, now));
+        let _ = self.tx.send(Input::Ui(Action::CheckCalls));
         self.show_ringing();
     }
 
@@ -2264,10 +2306,11 @@ impl App {
         let Some(i) = self.calls.iter().position(|c| c.0 == peer) else { return };
         let (_, call) = self.calls.remove(i);
         self.call_over(peer);
+        let taken = self.stop_carrying(peer, "");
         if call.unmute {
             tokio::spawn(volume::mute_microphone(false));
         }
-        if call.here || call.moving {
+        if call.comes_here() && !taken {
             // Or the next call would ring here without being asked.
             let name = call.device;
             tokio::spawn(async move { handsfree::talk(&name, false).await.ok() });
@@ -2282,6 +2325,15 @@ impl App {
 
     /// Answers it, too, if it still rings.
     fn talk_here(&mut self, peer: &str) {
+        // Another device has it through this computer. The sound is as good as here.
+        if self.take_back(peer) || self.ask_to_carry(peer) {
+            return;
+        }
+        self.bring_call(peer);
+    }
+
+    /// Brings the sound to this computer, whoever is to hear it.
+    fn bring_call(&mut self, peer: &str) {
         let rings = self.calls.iter().any(|c| c.0 == peer && c.1.ringing && c.1.app.is_empty());
         // An app sends the sound to where it can when the call begins, so for one the computer
         // has to be there first. It is answered in `Talking`.
@@ -2292,8 +2344,11 @@ impl App {
     }
 
     fn talk(&mut self, peer: &str, here: bool) {
+        if !here && self.stop_carrying(peer, "") {
+            return self.not_here(peer);
+        }
         let Some((_, call)) = self.calls.iter_mut().find(|c| c.0 == peer) else { return };
-        if call.moving || call.here == here {
+        if call.moving || (call.here || call.at.is_some()) == here {
             return;
         }
         call.waits = None;
@@ -2345,14 +2400,24 @@ impl App {
         if self.lost_calls.iter().any(|p| p == peer) {
             return self.end_call(peer);
         }
-        let Some((_, c)) = self.calls.iter_mut().find(|c| c.0 == peer && c.1.here) else { return };
-        (c.here, c.muted) = (false, false);
+        // It does not come here by Bluetooth in the first place.
+        if self.carries.takes(peer) || !self.calls.iter().any(|c| c.0 == peer && (c.1.here || c.1.at.is_some())) {
+            return;
+        }
+        let name = self.name_of(peer);
+        self.stop_carrying(peer, &format!("The call is on {name} again"));
+        self.not_here(peer);
+        self.node.broadcast(Msg::CallSound { phone: peer.into(), here: false, at: String::new() });
+        self.toast(format!("The call is on {name} again"));
+    }
+
+    /// Nobody talks in it here any more.
+    fn not_here(&mut self, peer: &str) {
+        let Some((_, c)) = self.calls.iter_mut().find(|c| c.0 == peer) else { return };
+        (c.here, c.at, c.moving, c.muted) = (false, None, false, false);
         if std::mem::take(&mut c.unmute) {
             tokio::spawn(volume::mute_microphone(false));
         }
-        self.node.broadcast(Msg::CallSound { phone: peer.into(), here: false });
-        let name = self.name_of(peer);
-        self.toast(format!("The call is on {name} again"));
     }
 
     /// To a phone, a computer it is paired with is a speaker, and it falls silent itself. The
@@ -2362,7 +2427,7 @@ impl App {
             return;
         }
         for p in phones(&self.peers) {
-            let call = self.lost_calls.contains(&p.id) || self.calls.iter().any(|c| c.0 == p.id && (c.1.here || c.1.moving));
+            let call = self.lost_calls.contains(&p.id) || self.calls.iter().any(|c| c.0 == p.id && c.1.comes_here());
             let name = p.name.clone();
             tokio::spawn(async move { handsfree::leave(&name, true, !call).await });
         }
@@ -2654,6 +2719,11 @@ impl App {
                 let (peer, _) = self.call().context("There is no call")?.clone();
                 if here { self.talk_here(&peer) } else { self.talk(&peer, false) }
             }
+            Action::OfferCall { to } => {
+                let phone = self.call().context("There is no call")?.0.clone();
+                self.send(&to, Msg::CallOffer { phone })?;
+                self.toast(format!("Waiting for somebody at {}", self.name_of(&to)));
+            }
             Action::Mute => {
                 let peer = self.call().filter(|c| c.1.here).context("The call is not on this computer")?.0.clone();
                 let Some((_, c)) = self.calls.iter_mut().find(|c| c.0 == peer) else { return Ok(()) };
@@ -2852,6 +2922,7 @@ impl App {
                 self.share();
             }
             Action::CheckCalls => {
+                self.look_for_ways();
                 let Some(p) = self.phone_to_talk() else { return Ok(()) };
                 let (tx, name, off) = (self.tx.clone(), p.name.clone(), self.no_bluetooth.contains(&p.id));
                 tokio::spawn(async move {
@@ -3242,7 +3313,7 @@ impl App {
                 }
                 f
             }),
-            calls_need: self.calls_need.clone(),
+            calls_need: self.calls_need.clone().filter(|_| !self.phone_to_talk().is_some_and(|p| self.way_to(&p.id).is_some())),
             calls_need_at: self.calls_need_at,
             photos,
             no_photos: self
@@ -3293,7 +3364,7 @@ impl App {
                 })
                 .collect(),
             transfers: self.transfers.iter().map(|(t, _)| self.transfer_view(t)).collect(),
-            call: self.call().map(|c| c.1.clone()),
+            call: self.call().map(|(phone, c)| Call { others: self.call_places(phone), ..c.clone() }),
             contacts: self.contacts.clone(),
             pairing: self.pairing.clone(),
             toast: self.toast.as_ref().map(|t| t.1.clone()),

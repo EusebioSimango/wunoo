@@ -48,6 +48,8 @@ pub(super) struct Queue {
     next: u32,
     /// Something is to be heard now.
     plays: bool,
+    /// When somebody wanted the next one last.
+    asked: Instant,
     /// None came for so many turns.
     empty: u32,
     /// How long the one with the least time waited, in milliseconds, and less than 0 if it came
@@ -66,6 +68,8 @@ pub(super) struct Queue {
 }
 
 const NONE: f64 = f64::INFINITY;
+/// Nobody has listened for so long: what has come meanwhile is old.
+const BREAK: Duration = Duration::from_millis(300);
 const WHILE: Duration = Duration::from_secs(2);
 
 impl Queue {
@@ -74,6 +78,7 @@ impl Queue {
             wait: BTreeMap::new(),
             next: 0,
             plays: false,
+            asked: now,
             empty: 0,
             least: [NONE; 8],
             since: now,
@@ -118,6 +123,9 @@ impl Queue {
             self.least.rotate_right(1);
             self.least[0] = NONE;
             self.since = now;
+        }
+        if now - std::mem::replace(&mut self.asked, now) > BREAK {
+            (self.plays, self.usual) = (false, BEGIN.0);
         }
         if !self.plays && !self.begin(now) {
             return (Next::Silence, vec![]);
@@ -215,6 +223,25 @@ fn ms(d: Duration) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The sound system may take a while until it wants more, as with Bluetooth in a call.
+    #[test]
+    fn what_came_while_nobody_listened_is_left_out() {
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let mut q = Queue::new(t0);
+        let mut last = 0;
+        for n in 0..200u32 {
+            let now = u64::from(n) * 20;
+            q.heard(at(now), n, vec![1, n as u8], vec![]);
+            // It listens for a moment, and then not for two seconds.
+            if !(400..2400).contains(&now) && matches!(q.next(at(now + 1)).0, Next::Sound) {
+                last = n - (q.next - 1);
+            }
+            assert!(now < 2600 || last <= 5, "{last} parts behind at {now} ms");
+        }
+        assert!(q.usual < 100.0, "{}", q.about());
+    }
 
     /// A tenth of a millisecond at a time, for so many seconds: `arrives` says for each part when
     /// it gets there after it was sent, in milliseconds, and `ppm` how much faster the clock of the

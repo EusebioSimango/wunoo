@@ -510,6 +510,28 @@ Wunoo disconnects the profile after the call, or the next one would go to the co
 without anyone asking. A phone may still connect by itself, as it does to a headset; how
 often that happens in practice is not known yet.
 
+### On Windows
+Windows has the same profile, and carries the sound itself, between the phone and the usual loudspeaker
+and microphone for calls. It lets a program ask for that only if it has a name that somebody vouches for,
+which means a signed package. So `crates/wunoo-calls` is a small program of its own, with a package that
+holds nothing but that name. "Set up" makes a certificate on that very computer, signs the package with
+it, and throws the key away, so that nothing else can ever be signed with it.
+
+### On another device
+No phone is a hands-free unit for another one, and Windows keeps the sound to itself. A computer with Linux
+can pass it on (`app/carry.rs`, `linux/relay.rs`). It tells everyone with `CallWays` which phones it hears
+by Bluetooth. Whoever wants to talk sends it `CallCarry`. It asks the phone with `CallGuest`, which says yes
+for the devices that it is paired with, as they are told of its calls anyway: without that, whoever is
+paired with the computer alone could listen. Then it fetches the call as for itself. But to PipeWire a phone
+in a call is two programs, one that plays and one that records, and these are linked with a loudspeaker and a
+microphone that Wunoo makes for that call, before it comes. What goes through them is sent in the way that
+microphones of other devices are: Opus, a fiftieth of a second at a time, each packet also with the last
+one if some get lost. The computer itself stays silent, and its microphone is not used.
+
+The device that talks starts it, so nobody else is asked. If somebody at the phone or at that computer wants to
+hand it on, the other device gets a `CallOffer` and has to say yes. If a device is out of reach for twelve
+seconds, the phone has its call back.
+
 ## How a handoff works
 
 1. The source finds the link: from the player or the browser extension if they give one,
@@ -574,7 +596,7 @@ notification says that it is on its way, or that it was not sent, and offers to 
 - **Android:** an app in the background cannot read the clipboard, hence the quick settings
   tile. Opening things without a tap needs "Display over other apps".
 - **Calls:** Android gives the sound of a call only to the system and to Bluetooth. So it can
-  move to a computer in Bluetooth range, but not over Wi-Fi, and not to another phone:
+  move to a computer in Bluetooth range, and to another phone only through such a computer:
   Android phones do not act as hands-free units.
 - **Volume keys:** the media session of another device takes them, but recent Android versions
   pass them on only to apps that also act as an audio route. Hence the slider on the card.

@@ -37,6 +37,7 @@ pub mod radio;
 pub mod reach;
 pub mod screen;
 pub mod session;
+pub mod relay;
 pub mod sound;
 pub mod thumbs;
 pub mod tray;

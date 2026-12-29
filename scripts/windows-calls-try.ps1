@@ -29,5 +29,8 @@ Get-AppxPackage Wunoo.Calls | Format-List PackageFullName, Status, SignatureKind
 Must 'it has its name now' ($r -notmatch 'Set up calls')
 "look: $(Ask look, Anna)"
 "leave: $(Ask leave)"
-"forget: $($r = Ask forget; $r)"; Must 'and it can be taken away' (-not (Get-AppxPackage Wunoo.Calls))
+# It is ended by that itself, and Windows goes on alone.
+"forget: $(Ask forget)"
+foreach ($i in 1..60) { if (-not (Get-AppxPackage Wunoo.Calls)) { break }; Start-Sleep -Milliseconds 500 }
+"gone after $($i / 2) s"; Must 'and it can be taken away' (-not (Get-AppxPackage Wunoo.Calls))
 $certs | Remove-Item

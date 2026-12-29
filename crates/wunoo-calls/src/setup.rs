@@ -82,6 +82,8 @@ pub fn register() -> Result<()> {
     }
 }
 
+/// Windows ends every program of a package that it takes away, and this is one of them once it has
+/// its name. The rest happens without it.
 pub fn forget() -> Result<()> {
     let m = PackageManager::new()?;
     let all = m.FindPackagesByUserSecurityIdNamePublisher(h!(""), &HSTRING::from(NAME), &HSTRING::from(format!("CN={WHO}")))?;

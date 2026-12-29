@@ -35,6 +35,7 @@ import app.wunoo.device.Cameras
 import app.wunoo.device.Hands
 import app.wunoo.device.Hush
 import app.wunoo.device.Screens
+import app.wunoo.device.Talks
 import app.wunoo.device.Sees
 import app.wunoo.device.Visits
 import java.io.File
@@ -116,6 +117,8 @@ data class WunooState(
     /** Who this phone is on a call with, and the computer that has its sound, if any. */
     val call: String? = null,
     val callSound: String? = null,
+    /** The device on which they talk, if that computer only passes it on. */
+    val callAt: String? = null,
     val transfers: List<TransferUpdate> = emptyList(),
     /** The latest pictures on other phones; null for one that does not allow it. */
     val photos: Map<String, List<Photo>?> = emptyMap(),
@@ -597,14 +600,28 @@ object Wunoo {
     }
 
     fun onCall(who: String?) {
-        _state.update { it.copy(call = who, callSound = if (who == null) null else it.callSound) }
+        _state.update { it.copy(call = who, callSound = if (who == null) null else it.callSound, callAt = if (who == null) null else it.callAt) }
         LinkService.update(context)
     }
 
-    /** Moves the sound of the call on this phone to a computer, or back from it. */
-    fun talkOn(computer: String?) {
-        val now = _state.value.callSound
-        if (computer != null) trySend(Msg.CallTalk(true), computer) else if (now != null) trySend(Msg.CallTalk(false), now)
+    /** Moves the sound of the call on this phone to another device, or back from it. Only a computer takes it without a word. */
+    fun talkOn(device: String?) {
+        val s = _state.value
+        when {
+            device == null -> s.callSound?.let { trySend(Msg.CallTalk(false), it) }
+            s.computers.any { it.id == device } -> trySend(Msg.CallTalk(true), device)
+            else -> {
+                trySend(Msg.CallOffer(node?.id() ?: return), device)
+                toast("Waiting for somebody at ${nameOf(device)}")
+            }
+        }
+    }
+
+    /** Where the call on this phone can go: any computer, and through one of them also the other phones. */
+    fun talkers(s: WunooState): List<Peer> {
+        val me = node?.id()
+        val carries = Talks.ways.value.any { (via, phones) -> me in phones && s.online.any { it.id == via } }
+        return s.online.filter { p -> p.id != (s.callAt ?: s.callSound) && (carries || s.computers.any { it.id == p.id }) }
     }
 
     /** The "Continue" tile. Returns whether it has to ask where to. */
@@ -709,6 +726,7 @@ object Wunoo {
     fun refreshScreen(id: String) = node?.refreshScreen(id)
     fun useScreen(peer: String, id: String): Hand? = node?.useScreen(peer, id)
     fun hear(peer: String): Ear? = node?.hear(peer)
+    fun listen(peer: String): Ear? = node?.listen(peer)
     fun stopWatching(id: String) = node?.stopWatching(id)
     fun showScreen(peer: String, id: String, stays: Boolean, watched: Watched): Show? = node?.showScreen(peer, id, stays, watched)
     fun shownTo(peer: String?, away: Boolean = false) = _state.update { it.copy(shownTo = peer, shownAway = away) }
@@ -918,6 +936,7 @@ object Wunoo {
                 Visits.lost(context, e.peer)
                 Cameras.lost(context, e.peer)
                 Microphones.lost(context, e.peer)
+                Talks.lost(e.peer)
                 Ringer.stop(context, e.peer)
             }
             is Event.PairCode -> {
@@ -1022,9 +1041,9 @@ object Wunoo {
             is Msg.PhotoWant -> scope.launch(Dispatchers.IO) { Photos.send(context, peer, msg.id) }
             is Msg.Photos -> _state.update { it.copy(photos = it.photos + (peer to msg.photos.takeIf { msg.allowed })) }
             is Msg.BluetoothAsk -> Bluetooth.ask(context, peer)
-            is Msg.CallSound -> if (msg.phone == node?.id()) _state.update {
+            is Msg.CallSound -> if (msg.phone != node?.id()) Talks.onSound(peer, msg) else _state.update {
                 // The one that lets go may speak after the one that took over.
-                if (msg.here) it.copy(callSound = peer) else if (it.callSound == peer) it.copy(callSound = null) else it
+                if (msg.here) it.copy(callSound = peer, callAt = msg.at.ifEmpty { null }) else if (it.callSound == peer) it.copy(callSound = null, callAt = null) else it
             }
             is Msg.SetVolume -> Loudness.set(context, msg.percent.toInt())
             is Msg.Handoff -> {
@@ -1061,7 +1080,16 @@ object Wunoo {
             is Msg.NotificationPosted -> News.onPosted(context, peer, msg.n)
             is Msg.NotificationRemoved -> News.onRemoved(context, peer, msg.key)
             is Msg.ReplyDone -> News.onReplyDone(context, peer, msg)
-            is Msg.Call -> News.onCall(context, peer, msg)
+            is Msg.Call -> {
+                Talks.onCall(peer, msg)
+                News.onCall(context, peer, msg)
+            }
+            is Msg.CallWays -> Talks.onWays(peer, msg.phones)
+            is Msg.CallCarried -> Talks.onCarried(peer, msg)
+            is Msg.CallCarryEnd -> Talks.onEnd(peer, msg)
+            is Msg.CallOffer -> Talks.onOffer(context, peer, msg.phone)
+            // They are told of its calls anyway.
+            is Msg.CallGuest -> send(Msg.CallGuestMay(msg.id, _state.value.paired.any { it.id == msg.who }), peer)
             is Msg.NotificationAct -> PhoneListener.act(context, peer, msg.key, msg.action, msg.text)
             is Msg.NotificationDismiss -> PhoneListener.dismiss(msg.key)
             is Msg.SendSms -> Calls.sendSms(context, peer, msg.number, msg.text)

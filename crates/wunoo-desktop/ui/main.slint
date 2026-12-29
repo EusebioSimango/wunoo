@@ -31,6 +31,8 @@ export struct ChatRow { id: string, app: string, device: string, title: string, 
 /* `first` and `last` of several by the same person, `stamp` where time has passed, `huge` if
    there is nothing but emoji, `fresh` if it came while one was looking. */
 export struct Line { mine: bool, sender: string, text: string, stamp: string, first: bool, last: bool, group: bool, huge: bool, tone: color, fresh: bool }
+/* Another device that can have the call. `on`: it has it. */
+export struct CallPlace { id: string, name: string, kind: string, on: bool }
 export struct Act { id: string, title: string }
 /* `fresh` and `leaves`: it comes or goes right now. */
 export struct AlertRow { key: string, device: string, app: string, title: string, text: string, time: string, actions: [Act], has-icon: bool, icon: image, fresh: bool, leaves: bool }
@@ -130,6 +132,11 @@ export global Api {
     // If the caller has a name.
     in property <string> caller-number;
     in property <string> call-app;
+    // The other device on which one talks now, and all that could have the call.
+    in property <string> call-at;
+    // It is there through this computer.
+    in property <bool> call-mine;
+    in property <[CallPlace]> call-others;
     out property <string> calling: "Calling " + caller-device + (call-app == "" ? "" : " on " + call-app);
     in property <bool> has-caller-photo;
     in property <image> caller-photo;
@@ -247,6 +254,7 @@ export global Api {
     callback call-settings();
     callback fetch-photo(/* device */ string, string);
     callback talk(/* here */ bool);
+    callback offer-call(/* to */ string);
     callback dial(string);
     callback find-contacts(string);
     callback sms(string, string);
@@ -2446,7 +2454,7 @@ component CallStage inherits CallInk {
             height: 72px;
             Rectangle {
                 x: (parent.width - self.width) / 2;
-                width: min(560px, parent.width);
+                width: min(560px + 200px * Api.call-others.length, parent.width);
                 height: 72px;
                 border-radius: 24px;
                 clip: true;
@@ -2458,11 +2466,22 @@ component CallStage inherits CallInk {
                         preferred-width: 0;
                         kind: "phone";
                         name: Api.caller-device;
-                        hint: !Api.call-here ? (Api.call-moving ? "Moving to this computer" : "You are talking here") : Api.call-moving ? "Moving it over" : "Move the call here";
-                        on: !Api.call-here;
+                        hint: Api.call-at != "" ? (Api.call-mine ? "Give it back" : "You are talking on " + Api.call-at) : !Api.call-here ? (Api.call-moving ? "It is on its way" : "You are talking here") : Api.call-moving ? "Moving it over" : "Move the call here";
+                        on: !Api.call-here && Api.call-at == "";
                         fill: self.on ? root.ink : Theme.there-now;
                         ink: self.on ? root.card-fill : Theme.on-there-now;
-                        clicked => { if (Api.call-here && !Api.call-moving) { Api.talk(false); } }
+                        clicked => { if ((Api.call-here || Api.call-mine) && !Api.call-moving) { Api.talk(false); } }
+                    }
+                    for o in Api.call-others: CallSide {
+                        horizontal-stretch: 1;
+                        preferred-width: 0;
+                        kind: o.kind;
+                        name: o.name;
+                        hint: o.on ? "You are talking there" : "Move the call there";
+                        on: o.on;
+                        fill: self.on ? root.ink : Theme.there-now;
+                        ink: self.on ? root.card-fill : Theme.on-there-now;
+                        clicked => { if (!o.on && !Api.call-moving) { Api.offer-call(o.id); } }
                     }
                     CallSide {
                         horizontal-stretch: 1;
@@ -2526,7 +2545,7 @@ component CallBanner inherits CallInk {
             alignment: center;
             horizontal-stretch: 1;
             Txt { text: Api.caller; color: root.ink; font-size: Theme.title; font-weight: 700; }
-            Txt { text: Api.ringing ? Api.calling : (Api.call-time == "" ? "" : Api.call-time + "   ") + (Api.call-muted ? "They cannot hear you" : Api.call-here ? "You are talking on this computer" : "On " + Api.caller-device); color: root.ink; }
+            Txt { text: Api.ringing ? Api.calling : (Api.call-time == "" ? "" : Api.call-time + "   ") + (Api.call-muted ? "They cannot hear you" : Api.call-here ? "You are talking on this computer" : "On " + (Api.call-at != "" ? Api.call-at : Api.caller-device)); color: root.ink; }
         }
         VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/expand.svg"); label: "Make it large"; ink: root.ink; clicked => { Api.call-big = true; } } }
         if Api.ringing: VerticalLayout { alignment: center; RoundBtn { large: true; icon: @image-url("icons/silence.svg"); label: "Silence"; ink: root.ink; clicked => { Api.silence(); } } }

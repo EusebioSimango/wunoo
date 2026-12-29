@@ -1,7 +1,7 @@
 //! The screen of this computer for other devices, and the video of their screens.
 
 #[cfg(test)]
-mod bench;
+pub(in crate::linux) mod bench;
 mod cast;
 mod eyes;
 mod glass;

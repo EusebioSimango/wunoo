@@ -26,7 +26,7 @@ pub mod thumbs;
 pub mod tray;
 pub mod volume;
 
-pub use later::{bin, drag, elsewhere, microphone, mount, near, paste, pinch, portal, radio, reach, webcam};
+pub use later::{bin, drag, elsewhere, microphone, mount, near, paste, pinch, portal, radio, reach, relay, webcam};
 
 use std::{
     thread,

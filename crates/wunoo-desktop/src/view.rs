@@ -287,6 +287,15 @@ pub enum Needs {
     Setup,
 }
 
+/// Another device that can have the call, through this computer. `on`: it has it.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct CallPlace {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub on: bool,
+}
+
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct Call {
     pub ringing: bool,
@@ -295,6 +304,13 @@ pub struct Call {
     pub device: String,
     /// Its sound is on this computer.
     pub here: bool,
+    /// They talk on this device, by its name, and this computer carries the sound there.
+    pub at: Option<String>,
+    /// Another computer has the sound, by its id and the name of whoever hears it.
+    #[serde(skip)]
+    pub held: Option<(String, String)>,
+    /// Where it can go besides the phone and this computer.
+    pub others: Vec<CallPlace>,
     /// The sound is on its way.
     pub moving: bool,
     /// The microphone of this computer is off, as the user asked during this call.
@@ -320,6 +336,11 @@ impl Call {
     /// They talk in an app, which can also show something.
     pub fn in_app(&self) -> bool {
         !self.ringing && !self.app.is_empty()
+    }
+
+    /// The phone gives its sound to this computer, or is about to.
+    pub fn comes_here(&self) -> bool {
+        self.here || self.moving || self.at.is_some()
     }
 }
 

@@ -27,13 +27,14 @@ private const val FRAMES = HZ / 1000
 
 private fun audio(c: Context) = c.getSystemService(AudioManager::class.java)
 
-/** Plays what is heard on another device, until it is stopped. */
-class Hears(c: Context, private val ear: Ear, private val over: () -> Unit) {
+/** Plays what is heard on another device, until it is stopped. [call]: somebody talks there, and to whoever holds this phone. */
+class Hears(c: Context, private val ear: Ear, private val call: Boolean = false, private val over: () -> Unit) {
     private val audio = audio(c)
-    private val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+    private val attributes = AudioAttributes.Builder().setUsage(if (call) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_MEDIA)
+        .setContentType(if (call) AudioAttributes.CONTENT_TYPE_SPEECH else AudioAttributes.CONTENT_TYPE_UNKNOWN)
         // Whoever sees this phone does not hear it, or that device would hear itself, and that again and again.
         .setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_NONE).build()
-    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attributes)
+    private val focus = AudioFocusRequest.Builder(if (call) AudioManager.AUDIOFOCUS_GAIN_TRANSIENT else AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attributes)
         .setOnAudioFocusChangeListener(::changed, Handler(Looper.getMainLooper())).build()
     @Volatile private var on = true
     @Volatile private var loud = 1f

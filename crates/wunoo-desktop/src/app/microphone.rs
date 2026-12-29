@@ -80,7 +80,7 @@ struct Live {
 }
 
 /// There is nothing to be seen, only to be heard.
-struct Blind(Box<dyn Fn() + Send + Sync>);
+pub(super) struct Blind(pub(super) Box<dyn Fn() + Send + Sync>);
 
 impl Viewer for Blind {
     fn on_picture(&self, _: Picture, _: bool) -> bool {

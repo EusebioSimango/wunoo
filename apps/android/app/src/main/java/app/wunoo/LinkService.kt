@@ -149,7 +149,7 @@ class LinkService : Service() {
             }
             // Batteries, positions and the like are not worth a refresh.
             val here = s.here.firstOrNull()
-            val now = listOf(s.call, s.callSound, s.online.map { it.name }, here?.title, here?.playing, Elsewhere.list().map { it.look })
+            val now = listOf(s.call, s.callSound, s.callAt, Wunoo.talkers(s).map { it.id }.takeIf { s.call != null }, s.online.map { it.name }, here?.title, here?.playing, Elsewhere.list().map { it.look })
             if (now == shown) return
             shown = now
             Notices.updateOthers(context)

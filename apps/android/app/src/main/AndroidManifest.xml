@@ -28,6 +28,7 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- To let what this phone plays be heard where its screen is seen, and to lend the microphone to another device -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
@@ -198,6 +199,18 @@
             android:theme="@style/Theme.Wunoo.Invisible"
             android:turnScreenOn="true" />
 
+        <!-- A call of another phone, that can be talked in on this one -->
+        <activity
+            android:name=".CallActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:showWhenLocked="true"
+            android:taskAffinity="app.wunoo.call"
+            android:theme="@style/Theme.Wunoo"
+            android:turnScreenOn="true" />
+
         <receiver
             android:name=".HomeWidget"
             android:exported="false"
@@ -237,6 +250,11 @@
 
         <service
             android:name=".MicrophoneService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
+        <service
+            android:name=".TalkService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
 

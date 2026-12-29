@@ -17,6 +17,7 @@ import android.text.style.StyleSpan
 import android.util.LruCache
 import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
+import app.wunoo.CallActivity
 import app.wunoo.PhoneListener
 import app.wunoo.R
 import app.wunoo.Wunoo
@@ -215,16 +216,28 @@ object News {
 
     fun onCall(c: Context, peer: String, m: Msg.Call) {
         val tag = tag(peer, "call")
-        if (m.phase != CallPhase.RINGING || !Wunoo.state.value.showNews) return gone(c, tag)
+        val rings = m.phase == CallPhase.RINGING
+        val way = Talks.way(peer) != null
+        // One that goes on is only worth a word if it can come here.
+        if (!rings && (m.phase == CallPhase.IDLE || !way) || !Wunoo.state.value.showNews || Talks.now.value?.phone == peer) return gone(c, tag)
         val who = m.name.ifEmpty { m.number }.ifEmpty { "Someone" }
+        val on = listOf(m.app, Wunoo.nameOf(peer)).filter { it.isNotEmpty() }.joinToString(" on ")
+        fun page(take: Boolean) = PendingIntent.getActivity(c, listOf("call", peer, take).hashCode(), CallActivity.intent(c, peer, take), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        if (!rings) return manager(c).notify(
+            tag, 0,
+            NotificationCompat.Builder(c, QUIET)
+                .setSmallIcon(R.drawable.ic_call).setColor(MARIGOLD).setContentTitle("On a call with $who").setContentText(on)
+                .setContentIntent(page(false)).setOnlyAlertOnce(true).setShowWhen(false).addAction(0, "Talk here", page(true)).build(),
+        )
         manager(c).notify(
             tag, 0,
             NotificationCompat.Builder(c, CALLS)
                 .setSmallIcon(R.drawable.ic_call).setColor(MARIGOLD).setCategory(NotificationCompat.CATEGORY_CALL)
                 .setContentTitle("$who is calling")
-                .setContentText(listOf(m.app, Wunoo.nameOf(peer)).filter { it.isNotEmpty() }.joinToString(" on "))
+                .setContentText(on)
                 .setLargeIcon(m.photo?.let { BitmapFactory.decodeByteArray(it, 0, it.size) })
-                .setContentIntent(Notices.app(c)).setOngoing(true).setOnlyAlertOnce(true).setTimeoutAfter(90_000)
+                .setContentIntent(page(false)).setOngoing(true).setOnlyAlertOnce(true).setTimeoutAfter(90_000)
+                .apply { if (way) addAction(0, "Answer here", page(true)) }
                 .addAction(0, "Silence", does(c, SILENCE, peer, "call"))
                 .addAction(0, "Decline", does(c, DECLINE, peer, "call"))
                 .build(),

@@ -35,6 +35,7 @@ import app.wunoo.device.Abilities
 import app.wunoo.device.Cameras
 import app.wunoo.device.Keep
 import app.wunoo.device.Microphones
+import app.wunoo.device.Talks
 import app.wunoo.device.Media
 import app.wunoo.device.Opener
 import app.wunoo.device.Received
@@ -354,6 +355,12 @@ class ActionReceiver : BroadcastReceiver() {
         if (intent.action == STOP_LENDING) return Cameras.stop(context)
         if (intent.action == STOP_HEARING) return Microphones.stop(context)
         if (intent.action == MUTE || intent.action == UNMUTE) return Microphones.mute(intent.action == MUTE)
+        if (intent.action == HANG_UP) return Talks.hangUp()
+        if (intent.action == TALK_THERE) return Talks.end()
+        if (intent.action == TALK_MUTE || intent.action == TALK_UNMUTE) {
+            Talks.muted.value = intent.action == TALK_MUTE
+            return
+        }
         if (intent.action == TALK) return Wunoo.talkOn(intent.getStringExtra("computer"))
         if (intent.action == STOP_KEEPING) {
             intent.getStringExtra("computer")?.let { Keep.wish(context, it, false) }
@@ -392,6 +399,10 @@ class ActionReceiver : BroadcastReceiver() {
 
     companion object {
         const val TALK = "talk"
+        const val TALK_THERE = "talk_there"
+        const val TALK_MUTE = "talk_mute"
+        const val TALK_UNMUTE = "talk_unmute"
+        const val HANG_UP = "hang_up"
         const val HERE = "here"
         const val PLAY_PAUSE = "play_pause"
         const val NEXT = "next"

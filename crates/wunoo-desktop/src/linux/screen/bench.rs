@@ -238,7 +238,7 @@ impl EventSink for Sink {
     }
 }
 
-fn node(name: &str, dir: &std::path::Path) -> (Arc<Node>, mpsc::Receiver<Event>) {
+pub(in crate::linux) fn node(name: &str, dir: &std::path::Path) -> (Arc<Node>, mpsc::Receiver<Event>) {
     let (tx, rx) = mpsc::channel();
     let p = |s: &str| dir.join(name).join(s).display().to_string();
     let cfg = NodeConfig {

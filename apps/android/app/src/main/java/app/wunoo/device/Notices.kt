@@ -17,10 +17,12 @@ import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import app.wunoo.ActionReceiver
 import app.wunoo.CameraActivity
+import app.wunoo.CallActivity
 import app.wunoo.MainActivity
 import app.wunoo.MicrophoneActivity
 import app.wunoo.QuickActivity
 import app.wunoo.R
+import app.wunoo.Wunoo
 import app.wunoo.WunooState
 import app.wunoo.finished
 import app.wunoo.isOnline
@@ -42,6 +44,7 @@ object Notices {
     const val ID_CAMERA = 7
     private const val ID_KEEPS = 8
     const val ID_MICROPHONE = 9
+    const val ID_TALK = 10
     private const val LINK = "status"
     private const val ELSEWHERE = "elsewhere"
     private const val ARRIVAL = "arrival"
@@ -77,7 +80,7 @@ object Notices {
         .setColor(0xFF2B47D9.toInt())
 
     fun link(c: Context, s: WunooState): Notification {
-        if (s.call != null && s.computers.any { it.isOnline }) return call(c, s)
+        if (s.call != null && (s.callSound != null || Wunoo.talkers(s).isNotEmpty())) return call(c, s)
         Elsewhere.list().firstOrNull()?.let { return elsewhere(c, it, true) }
         val on = s.online.map { it.name }.sorted()
         val b = builder(c, LINK).setContentIntent(app(c)).setOngoing(true).setShowWhen(false).setSilent(true)
@@ -114,10 +117,10 @@ object Notices {
                 Intent(c, ActionReceiver::class.java).setAction(ActionReceiver.TALK).putExtra("computer", id), FLAGS,
             ),
         )
-        val on = s.computers.find { it.id == s.callSound }
-        b.setContentText(if (on != null) "You are talking on ${on.name}" else "It can move to a computer")
+        val on = s.paired.find { it.id == (s.callAt ?: s.callSound) }
+        b.setContentText(if (on != null) "You are talking on ${on.name}" else "It can move to another device")
         if (on != null) talk(null, "Talk on this phone")
-        s.computers.filter { it.isOnline && it.id != s.callSound }.take(2).forEach { talk(it.id, "Talk on ${it.name}") }
+        Wunoo.talkers(s).take(if (on != null) 2 else 3).forEach { talk(it.id, "Talk on ${it.name}") }
         return b.build()
     }
 
@@ -252,6 +255,38 @@ object Notices {
         .addAction(0, "Stop", act(c, stop))
         .apply { more?.let { (name, what) -> addAction(0, name, act(c, what)) } }
         .build()
+
+    /** The call of another phone, talked in on this one. */
+    fun talks(c: Context, t: Talks.Talk?): Notification {
+        val call = t?.let { Talks.calls.value[it.phone] }
+        val muted = Talks.muted.value
+        val b = builder(c, SCREEN).setSmallIcon(if (muted) R.drawable.ic_muted else R.drawable.ic_call).setColorized(true)
+            .setContentTitle(if (call == null) "On a call" else "On a call with ${call.who}")
+            .setContentText(
+                when {
+                    t == null || t.on -> if (muted) "They cannot hear you" else "You are talking on this phone"
+                    else -> "Bringing it here through ${Wunoo.nameOf(t.via)}"
+                },
+            )
+            .setCategory(NotificationCompat.CATEGORY_CALL).setOngoing(true).setOnlyAlertOnce(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .addAction(0, "Hang up", act(c, ActionReceiver.HANG_UP))
+            .addAction(0, if (muted) "Unmute" else "Mute", act(c, if (muted) ActionReceiver.TALK_UNMUTE else ActionReceiver.TALK_MUTE))
+        if (t != null) b.setContentIntent(PendingIntent.getActivity(c, ID_TALK, CallActivity.intent(c, t.phone), FLAGS))
+            .addAction(0, "Talk on ${Wunoo.nameOf(t.phone)}", act(c, ActionReceiver.TALK_THERE))
+        val since = call?.since
+        if (since != null && t?.on == true) b.setUsesChronometer(true).setWhen(System.currentTimeMillis() - (Media.clock() - since)) else b.setShowWhen(false)
+        return b.build()
+    }
+
+    fun takeCall(c: Context, title: String, text: String, phone: String) {
+        fun open(take: Boolean) = PendingIntent.getActivity(c, if (take) ID_TALK else ID_ASKED, CallActivity.intent(c, phone, take), FLAGS)
+        manager(c).notify(
+            ID_ASKED,
+            builder(c, ARRIVAL).setContentTitle(title).setContentText(text).setSmallIcon(R.drawable.ic_call).setCategory(NotificationCompat.CATEGORY_CALL)
+                .setContentIntent(open(false)).addAction(0, "Talk here", open(true)).setAutoCancel(true).setTimeoutAfter(60_000).build(),
+        )
+    }
 
     /** A question or an offer about screens that could not open by itself. */
     fun screen(c: Context, title: String, text: String, open: Intent, icon: Int = R.drawable.ic_see) = manager(c).notify(

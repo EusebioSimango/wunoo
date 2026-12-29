@@ -831,6 +831,7 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_silence, || Action::Silence);
     on!(on_mute, || Action::Mute);
     on!(on_talk, |here| Action::Talk { here });
+    on!(on_offer_call, |to| Action::OfferCall { to: to.into() });
     on!(on_dial, |n| Action::Dial { number: n.into() });
     on!(on_find_contacts, |q| Action::FindContacts { query: q.into() });
     on!(on_sms, |n, t| Action::Sms { number: n.into(), text: t.into() });
@@ -1657,6 +1658,13 @@ impl Screen {
             api.set_caller((&c.who).into());
             api.set_caller_device((&c.device).into());
             api.set_call_here(c.here);
+            let held = c.held.as_ref().filter(|_| !c.here).map(|h| h.1.clone());
+            api.set_call_at(c.at.clone().or(held).unwrap_or_default().into());
+            api.set_call_mine(c.at.is_some());
+            if old.call.as_ref().is_none_or(|o| o.others != c.others) {
+                let row = |o: &view::CallPlace| CallPlace { id: (&o.id).into(), name: (&o.name).into(), kind: (&o.kind).into(), on: o.on };
+                api.set_call_others(model(c.others.iter().map(row).collect()));
+            }
             api.set_call_moving(c.moving);
             api.set_call_muted(c.muted);
             api.set_caller_number((&c.number).into());

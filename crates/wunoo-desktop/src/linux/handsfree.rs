@@ -382,8 +382,8 @@ mod tests {
 
     #[test]
     fn reads_the_address() {
-        let a = address("/org/bluez/hci0/dev_A8_2B_D5_9B_2C_95");
-        assert_eq!(a, Some([0x95, 0x2c, 0x9b, 0xd5, 0x2b, 0xa8]));
+        let a = address("/org/bluez/hci0/dev_02_1A_2B_3C_4D_5E");
+        assert_eq!(a, Some([0x5e, 0x4d, 0x3c, 0x2b, 0x1a, 0x02]));
         assert_eq!(address("/org/bluez/hci0"), None);
     }
 

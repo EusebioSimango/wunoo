@@ -58,6 +58,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -109,6 +110,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.wunoo.CallActivity
 import app.wunoo.Files
 import app.wunoo.Parcel
 import app.wunoo.R
@@ -119,6 +121,7 @@ import app.wunoo.device.Hands
 import app.wunoo.device.Microphones
 import app.wunoo.device.Media
 import app.wunoo.device.Screens
+import app.wunoo.device.Talks
 import app.wunoo.isOnline
 import kotlinx.coroutines.delay
 import uniffi.wunoo.Ability
@@ -227,6 +230,7 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
         // At the bottom, where the thumb is, unless the screen is too low to give up a line.
         val stays = maxHeight >= 420.dp
         Column(Modifier.fillMaxSize(), Arrangement.spacedBy(6.dp)) {
+            Calls(s)
             // Everything is as tall as what is in it, never more. What does not fit scrolls.
             Column(
                 Modifier.weight(1f, fill = false).clip(RoundedCornerShape(28.dp)).verticalScroll(rememberScrollState()),
@@ -237,6 +241,58 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
             }
             if (!hereFills && stays) card(false, false)
         }
+    }
+}
+
+/** Whoever is on a call, on whichever phone, and where it can go on. */
+@Composable
+private fun Calls(s: WunooState) {
+    val c = LocalContext.current
+    val calls by Talks.calls.collectAsStateWithLifecycle()
+    val now by Talks.now.collectAsStateWithLifecycle()
+    val ways by Talks.ways.collectAsStateWithLifecycle()
+    for (call in calls.values) key(call.phone) {
+        val here = now?.takeIf { it.phone == call.phone }?.on == true
+        val on = Wunoo.nameOf(call.phone)
+        val where = if (here) "You are talking on this phone" else if (call.rings) on else "On a call on ${call.at?.let(Wunoo::nameOf) ?: on}"
+        CallLine(here, if (call.rings) "${call.who} is calling" else call.who, where, { c.startActivity(CallActivity.intent(c, call.phone)) }) { ink, fill ->
+            if (now?.phone != call.phone && remember(ways, s.peers) { Talks.way(call.phone) } != null)
+                Pill(if (call.rings) "Answer here" else "Talk here", Modifier, ink, fill) { c.startActivity(CallActivity.intent(c, call.phone, take = true)) }
+        }
+    }
+    if (s.call == null) return
+    val at = s.paired.find { it.id == (s.callAt ?: s.callSound) }
+    val to = remember(s, ways) { Wunoo.talkers(s) }
+    if (at == null && to.isEmpty()) return
+    CallLine(at == null, s.call.ifEmpty { "On a call" }, if (at == null) "You are talking on this phone" else "You are talking on ${at.name}", null, under = if (to.size > 1) ({ ink, _ ->
+        FlowRow(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+            for (d in to) Pill(d.name, Modifier.widthIn(max = 220.dp), ink.copy(alpha = .16f), ink, kindIcon(d.kind)) { Wunoo.talkOn(d.id) }
+        }
+    }) else null) { ink, fill ->
+        if (at != null) Pill("Talk here", Modifier, ink, fill) { Wunoo.talkOn(null) }
+        else to.singleOrNull()?.let { Pill("Talk on ${it.name}", Modifier.widthIn(max = 190.dp), ink, fill) { Wunoo.talkOn(it.id) } }
+    }
+}
+
+@Composable
+private fun CallLine(
+    here: Boolean, who: String, where: String, open: (() -> Unit)?,
+    under: (@Composable (Color, Color) -> Unit)? = null,
+    does: @Composable (Color, Color) -> Unit,
+) {
+    val p = palette
+    val fill by animateColorAsState(if (here) p.here else p.there, tween(300), label = "fill")
+    val ink = if (here) p.onHere else p.onThere
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(fill).clickable(open != null) { open?.invoke() }.padding(16.dp, 12.dp)) {
+        Row(Modifier, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Icon(painterResource(R.drawable.ic_call), null, Modifier.size(24.dp), ink)
+            Column(Modifier.weight(1f)) {
+                Txt(who, style = Type.strong, color = ink, lines = 1)
+                Txt(where, style = Type.small, color = ink, lines = 2)
+            }
+            does(ink, fill)
+        }
+        under?.invoke(ink, fill)
     }
 }
 
