@@ -1339,6 +1339,9 @@ msgid "Settings could not be closed: {}"
 msgstr "Impossible de fermer les Paramètres : {}"
 
 #: crates/wunoo-desktop/src/app/reach.rs
+msgid "your other devices"
+msgstr "vos autres appareils"
+
 msgid "Share this mouse with {}?"
 msgstr "Partager cette souris avec {} ?"
 
@@ -2264,9 +2267,6 @@ msgstr "Vos autres appareils peuvent utiliser celui-ci tant qu’ils voient son 
 msgid "Use this {} from {}?"
 msgstr "Utiliser cet appareil depuis {1} ?"
 
-msgid "your other devices"
-msgstr "vos autres appareils"
-
 msgid "Then its mouse and keyboard work here while the pointer is on this {}. You allow that once in Android."
 msgstr "Sa souris et son clavier agissent alors ici tant que le pointeur est sur cet appareil. Vous l’autorisez une fois dans Android."
 
@@ -3035,6 +3035,9 @@ msgstr "Afficher les alertes"
 
 msgid "Tells you about arriving files and videos."
 msgstr "Vous prévient des fichiers et vidéos qui arrivent."
+
+msgid "Waiting for your OK"
+msgstr "En attente de votre accord"
 
 msgid "What your devices can do"
 msgstr "Ce que peuvent faire vos appareils"

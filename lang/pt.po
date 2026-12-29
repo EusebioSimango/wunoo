@@ -1339,6 +1339,9 @@ msgid "Settings could not be closed: {}"
 msgstr "Não foi possível fechar as Definições: {}"
 
 #: crates/wunoo-desktop/src/app/reach.rs
+msgid "your other devices"
+msgstr "os seus outros dispositivos"
+
 msgid "Share this mouse with {}?"
 msgstr "Partilhar este rato com {}?"
 
@@ -2264,9 +2267,6 @@ msgstr "Os seus outros dispositivos podem usar este {} enquanto veem o seu ecrã
 msgid "Use this {} from {}?"
 msgstr "Usar este {} a partir de {}?"
 
-msgid "your other devices"
-msgstr "os seus outros dispositivos"
-
 msgid "Then its mouse and keyboard work here while the pointer is on this {}. You allow that once in Android."
 msgstr "O rato e o teclado dele funcionam então aqui enquanto o ponteiro está neste {}. Permite-se uma vez no Android."
 
@@ -3035,6 +3035,9 @@ msgstr "Mostrar avisos"
 
 msgid "Tells you about arriving files and videos."
 msgstr "Avisa de ficheiros e vídeos que chegam."
+
+msgid "Waiting for your OK"
+msgstr "À espera do seu consentimento"
 
 msgid "What your devices can do"
 msgstr "O que os seus dispositivos podem fazer"

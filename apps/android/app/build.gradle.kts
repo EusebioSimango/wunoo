@@ -54,6 +54,7 @@ val buildCore by tasks.registering(Exec::class) {
     workingDir = root
     commandLine(listOf("scripts/build-android-core.sh", if (release) "release" else "debug") + abis)
     inputs.dir(root.resolve("crates/wunoo-core/src"))
+    inputs.dir(root.resolve("lang"))
     inputs.files(root.resolve("crates/wunoo-core/Cargo.toml"), root.resolve("Cargo.lock"), root.resolve("scripts/build-android-core.sh"))
     inputs.property("args", listOf(release.toString()) + abis)
     outputs.dir(generated)

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -51,6 +52,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -282,26 +285,38 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).wrapContentWidth(Alignment.Start).widthIn(max = 640.dp),
         Arrangement.spacedBy(6.dp),
     ) {
+        fun allow(a: Ability): Unit = when (val ask = a.ask) {
+            is Ask.Permissions -> request.launch(arrayOf(*ask.names))
+            is Ask.Tap -> ask.yes()
+            is Ask.Screen -> runCatching { context.startActivity(ask.intent(context)) }
+                .getOrElse { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+        }
+        val all = abilities.filter { it.exists(context) }.map { it to remember(visit, s, it) { it.on(context) } }
+        // First what does not work yet without a yes. The rest is there already, or up to whoever wants it.
+        val (waiting, others) = all.partition { (a, on) -> !on && !a.extra }
+        if (waiting.isNotEmpty()) Column(
+            Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(p.surface).padding(horizontal = 20.dp, vertical = 16.dp),
+            Arrangement.spacedBy(6.dp),
+        ) {
+            Txt(say("Waiting for your OK"), style = Type.title)
+            for ((a, _) in waiting) Line(a.title, a.why) {
+                val label = say("Allow")
+                Pill(label, Modifier.semantics { contentDescription = "$label: ${a.title}" }, p.here, p.onHere) { allow(a) }
+            }
+        }
         Txt(say("What your devices can do"), Modifier.padding(top = 12.dp, bottom = 4.dp), Type.title)
-        for (a in abilities.filter { it.exists(context) }) {
-            val on = remember(visit, s) { a.on(context) }
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Txt(a.title, style = Type.strong)
-                    Txt(a.why, style = Type.small, color = p.muted)
-                }
-                val end = a.end
-                if (on && end != null) Pill(say("Turn off"), fill = p.surface) {
-                    end()
-                    // Android takes a moment for it.
-                    scope.launch { delay(300); visit++ }
-                } else if (on) Txt(say("On"), style = Type.strong, color = p.muted)
-                else Pill(say("Allow"), fill = p.here, ink = p.onHere) {
-                    when (val ask = a.ask) {
-                        is Ask.Permissions -> request.launch(arrayOf(*ask.names))
-                        is Ask.Tap -> ask.yes()
-                        is Ask.Screen -> runCatching { context.startActivity(ask.intent(context)) }
-                            .onFailure { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+        for ((a, on) in others) {
+            val end = a.end
+            Line(a.title, a.why, if (on && end == null) Modifier.semantics(mergeDescendants = true) {} else Modifier) {
+                if (on && end == null) Txt(say("On"), style = Type.strong, color = p.muted)
+                else {
+                    val label = if (on) say("Turn off") else say("Allow")
+                    Pill(label, Modifier.semantics { contentDescription = "$label: ${a.title}" }, p.surface) {
+                        if (on) {
+                            end?.invoke()
+                            // Android takes a moment for it.
+                            scope.launch { delay(300); visit++ }
+                        } else allow(a)
                     }
                 }
             }
@@ -351,13 +366,7 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
             }
         }
 
-        if (HomeWidget.canPin(context)) Row(
-            Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Txt(say("On the home screen"), style = Type.strong)
-                Txt(say("What plays on your devices, and the button that moves it."), style = Type.small, color = p.muted)
-            }
+        if (HomeWidget.canPin(context)) Line(say("On the home screen"), say("What plays on your devices, and the button that moves it.")) {
             Pill(say("Add"), fill = p.surface) { HomeWidget.pin(context) }
         }
 
@@ -386,19 +395,27 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
     }
 }
 
+/** What it is and what it is good for. On small screens only the name has to share its line, so there is room for all of it. */
+@Composable
+private fun Line(title: String, what: String, modifier: Modifier = Modifier, end: @Composable () -> Unit) = BoxWithConstraints(modifier.fillMaxWidth()) {
+    val wide = maxWidth > 480.dp
+    Column(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(2.dp)) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Txt(title, style = Type.strong)
+                if (wide) Txt(what, style = Type.small, color = palette.muted)
+            }
+            end()
+        }
+        if (!wide) Txt(what, style = Type.small, color = palette.muted)
+    }
+}
+
 /** Something to switch on or off, by touching any part of it. */
 @Composable
 private fun Choice(title: String, what: String, on: Boolean, set: (Boolean) -> Unit) {
     val p = palette
-    Row(
-        Modifier.fillMaxWidth().toggleable(on, remember { MutableInteractionSource() }, null, role = Role.Switch, onValueChange = set)
-            .padding(vertical = 8.dp),
-        Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Txt(title, style = Type.strong)
-            Txt(what, style = Type.small, color = p.muted)
-        }
+    Line(title, what, Modifier.toggleable(on, remember { MutableInteractionSource() }, null, role = Role.Switch, onValueChange = set)) {
         Switch(
             on, null,
             // With something in it, it is as large as when it is on.
