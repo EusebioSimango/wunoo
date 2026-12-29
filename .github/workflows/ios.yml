@@ -28,8 +28,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # They have a queue of their own.
-          - { name: In the simulator, how: try, os: macos-15-intel }
+          - { name: In the simulator, how: try, os: macos-latest }
           - { name: For real ones, how: "", os: macos-latest }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
