@@ -1,5 +1,6 @@
 package app.wunoo.ui
 
+import app.wunoo.say
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -54,17 +55,17 @@ fun kindIcon(k: DeviceKind) = when (k) {
 }
 
 fun Peer.status() = when {
-    !isOnline -> "Out of reach"
-    battery != null -> if (charging) "$battery% charging" else "$battery%"
+    !isOnline -> say("Out of reach")
+    battery != null -> if (charging) say("{}% charging", battery) else "$battery%"
     else -> ""
 }
 
 private fun question(p: Parcel) = when (p) {
-    is Parcel.Files -> p.files.singleOrNull()?.let { "Send ${it.name} to" } ?: "Send ${p.files.size} files to"
-    is Parcel.Link -> if (p.item.title.isEmpty()) "Open the link on" else "Continue ${p.item.title} on"
-    is Parcel.Playing -> if (p.player.title.isEmpty()) "Continue on" else "Continue ${p.player.title} on"
-    is Parcel.Text -> "Send the text to"
-    Parcel.Screen -> "Show this screen on"
+    is Parcel.Files -> p.files.singleOrNull()?.let { say("Send {} to", it.name) } ?: say("Send {} files to", p.files.size)
+    is Parcel.Link -> if (p.item.title.isEmpty()) say("Open the link on") else say("Continue {} on", p.item.title)
+    is Parcel.Playing -> if (p.player.title.isEmpty()) say("Continue on") else say("Continue {} on", p.player.title)
+    is Parcel.Text -> say("Send the text to")
+    Parcel.Screen -> say("Show this screen on")
 }
 
 /** "Send to". The devices look the way they do everywhere else. */
@@ -116,11 +117,11 @@ fun SendSheet(s: WunooState) {
                 ) {
                     Icon(painterResource(kindIcon(d.kind)), null, Modifier.size(24.dp), ink)
                     Txt(d.name, Modifier.weight(1f), Type.strong, ink, 1)
-                    Txt(if (d.isOnline) d.status() else "When it is back", style = Type.small, color = ink, lines = 1)
+                    Txt(if (d.isOnline) d.status() else say("When it is back"), style = Type.small, color = ink, lines = 1)
                 }
             }
             Spacer(Modifier.height(2.dp))
-            Pill("Cancel", Modifier.fillMaxWidth(), p.surface) { Wunoo.keepIt() }
+            Pill(say("Cancel"), Modifier.fillMaxWidth(), p.surface) { Wunoo.keepIt() }
         }
     }
 }

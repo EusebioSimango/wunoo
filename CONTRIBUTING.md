@@ -12,7 +12,8 @@ short name of yours, such as `lang/sw.po`, and write what stands after each `msg
 the `msgstr` below it. Any editor for `.po` files does that, or a plain one. `{}` stands for a name or
 a number and has to stay. What is left empty stays English, so half of it helps, too.
 
-Then name it in `LANGUAGES` in `crates/wunoo-core/src/words.rs`. `scripts/words.py` says what is missing,
+Then name it in `LANGUAGES` in `crates/wunoo-core/src/words.rs`, and for Android in
+`res/xml/languages.xml`, where a small `res/values-…/strings.xml` has the few words that Android shows itself. `scripts/words.py` says what is missing,
 and brings the files up to date when a text in the code is new or other. To look at it:
 
     WUNOO_LANG=sw cargo run -p wunoo-desktop --bin wunoo -- gallery pages

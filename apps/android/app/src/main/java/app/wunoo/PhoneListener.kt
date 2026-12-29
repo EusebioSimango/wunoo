@@ -147,7 +147,7 @@ class PhoneListener : NotificationListenerService() {
             fun done(ok: Boolean) = text?.let { Wunoo.send(Msg.ReplyDone(key, it, ok), peer) }
             val a = actions.get(key)?.getOrNull(action.toIntOrNull() ?: -1)
             if (a == null) {
-                val why = if (text != null) "Not sent. Answer this one on the phone, or wait for a new message" else "That notification is gone from the phone"
+                val why = if (text != null) say("Not sent. Answer this one on the phone, or wait for a new message") else say("That notification is gone from the phone")
                 Wunoo.send(Msg.Problem(why), peer)
                 done(false)
                 return
@@ -164,8 +164,8 @@ class PhoneListener : NotificationListenerService() {
                 }
                 done(true)
             } catch (_: PendingIntent.CanceledException) {
-                val app = Media.appName(key.split('|').getOrElse(1) { "The app" })
-                Wunoo.send(Msg.Problem("$app no longer accepts a reply to that message"), peer)
+                val app = Media.appName(key.split('|').getOrElse(1) { say("The app") })
+                Wunoo.send(Msg.Problem(say("{} no longer accepts a reply to that message", app)), peer)
                 done(false)
             }
         }

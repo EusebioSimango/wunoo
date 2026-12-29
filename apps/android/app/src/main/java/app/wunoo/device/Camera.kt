@@ -1,5 +1,6 @@
 package app.wunoo.device
 
+import app.wunoo.say
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.SurfaceTexture
@@ -114,7 +115,7 @@ class Camera(private val c: Context, private val handler: Handler, front: Boolea
         val n = ++turn
         val on = painter ?: return
         attempt {
-            val id = find(front) ?: find(!front)?.also { front = !front } ?: return failed("This $mine has no camera for that")
+            val id = find(front) ?: find(!front)?.also { front = !front } ?: return failed(say("This {} has no camera for that", mine))
             val about = manager.getCameraCharacteristics(id)
             val size = best(about)
             on.source = size.width to size.height
@@ -132,7 +133,7 @@ class Camera(private val c: Context, private val handler: Handler, front: Boolea
 
                 override fun onDisconnected(d: CameraDevice) {
                     d.close()
-                    if (n == turn) failed("Another app took the camera")
+                    if (n == turn) failed(say("Another app took the camera"))
                 }
 
                 override fun onError(d: CameraDevice, error: Int) {
@@ -140,9 +141,9 @@ class Camera(private val c: Context, private val handler: Handler, front: Boolea
                     Log.w("wunoo", "the camera failed: $error")
                     if (n == turn) failed(
                         when (error) {
-                            ERROR_CAMERA_IN_USE, ERROR_MAX_CAMERAS_IN_USE -> "Another app uses the camera"
-                            ERROR_CAMERA_DISABLED -> "This $mine does not allow the camera to be used now"
-                            else -> "The camera does not work right now"
+                            ERROR_CAMERA_IN_USE, ERROR_MAX_CAMERAS_IN_USE -> say("Another app uses the camera")
+                            ERROR_CAMERA_DISABLED -> say("This {} does not allow the camera to be used now", mine)
+                            else -> say("The camera does not work right now")
                         },
                     )
                 }
@@ -173,7 +174,7 @@ class Camera(private val c: Context, private val handler: Handler, front: Boolea
                     }
 
                     override fun onConfigureFailed(s: CameraCaptureSession) {
-                        if (n == turn) failed("The camera does not work right now")
+                        if (n == turn) failed(say("The camera does not work right now"))
                     }
                 },
             ),
@@ -193,7 +194,7 @@ class Camera(private val c: Context, private val handler: Handler, front: Boolea
     private inline fun attempt(what: () -> Unit) {
         runCatching(what).onFailure {
             Log.w("wunoo", "cannot use the camera", it)
-            failed("The camera does not work right now")
+            failed(say("The camera does not work right now"))
         }
     }
 

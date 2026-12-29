@@ -2,6 +2,7 @@
 //! defined.
 
 use std::{
+    collections::HashMap,
     os::{
         fd::{FromRawFd, OwnedFd},
         unix::net::UnixStream,
@@ -18,6 +19,7 @@ use crate::{
     node::{FileSource, Node, WunooError},
     store::InBluetooth,
     proto::{Handoff, Player},
+    words,
 };
 
 #[uniffi::export]
@@ -157,4 +159,16 @@ fn enable_logging(debug: bool) {
         }
     }
     let _ = debug;
+}
+
+/// Says everything from now on in the language that comes nearest to `locale`, and which one that is.
+#[uniffi::export]
+fn speak(locale: &str) -> String {
+    words::speak(locale).into()
+}
+
+/// All that there is in a language, by what it is in English.
+#[uniffi::export]
+fn words_of(language: &str) -> HashMap<String, String> {
+    words::words(language)
 }

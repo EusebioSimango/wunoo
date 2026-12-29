@@ -1,0 +1,44 @@
+{
+ "es": {
+  "Continue on {}": "Continuar en {}",
+  "{} is out of reach": "{} está fuera de alcance",
+  "Continue on": "Continuar en",
+  "Send page to {}": "Enviar página a {}",
+  "Send link to {}": "Enviar enlace a {}",
+  "Send page to": "Enviar página a",
+  "Send link to": "Enviar enlace a",
+  "Wunoo is not running on this computer. Open it, then try again.": "Wunoo no está en marcha en este ordenador. Ábrelo y prueba otra vez.",
+  "Pair a device in the Wunoo window first.": "Empareja primero un dispositivo en la ventana de Wunoo.",
+  "This page": "Esta página",
+  "{}, at {}": "{}, en {}",
+  "Your devices are out of reach": "Tus dispositivos están fuera de alcance"
+ },
+ "fr": {
+  "Continue on {}": "Continuer sur {}",
+  "{} is out of reach": "{} est hors de portée",
+  "Continue on": "Continuer sur",
+  "Send page to {}": "Envoyer la page à {}",
+  "Send link to {}": "Envoyer le lien à {}",
+  "Send page to": "Envoyer la page à",
+  "Send link to": "Envoyer le lien à",
+  "Wunoo is not running on this computer. Open it, then try again.": "Wunoo n’est pas lancé sur cet ordinateur. Ouvrez-le, puis réessayez.",
+  "Pair a device in the Wunoo window first.": "Associez d’abord un appareil dans la fenêtre de Wunoo.",
+  "This page": "Cette page",
+  "{}, at {}": "{}, à {}",
+  "Your devices are out of reach": "Vos appareils sont hors de portée"
+ },
+ "pt": {
+  "Continue on {}": "Continuar em {}",
+  "{} is out of reach": "{} está fora de alcance",
+  "Continue on": "Continuar em",
+  "Send page to {}": "Enviar página para {}",
+  "Send link to {}": "Enviar link para {}",
+  "Send page to": "Enviar página para",
+  "Send link to": "Enviar link para",
+  "Wunoo is not running on this computer. Open it, then try again.": "O Wunoo não está a correr neste computador. Abra-o e tente de novo.",
+  "Pair a device in the Wunoo window first.": "Emparelhe primeiro um dispositivo na janela do Wunoo.",
+  "This page": "Esta página",
+  "{}, at {}": "{}, aos {}",
+  "Your devices are out of reach": "Os seus dispositivos estão fora de alcance"
+ }
+}

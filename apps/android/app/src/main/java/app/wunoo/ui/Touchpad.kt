@@ -1,5 +1,6 @@
 package app.wunoo.ui
 
+import app.wunoo.say
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -67,8 +68,8 @@ fun TouchpadScreen(s: WunooState, modifier: Modifier = Modifier) {
     val pc = s.computer
     if (pc == null) {
         Column(modifier.fillMaxSize().padding(32.dp), Arrangement.Center) {
-            Txt("No computer yet", style = Type.title)
-            Txt("Pair one to use this $mine as its touchpad and keyboard.", color = p.muted)
+            Txt(say("No computer yet"), style = Type.title)
+            Txt(say("Pair one to use this {} as its touchpad and keyboard.", mine), color = p.muted)
         }
         return
     }
@@ -84,9 +85,9 @@ fun TouchpadScreen(s: WunooState, modifier: Modifier = Modifier) {
 
     Column(modifier.fillMaxSize().padding(horizontal = 12.dp), Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-            for ((label, on) in listOf("Pointer" to !slides, "Slides" to slides)) Pill(
+            for ((label, on) in listOf(say("Pointer") to !slides, say("Slides") to slides)) Pill(
                 label, Modifier.weight(1f), if (on) p.ink else p.surface, if (on) p.ground else p.ink,
-            ) { slides = label == "Slides" }
+            ) { slides = label == say("Slides") }
         }
         if (s.computers.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
             for (c in s.computers) {
@@ -100,13 +101,13 @@ fun TouchpadScreen(s: WunooState, modifier: Modifier = Modifier) {
                 .pointerInput(online) { if (online) gestures(density, haptic::performHapticFeedback, ::click) },
         ) {
             Column(Modifier.align(Alignment.BottomStart).padding(20.dp)) {
-                Txt(if (online) "Move the pointer on $name" else "$name is out of reach", style = Type.title, color = p.onIdle)
-                Txt("Tap to click, two fingers to right-click or scroll. Hold, then move, to drag.", color = p.onIdle)
+                Txt(if (online) say("Move the pointer on {}", name) else say("{} is out of reach", name), style = Type.title, color = p.onIdle)
+                Txt(say("Tap to click, two fingers to right-click or scroll. Hold, then move, to drag."), color = p.onIdle)
             }
         }
         Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), Arrangement.spacedBy(8.dp)) {
             Typing(
-                "Type on the computer", Modifier.weight(1f), online, { Wunoo.toComputer(Msg.TypeText(it)) },
+                say("Type on the computer"), Modifier.weight(1f), online, { Wunoo.toComputer(Msg.TypeText(it)) },
                 { Wunoo.toComputer(Msg.KeyPress(SpecialKey.BACKSPACE)) }, { Wunoo.toComputer(Msg.KeyPress(SpecialKey.ENTER)) },
             )
             Pill("Esc", enabled = online) { Wunoo.toComputer(Msg.KeyPress(SpecialKey.ESCAPE)) }
@@ -144,27 +145,27 @@ private fun ColumnScope.Slides(name: String, online: Boolean) {
     }
     Column(
         Modifier.weight(3f).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(p.idle)
-            .clickable(online, "Next slide", Role.Button) { turn(SpecialKey.RIGHT) }.padding(20.dp),
+            .clickable(online, say("Next slide"), Role.Button) { turn(SpecialKey.RIGHT) }.padding(20.dp),
     ) {
         Txt(time(seconds * 1000), style = Type.display, color = p.onIdle)
         Spacer(Modifier.weight(1f))
-        Txt(if (online) "Next slide" else "$name is out of reach", style = Type.title, color = p.onIdle)
-        Txt("Tap anywhere here, or press volume down.", color = p.onIdle)
+        Txt(if (online) say("Next slide") else say("{} is out of reach", name), style = Type.title, color = p.onIdle)
+        Txt(say("Tap anywhere here, or press volume down."), color = p.onIdle)
     }
     Column(
         Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(p.surface)
-            .clickable(online, "Slide before", Role.Button) { turn(SpecialKey.LEFT) }.padding(20.dp),
+            .clickable(online, say("Slide before"), Role.Button) { turn(SpecialKey.LEFT) }.padding(20.dp),
         Arrangement.Bottom,
     ) {
-        Txt("Slide before", style = Type.title)
-        Txt("Or volume up.", color = p.muted)
+        Txt(say("Slide before"), style = Type.title)
+        Txt(say("Or volume up."), color = p.muted)
     }
     Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), Arrangement.spacedBy(8.dp)) {
-        Pill("Start the show", Modifier.weight(1f), p.here, p.onHere, enabled = online) {
+        Pill(say("Start the show"), Modifier.weight(1f), p.here, p.onHere, enabled = online) {
             since = SystemClock.elapsedRealtime()
             Wunoo.toComputer(Msg.KeyPress(SpecialKey.F5))
         }
-        Pill("End", Modifier.weight(1f), enabled = online) {
+        Pill(say("End"), Modifier.weight(1f), enabled = online) {
             since = null
             Wunoo.toComputer(Msg.KeyPress(SpecialKey.ESCAPE))
         }

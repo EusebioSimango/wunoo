@@ -64,8 +64,8 @@ class HandsActivity : ComponentActivity() {
         super.onResume()
         if (!Hands.on) return
         Wunoo.toast(
-            if (intent.getBooleanExtra("visit", false)) "Now push the pointer over the edge once more"
-            else "Your other devices can use this $mine while they see its screen",
+            if (intent.getBooleanExtra("visit", false)) say("Now push the pointer over the edge once more")
+            else say("Your other devices can use this {} while they see its screen", mine),
         )
         finish()
     }
@@ -81,32 +81,32 @@ class HandsActivity : ComponentActivity() {
                 Icon(painterResource(R.drawable.ic_touch), null, Modifier.size(38.dp), p.onThere)
             }
             Spacer(Modifier.height(8.dp))
-            Txt("Use this $mine from ${name ?: "your other devices"}?", style = Type.display.copy(textAlign = TextAlign.Center), color = Color.White)
+            Txt(say("Use this {} from {}?", mine, name ?: say("your other devices")), style = Type.display.copy(textAlign = TextAlign.Center), color = Color.White)
             Txt(
-                if (intent.getBooleanExtra("visit", false)) "Then its mouse and keyboard work here while the pointer is on this $mine. You allow that once in Android."
-                else "What you touch and type there is done here, as long as this screen is shown there. You allow that once in Android.",
+                if (intent.getBooleanExtra("visit", false)) say("Then its mouse and keyboard work here while the pointer is on this {}. You allow that once in Android.", mine)
+                else say("What you touch and type there is done here, as long as this screen is shown there. You allow that once in Android."),
                 Modifier.widthIn(max = 420.dp), Type.body.copy(textAlign = TextAlign.Center), Pale,
             )
             Spacer(Modifier.height(6.dp))
             Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Slate).padding(18.dp), Arrangement.spacedBy(14.dp)) {
-                Step(1, "Open the accessibility settings")
-                Step(2, "Tap Wunoo, under the downloaded apps")
-                Step(3, "Turn it on, and confirm")
+                Step(1, say("Open the accessibility settings"))
+                Step(2, say("Tap Wunoo, under the downloaded apps"))
+                Step(3, say("Turn it on, and confirm"))
             }
             Txt(
-                "Android warns there of full control, as it does for every app that can touch the screen. Wunoo is not told what is on it, or what you type here. Some banking apps do not open while this is on.",
+                say("Android warns there of full control, as it does for every app that can touch the screen. Wunoo is not told what is on it, or what you type here. Some banking apps do not open while this is on."),
                 Modifier.widthIn(max = 420.dp), Type.small.copy(textAlign = TextAlign.Center), Pale,
             )
             if (restricted()) Txt(
-                "Android calls it restricted? Open the app info, tap the three dots there, and choose Allow restricted settings.",
+                say("Android calls it restricted? Open the app info, tap the three dots there, and choose Allow restricted settings."),
                 Modifier.widthIn(max = 420.dp), Type.small.copy(textAlign = TextAlign.Center), Pale,
             )
             Spacer(Modifier.height(10.dp))
             Row(Modifier.widthIn(max = 420.dp).fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
-                if (restricted()) Pill("App info", Modifier.weight(1f), Slate, Color.White) {
+                if (restricted()) Pill(say("App info"), Modifier.weight(1f), Slate, Color.White) {
                     startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-                } else Pill("Not now", Modifier.weight(1f), Slate, Color.White) { finish() }
-                Pill("Open settings", Modifier.weight(1f), p.there, p.onThere) { startActivity(settings()) }
+                } else Pill(say("Not now"), Modifier.weight(1f), Slate, Color.White) { finish() }
+                Pill(say("Open settings"), Modifier.weight(1f), p.there, p.onThere) { startActivity(settings()) }
             }
         }
     }

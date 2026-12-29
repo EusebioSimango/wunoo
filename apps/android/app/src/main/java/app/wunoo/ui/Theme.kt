@@ -1,5 +1,6 @@
 package app.wunoo.ui
 
+import app.wunoo.say
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -41,7 +42,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
+import androidx.compose.ui.layout.LayoutModifier
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -162,9 +170,19 @@ fun Txt(
     /** It is rather a little smaller than cut off, for names and such on small screens with large letters. */
     fits: Boolean = false,
 ) = Text(
-    text, modifier, color = color, style = style, maxLines = lines, overflow = TextOverflow.Ellipsis, softWrap = !fits || lines > 1,
+    text, modifier, color = color, style = style, maxLines = lines, overflow = TextOverflow.Ellipsis, softWrap = lines > 1,
     autoSize = if (fits) TextAutoSize.StepBased(style.fontSize * .7f, style.fontSize, .5.sp) else null,
 )
+
+/** In a row that breaks, it goes to the next line rather than being cut off. */
+object Whole : LayoutModifier {
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+        val p = measurable.measure(constraints)
+        return layout(p.width, p.height) { p.place(0, 0) }
+    }
+
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurable: IntrinsicMeasurable, height: Int) = measurable.maxIntrinsicWidth(height)
+}
 
 @Composable
 fun Pill(
@@ -215,7 +233,7 @@ fun Round(
 /** Play and pause, and all that is in between: the two halves of the one are the bars of the other. */
 @Composable
 fun PlayPause(playing: Boolean, ink: Color, fill: Color, large: Boolean, onClick: () -> Unit) {
-    val word = if (playing) "Pause" else "Play"
+    val word = if (playing) say("Pause") else say("Play")
     Round(word, fill, large = large, solid = ink, onClick = onClick) {
         val t by animateFloatAsState(if (playing) 1f else 0f, tween(240), label = "play")
         val path = remember { Path() }

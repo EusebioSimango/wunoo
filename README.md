@@ -41,7 +41,7 @@ since December 2026 a first version for Windows. Other systems are where it is g
 | **Slides** | The phone turns the pages of a presentation, by touch or with its volume keys, and shows the time. |
 | **Clipboard** | Copy on one device and paste on another, text as well as pictures: a part of the screen on the computer, then paste it into a chat on the phone. Between computers files and whole folders, too: copy them in the file manager of one, and paste them in that of the other. On a phone you find them wherever an app lets you choose a file, such as to send it in a chat, and one tap in Wunoo gets them. A phone does not let apps look at its clipboard in the background, so there it takes one tap in the control centre. |
 | **Touchpad, keyboard, find my phone** | |
-| **In your language** | English, Spanish, French and Portuguese so far, as your computer is set or as you choose. "Just type" understands the words of each, and English with them. [One file](CONTRIBUTING.md#another-language) makes another language. |
+| **In your language** | English, Spanish, French and Portuguese so far, on computers, phones and in the browser, as each is set or as you choose. "Just type" understands the words of each, and English with them. [One file](CONTRIBUTING.md#another-language) makes another language. |
 
 ## Status
 

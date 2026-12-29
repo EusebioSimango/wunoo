@@ -1,5 +1,7 @@
 package app.wunoo.device
 
+import app.wunoo.and
+import app.wunoo.say
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
@@ -59,11 +61,11 @@ object Notices {
         manager(c).deleteNotificationChannel("link")
         manager(c).createNotificationChannels(
             listOf(
-                NotificationChannel(LINK, "Your devices", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
-                NotificationChannel(ARRIVAL, "Continue here", NotificationManager.IMPORTANCE_HIGH),
-                NotificationChannel(FILES, "Files", NotificationManager.IMPORTANCE_LOW),
+                NotificationChannel(LINK, say("Your devices"), NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
+                NotificationChannel(ARRIVAL, say("Continue here"), NotificationManager.IMPORTANCE_HIGH),
+                NotificationChannel(FILES, say("Files"), NotificationManager.IMPORTANCE_LOW),
                 // Among the first, but without a sound: it could be heard in a call.
-                NotificationChannel(SCREEN, "Seen or heard by another device", NotificationManager.IMPORTANCE_DEFAULT)
+                NotificationChannel(SCREEN, say("Seen or heard by another device"), NotificationManager.IMPORTANCE_DEFAULT)
                     .apply { setSound(null, null); setShowBadge(false) },
             ),
         )
@@ -89,28 +91,28 @@ object Notices {
         if (here != null) {
             val art = here.art?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
             b.setContentTitle(here.title)
-                .setContentText(if (here.playing) "Playing on this $mine" else "Paused on this $mine")
+                .setContentText(if (here.playing) say("Playing on this {}", mine) else say("Paused on this {}", mine))
                 .setLargeIcon(art)
-                .addAction(0, if (on.size == 1) "Continue on ${on[0]}" else "Continue on…", quick(c, QuickActivity.CONTINUE))
+                .addAction(0, if (on.size == 1) say("Continue on {}", on[0]) else say("Continue on…"), quick(c, QuickActivity.CONTINUE))
         } else {
             b.setContentTitle(
                 when (on.size) {
-                    0 -> "Looking for your devices"
-                    1, 2 -> "Connected to ${on.joinToString(" and ")}"
-                    else -> "${on.size} devices connected"
+                    0 -> say("Looking for your devices")
+                    1, 2 -> say("Connected to {}", and(on))
+                    else -> say("{} devices connected", on.size)
                 },
             )
             if (on.size > 2) b.setContentText(on.joinToString())
             // Files wait for a device that is away; the clipboard does not.
-            b.addAction(0, "Send files", quick(c, QuickActivity.FILES))
+            b.addAction(0, say("Send files"), quick(c, QuickActivity.FILES))
         }
-        if (on.isNotEmpty()) b.addAction(0, "Send clipboard", quick(c, QuickActivity.CLIPBOARD))
+        if (on.isNotEmpty()) b.addAction(0, say("Send clipboard"), quick(c, QuickActivity.CLIPBOARD))
         return b.build()
     }
 
     private fun call(c: Context, s: WunooState): Notification {
         val b = builder(c, LINK).setContentIntent(app(c)).setOngoing(true).setShowWhen(false).setSilent(true)
-            .setContentTitle(if (s.call.isNullOrEmpty()) "On a call" else "On a call with ${s.call}")
+            .setContentTitle(if (s.call.isNullOrEmpty()) say("On a call") else say("On a call with {}", s.call))
         fun talk(id: String?, title: String) = b.addAction(
             0, title,
             PendingIntent.getBroadcast(
@@ -119,9 +121,9 @@ object Notices {
             ),
         )
         val on = s.paired.find { it.id == (s.callAt ?: s.callSound) }
-        b.setContentText(if (on != null) "You are talking on ${on.name}" else "It can move to another device")
-        if (on != null) talk(null, "Talk on this $mine")
-        Wunoo.talkers(s).take(if (on != null) 2 else 3).forEach { talk(it.id, "Talk on ${it.name}") }
+        b.setContentText(if (on != null) say("You are talking on {}", on.name) else say("It can move to another device"))
+        if (on != null) talk(null, say("Talk on this {}", mine))
+        Wunoo.talkers(s).take(if (on != null) 2 else 3).forEach { talk(it.id, say("Talk on {}", it.name)) }
         return b.build()
     }
 
@@ -136,17 +138,17 @@ object Notices {
             ),
         ).build()
         val actions = buildList {
-            if (p.canPrevious) add(does(ActionReceiver.PREVIOUS, R.drawable.ic_previous, "Previous"))
-            add(does(ActionReceiver.PLAY_PAUSE, if (p.playing) R.drawable.ic_pause else R.drawable.ic_play, if (p.playing) "Pause" else "Play"))
-            if (p.canNext) add(does(ActionReceiver.NEXT, R.drawable.ic_next, "Next"))
-            add(does(ActionReceiver.HERE, R.drawable.ic_here, "Continue here"))
+            if (p.canPrevious) add(does(ActionReceiver.PREVIOUS, R.drawable.ic_previous, say("Previous")))
+            add(does(ActionReceiver.PLAY_PAUSE, if (p.playing) R.drawable.ic_pause else R.drawable.ic_play, if (p.playing) say("Pause") else say("Play")))
+            if (p.canNext) add(does(ActionReceiver.NEXT, R.drawable.ic_next, say("Next")))
+            add(does(ActionReceiver.HERE, R.drawable.ic_here, say("Continue here")))
         }
         return Notification.Builder(c, LINK)
             .setSmallIcon(R.drawable.ic_wunoo)
             .setColor(0xFF2B47D9.toInt())
             .setContentTitle(p.title)
             .setContentText(x.line)
-            .setSubText(if (p.playing) p.app else "Paused")
+            .setSubText(if (p.playing) p.app else say("Paused"))
             .setLargeIcon(x.art)
             .setContentIntent(app(c))
             .setOngoing(main || p.playing)
@@ -181,7 +183,7 @@ object Notices {
 
     fun pairRequest(c: Context, name: String, code: String) = manager(c).notify(
         ID_PAIR,
-        builder(c, ARRIVAL).setContentTitle("$name wants to pair").setContentText("Check that it shows $code")
+        builder(c, ARRIVAL).setContentTitle(say("{} wants to pair", name)).setContentText(say("Check that it shows {}", code))
             .setContentIntent(app(c)).setAutoCancel(true).build(),
     )
 
@@ -192,7 +194,7 @@ object Notices {
         manager(c).notify(
             ID_ARRIVAL,
             builder(c, ARRIVAL)
-                .setContentTitle(if (item.playing) "Tap to continue here" else "Tap to open")
+                .setContentTitle(if (item.playing) say("Tap to continue here") else say("Tap to open"))
                 .setContentText(item.title.ifEmpty { item.url })
                 .setSubText(from)
                 .setContentIntent(open)
@@ -204,12 +206,12 @@ object Notices {
 
     /** For as long as another device sees this screen. */
     fun shown(c: Context, name: String): Notification {
-        val title = if (Screens.away) "Waiting for $name to come back" else if (Hands.on) "$name sees this screen and can use it" else "$name sees this screen"
-        val text = if (Screens.away) "It sees this screen again then, unless you stop"
-        else if (Screens.says) "What this $mine plays is heard there" else if (Hands.on) "Until you stop" else "Everything on it, until you stop"
+        val title = if (Screens.away) say("Waiting for {} to come back", name) else if (Hands.on) say("{} sees this screen and can use it", name) else say("{} sees this screen", name)
+        val text = if (Screens.away) say("It sees this screen again then, unless you stop")
+        else if (Screens.says) say("What this {} plays is heard there", mine) else if (Hands.on) say("Until you stop") else say("Everything on it, until you stop")
         return seen(
             c, if (Hands.on) R.drawable.ic_touch else R.drawable.ic_see, title, text, app(c), ActionReceiver.STOP_SHOWING,
-            if (Screens.says) "Hear it here" to ActionReceiver.HEAR_HERE else null,
+            if (Screens.says) say("Hear it here") to ActionReceiver.HEAR_HERE else null,
         )
     }
 
@@ -221,22 +223,22 @@ object Notices {
 
     /** The same for what a camera of this phone sees. [away]: nobody does right now. */
     fun lent(c: Context, name: String, away: Boolean): Notification = seen(
-        c, R.drawable.ic_camera, if (away) "Waiting for $name" else "$name sees through this camera", if (away) "The camera is off until it is back" else "Until you stop",
+        c, R.drawable.ic_camera, if (away) say("Waiting for {}", name) else say("{} sees through this camera", name), if (away) say("The camera is off until it is back") else say("Until you stop"),
         PendingIntent.getActivity(c, ID_CAMERA, CameraActivity.intent(c), FLAGS), ActionReceiver.STOP_LENDING,
     )
 
     /** And for its microphone. [silent]: another app of this phone has it for now. */
     fun heard(c: Context, name: String, away: Boolean, muted: Boolean, silent: Boolean): Notification {
         val (title, text) = when {
-            away -> "Waiting for $name" to "It hears this microphone again when it is back"
-            muted -> "$name hears nothing" to "You have muted this microphone"
-            silent -> "$name hears nothing" to "Another app has the microphone for now"
-            else -> "$name hears through this microphone" to "Until you stop"
+            away -> say("Waiting for {}", name) to say("It hears this microphone again when it is back")
+            muted -> say("{} hears nothing", name) to say("You have muted this microphone")
+            silent -> say("{} hears nothing", name) to say("Another app has the microphone for now")
+            else -> say("{} hears through this microphone", name) to say("Until you stop")
         }
         return seen(
             c, if (muted || silent) R.drawable.ic_muted else R.drawable.ic_mic, title, text,
             PendingIntent.getActivity(c, ID_MICROPHONE, MicrophoneActivity.look(c), FLAGS), ActionReceiver.STOP_HEARING,
-            if (muted) "Unmute" to ActionReceiver.UNMUTE else "Mute" to ActionReceiver.MUTE,
+            if (muted) say("Unmute") to ActionReceiver.UNMUTE else say("Mute") to ActionReceiver.MUTE,
         )
     }
 
@@ -253,7 +255,7 @@ object Notices {
         .setContentIntent(open)
         .setOngoing(true).setShowWhen(false).setOnlyAlertOnce(true)
         .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-        .addAction(0, "Stop", act(c, stop))
+        .addAction(0, say("Stop"), act(c, stop))
         .apply { more?.let { (name, what) -> addAction(0, name, act(c, what)) } }
         .build()
 
@@ -262,19 +264,19 @@ object Notices {
         val call = t?.let { Talks.calls.value[it.phone] }
         val muted = Talks.muted.value
         val b = builder(c, SCREEN).setSmallIcon(if (muted) R.drawable.ic_muted else R.drawable.ic_call).setColorized(true)
-            .setContentTitle(if (call == null) "On a call" else "On a call with ${call.who}")
+            .setContentTitle(if (call == null) say("On a call") else say("On a call with {}", call.who))
             .setContentText(
                 when {
-                    t == null || t.on -> if (muted) "They cannot hear you" else "You are talking on this $mine"
-                    else -> "Bringing it here through ${Wunoo.nameOf(t.via)}"
+                    t == null || t.on -> if (muted) say("They cannot hear you") else say("You are talking on this {}", mine)
+                    else -> say("Bringing it here through {}", Wunoo.nameOf(t.via))
                 },
             )
             .setCategory(NotificationCompat.CATEGORY_CALL).setOngoing(true).setOnlyAlertOnce(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .addAction(0, "Hang up", act(c, ActionReceiver.HANG_UP))
-            .addAction(0, if (muted) "Unmute" else "Mute", act(c, if (muted) ActionReceiver.TALK_UNMUTE else ActionReceiver.TALK_MUTE))
+            .addAction(0, say("Hang up"), act(c, ActionReceiver.HANG_UP))
+            .addAction(0, if (muted) say("Unmute") else say("Mute"), act(c, if (muted) ActionReceiver.TALK_UNMUTE else ActionReceiver.TALK_MUTE))
         if (t != null) b.setContentIntent(PendingIntent.getActivity(c, ID_TALK, CallActivity.intent(c, t.phone), FLAGS))
-            .addAction(0, "Talk on ${Wunoo.nameOf(t.phone)}", act(c, ActionReceiver.TALK_THERE))
+            .addAction(0, say("Talk on {}", Wunoo.nameOf(t.phone)), act(c, ActionReceiver.TALK_THERE))
         val since = call?.since
         if (since != null && t?.on == true) b.setUsesChronometer(true).setWhen(System.currentTimeMillis() - (Media.clock() - since)) else b.setShowWhen(false)
         return b.build()
@@ -285,7 +287,7 @@ object Notices {
         manager(c).notify(
             ID_ASKED,
             builder(c, ARRIVAL).setContentTitle(title).setContentText(text).setSmallIcon(R.drawable.ic_call).setCategory(NotificationCompat.CATEGORY_CALL)
-                .setContentIntent(open(false)).addAction(0, "Talk here", open(true)).setAutoCancel(true).setTimeoutAfter(60_000).build(),
+                .setContentIntent(open(false)).addAction(0, say("Talk here"), open(true)).setAutoCancel(true).setTimeoutAfter(60_000).build(),
         )
     }
 
@@ -304,8 +306,8 @@ object Notices {
         )
         manager(c).notify(
             ID_RING,
-            builder(c, ARRIVAL).setContentTitle("$who is looking for this $mine").setContentText("Tap to stop")
-                .setContentIntent(stop).setDeleteIntent(stop).addAction(0, "Stop", stop).setAutoCancel(true).build(),
+            builder(c, ARRIVAL).setContentTitle(say("{} is looking for this {}", who, mine)).setContentText(say("Tap to stop"))
+                .setContentIntent(stop).setDeleteIntent(stop).addAction(0, say("Stop"), stop).setAutoCancel(true).build(),
         )
     }
 
@@ -316,9 +318,9 @@ object Notices {
         val stop = Intent(c, ActionReceiver::class.java).setAction(ActionReceiver.STOP_KEEPING).putExtra("computer", peer)
         manager(c).notify(
             peer, ID_KEEPS,
-            builder(c, FILES).setContentTitle("New photos go to $name").setContentText("Whatever you take from now on is kept there, too.")
+            builder(c, FILES).setContentTitle(say("New photos go to {}", name)).setContentText(say("Whatever you take from now on is kept there, too."))
                 .setContentIntent(app(c)).setAutoCancel(true)
-                .addAction(0, "Don't", PendingIntent.getBroadcast(c, peer.hashCode(), stop, FLAGS)).build(),
+                .addAction(0, say("Don't"), PendingIntent.getBroadcast(c, peer.hashCode(), stop, FLAGS)).build(),
         )
     }
 
@@ -345,14 +347,14 @@ object Notices {
             val cancel = Intent(c, ActionReceiver::class.java).setAction(ActionReceiver.CANCEL).putExtra("transfer", u.id)
             b.setContentText(
                 when (u.state) {
-                    TransferState.WAITING -> "Starts when $peer is back"
-                    TransferState.PAUSED -> if (percent > 0) "Paused at $percent%, resumes by itself" else "Paused, resumes by itself"
-                    else -> if (u.outgoing) "Sending to $peer" else "Receiving from $peer"
+                    TransferState.WAITING -> say("Starts when {} is back", peer)
+                    TransferState.PAUSED -> if (percent > 0) say("Paused at {}%, resumes by itself", percent) else say("Paused, resumes by itself")
+                    else -> if (u.outgoing) say("Sending to {}", peer) else say("Receiving from {}", peer)
                 },
             )
                 // Folded together, there is room for either that or the words.
                 .setStyle(if (goes) NotificationCompat.ProgressStyle().setProgress(percent) else null)
-                .addAction(0, "Cancel", PendingIntent.getBroadcast(c, id, cancel, FLAGS))
+                .addAction(0, say("Cancel"), PendingIntent.getBroadcast(c, id, cancel, FLAGS))
                 .setSilent(true)
                 .setOngoing(goes)
                 // Newer phones then show it in the status bar, too, and on the locked screen.
@@ -369,7 +371,7 @@ object Notices {
         MediaScannerConnection.scanFile(c, u.saved.toTypedArray(), null) { path, _ ->
             if (path != u.saved.first()) return@scanFile
             b.setContentIntent(PendingIntent.getActivity(c, id, QuickActivity.received(c, Received(u.saved)), FLAGS))
-            val what = if (u.fileCount == 1u) "From $peer, saved in Downloads" else "${u.fileCount} files from $peer, saved in Downloads"
+            val what = if (u.fileCount == 1u) say("From {}, saved in Downloads", peer) else say("{} files from {}, saved in Downloads", u.fileCount, peer)
             manager(c).notify(id, b.setContentText(what).setAutoCancel(true).build())
         }
     }

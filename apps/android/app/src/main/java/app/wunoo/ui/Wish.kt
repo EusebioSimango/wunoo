@@ -1,5 +1,6 @@
 package app.wunoo.ui
 
+import app.wunoo.say
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -140,7 +141,7 @@ fun WishSheet(s: WunooState, open: Boolean, pages: List<Can>, begins: String = "
             Does.CONTINUE_HERE -> Wunoo.continueHere(w.what.substringBefore(' '), w.what.substringAfter(' '))
             Does.PLAY_PAUSE -> Wunoo.control(on, w.what, MediaAction.PlayPause)
             Does.NEXT -> Wunoo.control(on, w.what, MediaAction.Next)
-            Does.RING -> if (!Wunoo.send(Msg.Ring(true), w.on)) Wunoo.toast("${Wunoo.nameOf(w.on)} is not reachable right now")
+            Does.RING -> if (!Wunoo.send(Msg.Ring(true), w.on)) Wunoo.toast(say("{} is not reachable right now", Wunoo.nameOf(w.on)))
             Does.DO -> s.abilities[w.on]?.find { it.id == w.what }?.let { a ->
                 if (activity != null) Wunoo.act(activity, w.on, a) else if (!a.prove) Wunoo.act(w.on, a)
             }
@@ -178,13 +179,13 @@ fun WishSheet(s: WunooState, open: Boolean, pages: List<Can>, begins: String = "
                 .padding(10.dp),
             Arrangement.spacedBy(6.dp),
         ) {
-            Field(typed, "What would you like to do?", Modifier.fillMaxWidth().focusRequester(field), onDone = { found.firstOrNull()?.let(::does) }) {
+            Field(typed, say("What would you like to do?"), Modifier.fillMaxWidth().focusRequester(field), onDone = { found.firstOrNull()?.let(::does) }) {
                 typed = it
                 asks = null
             }
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 if (found.isEmpty()) Txt(
-                    "Nothing fits. Try the name of a device, or what you want to do, such as “ring”.",
+                    say("Nothing fits. Try the name of a device, or what you want to do, such as “ring”."),
                     Modifier.padding(10.dp), color = p.muted,
                 )
                 for (w in found) Row(
@@ -201,7 +202,7 @@ fun WishSheet(s: WunooState, open: Boolean, pages: List<Can>, begins: String = "
                         else Icon(painterResource(iconOf(w.sign)), null, Modifier.size(20.dp), if (here) p.onHere else p.onThere)
                     }
                     Txt(w.title, Modifier.weight(1f), Type.strong, lines = 2)
-                    if (asks == w) Txt("Tap again", style = Type.strong, color = p.danger)
+                    if (asks == w) Txt(say("Tap again"), style = Type.strong, color = p.danger)
                 }
             }
         }

@@ -1,5 +1,6 @@
 package app.wunoo.device
 
+import app.wunoo.say
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.accessibilityservice.GestureDescription.StrokeDescription
@@ -502,7 +503,7 @@ class Hands : AccessibilityService() {
     private var keyed = false
 
     private fun type(text: String) {
-        if (Build.VERSION.SDK_INT < 33) return cannot("Typing there from here needs Android 13 or newer")
+        if (Build.VERSION.SDK_INT < 33) return cannot(say("Typing there from here needs Android 13 or newer"))
         val field = inputMethod?.currentInputConnection ?: return
         // Letters overtake keys on their way. Whatever answers from there has got the keys before.
         if (keyed) field.getCursorCapsMode(0)
@@ -521,7 +522,7 @@ class Hands : AccessibilityService() {
             performGlobalAction(global)
             return
         }
-        if (Build.VERSION.SDK_INT < 33) return cannot("Typing there from here needs Android 13 or newer")
+        if (Build.VERSION.SDK_INT < 33) return cannot(say("Typing there from here needs Android 13 or newer"))
         val field = inputMethod?.currentInputConnection
         if (field == null) {
             // Moves through what can be chosen.

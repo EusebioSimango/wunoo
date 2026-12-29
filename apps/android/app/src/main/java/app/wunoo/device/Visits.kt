@@ -1,5 +1,6 @@
 package app.wunoo.device
 
+import app.wunoo.say
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -67,7 +68,7 @@ object Visits {
         if (VisitActivity.asks == peer || mayNot(peer)) return
         val page = if (may(peer)) HandsActivity.intent(c, peer, true) else VisitActivity.intent(c, peer)
         if (Screens.mayOpen(c)) c.startActivity(page)
-        else Notices.screen(c, "Let the pointer of ${Wunoo.nameOf(peer)} come here?", "Tap to answer", page, R.drawable.ic_pointer)
+        else Notices.screen(c, say("Let the pointer of {} come here?", Wunoo.nameOf(peer)), say("Tap to answer"), page, R.drawable.ic_pointer)
     }
 
     /** Whoever sits at that computer has said where this phone lies. */
@@ -80,9 +81,9 @@ object Visits {
     /** In words for whoever has the mouse. */
     private fun first(peer: String) = Wunoo.state.value.name.let { me ->
         when {
-            may(peer) -> "Allow on $me first that it can be used from here."
-            mayNot(peer) -> "$me does not let the pointer come. Its settings can change that."
-            else -> "Say on $me that the pointer may come. It asks there now."
+            may(peer) -> say("Allow on {} first that it can be used from here.", me)
+            mayNot(peer) -> say("{} does not let the pointer come. Its settings can change that.", me)
+            else -> say("Say on {} that the pointer may come. It asks there now.", me)
         }
     }
 
@@ -94,7 +95,7 @@ object Visits {
             return
         }
         // There is one pointer here, that of whoever came last.
-        guest?.takeIf { it.peer != peer }?.let { sendHome("The pointer of ${Wunoo.nameOf(peer)} is on ${Wunoo.state.value.name} now") }
+        guest?.takeIf { it.peer != peer }?.let { sendHome(say("The pointer of {} is on {} now", Wunoo.nameOf(peer), Wunoo.state.value.name)) }
         val before = guest
         guest = Guest(id, peer)
         if (before == null) c.registerReceiver(off, IntentFilter(Intent.ACTION_SCREEN_OFF))
@@ -143,7 +144,7 @@ object Visits {
     }
 
     /** Nobody can use this phone from elsewhere any more. */
-    fun handsGone() = sendHome("${Wunoo.state.value.name} can no longer be used from here")
+    fun handsGone() = sendHome(say("{} can no longer be used from here", Wunoo.state.value.name))
 
     /** It went back, or on to another device. */
     fun onEnd(c: Context, peer: String, id: String) {

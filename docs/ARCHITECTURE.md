@@ -113,8 +113,8 @@ wrong is told as a message, as nobody looks at the window then.
 
 All words stand in `lang/*.po`, one file for each language and the same one for all apps. In the code
 a text is English and whole, never pieced together, as other languages have another order: `@tr("…")` in
-the interface, `say!("…", name)` in Rust. The interface has the words compiled in, and `words.rs` in the
-core reads the same files for the rest. What a language has no word for stays English. `scripts/words.py`
+the interface, `say!("…", name)` in Rust, `say("…", name)` in Kotlin and in the extension of the browser. The interface has the words compiled in, and `words.rs` in the
+core reads the same files for the rest, and for the phone app. The extension has a copy, `words.json`. What a language has no word for stays English. `scripts/words.py`
 collects the texts from the code; GitHub refuses a change that leaves a language behind.
 
 A text that goes to another device is in the language of the one that sends it. "Just type" understands

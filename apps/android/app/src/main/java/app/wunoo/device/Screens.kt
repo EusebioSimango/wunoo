@@ -1,5 +1,6 @@
 package app.wunoo.device
 
+import app.wunoo.say
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -102,7 +103,7 @@ object Screens {
     fun ask(r: Request): Boolean {
         val ask = if (r.camera) Msg.CameraAsk(r.id, Eyes.hevc, false, "") else Msg.ScreenAsk(r.id, Eyes.hevc, true, false)
         if (Wunoo.send(ask, r.peer)) return true
-        Wunoo.toast("${Wunoo.nameOf(r.peer)} is not reachable right now")
+        Wunoo.toast(say("{} is not reachable right now", Wunoo.nameOf(r.peer)))
         return false
     }
 
@@ -121,7 +122,7 @@ object Screens {
     fun onOffer(c: Context, peer: String, id: String) {
         val r = Request(id, peer, true)
         if (mayOpen(c)) look(c, r) else Notices.screen(
-            c, "${Wunoo.nameOf(peer)} shows you its screen", "Tap to see it", ScreenActivity.intent(c, r),
+            c, say("{} shows you its screen", Wunoo.nameOf(peer)), say("Tap to see it"), ScreenActivity.intent(c, r),
         )
     }
 
@@ -159,7 +160,7 @@ object Screens {
     /** The user wants to hear it here, or no longer. */
     fun wantsSound(c: Context, on: Boolean) {
         prefs(c).edit().putBoolean("hear", on).apply()
-        if (on && !mayHear) _seen.value?.let { Wunoo.toast("Now allow it on ${Wunoo.nameOf(it.peer)}") }
+        if (on && !mayHear) _seen.value?.let { Wunoo.toast(say("Now allow it on {}", Wunoo.nameOf(it.peer))) }
         hear(c, on)
     }
 
@@ -167,7 +168,7 @@ object Screens {
         val r = _seen.value ?: return
         mute()
         wants = on && play(c, r.peer)
-        if (on && !wants) return Wunoo.toast("Something else is heard here now")
+        if (on && !wants) return Wunoo.toast(say("Something else is heard here now"))
         if (!on) _heard.value = false
         Wunoo.send(Msg.ScreenSoundAsk(r.id, on), r.peer)
     }
@@ -205,7 +206,7 @@ object Screens {
         val r = shown ?: return
         val page = SoundActivity.intent(c, r.id, r.peer)
         if (mayOpen(c)) c.startActivity(page)
-        else Notices.screen(c, "Let ${Wunoo.nameOf(r.peer)} hear this $mine?", "Tap to allow it", page, R.drawable.ic_volume)
+        else Notices.screen(c, say("Let {} hear this {}?", Wunoo.nameOf(r.peer), mine), say("Tap to allow it"), page, R.drawable.ic_volume)
     }
 
     fun soundAnswered(c: Context, id: String?, yes: Boolean) {
@@ -215,7 +216,7 @@ object Screens {
 
     /** [app] plays something that no other app may hear. */
     fun unheard(app: String) {
-        shown?.let { Wunoo.send(Msg.Problem("$app is only heard on ${Wunoo.state.value.name}: it does not let other apps hear it"), it.peer) }
+        shown?.let { Wunoo.send(Msg.Problem(say("{} is only heard on {}: it does not let other apps hear it", app, Wunoo.state.value.name)), it.peer) }
     }
 
     // Using it, see [Hands]
@@ -235,7 +236,7 @@ object Screens {
     /** Whoever holds the other device should allow it. */
     fun askHands() {
         val r = _seen.value ?: return
-        if (Wunoo.send(Msg.ScreenHandsAsk(r.id), r.peer)) Wunoo.toast("Now allow it on ${Wunoo.nameOf(r.peer)}")
+        if (Wunoo.send(Msg.ScreenHandsAsk(r.id), r.peer)) Wunoo.toast(say("Now allow it on {}", Wunoo.nameOf(r.peer)))
     }
 
     fun shown(r: Request?) {
@@ -270,7 +271,7 @@ object Screens {
         if (Hands.on) return tellHands()
         val page = HandsActivity.intent(c, peer)
         if (mayOpen(c)) c.startActivity(page)
-        else Notices.screen(c, "Use this $mine from ${Wunoo.nameOf(peer)}?", "Tap to see how to allow it", page, R.drawable.ic_touch)
+        else Notices.screen(c, say("Use this {} from {}?", mine, Wunoo.nameOf(peer)), say("Tap to see how to allow it"), page, R.drawable.ic_touch)
     }
 
     // Showing
@@ -287,11 +288,11 @@ object Screens {
         val r = Request(id, peer, false, sees)
         if (mayOpen(c)) question(c, r) else {
             _asked.value = r
-            Notices.screen(c, "Show this screen on ${Wunoo.nameOf(peer)}?", "Tap to answer", ShowActivity.intent(c, r))
+            Notices.screen(c, say("Show this screen on {}?", Wunoo.nameOf(peer)), say("Tap to answer"), ShowActivity.intent(c, r))
         }
         Wunoo.scope.launch {
             delay(PATIENCE)
-            if (_asked.value?.id == id) answered(null, "Nobody answered on ${Wunoo.state.value.name}")
+            if (_asked.value?.id == id) answered(null, say("Nobody answered on {}", Wunoo.state.value.name))
         }
     }
 
@@ -301,7 +302,7 @@ object Screens {
     }
 
     /** [yes] is what Android gives out when the user agrees. */
-    fun answered(yes: Intent?, why: String = "${Wunoo.state.value.name} does not show its screen now") {
+    fun answered(yes: Intent?, why: String = say("{} does not show its screen now", Wunoo.state.value.name)) {
         val r = _asked.value ?: return
         _asked.value = null
         Notices.cancelScreen(Wunoo.context)
@@ -313,14 +314,14 @@ object Screens {
             offered = r
             if (!Wunoo.send(Msg.ScreenOffer(r.id), r.peer)) {
                 offered = null
-                return Wunoo.toast("${Wunoo.nameOf(r.peer)} is not reachable right now")
+                return Wunoo.toast(say("{} is not reachable right now", Wunoo.nameOf(r.peer)))
             }
             Wunoo.scope.launch {
                 delay(PATIENCE)
                 if (offered?.id == r.id) {
                     offered = null
                     ScreenService.stop(Wunoo.context)
-                    Wunoo.toast("${Wunoo.nameOf(r.peer)} did not answer")
+                    Wunoo.toast(say("{} did not answer", Wunoo.nameOf(r.peer)))
                 }
             }
         }
@@ -339,7 +340,7 @@ object Screens {
         if (offered?.let { it.id == id && it.peer == peer } == true) {
             offered = null
             ScreenService.stop(c)
-            Wunoo.toast(reason.ifEmpty { "${Wunoo.nameOf(peer)} did not want to see this screen" })
+            Wunoo.toast(reason.ifEmpty { say("{} did not want to see this screen", Wunoo.nameOf(peer)) })
         }
         // One that is being shown ends with its pictures.
     }
@@ -360,8 +361,8 @@ object Screens {
         val r = _seen.value?.takeIf { it.id == id } ?: return
         val name = Wunoo.nameOf(r.peer)
         close(
-            if (Wunoo.state.value.online.none { it.id == r.peer }) "$name is out of reach"
-            else if (r.camera) "$name no longer lends its camera" else "$name no longer shows its screen",
+            if (Wunoo.state.value.online.none { it.id == r.peer }) say("{} is out of reach", name)
+            else if (r.camera) say("{} no longer lends its camera", name) else say("{} no longer shows its screen", name),
         )
     }
 }

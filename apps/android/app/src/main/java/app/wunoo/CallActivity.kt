@@ -81,7 +81,7 @@ class CallActivity : ComponentActivity() {
     private var phone by mutableStateOf("")
     private var asked: Asked? = null
     private val may = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (it) Talks.take(this, phone) else asked?.refused("Allow the microphone there, and come back")
+        if (it) Talks.take(this, phone) else asked?.refused(say("Allow the microphone there, and come back"))
     }
 
     override fun onCreate(state: Bundle?) {
@@ -135,7 +135,7 @@ class CallActivity : ComponentActivity() {
     }
 
     private fun tell(m: Msg) {
-        if (!Wunoo.send(m, phone)) Wunoo.toast("${Wunoo.nameOf(phone)} is not reachable right now")
+        if (!Wunoo.send(m, phone)) Wunoo.toast(say("{} is not reachable right now", Wunoo.nameOf(phone)))
     }
 
     @Composable
@@ -153,7 +153,7 @@ class CallActivity : ComponentActivity() {
         LaunchedEffect(call) { last = call }
         val talk = now?.takeIf { it.phone == phone }
         val here = talk?.on == true
-        val name = s.peers.find { it.id == phone }?.name ?: "the other phone"
+        val name = s.peers.find { it.id == phone }?.name ?: say("the other phone")
         val way = remember(ways, s.peers, phone) { Talks.way(phone) }
         val fill by animateColorAsState(if (here) p.here else p.there, tween(420), label = "fill")
         val ink by animateColorAsState(if (here) p.onHere else p.onThere, tween(420), label = "ink")
@@ -178,33 +178,33 @@ class CallActivity : ComponentActivity() {
                 val time = call.since?.takeIf { !call.rings }?.let { time(clock - it) + "   " }.orEmpty()
                 Txt(
                     when {
-                        talk?.away == true -> "Waiting for ${Wunoo.nameOf(talk.via)} to come back"
-                        here -> time + if (muted) "They cannot hear you" else "You are talking on this $mine"
-                        talk != null && call.rings -> "Answering"
-                        talk != null -> "Bringing it here through ${Wunoo.nameOf(talk.via)}"
-                        call.rings -> "Calling ${call.app.ifEmpty { "you" }} on $name"
-                        else -> time + "On ${call.at?.let(Wunoo::nameOf) ?: name}"
+                        talk?.away == true -> say("Waiting for {} to come back", Wunoo.nameOf(talk.via))
+                        here -> time + if (muted) say("They cannot hear you") else say("You are talking on this {}", mine)
+                        talk != null && call.rings -> say("Answering")
+                        talk != null -> say("Bringing it here through {}", Wunoo.nameOf(talk.via))
+                        call.rings -> say("Calling {} on {}", call.app.ifEmpty { say("you") }, name)
+                        else -> time + say("On {}", call.at?.let(Wunoo::nameOf) ?: name)
                     },
                     style = Type.body.copy(textAlign = TextAlign.Center), color = ink,
                 )
             }
             Column(Modifier.padding(top = 32.dp).widthIn(max = 420.dp), Arrangement.spacedBy(28.dp), Alignment.CenterHorizontally) {
                 if (talk == null && way == null) Txt(
-                    "To talk here, a computer with Wunoo and Linux has to be near $name, and paired with it by Bluetooth.",
+                    say("To talk here, a computer with Wunoo and Linux has to be near {}, and paired with it by Bluetooth.", name),
                     style = Type.small.copy(textAlign = TextAlign.Center), color = ink,
                 )
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
                     if (talk != null) {
-                        Does(if (muted) R.drawable.ic_muted else R.drawable.ic_mic, if (muted) "Unmute" else "Mute", ink, fill, on = muted) { Talks.muted.value = !muted }
-                        Does(R.drawable.ic_volume, "Loudspeaker", ink, fill, on = loud) { Talks.loud.value = !loud }
+                        Does(if (muted) R.drawable.ic_muted else R.drawable.ic_mic, if (muted) say("Unmute") else say("Mute"), ink, fill, on = muted) { Talks.muted.value = !muted }
+                        Does(R.drawable.ic_volume, say("Loudspeaker"), ink, fill, on = loud) { Talks.loud.value = !loud }
                     } else if (call.rings) {
-                        Does(R.drawable.ic_silence, "Silence", ink, fill) { tell(Msg.CallSilence) }
+                        Does(R.drawable.ic_silence, say("Silence"), ink, fill) { tell(Msg.CallSilence) }
                     }
-                    Does(R.drawable.ic_hangup, if (call.rings) "Decline" else "Hang up", ink, if (here) END else Color.White, solid = if (here) Color.White else END) { tell(Msg.CallEnd) }
-                    if (talk == null && call.rings) Does(R.drawable.ic_call, "Answer there", ink, Color.White, solid = ANSWER) { tell(Msg.CallAnswer) }
+                    Does(R.drawable.ic_hangup, if (call.rings) say("Decline") else say("Hang up"), ink, if (here) END else Color.White, solid = if (here) Color.White else END) { tell(Msg.CallEnd) }
+                    if (talk == null && call.rings) Does(R.drawable.ic_call, say("Answer there"), ink, Color.White, solid = ANSWER) { tell(Msg.CallAnswer) }
                 }
-                if (talk != null) Pill("Talk on $name", Modifier.fillMaxWidth(), under.copy(alpha = .14f), under, R.drawable.ic_phone) { Talks.end() }
-                else if (way != null) Pill(if (call.rings) "Answer here" else "Talk here", Modifier.fillMaxWidth(), p.here, p.onHere, R.drawable.ic_here) { take() }
+                if (talk != null) Pill(say("Talk on {}", name), Modifier.fillMaxWidth(), under.copy(alpha = .14f), under, R.drawable.ic_phone) { Talks.end() }
+                else if (way != null) Pill(if (call.rings) say("Answer here") else say("Talk here"), Modifier.fillMaxWidth(), p.here, p.onHere, R.drawable.ic_here) { take() }
             }
         }
     }

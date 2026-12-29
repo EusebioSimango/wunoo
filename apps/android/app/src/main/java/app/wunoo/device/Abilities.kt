@@ -1,5 +1,6 @@
 package app.wunoo.device
 
+import app.wunoo.say
 import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Context
@@ -61,8 +62,8 @@ object Abilities {
     }
 
     private fun offered() = buildList {
-        if (lamp != null && !taken) add(Ability(LIGHT, "Light", LIGHT, on = shines, sure = false, prove = false, picture = none))
-        if (Hands.on) add(Ability(LOCK, "Lock", LOCK, on = false, sure = false, prove = false, picture = none))
+        if (lamp != null && !taken) add(Ability(LIGHT, say("Light"), LIGHT, on = shines, sure = false, prove = false, picture = none))
+        if (Hands.on) add(Ability(LOCK, say("Lock"), LOCK, on = false, sure = false, prove = false, picture = none))
     }
 
     /** Whenever something about it may have changed. */
@@ -82,16 +83,16 @@ object Abilities {
             LIGHT -> try {
                 c.getSystemService(CameraManager::class.java).setTorchMode(lamp ?: return, !shines)
             } catch (_: CameraAccessException) {
-                Wunoo.send(Msg.Problem("Something on $me uses its light right now"), peer)
+                Wunoo.send(Msg.Problem(say("Something on {} uses its light right now", me)), peer)
             }
-            LOCK -> if (!Hands.lock()) Wunoo.send(Msg.Problem("$me did not lock"), peer)
+            LOCK -> if (!Hands.lock()) Wunoo.send(Msg.Problem(say("{} did not lock", me)), peer)
         }
     }
 
     /** Whoever holds this phone shows with their finger or its code that it is theirs. */
     fun prove(from: Activity, why: String, done: () -> Unit, over: () -> Unit = {}) {
         if (!from.getSystemService(KeyguardManager::class.java).isDeviceSecure) {
-            Wunoo.toast("Set a screen lock on this $mine first")
+            Wunoo.toast(say("Set a screen lock on this {} first", mine))
             return over()
         }
         BiometricPrompt.Builder(from).setTitle(why).setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL).build()
@@ -103,7 +104,7 @@ object Abilities {
 
                 override fun onAuthenticationError(code: Int, text: CharSequence?) {
                     val left = code == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED || code == BiometricPrompt.BIOMETRIC_ERROR_CANCELED
-                    if (!left) Wunoo.toast(text?.toString() ?: "That did not work")
+                    if (!left) Wunoo.toast(text?.toString() ?: say("That did not work"))
                     over()
                 }
             })

@@ -61,8 +61,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import android.view.KeyEvent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -143,14 +146,17 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Tab(val label: String, val icon: Int) {
+private enum class Tab(private val english: String, val icon: Int) {
     Now("Now", R.drawable.ic_now),
     Touchpad("Touchpad", R.drawable.ic_devices),
     Files("Files", R.drawable.ic_files),
-    Settings("Settings", R.drawable.ic_settings),
+    Settings("Settings", R.drawable.ic_settings);
+
+    // The language may be another one tomorrow, and these stay.
+    val label get() = say(english)
 }
 
-private val pages = Tab.entries.map { Can(it.name.lowercase(), it.label, it.name.lowercase(), false) }
+private val pages get() = Tab.entries.map { Can(it.name.lowercase(), it.label, it.name.lowercase(), false) }
 
 /** [made], [first] and [wish]: something else than what there is, for pictures of the pages. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -165,7 +171,7 @@ internal fun App(made: WunooState? = null, first: Int = 0, wish: String? = null)
     var missing by remember { mutableIntStateOf(missingAbilities(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { missing = missingAbilities(context) }
 
-    if (adding && s.paired.any { it.id == s.selected } && !s.pairing && s.code == null && s.toast?.startsWith("Paired") == true) {
+    if (adding && s.paired.any { it.id == s.selected } && !s.pairing && s.code == null && s.toast?.startsWith(say("Paired")) == true) {
         adding = false
     }
     BackHandler(adding || tab != Tab.Now) { if (adding) adding = false else tab = Tab.Now }
@@ -216,8 +222,8 @@ internal fun App(made: WunooState? = null, first: Int = 0, wish: String? = null)
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Txt("Messages, calls and more need your OK", Modifier.weight(1f), lines = 2)
-                        Txt("Set up", style = Type.strong)
+                        Txt(say("Messages, calls and more need your OK"), Modifier.weight(1f), lines = 2)
+                        Txt(say("Set up"), style = Type.strong)
                     }
                     NowScreen(s, fill)
                 }
@@ -263,6 +269,13 @@ private fun Tabs(tab: Tab, side: Boolean, wish: () -> Unit, choose: (Tab) -> Uni
         drawRoundRect(p.surface, Offset(x, if (side) part.height * at else 0f), part, CornerRadius(18.dp.toPx()))
     }
 
+    // The longest name says how large all of them are.
+    val measure = rememberTextMeasurer()
+    val room = LocalConfiguration.current.screenWidthDp.dp
+    val much = with(LocalDensity.current) { if (side) 76.dp.toPx() else ((room - 88.dp) / Tab.entries.size - 4.dp).toPx() }
+    val longest = Tab.entries.maxOf { measure.measure(it.label, Type.small, maxLines = 1, softWrap = false).size.width }
+    val style = Type.small.copy(fontSize = Type.small.fontSize * (much / longest).coerceIn(.6f, 1f))
+
     @Composable
     fun One(t: Tab, modifier: Modifier) = Column(
         modifier.clip(RoundedCornerShape(18.dp)).selectable(t == tab, role = Role.Tab) { choose(t) }.padding(vertical = 8.dp),
@@ -270,11 +283,11 @@ private fun Tabs(tab: Tab, side: Boolean, wish: () -> Unit, choose: (Tab) -> Uni
     ) {
         val ink = if (t == tab) p.ink else p.muted
         Icon(painterResource(t.icon), null, Modifier.size(22.dp), ink)
-        Txt(t.label, style = Type.small, color = ink, lines = 1, fits = true)
+        Txt(t.label, style = style, color = ink, lines = 1)
     }
     @Composable
     fun Wish(modifier: Modifier) = Box(modifier.clip(RoundedCornerShape(18.dp)).background(p.here).clickable(role = Role.Button) { wish() }, Alignment.Center) {
-        Icon(painterResource(R.drawable.ic_keys), "What would you like to do?", Modifier.size(24.dp), p.onHere)
+        Icon(painterResource(R.drawable.ic_keys), say("What would you like to do?"), Modifier.size(24.dp), p.onHere)
     }
     if (side) Column(Modifier.fillMaxHeight().padding(start = 12.dp), Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
         Wish(Modifier.size(56.dp))

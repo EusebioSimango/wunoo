@@ -702,14 +702,28 @@ mod tests {
                 assert_eq!(goods, Goods::Files(vec![file.clone()]));
             }
             d.places(vec![(7, (300, 300, 200, 100)), (9, (300, 420, 200, 100))], vec![]);
-            thread::sleep(Duration::from_millis(100));
+            // Until it is there, which takes a slow computer a while.
+            let begin = std::time::Instant::now();
+            loop {
+                let mut whose = 0;
+                // SAFETY: only numbers.
+                unsafe { GetWindowThreadProcessId(WindowFromPoint(POINT { x: 400, y: 460 }), Some(&mut whose)) };
+                if whose == std::process::id() {
+                    break;
+                }
+                assert!(begin.elapsed() < Duration::from_secs(5), "the places are not there");
+                thread::sleep(Duration::from_millis(20));
+            }
             for _ in 0..30 {
                 mouse(MOUSEEVENTF_MOVE, 9, 11);
                 thread::sleep(Duration::from_millis(15));
             }
             // SAFETY: only numbers.
             unsafe { SetCursorPos(400, 460).unwrap() };
-            thread::sleep(Duration::from_millis(100));
+            for i in 0..20 {
+                mouse(MOUSEEVENTF_MOVE, if i % 2 == 0 { 1 } else { -1 }, 0);
+                thread::sleep(Duration::from_millis(20));
+            }
             mouse(MOUSEEVENTF_LEFTUP, 0, 0);
             let g = loop {
                 match next() {

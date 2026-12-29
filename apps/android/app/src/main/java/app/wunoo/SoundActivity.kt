@@ -38,7 +38,7 @@ class SoundActivity : ComponentActivity() {
     private var answered = false
 
     private val ask = registerForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
-        if (!yes) asked?.refused("Allow the microphone there. That is Android's word for all sound, and Wunoo only takes what this $mine plays")
+        if (!yes) asked?.refused(say("Allow the microphone there. That is Android's word for all sound, and Wunoo only takes what this {} plays", mine))
         answer(yes)
         finish()
     }
@@ -51,7 +51,7 @@ class SoundActivity : ComponentActivity() {
     override fun onCreate(state: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(state)
-        val name = intent.getStringExtra("peer")?.let(Wunoo::nameOf) ?: "the other device"
+        val name = intent.getStringExtra("peer")?.let(Wunoo::nameOf) ?: say("the other device")
         setContent {
             WunooTheme {
                 val p = palette
@@ -62,8 +62,8 @@ class SoundActivity : ComponentActivity() {
                     ) {
                         Icon(painterResource(R.drawable.ic_volume), null, Modifier.size(28.dp), p.onThere)
                         Column {
-                            Txt("Let $name hear this $mine?", style = Type.title, color = p.onThere)
-                            Txt("What it plays is then heard there. Android calls that recording, but nothing listens to the microphone.", style = Type.small, color = p.onThere)
+                            Txt(say("Let {} hear this {}?", name, mine), style = Type.title, color = p.onThere)
+                            Txt(say("What it plays is then heard there. Android calls that recording, but nothing listens to the microphone."), style = Type.small, color = p.onThere)
                         }
                     }
                 }

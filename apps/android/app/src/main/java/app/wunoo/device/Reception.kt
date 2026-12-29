@@ -1,5 +1,6 @@
 package app.wunoo.device
 
+import app.wunoo.say
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -52,7 +53,7 @@ object Reception {
         }
 
         override fun onDisplayInfoChanged(i: TelephonyDisplayInfo) {
-            kind = named(i).ifEmpty { if (missed()) "No signal" else "" }
+            kind = named(i).ifEmpty { if (missed()) say("No signal") else "" }
             tell()
         }
 
@@ -89,7 +90,7 @@ object Reception {
         due = true
         main.postDelayed({
             due = false
-            val m = Msg.Signal(if (kind == "No signal") 0u else bars.toUByte(), kind)
+            val m = Msg.Signal(if (kind == say("No signal")) 0u else bars.toUByte(), kind)
             if (m != last && (last != null || kind.isNotEmpty())) {
                 last = m
                 Wunoo.broadcast(m)

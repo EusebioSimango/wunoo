@@ -1,5 +1,6 @@
 package app.wunoo.device
 
+import app.wunoo.say
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
@@ -78,14 +79,14 @@ object Microphones {
         if (_lent.value?.peer == r.peer) return lend(c, r)
         if (_asked.value?.let { it.id == r.id && it.peer == r.peer } == true) return
         if (_asked.value?.let { it.peer != r.peer } == true) {
-            Wunoo.send(Msg.ScreenEnd(r.id, "Another device asks for the microphone of ${Wunoo.state.value.name} right now"), r.peer)
+            Wunoo.send(Msg.ScreenEnd(r.id, say("Another device asks for the microphone of {} right now", Wunoo.state.value.name)), r.peer)
             return
         }
         _asked.value = r
         main.postDelayed({ open(c, r) }, TOGETHER)
         Wunoo.scope.launch {
             delay(PATIENCE)
-            if (_asked.value?.id == r.id) refuse("Nobody answered on ${Wunoo.state.value.name}")
+            if (_asked.value?.id == r.id) refuse(say("Nobody answered on {}", Wunoo.state.value.name))
         }
     }
 
@@ -96,7 +97,7 @@ object Microphones {
         if (_asked.value != r || asksWithCamera()) return
         val page = MicrophoneActivity.intent(c)
         if (MainActivity.visible || Settings.canDrawOverlays(c)) c.startActivity(page)
-        else Notices.screen(c, "Lend this microphone to ${Wunoo.nameOf(r.peer)}?", "Tap to answer", page, R.drawable.ic_mic)
+        else Notices.screen(c, say("Lend this microphone to {}?", Wunoo.nameOf(r.peer)), say("Tap to answer"), page, R.drawable.ic_mic)
     }
 
     /** The camera is not wanted any more, but this still is. */
@@ -117,10 +118,10 @@ object Microphones {
         if (before?.peer != r.peer) _muted.value = false
         _lent.value = r
         MicrophoneService.lend(c)
-        if (before != null && before.peer != r.peer) Wunoo.send(Msg.ScreenEnd(before.id, "${Wunoo.state.value.name} lent its microphone to another device"), before.peer)
+        if (before != null && before.peer != r.peer) Wunoo.send(Msg.ScreenEnd(before.id, say("{} lent its microphone to another device", Wunoo.state.value.name)), before.peer)
     }
 
-    fun refuse(why: String = "${Wunoo.state.value.name} does not lend its microphone now") {
+    fun refuse(why: String = say("{} does not lend its microphone now", Wunoo.state.value.name)) {
         val r = _asked.value ?: return
         _asked.value = null
         Notices.cancelScreen(Wunoo.context)

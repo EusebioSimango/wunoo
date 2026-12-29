@@ -1,5 +1,6 @@
 package app.wunoo.device
 
+import app.wunoo.say
 import android.Manifest.permission
 import android.content.ContentUris
 import android.content.Context
@@ -80,7 +81,7 @@ object Photos {
         val uri = id.toLongOrNull()?.let { ContentUris.withAppendedId(Media.EXTERNAL_CONTENT_URI, it) }
         // Only pictures can be asked for, and only while that is allowed.
         val file = uri?.takeIf { allowed(c) }?.let { Files.open(c, it) }
-        if (file == null) Wunoo.send(Msg.Problem("That photo is no longer on ${Wunoo.state.value.name}"), peer)
+        if (file == null) Wunoo.send(Msg.Problem(say("That photo is no longer on {}", Wunoo.state.value.name)), peer)
         else Wunoo.answer(listOf(file), peer)
     }
 

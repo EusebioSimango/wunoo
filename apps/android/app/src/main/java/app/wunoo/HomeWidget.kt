@@ -67,7 +67,7 @@ class HomeWidget : AppWidgetProvider() {
             v.setViewVisibility(R.id.move, if (playing == null) View.GONE else View.VISIBLE)
             if (playing != null) {
                 v.setImageViewResource(R.id.play, if (playing.playing) R.drawable.ic_pause else R.drawable.ic_play)
-                v.setContentDescription(R.id.play, if (playing.playing) "Pause" else "Play")
+                v.setContentDescription(R.id.play, if (playing.playing) say("Pause") else say("Play"))
             }
             when {
                 playing == null -> {
@@ -76,27 +76,27 @@ class HomeWidget : AppWidgetProvider() {
                     look(
                         R.drawable.widget_plain, PLAIN_INK,
                         when (on.size) {
-                            0 -> if (alone) "No device yet" else "Looking for your devices"
-                            1, 2 -> on.joinToString(" and ")
-                            else -> "${on.size} devices connected"
+                            0 -> if (alone) say("No device yet") else say("Looking for your devices")
+                            1, 2 -> and(on)
+                            else -> say("{} devices connected", on.size)
                         },
-                        if (alone) "Open Wunoo to pair one" else "Nothing is playing", null,
+                        if (alone) say("Open Wunoo to pair one") else say("Nothing is playing"), null,
                     )
                 }
                 there != null && playing === there.player -> {
                     look(R.drawable.widget_there, THERE_INK, playing.title, there.line, there.art)
                     v.setInt(R.id.move, "setBackgroundResource", R.drawable.widget_pill_here)
                     v.setTextColor(R.id.move, HERE_INK)
-                    v.setTextViewText(R.id.move, "Continue here")
+                    v.setTextViewText(R.id.move, say("Continue here"))
                     v.setOnClickPendingIntent(R.id.play, does(ActionReceiver.PLAY_PAUSE, there.device))
                     v.setOnClickPendingIntent(R.id.move, does(ActionReceiver.HERE, there.device))
                 }
                 else -> {
                     val art = playing.art?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-                    look(R.drawable.widget_here, HERE_INK, playing.title, "On this $mine", art)
+                    look(R.drawable.widget_here, HERE_INK, playing.title, say("On this {}", mine), art)
                     v.setInt(R.id.move, "setBackgroundResource", R.drawable.widget_pill_there)
                     v.setTextColor(R.id.move, THERE_INK)
-                    v.setTextViewText(R.id.move, s.online.singleOrNull()?.let { "Continue on ${it.name}" } ?: "Continue on…")
+                    v.setTextViewText(R.id.move, s.online.singleOrNull()?.let { say("Continue on {}", it.name) } ?: say("Continue on…"))
                     v.setOnClickPendingIntent(R.id.play, does(ActionReceiver.PLAY_PAUSE, null))
                     v.setOnClickPendingIntent(R.id.move, quick(QuickActivity.CONTINUE))
                 }

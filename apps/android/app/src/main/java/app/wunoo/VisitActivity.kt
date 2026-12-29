@@ -54,16 +54,16 @@ class VisitActivity : ComponentActivity() {
                         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             Icon(painterResource(R.drawable.ic_pointer), null, Modifier.size(28.dp), p.onThere)
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Txt("Let the pointer of $name come here?", style = Type.title, color = p.onThere)
+                                Txt(say("Let the pointer of {} come here?", name), style = Type.title, color = p.onThere)
                                 Txt(
-                                    "Pushed over the edge of its screen, it goes on to this $mine, and mouse and keyboard work here. Nothing of this screen is seen there.",
+                                    say("Pushed over the edge of its screen, it goes on to this {}, and mouse and keyboard work here. Nothing of this screen is seen there.", mine),
                                     style = Type.small, color = p.onThere,
                                 )
                             }
                         }
                         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
-                            Pill("Not now", Modifier.weight(1f), p.onThere.copy(alpha = .12f), p.onThere) { finish() }
-                            Pill("Let it come", Modifier.weight(1f), p.onThere, p.there) { yes(peer) }
+                            Pill(say("Not now"), Modifier.weight(1f), p.onThere.copy(alpha = .12f), p.onThere) { finish() }
+                            Pill(say("Let it come"), Modifier.weight(1f), p.onThere, p.there) { yes(peer) }
                         }
                     }
                 }
@@ -79,7 +79,7 @@ class VisitActivity : ComponentActivity() {
 
     private fun yes(peer: String) {
         Visits.allow(this, peer, true)
-        if (Hands.on) Wunoo.toast("Now push the pointer over the edge of the other screen")
+        if (Hands.on) Wunoo.toast(say("Now push the pointer over the edge of the other screen"))
         else startActivity(HandsActivity.intent(this, peer, true))
         finish()
     }

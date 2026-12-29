@@ -1,5 +1,6 @@
 package app.wunoo.ui
 
+import app.wunoo.say
 import android.app.Activity
 import android.app.ActivityOptions
 import android.graphics.Bitmap
@@ -170,10 +171,10 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
             readAt = remote?.at ?: 0,
             empty = when {
                 several -> null
-                d.isOnline -> "Nothing playing there" to "Start a video there and pick it up here."
-                else -> "Waiting for ${d.name}" to "It connects by itself when both devices are on the same network, or near each other and paired by Bluetooth."
+                d.isOnline -> say("Nothing playing there") to say("Start a video there and pick it up here.")
+                else -> say("Waiting for {}", d.name) to say("It connects by itself when both devices are on the same network, or near each other and paired by Bluetooth.")
             },
-            moveLabel = "Continue here",
+            moveLabel = say("Continue here"),
             canMove = d.isOnline,
             volume = s.volumes[d.id],
             can = s.abilities[d.id].orEmpty(),
@@ -195,18 +196,18 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
     fun Here(fills: Boolean, big: Boolean) = Slab(
         on = null,
         kind = null,
-        device = "This $mine",
+        device = say("This {}", mine),
         status = s.shownTo?.let {
             val name = Wunoo.nameOf(it)
-            if (s.shownAway) "Waiting for $name to come back" else "$name sees ${if (Hands.on) "and can use " else ""}this screen"
-        } ?: heard?.let { "${Wunoo.nameOf(it.peer)} hears this microphone" }.orEmpty(),
+            if (s.shownAway) say("Waiting for {} to come back", name) else if (Hands.on) say("{} sees this screen and can use it", name) else say("{} sees this screen", name)
+        } ?: heard?.let { say("{} hears this microphone", Wunoo.nameOf(it.peer)) }.orEmpty(),
         online = true,
         player = s.here.firstOrNull(),
         readAt = Media.clock(),
-        empty = "Nothing playing here" to
-            "Whatever you play on this $mine can move to ${if (several) "any of your devices" else others[0].name}. " +
-            "You can also share a link or a file to Wunoo from any app.",
-        moveLabel = if (s.online.size > 1) "Continue on…" else "Continue on ${(s.online.firstOrNull() ?: others[0]).name}",
+        empty = say("Nothing playing here") to
+            say("Whatever you play on this {} can move to {}.", mine, if (several) say("any of your devices") else others[0].name) + " " +
+            say("You can also share a link or a file to Wunoo from any app."),
+        moveLabel = if (s.online.size > 1) say("Continue on…") else say("Continue on {}", (s.online.firstOrNull() ?: others[0]).name),
         canMove = s.online.isNotEmpty(),
         compact = several && !(fills && alone) && !big,
         moving = s.moving != null,
@@ -265,23 +266,23 @@ private fun Calls(s: WunooState) {
     for (call in calls.values) key(call.phone) {
         val here = now?.takeIf { it.phone == call.phone }?.on == true
         val on = Wunoo.nameOf(call.phone)
-        val where = if (here) "You are talking on this $mine" else if (call.rings) on else "On a call on ${call.at?.let(Wunoo::nameOf) ?: on}"
-        CallLine(here, if (call.rings) "${call.who} is calling" else call.who, where, { c.startActivity(CallActivity.intent(c, call.phone)) }) { ink, fill ->
+        val where = if (here) say("You are talking on this {}", mine) else if (call.rings) on else say("On a call on {}", call.at?.let(Wunoo::nameOf) ?: on)
+        CallLine(here, if (call.rings) say("{} is calling", call.who) else call.who, where, { c.startActivity(CallActivity.intent(c, call.phone)) }) { ink, fill ->
             if (now?.phone != call.phone && remember(ways, s.peers) { Talks.way(call.phone) } != null)
-                Pill(if (call.rings) "Answer here" else "Talk here", Modifier, ink, fill) { c.startActivity(CallActivity.intent(c, call.phone, take = true)) }
+                Pill(if (call.rings) say("Answer here") else say("Talk here"), Modifier, ink, fill) { c.startActivity(CallActivity.intent(c, call.phone, take = true)) }
         }
     }
     if (s.call == null) return
     val at = s.paired.find { it.id == (s.callAt ?: s.callSound) }
     val to = remember(s, ways) { Wunoo.talkers(s) }
     if (at == null && to.isEmpty()) return
-    CallLine(at == null, s.call.ifEmpty { "On a call" }, if (at == null) "You are talking on this $mine" else "You are talking on ${at.name}", null, under = if (to.size > 1) ({ ink, _ ->
+    CallLine(at == null, s.call.ifEmpty { say("On a call") }, if (at == null) say("You are talking on this {}", mine) else say("You are talking on {}", at.name), null, under = if (to.size > 1) ({ ink, _ ->
         FlowRow(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
             for (d in to) Pill(d.name, Modifier.widthIn(max = 220.dp), ink.copy(alpha = .16f), ink, kindIcon(d.kind)) { Wunoo.talkOn(d.id) }
         }
     }) else null) { ink, fill ->
-        if (at != null) Pill("Talk here", Modifier, ink, fill) { Wunoo.talkOn(null) }
-        else to.singleOrNull()?.let { Pill("Talk on ${it.name}", Modifier.widthIn(max = 190.dp), ink, fill) { Wunoo.talkOn(it.id) } }
+        if (at != null) Pill(say("Talk here"), Modifier, ink, fill) { Wunoo.talkOn(null) }
+        else to.singleOrNull()?.let { Pill(say("Talk on {}", it.name), Modifier.widthIn(max = 190.dp), ink, fill) { Wunoo.talkOn(it.id) } }
     }
 }
 
@@ -310,7 +311,7 @@ private fun CallLine(
 /** How well a phone hears its mobile network. */
 @Composable
 private fun Network(n: Signal, ink: Color) = Row(Modifier, Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
-    Canvas(Modifier.size(15.dp, 11.dp).semantics { contentDescription = "${n.bars} of 4 bars" }) {
+    Canvas(Modifier.size(15.dp, 11.dp).semantics { contentDescription = say("{} of 4 bars", n.bars) }) {
         val wide = size.width / 5.5f
         for (i in 0..3) {
             val tall = size.height * (.34f + .22f * i)
@@ -496,7 +497,7 @@ private fun Slab(
             val press = remember { MutableInteractionSource() }
             Row(
                 Modifier.weight(1f).heightIn(min = 48.dp).then(
-                    if (more) Modifier.clickable(press, null, onClickLabel = "More for $device", role = Role.Button) { opens = !opens } else Modifier,
+                    if (more) Modifier.clickable(press, null, onClickLabel = say("More for {}", device), role = Role.Button) { opens = !opens } else Modifier,
                 ),
                 Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
             ) {
@@ -512,12 +513,12 @@ private fun Slab(
                 }
                 Column(Modifier.weight(1f, false).animateContentSize(tween(ROOM))) {
                     Txt(device, style = Type.title, color = ink, lines = 1, fits = true)
-                    val word = if (guest != null && !begun) "Opening it ${if (there) "there" else "here"}"
-                    else if (fills || !online) status else status.ifEmpty { "Nothing playing" }
+                    val word = if (guest != null && !begun) if (there) say("Opening it there") else say("Opening it here")
+                    else if (fills || !online) status else status.ifEmpty { say("Nothing playing") }
                     if (word.isNotEmpty() || near) Row(Modifier, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                         if (word.isNotEmpty()) Txt(word, Modifier.weight(1f, false), Type.small, ink, 1)
                         if (signal != null && word == status) Network(signal, ink)
-                        if (near) Icon(painterResource(R.drawable.ic_bluetooth), "By Bluetooth", Modifier.size(14.dp), ink)
+                        if (near) Icon(painterResource(R.drawable.ic_bluetooth), say("By Bluetooth"), Modifier.size(14.dp), ink)
                     }
                 }
                 if (more) Icon(painterResource(R.drawable.ic_opens), null, Modifier.size(20.dp).graphicsLayer { rotationZ = 180 * tray }, ink)
@@ -526,10 +527,10 @@ private fun Slab(
             Row(Modifier.offset(x = 8.dp)) {
                 if (onScreen != null) Round(
                     if (there) R.drawable.ic_see else if (shown) R.drawable.ic_close else R.drawable.ic_show,
-                    if (there) "See the screen of $device" else if (shown) "Stop showing this screen" else "Show this screen on another device",
+                    if (there) say("See the screen of {}", device) else if (shown) say("Stop showing this screen") else say("Show this screen on another device"),
                     ink, onClick = { onScreen(opening()) },
                 )
-                if (onFiles != null) Round(R.drawable.ic_up, "Send files to $device", ink, onClick = onFiles)
+                if (onFiles != null) Round(R.drawable.ic_up, say("Send files to {}", device), ink, onClick = onFiles)
             }
         }
         if (on != null && (holds || (opens && more))) Tray(
@@ -550,10 +551,10 @@ private fun Slab(
             },
             Modifier.graphicsLayer { alpha = dim },
         ) {
-            if (onPass != null) Pill("Send to…", fill = ink.copy(alpha = .12f), ink = ink) { onPass(shows.player) }
+            if (onPass != null) Pill(say("Send to…"), fill = ink.copy(alpha = .12f), ink = ink) { onPass(shows.player) }
             Pill(
-                if (slow) "Moving it over" else moveLabel,
-                Modifier.weight(1f),
+                if (slow) say("Moving it over") else moveLabel,
+                Modifier.weight(1f).then(Whole),
                 // Painted in the colour of where it goes.
                 fill = if (!there) p.toThere else if (tint != null) p.toHere else p.here,
                 ink = if (!there) p.onToThere else if (tint != null) p.onToHere else p.onHere,
@@ -587,13 +588,13 @@ private fun Tray(on: String, device: String, can: List<Ability>, ink: Color, fil
     }
     FlowRow(modifier.padding(top = 6.dp, bottom = 10.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
         val soft = ink.copy(alpha = .12f)
-        if (onCamera != null) Pill("Its camera", fill = soft, ink = ink, icon = R.drawable.ic_camera, onClick = onCamera)
+        if (onCamera != null) Pill(say("Its camera"), fill = soft, ink = ink, icon = R.drawable.ic_camera, onClick = onCamera)
         for (a in can) key(a.id) {
             val sure = asks == a.id
             val picture = remember(a.picture) { a.picture.takeIf { it.isNotEmpty() }?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap() }
             // What is on is filled, like a lamp.
             Pill(
-                if (sure) "${a.name} now?" else a.name,
+                if (sure) say("{} now?", a.name) else a.name,
                 fill = if (a.on || sure) ink else soft, ink = if (a.on || sure) fill else ink, icon = signOf(a.sign), picture = picture,
             ) {
                 if (a.sure && !sure) asks = a.id
@@ -603,8 +604,8 @@ private fun Tray(on: String, device: String, can: List<Ability>, ink: Color, fil
                 }
             }
         }
-        Pill("Ring", fill = soft, ink = ink, icon = R.drawable.ic_bell) {
-            if (!Wunoo.send(Msg.Ring(true), on)) Wunoo.toast("$device is not reachable right now")
+        Pill(say("Ring"), fill = soft, ink = ink, icon = R.drawable.ic_bell) {
+            if (!Wunoo.send(Msg.Ring(true), on)) Wunoo.toast(say("{} is not reachable right now", device))
         }
     }
 }
@@ -668,7 +669,8 @@ private fun On(
             Transport(player, position, held, ink, fill, on, device, volume, act)
         }
         Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), content = buttons)
+        // Long words on a small screen stand below each other.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { buttons() }
     }
 }
 
@@ -884,11 +886,11 @@ private fun Transport(
         Modifier.fillMaxWidth().padding(top = 6.dp),
         Arrangement.spacedBy(if (loud) 4.dp else 16.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
     ) {
-        if (skips) Round(R.drawable.ic_back10, "Back 10 seconds", ink) { skip(-10_000) }
-        else Round(R.drawable.ic_previous, "Previous", ink, enabled = player.canPrevious) { act(MediaAction.Previous) }
+        if (skips) Round(R.drawable.ic_back10, say("Back 10 seconds"), ink) { skip(-10_000) }
+        else Round(R.drawable.ic_previous, say("Previous"), ink, enabled = player.canPrevious) { act(MediaAction.Previous) }
         PlayPause(player.playing, ink, fill, large = true) { act(MediaAction.PlayPause) }
-        if (skips) Round(R.drawable.ic_ahead10, "Ahead 10 seconds", ink) { skip(10_000) }
-        else Round(R.drawable.ic_next, "Next", ink, enabled = player.canNext) { act(MediaAction.Next) }
+        if (skips) Round(R.drawable.ic_ahead10, say("Ahead 10 seconds"), ink) { skip(10_000) }
+        else Round(R.drawable.ic_next, say("Next"), ink, enabled = player.canNext) { act(MediaAction.Next) }
         if (loud) Volume(on!!, device, volume!!, ink, Modifier.weight(1f).padding(start = 8.dp).height(48.dp))
     }
 }
@@ -917,7 +919,7 @@ private fun Volume(on: String, device: String, percent: Int, ink: Color, modifie
     Box(
         modifier.clip(CircleShape).background(ink.copy(alpha = .12f))
             .semantics {
-                contentDescription = "Volume of $device"
+                contentDescription = say("Volume of {}", device)
                 progressBarRangeInfo = ProgressBarRangeInfo(shown, 0f..1f)
                 setProgress { set(it); true }
             }

@@ -1,5 +1,6 @@
 package app.wunoo.ui
 
+import app.wunoo.say
 import android.Manifest.permission
 import android.annotation.SuppressLint
 import android.content.ComponentName
@@ -90,12 +91,12 @@ fun PairScreen(s: WunooState, modifier: Modifier = Modifier, onCancel: (() -> Un
     val code = s.code
     if (code != null) {
         Column(modifier.fillMaxSize().padding(24.dp), Arrangement.spacedBy(16.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-            Txt("Does ${code.name} show the same number?", style = Type.title.copy(textAlign = TextAlign.Center))
+            Txt(say("Does {} show the same number?", code.name), style = Type.title.copy(textAlign = TextAlign.Center))
             Txt(code.code, style = Type.display.copy(fontSize = 56.sp, lineHeight = 64.sp, letterSpacing = 6.sp))
-            if (code.waiting) Txt("Now confirm on ${code.name}.", color = p.muted)
+            if (code.waiting) Txt(say("Now confirm on {}.", code.name), color = p.muted)
             else {
-                Pill("They match", Modifier.fillMaxWidth(), p.here, p.onHere) { Wunoo.confirmCode(true) }
-                Pill("They don't", Modifier.fillMaxWidth(), p.surface) { Wunoo.confirmCode(false) }
+                Pill(say("They match"), Modifier.fillMaxWidth(), p.here, p.onHere) { Wunoo.confirmCode(true) }
+                Pill(say("They don't"), Modifier.fillMaxWidth(), p.surface) { Wunoo.confirmCode(false) }
             }
         }
         return
@@ -106,36 +107,36 @@ fun PairScreen(s: WunooState, modifier: Modifier = Modifier, onCancel: (() -> Un
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
         Arrangement.spacedBy(14.dp),
     ) {
-        Txt(if (s.pairing) "Pairing…" else "Pair a device", Modifier.padding(top = 12.dp), Type.display)
-        Txt("On a computer, Wunoo shows a code: point this $mine at it. Another phone appears below once Wunoo is open on both.", color = p.muted)
+        Txt(if (s.pairing) say("Pairing…") else say("Pair a device"), Modifier.padding(top = 12.dp), Type.display)
+        Txt(say("On a computer, Wunoo shows a code: point this {} at it. Another phone appears below once Wunoo is open on both.", mine), color = p.muted)
         Box(Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(28.dp)).background(p.here), Alignment.Center) {
             if (scanning && !s.pairing) Scanner(Modifier.fillMaxSize()) {
                 scanning = false
                 Wunoo.pairWithLink(it)
             }
-            else Pill(if (s.pairing) "Connecting" else "Scan the code", fill = p.there, ink = p.onThere, enabled = !s.pairing) {
+            else Pill(if (s.pairing) say("Connecting") else say("Scan the code"), fill = p.there, ink = p.onThere, enabled = !s.pairing) {
                 val granted = ContextCompat.checkSelfPermission(context, permission.CAMERA) == PackageManager.PERMISSION_GRANTED
                 if (granted) scanning = true else camera.launch(permission.CAMERA)
             }
         }
         s.pairError?.let { Txt(it, color = p.danger) }
         if (s.nearby.isNotEmpty()) {
-            Txt("On this network", style = Type.title)
+            Txt(say("On this network"), style = Type.title)
             for (d in s.nearby) Row(verticalAlignment = Alignment.CenterVertically) {
                 Txt(d.name, Modifier.weight(1f), lines = 1)
-                Pill("Pair", fill = p.surface, enabled = !s.pairing) { Wunoo.pairNearby(d.id) }
+                Pill(say("Pair"), fill = p.surface, enabled = !s.pairing) { Wunoo.pairNearby(d.id) }
             }
         }
-        Txt("No camera, or nothing found? Enter the other device's address or link.", color = p.muted)
+        Txt(say("No camera, or nothing found? Enter the other device's address or link."), color = p.muted)
         var address by remember { mutableStateOf("") }
         val connect = {
             if (address.trim().startsWith("wunoo:")) Wunoo.pairWithLink(address) else Wunoo.pairAddress(address)
         }
         Row(Modifier.padding(bottom = 24.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Field(address, "192.168.1.20", Modifier.weight(1f), connect) { address = it }
-            Pill("Connect", fill = p.surface, enabled = address.isNotBlank() && !s.pairing, onClick = connect)
+            Pill(say("Connect"), fill = p.surface, enabled = address.isNotBlank() && !s.pairing, onClick = connect)
         }
-        if (onCancel != null) Pill("Cancel", Modifier.fillMaxWidth().padding(bottom = 24.dp), p.surface, onClick = onCancel)
+        if (onCancel != null) Pill(say("Cancel"), Modifier.fillMaxWidth().padding(bottom = 24.dp), p.surface, onClick = onCancel)
     }
 }
 
@@ -211,7 +212,7 @@ private val abilities: List<Ability> = buildList {
         permission.READ_PHONE_STATE, permission.READ_CALL_LOG, permission.ANSWER_PHONE_CALLS, permission.CALL_PHONE,
     )
     add(
-        Ability("Messages, notifications and media", "Read and answer messages on your other devices, and move what you play.",
+        Ability(say("Messages, notifications and media"), say("Read and answer messages on your other devices, and move what you play."),
             { PhoneListener.enabled(it) },
             Ask.Screen { c ->
                 Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
@@ -221,39 +222,39 @@ private val abilities: List<Ability> = buildList {
             }),
     )
     add(
-        Ability("Open things right away", "Videos and links from other devices open without a tap.",
+        Ability(say("Open things right away"), say("Videos and links from other devices open without a tap."),
             { Settings.canDrawOverlays(it) },
             Ask.Screen { Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${it.packageName}")) }),
     )
-    add(Ability("Calls", "See who is calling, answer, hang up and dial from your other devices.", { granted(it, *calls) }, Ask.Permissions(*calls)))
-    add(Ability("Contacts", "Names instead of numbers, and search when you dial.", { granted(it, permission.READ_CONTACTS) }, Ask.Permissions(permission.READ_CONTACTS)))
-    add(Ability("Text messages", "Start a new text message from another device.", { granted(it, permission.SEND_SMS) }, Ask.Permissions(permission.SEND_SMS)))
-    add(Ability("Photos", "See your latest photos and screenshots on your other devices, and open them there.", { Photos.allowed(it) }, Ask.Permissions(*Photos.permissions), extra = true))
-    add(Ability("All files", "Look through this $mine's files on your other devices, and get them there.", { Folders.allowed() }, Ask.Screen(Folders::askIntent), extra = true))
+    add(Ability(say("Calls"), say("See who is calling, answer, hang up and dial from your other devices."), { granted(it, *calls) }, Ask.Permissions(*calls)))
+    add(Ability(say("Contacts"), say("Names instead of numbers, and search when you dial."), { granted(it, permission.READ_CONTACTS) }, Ask.Permissions(permission.READ_CONTACTS)))
+    add(Ability(say("Text messages"), say("Start a new text message from another device."), { granted(it, permission.SEND_SMS) }, Ask.Permissions(permission.SEND_SMS)))
+    add(Ability(say("Photos"), say("See your latest photos and screenshots on your other devices, and open them there."), { Photos.allowed(it) }, Ask.Permissions(*Photos.permissions), extra = true))
+    add(Ability(say("All files"), say("Look through this {}'s files on your other devices, and get them there.", mine), { Folders.allowed() }, Ask.Screen(Folders::askIntent), extra = true))
     add(
-        Ability("Change files", "Save files on this $mine from your other devices, rename and delete them. What is deleted goes to the bin here.",
+        Ability(say("Change files"), say("Save files on this {} from your other devices, rename and delete them. What is deleted goes to the bin here.", mine),
             { Wunoo.state.value.letsChange }, Ask.Tap { Wunoo.setLetsChange(true) }, extra = true,
             end = { Wunoo.setLetsChange(false) }, exists = { Folders.allowed() }),
     )
     add(
-        Ability("Use this $mine from other devices", "Touch and type on it from the device that sees its screen. Some banking apps do not open while this is on.",
+        Ability(say("Use this {} from other devices", mine), say("Touch and type on it from the device that sees its screen. Some banking apps do not open while this is on."),
             { Hands.on }, Ask.Screen { HandsActivity.intent(it, null) }, extra = true, end = { Hands.off() }),
     )
     if (Build.VERSION.SDK_INT >= 31) add(
-        Ability("Near without Wi-Fi", "Goes on by Bluetooth where this $mine shares no network with another device. The two have to be paired by Bluetooth, too.",
+        Ability(say("Near without Wi-Fi"), say("Goes on by Bluetooth where this {} shares no network with another device. The two have to be paired by Bluetooth, too.", mine),
             { Near.may(it) }, Ask.Permissions(permission.BLUETOOTH_CONNECT), exists = { Near.exists(it) }),
     )
     add(
-        Ability("Stay connected", "Keeps the connection while the phone sleeps.",
+        Ability(say("Stay connected"), say("Keeps the connection while the phone sleeps."),
             { it.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(it.packageName) },
             Ask.Screen { Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${it.packageName}")) }),
     )
     add(
-        Ability("Autostart", "Without it, this $mine stops Wunoo in the background.", { Autostart.on(it) },
+        Ability(say("Autostart"), say("Without it, this {} stops Wunoo in the background.", mine), { Autostart.on(it) },
             Ask.Screen { Autostart.intent }, exists = { Autostart.exists(it) }),
     )
     if (Build.VERSION.SDK_INT >= 33) {
-        add(Ability("Show alerts", "Tells you about arriving files and videos.", { granted(it, permission.POST_NOTIFICATIONS) }, Ask.Permissions(permission.POST_NOTIFICATIONS)))
+        add(Ability(say("Show alerts"), say("Tells you about arriving files and videos."), { granted(it, permission.POST_NOTIFICATIONS) }, Ask.Permissions(permission.POST_NOTIFICATIONS)))
     }
 }
 
@@ -281,7 +282,7 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).wrapContentWidth(Alignment.Start).widthIn(max = 640.dp),
         Arrangement.spacedBy(6.dp),
     ) {
-        Txt("What your devices can do", Modifier.padding(top = 12.dp, bottom = 4.dp), Type.title)
+        Txt(say("What your devices can do"), Modifier.padding(top = 12.dp, bottom = 4.dp), Type.title)
         for (a in abilities.filter { it.exists(context) }) {
             val on = remember(visit, s) { a.on(context) }
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
@@ -290,12 +291,12 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
                     Txt(a.why, style = Type.small, color = p.muted)
                 }
                 val end = a.end
-                if (on && end != null) Pill("Turn off", fill = p.surface) {
+                if (on && end != null) Pill(say("Turn off"), fill = p.surface) {
                     end()
                     // Android takes a moment for it.
                     scope.launch { delay(300); visit++ }
-                } else if (on) Txt("On", style = Type.strong, color = p.muted)
-                else Pill("Allow", fill = p.here, ink = p.onHere) {
+                } else if (on) Txt(say("On"), style = Type.strong, color = p.muted)
+                else Pill(say("Allow"), fill = p.here, ink = p.onHere) {
                     when (val ask = a.ask) {
                         is Ask.Permissions -> request.launch(arrayOf(*ask.names))
                         is Ask.Tap -> ask.yes()
@@ -306,25 +307,25 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
             }
         }
         Choice(
-            "Paste what you copy elsewhere",
-            "To send this $mine's clipboard, use Send clipboard in the control centre.",
+            say("Paste what you copy elsewhere"),
+            say("To send this {}'s clipboard, use Send clipboard in the control centre.", mine),
             s.syncClipboard, Wunoo::setSyncClipboard,
         )
         Choice(
-            "Show what comes in on your other devices",
-            "Messages of another phone, to answer them here, and notifications of a computer while nobody is at it.",
+            say("Show what comes in on your other devices"),
+            say("Messages of another phone, to answer them here, and notifications of a computer while nobody is at it."),
             s.showNews, Wunoo::setShowNews,
         )
         Choice(
-            "Colors from the cover",
-            "What plays gives its color to the card, instead of blue for this $mine and yellow for other devices.",
+            say("Colors from the cover"),
+            say("What plays gives its color to the card, instead of blue for this {} and yellow for other devices.", mine),
             s.coverColors, Wunoo::setCoverColors,
         )
         val keepers by Keep.by.collectAsStateWithLifecycle()
         val could by Keep.could.collectAsStateWithLifecycle()
         for (d in s.paired) if (d.id in keepers || d.isOnline && d.id in could) Choice(
-            "Keep new photos on ${d.name}",
-            "Photos and videos you take from now on go to its Pictures folder by themselves.",
+            say("Keep new photos on {}", d.name),
+            say("Photos and videos you take from now on go to its Pictures folder by themselves."),
             d.id in keepers,
         ) { on ->
             if (!on) return@Choice Keep.wish(context, d.id, false)
@@ -335,16 +336,16 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
         val guests by Visits.known.collectAsStateWithLifecycle()
         for (d in s.paired) guests[d.id]?.let { may ->
             Choice(
-                "Let the pointer of ${d.name} come here",
-                "Pushed over the edge of its screen, it goes on to this $mine, with mouse and keyboard.",
+                say("Let the pointer of {} come here", d.name),
+                say("Pushed over the edge of its screen, it goes on to this {}, with mouse and keyboard.", mine),
                 may,
             ) { Visits.allow(context, d.id, it) }
         }
 
         // Before Android 13, only the user could put them there.
         if (Build.VERSION.SDK_INT >= 33) {
-            Txt("In the control centre", Modifier.padding(top = 16.dp), Type.title)
-            Txt("What plays on your other devices shows up there by itself. Add these for the rest.", style = Type.small, color = p.muted)
+            Txt(say("In the control centre"), Modifier.padding(top = 16.dp), Type.title)
+            Txt(say("What plays on your other devices shows up there by itself. Add these for the rest."), style = Type.small, color = p.muted)
             FlowRow(Modifier.padding(vertical = 6.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
                 for (t in Tiles.all) Pill(context.getString(t.label), fill = p.surface, icon = t.icon) { Tiles.add(context, t) }
             }
@@ -354,33 +355,33 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
             Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Txt("On the home screen", style = Type.strong)
-                Txt("What plays on your devices, and the button that moves it.", style = Type.small, color = p.muted)
+                Txt(say("On the home screen"), style = Type.strong)
+                Txt(say("What plays on your devices, and the button that moves it."), style = Type.small, color = p.muted)
             }
-            Pill("Add", fill = p.surface) { HomeWidget.pin(context) }
+            Pill(say("Add"), fill = p.surface) { HomeWidget.pin(context) }
         }
 
-        Txt("Devices", Modifier.padding(top = 16.dp, bottom = 4.dp), Type.title)
+        Txt(say("Devices"), Modifier.padding(top = 16.dp, bottom = 4.dp), Type.title)
         for (d in s.paired) {
             var sure by remember(d.id) { mutableStateOf(false) }
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Txt(d.name, style = Type.strong, lines = 1)
-                    Txt(if (d.bluetooth) "Connected by Bluetooth" else if (d.status == PeerStatus.CONNECTED) "Connected" else "Out of reach", style = Type.small, color = p.muted)
+                    Txt(if (d.bluetooth) say("Connected by Bluetooth") else if (d.status == PeerStatus.CONNECTED) say("Connected") else say("Out of reach"), style = Type.small, color = p.muted)
                 }
-                Pill("Ring", fill = p.surface, icon = R.drawable.ic_bell, enabled = d.status == PeerStatus.CONNECTED) {
+                Pill(say("Ring"), fill = p.surface, icon = R.drawable.ic_bell, enabled = d.status == PeerStatus.CONNECTED) {
                     Wunoo.send(uniffi.wunoo.Msg.Ring(true), d.id)
                 }
-                Pill(if (sure) "From all?" else "Remove", fill = p.surface, ink = p.danger) { if (sure) Wunoo.unpair(d.id) else sure = true }
+                Pill(if (sure) say("From all?") else say("Remove"), fill = p.surface, ink = p.danger) { if (sure) Wunoo.unpair(d.id) else sure = true }
             }
         }
-        Pill("Pair another device", Modifier.padding(vertical = 8.dp), p.surface, onClick = onPair)
+        Pill(say("Pair another device"), Modifier.padding(vertical = 8.dp), p.surface, onClick = onPair)
 
-        Txt("This $mine's name", Modifier.padding(top = 16.dp, bottom = 4.dp), Type.title)
+        Txt(say("This {}'s name", mine), Modifier.padding(top = 16.dp, bottom = 4.dp), Type.title)
         var name by remember(s.name) { mutableStateOf(s.name) }
         Row(Modifier.padding(bottom = 32.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            Field(name, "Name", Modifier.weight(1f), { Wunoo.setName(name) }) { name = it }
-            Pill("Save", fill = p.surface, enabled = name.isNotBlank() && name != s.name) { Wunoo.setName(name) }
+            Field(name, say("Name"), Modifier.weight(1f), { Wunoo.setName(name) }) { name = it }
+            Pill(say("Save"), fill = p.surface, enabled = name.isNotBlank() && name != s.name) { Wunoo.setName(name) }
         }
     }
 }

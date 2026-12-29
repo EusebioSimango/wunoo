@@ -1,5 +1,6 @@
 package app.wunoo.device
 
+import app.wunoo.say
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -57,7 +58,7 @@ class Copies : ContentProvider() {
         return MatrixCursor(all, 1).apply {
             addRow(all.map {
                 when (it) {
-                    OpenableColumns.DISPLAY_NAME -> "Picture." + if (c.kind == "image/jpeg") "jpg" else c.kind.substringAfter('/')
+                    OpenableColumns.DISPLAY_NAME -> say("Picture.") + if (c.kind == "image/jpeg") "jpg" else c.kind.substringAfter('/')
                     OpenableColumns.SIZE -> c.size
                     else -> null
                 }

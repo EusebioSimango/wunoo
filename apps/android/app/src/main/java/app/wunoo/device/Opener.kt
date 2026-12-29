@@ -1,5 +1,6 @@
 package app.wunoo.device
 
+import app.wunoo.say
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -24,7 +25,7 @@ object Opener {
      */
     fun receive(context: Context, peer: String, item: Handoff) {
         if (!isSafeToOpen(item.url)) {
-            Wunoo.opened(peer, item, false, "${Wunoo.state.value.name} refused to open that kind of link")
+            Wunoo.opened(peer, item, false, say("{} refused to open that kind of link", Wunoo.state.value.name))
             return
         }
         if (!item.waits && (MainActivity.visible || Settings.canDrawOverlays(context))) {
@@ -44,7 +45,7 @@ object Opener {
         val from = if (MainActivity.visible) opening?.invoke(peer) else null
         val ok = start(context, Intent(view).setPackage(pkg), from) || (pkg != null && start(context, view, from))
         if (ok && !linkCarriesPosition(url) && (item.positionMs != null || item.playing)) Media.expect(item, pkg)
-        Wunoo.opened(peer, item, ok, if (ok) "" else "${Wunoo.state.value.name} has no app for this link")
+        Wunoo.opened(peer, item, ok, if (ok) "" else say("{} has no app for this link", Wunoo.state.value.name))
     }
 
     private fun start(context: Context, i: Intent, from: Bundle?) = try {

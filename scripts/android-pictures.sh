@@ -43,5 +43,18 @@ for size in "phone 1080x2400 420 1.0" "small 720x1280 320 1.3" "tablet 2000x1200
     take "$1-files" several 2 no
     take "$1-settings" several 3 no
 done
+# French has the longest words: once more on the small one with large letters. Android 13 knows how.
+if adb shell cmd locale set-app-locales app.wunoo --locales fr-FR >/dev/null 2>&1; then
+    adb shell wm size 720x1280; adb shell wm density 320; adb shell settings put system font_scale 1.3
+    sleep 2
+    take small-fr-now several 0 no
+    take small-fr-one one 0 no
+    take small-fr-first first 0 no
+    take small-fr-send send 0 no
+    take small-fr-touchpad several 1 no
+    take small-fr-files several 2 no
+    take small-fr-settings several 3 no
+    adb shell cmd locale set-app-locales app.wunoo --locales "''" >/dev/null 2>&1 || true
+fi
 adb shell wm size reset; adb shell wm density reset; adb shell settings put system font_scale 1.0; adb shell cmd uimode night no >/dev/null
 ls "$to"

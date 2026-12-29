@@ -1,5 +1,6 @@
 package app.wunoo.device
 
+import app.wunoo.say
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -51,11 +52,11 @@ object News {
 
     fun createChannels(c: Context) = manager(c).createNotificationChannels(
         listOf(
-            NotificationChannel(TALK, "Messages on your other phones", NotificationManager.IMPORTANCE_HIGH),
-            NotificationChannel(LOUD, "What else comes in on your other devices", NotificationManager.IMPORTANCE_DEFAULT),
-            NotificationChannel(QUIET, "What is no news on your other devices", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(TALK, say("Messages on your other phones"), NotificationManager.IMPORTANCE_HIGH),
+            NotificationChannel(LOUD, say("What else comes in on your other devices"), NotificationManager.IMPORTANCE_DEFAULT),
+            NotificationChannel(QUIET, say("What is no news on your other devices"), NotificationManager.IMPORTANCE_LOW),
             // The phone that rings is loud enough.
-            NotificationChannel(CALLS, "Calls on your other phones", NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null) },
+            NotificationChannel(CALLS, say("Calls on your other phones"), NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null) },
         ),
     )
 
@@ -93,12 +94,12 @@ object News {
         if (Wunoo.state.value.showNews) Wunoo.send(Msg.NewsAsk(true), peer)
         // The connection before this one may still say what became of them.
         val w = written.filter { it.peer == peer }
-        if (w.isNotEmpty()) main.postDelayed({ w.forEach { notSent(c, it, "was") } }, 3_500)
+        if (w.isNotEmpty()) main.postDelayed({ w.forEach { notSent(c, it, say("{} was out of reach", Wunoo.nameOf(it.peer))) } }, 3_500)
         // Those that did not arrive can be sent now.
         for (s in shown.values) if (s.lost?.peer == peer && s.note != null) show(c, peer, s.news, s.lines, true, null, s.lost)
     }
 
-    fun disconnected(c: Context, peer: String) = written.filter { it.peer == peer }.forEach { notSent(c, it, "is") }
+    fun disconnected(c: Context, peer: String) = written.filter { it.peer == peer }.forEach { notSent(c, it, say("{} is out of reach", Wunoo.nameOf(it.peer))) }
 
     /** What is gone there may not have been told. It says again what is still there. */
     fun again(c: Context, peer: String) {
@@ -179,7 +180,7 @@ object News {
             .setContentText(if (lines.isEmpty()) n.text else said(lines.takeLast(1), group, lost.takeIf { quiet || note != null }, true))
             // Android's own style for messages would not say where it comes from.
             .setStyle(NotificationCompat.BigTextStyle().bigText(if (lines.isEmpty()) n.text else said(lines, group, lost)))
-            .setSubText(note ?: if (n.app.isEmpty()) name else "${n.app} on $name")
+            .setSubText(note ?: if (n.app.isEmpty()) name else say("{} on {}", n.app, name))
             .setLargeIcon(picture)
             .setWhen(n.timeMs.toLong())
             .setOnlyAlertOnce(quiet)
@@ -187,7 +188,7 @@ object News {
             .setAutoCancel(true)
             .setContentIntent(Notices.app(c))
             .setDeleteIntent(does(c, DISMISS, peer, n.key))
-        if (lost?.again == true) b.addAction(0, "Send again", does(c, AGAIN, peer, n.key, lost.action, lost.text))
+        if (lost?.again == true) b.addAction(0, say("Send again"), does(c, AGAIN, peer, n.key, lost.action, lost.text))
         // A computer does not let others press its buttons.
         for (a in n.actions.take(3)) b.addAction(
             NotificationCompat.Action.Builder(0, a.title, does(c, ACT, peer, n.key, a.id))
@@ -207,8 +208,8 @@ object News {
                 if (who != null) append("$who: ", StyleSpan(Typeface.BOLD), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 append(text)
             }
-            if (lost == null || !short) for (l in last) line(if (l.sender == null) "You" else l.sender.takeIf { group }, l.text)
-            if (lost != null) line("Not sent", lost.text)
+            if (lost == null || !short) for (l in last) line(if (l.sender == null) say("You") else l.sender.takeIf { group }, l.text)
+            if (lost != null) line(say("Not sent"), lost.text)
         }
     }
 
@@ -220,26 +221,26 @@ object News {
         val way = Talks.way(peer) != null
         // One that goes on is only worth a word if it can come here.
         if (!rings && (m.phase == CallPhase.IDLE || !way) || !Wunoo.state.value.showNews || Talks.now.value?.phone == peer) return gone(c, tag)
-        val who = m.name.ifEmpty { m.number }.ifEmpty { "Someone" }
-        val on = listOf(m.app, Wunoo.nameOf(peer)).filter { it.isNotEmpty() }.joinToString(" on ")
+        val who = m.name.ifEmpty { m.number }.ifEmpty { say("Someone") }
+        val on = listOf(m.app, Wunoo.nameOf(peer)).filter { it.isNotEmpty() }.let { if (it.size == 2) say("{} on {}", it[0], it[1]) else it.firstOrNull().orEmpty() }
         fun page(take: Boolean) = PendingIntent.getActivity(c, listOf("call", peer, take).hashCode(), CallActivity.intent(c, peer, take), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         if (!rings) return manager(c).notify(
             tag, 0,
             NotificationCompat.Builder(c, QUIET)
-                .setSmallIcon(R.drawable.ic_call).setColor(MARIGOLD).setContentTitle("On a call with $who").setContentText(on)
-                .setContentIntent(page(false)).setOnlyAlertOnce(true).setShowWhen(false).addAction(0, "Talk here", page(true)).build(),
+                .setSmallIcon(R.drawable.ic_call).setColor(MARIGOLD).setContentTitle(say("On a call with {}", who)).setContentText(on)
+                .setContentIntent(page(false)).setOnlyAlertOnce(true).setShowWhen(false).addAction(0, say("Talk here"), page(true)).build(),
         )
         manager(c).notify(
             tag, 0,
             NotificationCompat.Builder(c, CALLS)
                 .setSmallIcon(R.drawable.ic_call).setColor(MARIGOLD).setCategory(NotificationCompat.CATEGORY_CALL)
-                .setContentTitle("$who is calling")
+                .setContentTitle(say("{} is calling", who))
                 .setContentText(on)
                 .setLargeIcon(m.photo?.let { BitmapFactory.decodeByteArray(it, 0, it.size) })
                 .setContentIntent(page(false)).setOngoing(true).setOnlyAlertOnce(true).setTimeoutAfter(90_000)
-                .apply { if (way) addAction(0, "Answer here", page(true)) }
-                .addAction(0, "Silence", does(c, SILENCE, peer, "call"))
-                .addAction(0, "Decline", does(c, DECLINE, peer, "call"))
+                .apply { if (way) addAction(0, say("Answer here"), page(true)) }
+                .addAction(0, say("Silence"), does(c, SILENCE, peer, "call"))
+                .addAction(0, say("Decline"), does(c, DECLINE, peer, "call"))
                 .build(),
         )
     }
@@ -269,7 +270,7 @@ object News {
             val peer = i.getStringExtra("peer") ?: return
             val key = i.getStringExtra("key") ?: return
             val name = Wunoo.nameOf(peer)
-            fun send(m: Msg) = Wunoo.send(m, peer).also { if (!it) Wunoo.toast("$name is not reachable right now") }
+            fun send(m: Msg) = Wunoo.send(m, peer).also { if (!it) Wunoo.toast(say("{} is not reachable right now", name)) }
             when (i.action) {
                 DISMISS -> {
                     shown -= tag(peer, key)
@@ -291,20 +292,19 @@ object News {
 
     private fun write(c: Context, w: Written) {
         written += w
-        if (!Wunoo.send(Msg.NotificationAct(w.key, w.action, w.text), w.peer)) return notSent(c, w, "is", quiet = true)
+        if (!Wunoo.send(Msg.NotificationAct(w.key, w.action, w.text), w.peer)) return notSent(c, w, say("{} is out of reach", Wunoo.nameOf(w.peer)), quiet = true)
         val s = shown[tag(w.peer, w.key)] ?: return
         // As long as it does not change, it looks as if it was still on its way.
         show(c, w.peer, s.news, s.lines.ifEmpty { listOf(ChatLine(s.news.title, s.news.text, s.news.timeMs)) } + mine(w.text), true)
         main.postDelayed({
-            if (w in written) shown[tag(w.peer, w.key)]?.let { show(c, w.peer, it.news, it.lines, true, "Still sending") }
+            if (w in written) shown[tag(w.peer, w.key)]?.let { show(c, w.peer, it.news, it.lines, true, say("Still sending")) }
         }, 4_000)
     }
 
     /** It must not look as if it had been sent. Whoever wrote it may be looking elsewhere by now. */
-    private fun notSent(c: Context, w: Written, unreachable: String?, quiet: Boolean = false) {
+    private fun notSent(c: Context, w: Written, why: String?, quiet: Boolean = false) {
         if (!written.remove(w)) return
-        val why = unreachable?.let { "${Wunoo.nameOf(w.peer)} $it out of reach" }
-        val s = shown[tag(w.peer, w.key)] ?: return Wunoo.toast("Not sent" + if (why != null) ", $why" else "")
+        val s = shown[tag(w.peer, w.key)] ?: return Wunoo.toast(if (why != null) say("Not sent: {}", why) else say("Not sent"))
         val i = s.lines.indexOfLast { it.sender == null && it.text == w.text }
         val lines = s.lines.filterIndexed { j, _ -> j != i }.ifEmpty { listOf(ChatLine(s.news.title, s.news.text, s.news.timeMs)) }
         show(c, w.peer, s.news, lines, quiet, why, if (why != null) w else Written(w.peer, w.key, w.action, w.text, again = false))

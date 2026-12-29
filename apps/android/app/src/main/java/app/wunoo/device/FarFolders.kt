@@ -1,5 +1,6 @@
 package app.wunoo.device
 
+import app.wunoo.say
 import android.content.Context
 import android.content.Intent
 import android.content.res.AssetFileDescriptor
@@ -57,7 +58,7 @@ class FarFolders : DocumentsProvider() {
                 val top = Place(c.on, c.place)
                 newRow().add(Root.COLUMN_ROOT_ID, top.id)
                     .add(Root.COLUMN_DOCUMENT_ID, top.id)
-                    .add(Root.COLUMN_TITLE, "Copied on ${Wunoo.nameOf(c.on)}")
+                    .add(Root.COLUMN_TITLE, say("Copied on {}", Wunoo.nameOf(c.on)))
                     .add(Root.COLUMN_SUMMARY, c.all)
                     .add(Root.COLUMN_ICON, R.mipmap.ic_launcher)
                     .add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_IS_CHILD)
@@ -95,7 +96,7 @@ class FarFolders : DocumentsProvider() {
         val all = MatrixCursor(projection ?: DOCUMENT)
         if (p.isTop) {
             all.newRow().add(Document.COLUMN_DOCUMENT_ID, id)
-                .add(Document.COLUMN_DISPLAY_NAME, if (p.copied) "Copied on ${Wunoo.nameOf(p.on)}" else Wunoo.nameOf(p.on))
+                .add(Document.COLUMN_DISPLAY_NAME, if (p.copied) say("Copied on {}", Wunoo.nameOf(p.on)) else Wunoo.nameOf(p.on))
                 .add(Document.COLUMN_MIME_TYPE, Document.MIME_TYPE_DIR)
                 .add(Document.COLUMN_FLAGS, if (changes(p)) Document.FLAG_DIR_SUPPORTS_CREATE else 0)
         } else {
@@ -127,7 +128,7 @@ class FarFolders : DocumentsProvider() {
         } catch (e: WunooException) {
             all.error = e.message?.replaceFirstChar(Char::uppercase)
         } catch (e: IllegalStateException) {
-            all.error = "Wunoo is not running"
+            all.error = say("Wunoo is not running")
         }
         return all
     }
@@ -166,7 +167,7 @@ class FarFolders : DocumentsProvider() {
         } catch (e: WunooException) {
             throw FileNotFoundException(e.message)
         }
-        return got ?: throw FileNotFoundException("It is gone")
+        return got ?: throw FileNotFoundException(say("It is gone"))
     }
 
     override fun openDocument(id: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor {
@@ -240,7 +241,7 @@ class FarFolders : DocumentsProvider() {
             override fun onRelease() {
                 if (writer != null) {
                     // The app has long closed it, and thinks that all is well.
-                    runCatching { onFsync() }.onFailure { Wunoo.toast("${p.name} is not complete on ${Wunoo.nameOf(p.on)}. Save it again.") }
+                    runCatching { onFsync() }.onFailure { Wunoo.toast(say("{} is not complete on {}. Save it again.", p.name, Wunoo.nameOf(p.on))) }
                     writer.close()
                     changed(p.folder)
                 }
@@ -269,14 +270,14 @@ class FarFolders : DocumentsProvider() {
     override fun renameDocument(id: String, name: String): String {
         val p = place(id)
         val to = p.folder.with(plain(name))
-        if (!missing { Wunoo.move(p.on, p.path, to.path, PATIENCE) }) throw FileNotFoundException("Something is called so there")
+        if (!missing { Wunoo.move(p.on, p.path, to.path, PATIENCE) }) throw FileNotFoundException(say("Something is called so there"))
         changed(p.folder)
         return to.id
     }
 
     override fun moveDocument(id: String, parent: String, target: String): String {
         val p = place(id)
-        if (!target.startsWith("${p.on}/")) throw FileNotFoundException("It can only be copied to another device")
+        if (!target.startsWith("${p.on}/")) throw FileNotFoundException(say("It can only be copied to another device"))
         return put(place(target), p.name) { Wunoo.move(p.on, p.path, it.path, PATIENCE) }.also { changed(p.folder) }
     }
 
@@ -292,7 +293,7 @@ class FarFolders : DocumentsProvider() {
         val own = plain(name)
         val end = own.substringAfterLast('.', "").let { if (it.isEmpty() || own.startsWith(".$it")) "" else ".$it" }
         val all = generateSequence(0) { it + 1 }.take(100).map { folder.with(if (it == 0) own else "${own.removeSuffix(end)} ($it)$end") }
-        val p = all.firstOrNull { missing { does(it) } } ?: throw FileNotFoundException("Too many are called so there")
+        val p = all.firstOrNull { missing { does(it) } } ?: throw FileNotFoundException(say("Too many are called so there"))
         changed(folder)
         return p.id
     }

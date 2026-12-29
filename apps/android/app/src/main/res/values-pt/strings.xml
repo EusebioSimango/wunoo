@@ -1,0 +1,11 @@
+<!-- Only what Android itself has to show. All else is in lang/. -->
+<resources>
+    <string name="share_label">Enviar para um dispositivo</string>
+    <string name="tile_continue">Continuar</string>
+    <string name="tile_files">Enviar ficheiros</string>
+    <string name="tile_clipboard">Enviar o que copiou</string>
+    <string name="tile_lock">Bloquear computador</string>
+    <string name="hands_summary">Usar este telemóvel a partir dos seus outros dispositivos</string>
+    <string name="hands_description">Enquanto outro dispositivo seu vê este ecrã, o que toca e escreve lá é tocado e escrito aqui. O Wunoo não olha para o que está no ecrã, exceto na lista de ficheiros do Android, para encontrar aquele em que clica lá. Não sabe o que escreve neste telemóvel, e nada é guardado.\n\nA decisão de mostrar este ecrã é sua, todas as vezes.</string>
+    <string name="widget_label">O que toca nos seus dispositivos</string>
+</resources>

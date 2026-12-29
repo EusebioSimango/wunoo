@@ -66,8 +66,8 @@ class ShowActivity : ComponentActivity() {
                     ) {
                         Icon(painterResource(R.drawable.ic_see), null, Modifier.size(28.dp), p.onThere)
                         Column {
-                            Txt("Show this screen on $name?", style = Type.title, color = p.onThere)
-                            Txt(if (Hands.on) "It can be seen and used there, messages too, until you stop." else "All of it can be seen there, messages too, until you stop.", style = Type.small, color = p.onThere)
+                            Txt(say("Show this screen on {}?", name), style = Type.title, color = p.onThere)
+                            Txt(if (Hands.on) say("It can be seen and used there, messages too, until you stop.") else say("All of it can be seen there, messages too, until you stop."), style = Type.small, color = p.onThere)
                         }
                     }
                 }

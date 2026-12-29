@@ -1,5 +1,6 @@
 package app.wunoo.device
 
+import app.wunoo.say
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -36,7 +37,7 @@ object Elsewhere {
         var volume: VolumeProvider? = null
         var lastPlayed = 0L
         /** The control centre has one line for this, and where it plays matters most. */
-        val line get() = "${player.artist.ifEmpty { player.app }}, on $name"
+        val line get() = say("{}, on {}", player.artist.ifEmpty { player.app }, name)
         /** All that a notification shows; seeking and time passing are the session's. */
         val look get() = listOf(player.title, player.artist, player.app, player.playing, name, art)
     }
@@ -104,7 +105,7 @@ object Elsewhere {
                 MediaMetadata.Builder()
                     .putString(MediaMetadata.METADATA_KEY_TITLE, p.title)
                     .putString(MediaMetadata.METADATA_KEY_ARTIST, x.line)
-                    .putString(MediaMetadata.METADATA_KEY_ALBUM, "${p.app} on ${x.name}")
+                    .putString(MediaMetadata.METADATA_KEY_ALBUM, say("{} on {}", p.app, x.name))
                     .putLong(MediaMetadata.METADATA_KEY_DURATION, p.durationMs?.toLong() ?: -1)
                     .apply { x.art?.let { putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, it) } }
                     .build(),
@@ -121,7 +122,7 @@ object Elsewhere {
                     if (p.playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
                     p.positionMs?.toLong() ?: PlaybackState.PLAYBACK_POSITION_UNKNOWN, if (p.playing) 1f else 0f, at,
                 )
-                .addCustomAction(HERE, "Continue here", R.drawable.ic_here)
+                .addCustomAction(HERE, say("Continue here"), R.drawable.ic_here)
                 .build(),
         )
         if (volume == null) return

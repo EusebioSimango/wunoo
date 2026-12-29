@@ -49,7 +49,7 @@ class MicrophoneService : Service() {
         val may = tell(Microphones.lent.value)
         now = this
         if (may) take() else {
-            Microphones.stop(this, "Open Wunoo on ${Wunoo.state.value.name} to lend its microphone")
+            Microphones.stop(this, say("Open Wunoo on {} to lend its microphone", Wunoo.state.value.name))
             leave()
         }
         return START_NOT_STICKY
@@ -60,7 +60,7 @@ class MicrophoneService : Service() {
         val news = News(r?.peer, Microphones.away.value, Microphones.muted.value, Microphones.silent.value)
         if (news == said) return true
         return runCatching {
-            val n = Notices.heard(this, r?.let { Wunoo.nameOf(it.peer) } ?: "another device", news.away, news.muted, news.silent)
+            val n = Notices.heard(this, r?.let { Wunoo.nameOf(it.peer) } ?: say("another device"), news.away, news.muted, news.silent)
             ServiceCompat.startForeground(this, Notices.ID_MICROPHONE, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
             said = news
         }.onFailure { Log.w("wunoo", "Android does not let the microphone run", it) }.isSuccess
@@ -96,7 +96,7 @@ class MicrophoneService : Service() {
         listens = Listens(
             s.microphone(),
             silent = { main.post { if (request === r) silent(it) } },
-            failed = { main.post { if (request === r) Microphones.stop(this, "The microphone of ${Wunoo.state.value.name} does not work now") } },
+            failed = { main.post { if (request === r) Microphones.stop(this, say("The microphone of {} does not work now", Wunoo.state.value.name)) } },
         ).also { it.begin() }
         Microphones.tell()
         tell(r)
@@ -168,7 +168,7 @@ class MicrophoneService : Service() {
                 // One that runs goes on. While nobody looks at Wunoo, Android would not let it begin.
                 if (s != null) return@post s.take()
                 due = due || runCatching { ContextCompat.startForegroundService(c, Intent(c, MicrophoneService::class.java)) }
-                    .onFailure { Microphones.stop(c, "Open Wunoo on ${Wunoo.state.value.name} to lend its microphone") }.isSuccess
+                    .onFailure { Microphones.stop(c, say("Open Wunoo on {} to lend its microphone", Wunoo.state.value.name)) }.isSuccess
             }
         }
 

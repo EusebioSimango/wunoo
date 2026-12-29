@@ -105,7 +105,7 @@ class ShareActivity : AskingActivity() {
                 busy++
                 Wunoo.scope.launch {
                     val sources = withContext(Dispatchers.IO) { files.mapNotNull { Files.open(this@ShareActivity, it) } }
-                    val asks = if (sources.isEmpty()) false.also { Wunoo.toast("That could not be read") }
+                    val asks = if (sources.isEmpty()) false.also { Wunoo.toast(say("That could not be read")) }
                     else Wunoo.offer(Parcel.Files(sources), to)
                     runOnUiThread {
                         busy--
@@ -136,7 +136,7 @@ object Files {
     fun send(c: Context, uris: List<Uri>, to: String?) {
         if (uris.isNotEmpty()) Wunoo.scope.launch(Dispatchers.IO) {
             val files = uris.mapNotNull { open(c, it) }
-            if (files.isEmpty()) Wunoo.toast("That could not be read") else Wunoo.offer(Parcel.Files(files), to)
+            if (files.isEmpty()) Wunoo.toast(say("That could not be read")) else Wunoo.offer(Parcel.Files(files), to)
         }
     }
 
@@ -269,7 +269,7 @@ abstract class QuickTile(private val action: String) : TileService() {
     private fun show(s: WunooState) {
         qsTile?.apply {
             state = if (s.online.isNotEmpty()) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-            subtitle = if (s.online.size > 1) "${s.online.size} devices" else s.paired.firstOrNull()?.name
+            subtitle = if (s.online.size > 1) say("{} devices", s.online.size) else s.paired.firstOrNull()?.name
             describe(s)
             updateTile()
         }
@@ -292,9 +292,9 @@ class ContinueTile : QuickTile(QuickActivity.LIKELY) {
         val (player, from) = s.move ?: (null to null)
         label = when {
             player == null -> getString(R.string.tile_continue)
-            from != null -> "Continue here"
-            s.online.size == 1 -> "Continue on ${s.online[0].name}"
-            else -> "Continue on…"
+            from != null -> say("Continue here")
+            s.online.size == 1 -> say("Continue on {}", s.online[0].name)
+            else -> say("Continue on…")
         }
         if (player != null) subtitle = player.title
         // Lit while there is something to move.
@@ -340,7 +340,7 @@ object Tiles {
     fun add(c: Context, t: Entry) = c.getSystemService(StatusBarManager::class.java).requestAddTileService(
         ComponentName(c, t.service), c.getString(t.label), Icon.createWithResource(c, t.icon), c.mainExecutor,
     ) { r ->
-        if (r == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) Wunoo.toast("Already in the control centre")
+        if (r == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) Wunoo.toast(say("Already in the control centre"))
     }
 }
 

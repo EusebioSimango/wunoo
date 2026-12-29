@@ -1,5 +1,6 @@
 package app.wunoo.device
 
+import app.wunoo.say
 import android.app.ActivityOptions
 import android.app.Notification
 import android.app.PendingIntent
@@ -187,7 +188,7 @@ object AppCalls {
         else main.postDelayed({ if (rings()) pressAnswer(c) }, 1500)
         // An app may refuse without a word, and the caller would hang on.
         main.postDelayed({
-            if (rings()) Wunoo.send(Msg.Problem("${l.msg.app} has to be answered on the phone this time"), peer)
+            if (rings()) Wunoo.send(Msg.Problem(say("{} has to be answered on the phone this time", l.msg.app)), peer)
         }, if (l.answer == null) 0 else 7500)
         return true
     }
@@ -204,7 +205,7 @@ object AppCalls {
     fun end(c: Context, peer: String): Boolean {
         val l = live?.takeIf { !Calls.busy } ?: return false
         ended = l.id
-        if (!press(c, l.end)) Wunoo.send(Msg.Problem("${l.msg.app} has to be hung up on the phone this time"), peer)
+        if (!press(c, l.end)) Wunoo.send(Msg.Problem(say("{} has to be hung up on the phone this time", l.msg.app)), peer)
         return true
     }
 

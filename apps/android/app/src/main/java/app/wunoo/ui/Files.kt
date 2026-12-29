@@ -1,5 +1,6 @@
 package app.wunoo.ui
 
+import app.wunoo.say
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -81,20 +82,20 @@ fun FilesScreen(s: WunooState, modifier: Modifier = Modifier) {
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         item {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(p.idle).padding(20.dp)) {
-                Txt(if (only != null) "Send to ${only.name}" else "Send to any device", style = Type.title, color = p.onIdle)
+                Txt(if (only != null) say("Send to {}", only.name) else say("Send to any device"), style = Type.title, color = p.onIdle)
                 Txt(
                     when {
-                        only != null && !only.isOnline -> "It waits until ${only.name} is back."
-                        else -> "Or use Share, then Wunoo, in any app."
+                        only != null && !only.isOnline -> say("It waits until {} is back.", only.name)
+                        else -> say("Or use Share, then Wunoo, in any app.")
                     },
                     color = p.onIdle,
                 )
                 Spacer(Modifier.height(18.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("Photos", Modifier.weight(1f), p.onIdle, p.idle) {
+                    Pill(say("Photos"), Modifier.weight(1f), p.onIdle, p.idle) {
                         photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                     }
-                    Pill("Files", Modifier.weight(1f), p.onIdle.copy(alpha = .12f), p.onIdle) { files.launch(arrayOf("*/*")) }
+                    Pill(say("Files"), Modifier.weight(1f), p.onIdle.copy(alpha = .12f), p.onIdle) { files.launch(arrayOf("*/*")) }
                 }
             }
         }
@@ -106,25 +107,25 @@ fun FilesScreen(s: WunooState, modifier: Modifier = Modifier) {
                 ) {
                     Column(Modifier.weight(1f)) {
                         Txt(c.all, style = Type.strong, lines = 1)
-                        Txt("Copied on ${Wunoo.nameOf(c.on)}. Any app that lets you choose a file has it, too.", style = Type.small, color = p.muted)
+                        Txt(say("Copied on {}. Any app that lets you choose a file has it, too.", Wunoo.nameOf(c.on)), style = Type.small, color = p.muted)
                     }
-                    Pill("Get it", fill = p.here, ink = p.onHere) { Wunoo.fetch(c) }
+                    Pill(say("Get it"), fill = p.here, ink = p.onHere) { Wunoo.fetch(c) }
                 }
             }
         }
         if (s.online.isNotEmpty()) item {
             Row(Modifier.fillMaxWidth().padding(top = 10.dp).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                Txt("Look through", Modifier.padding(start = 8.dp), color = p.muted)
+                Txt(say("Look through"), Modifier.padding(start = 8.dp), color = p.muted)
                 for (d in s.online) Pill(d.name, fill = p.surface) { Wunoo.browse(d.id) }
             }
         }
         if (latest.isNotEmpty()) item {
-            Txt("Latest photos on ${latest.map { it.first }.distinct().singleOrNull()?.let(Wunoo::nameOf) ?: "your phones"}", Modifier.padding(start = 8.dp, top = 16.dp, bottom = 10.dp), Type.title, lines = 1)
+            Txt(say("Latest photos on {}", latest.map { it.first }.distinct().singleOrNull()?.let(Wunoo::nameOf) ?: say("your phones")), Modifier.padding(start = 8.dp, top = 16.dp, bottom = 10.dp), Type.title, lines = 1)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(latest, key = { it.first + it.second.id }) { (on, photo) ->
                     val image = remember(photo.thumb) { BitmapFactory.decodeByteArray(photo.thumb, 0, photo.thumb.size)?.asImageBitmap() }
                     if (image != null) Image(
-                        image, "Get ${photo.name}",
+                        image, say("Get {}", photo.name),
                         Modifier.size(112.dp).clip(RoundedCornerShape(18.dp)).clickable(role = Role.Button) { Wunoo.fetchPhoto(on, photo) },
                         contentScale = ContentScale.Crop,
                     )
@@ -132,12 +133,12 @@ fun FilesScreen(s: WunooState, modifier: Modifier = Modifier) {
             }
         }
         if (s.transfers.isEmpty()) {
-            item { Txt("Files you receive are saved in Downloads, in the Wunoo folder.", Modifier.padding(20.dp), color = p.muted) }
+            item { Txt(say("Files you receive are saved in Downloads, in the Wunoo folder."), Modifier.padding(20.dp), color = p.muted) }
         } else {
             item {
                 Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Txt("Transfers", Modifier.weight(1f), Type.title)
-                    if (s.transfers.any { it.finished }) Pill("Clear finished") { Wunoo.clearTransfers() }
+                    Txt(say("Transfers"), Modifier.weight(1f), Type.title)
+                    if (s.transfers.any { it.finished }) Pill(say("Clear finished")) { Wunoo.clearTransfers() }
                 }
             }
             items(s.transfers, key = { it.id }) { Box(Modifier.animateItem()) { Transfer(it) } }
@@ -167,31 +168,31 @@ private fun Browser(f: WunooState.Folder, away: Boolean, changes: Boolean?, modi
     BackHandler { Wunoo.browseUp() }
     Column(modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Round(R.drawable.ic_back, if (f.find.isNotEmpty()) "End the search" else if (name.isEmpty()) "Back to files" else "Up one folder", p.ink) { Wunoo.browseUp() }
+            Round(R.drawable.ic_back, if (f.find.isNotEmpty()) say("End the search") else if (name.isEmpty()) say("Back to files") else say("Up one folder"), p.ink) { Wunoo.browseUp() }
             Column(Modifier.weight(1f).padding(start = 4.dp)) {
                 Txt(name.ifEmpty { Wunoo.nameOf(f.on) }, style = Type.title, lines = 1)
-                if (name.isNotEmpty()) Txt(if (cut) "Too much to show it all" else "On ${Wunoo.nameOf(f.on)}", style = Type.small, color = p.muted, lines = 1)
+                if (name.isNotEmpty()) Txt(if (cut) say("Too much to show it all") else say("On {}", Wunoo.nameOf(f.on)), style = Type.small, color = p.muted, lines = 1)
             }
-            Pill("Done") { Wunoo.stopBrowsing() }
+            Pill(say("Done")) { Wunoo.stopBrowsing() }
         }
-        Field(typed, "Find a file or folder", Modifier.fillMaxWidth().padding(top = 8.dp), onDone = { focus.clearFocus(); Wunoo.findInFolder(typed) }) { typed = it }
+        Field(typed, say("Find a file or folder"), Modifier.fillMaxWidth().padding(top = 8.dp), onDone = { focus.clearFocus(); Wunoo.findInFolder(typed) }) { typed = it }
         if (lends && !away && name.isEmpty() && f.find.isEmpty()) Row(
             Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(24.dp)).background(p.surface).padding(18.dp, 8.dp, 8.dp, 8.dp),
             Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Txt("Also in the app Files", style = Type.strong)
-                Txt(if (changes == true) "And wherever an app lets you choose a file, or where to save one." else "And wherever an app lets you choose a file.", style = Type.small, color = p.muted)
+                Txt(say("Also in the app Files"), style = Type.strong)
+                Txt(if (changes == true) say("And wherever an app lets you choose a file, or where to save one.") else say("And wherever an app lets you choose a file."), style = Type.small, color = p.muted)
             }
-            Pill("Open there", fill = p.here, ink = p.onHere) { Wunoo.showInFiles(f.on) }
+            Pill(say("Open there"), fill = p.here, ink = p.onHere) { Wunoo.showInFiles(f.on) }
         }
         val hint = when {
-            f.entries == null && away -> "${Wunoo.nameOf(f.on)} is out of reach."
+            f.entries == null && away -> say("{} is out of reach.", Wunoo.nameOf(f.on))
             f.problem != null -> "${f.problem}."
-            f.entries == null -> if (f.find.isEmpty()) "Opening" else "Looking"
-            f.entries.isEmpty() && f.find.isNotEmpty() -> "No file or folder has “${f.find}” in its name."
-            f.more && f.find.isNotEmpty() -> "There is more like this. Add a word to narrow it down."
-            f.entries.isEmpty() -> "This folder is empty."
+            f.entries == null -> if (f.find.isEmpty()) say("Opening") else say("Looking")
+            f.entries.isEmpty() && f.find.isNotEmpty() -> say("No file or folder has “{}” in its name.", f.find)
+            f.more && f.find.isNotEmpty() -> say("There is more like this. Add a word to narrow it down.")
+            f.entries.isEmpty() -> say("This folder is empty.")
             else -> null
         }
         if (hint != null) Txt(hint, Modifier.padding(12.dp, 20.dp), color = p.muted)
@@ -202,7 +203,7 @@ private fun Browser(f: WunooState.Folder, away: Boolean, changes: Boolean?, modi
                 val image = remember(bytes) { bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap() }
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                        .clickable(onClickLabel = if (e.folder || lends) "Open" else "Get it", role = Role.Button) { Wunoo.browseInto(e) }.padding(8.dp),
+                        .clickable(onClickLabel = if (e.folder || lends) say("Open") else say("Get it"), role = Role.Button) { Wunoo.browseInto(e) }.padding(8.dp),
                     Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
                 ) {
                     Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(if (e.folder) p.idle else p.surface), Alignment.Center) {
@@ -213,12 +214,12 @@ private fun Browser(f: WunooState.Folder, away: Boolean, changes: Boolean?, modi
                     Column(Modifier.weight(1f)) {
                         val within = e.name.substringBeforeLast('/', "")
                         Txt(e.name.substringAfterLast('/'), lines = 2)
-                        val about = listOf(if (within.isEmpty()) "" else "In $within", if (lends) size else "").filter { it.isNotEmpty() }
+                        val about = listOf(if (within.isEmpty()) "" else say("In {}", within), if (lends) size else "").filter { it.isNotEmpty() }
                         if (about.isNotEmpty()) Txt(about.joinToString(", "), style = Type.small, color = p.muted, lines = 1)
                     }
                     when {
                         e.folder -> {}
-                        lends -> Round(R.drawable.ic_down, "Get a copy of ${e.name.substringAfterLast('/')}", p.ink) { Wunoo.fetch(e) }
+                        lends -> Round(R.drawable.ic_down, say("Get a copy of {}", e.name.substringAfterLast('/')), p.ink) { Wunoo.fetch(e) }
                         else -> Txt(size, style = Type.small, color = p.muted)
                     }
                 }
@@ -246,11 +247,11 @@ private fun Bin(all: List<Folders.Binned>) {
     }
     Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Txt("In the bin", style = Type.title)
-            val takes = size?.let { " It takes up ${Formatter.formatShortFileSize(context, it)}." }.orEmpty()
-            Txt("Your other devices deleted this here.$takes", style = Type.small, color = p.muted)
+            Txt(say("In the bin"), style = Type.title)
+            val takes = size?.let { " " + say("It takes up {}.", Formatter.formatShortFileSize(context, it)) }.orEmpty()
+            Txt(say("Your other devices deleted this here.") + takes, style = Type.small, color = p.muted)
         }
-        Pill(if (sure) "For good?" else "Empty", fill = p.surface, ink = p.danger) { if (sure) Wunoo.emptyBin(); sure = !sure }
+        Pill(if (sure) say("For good?") else say("Empty"), fill = p.surface, ink = p.danger) { if (sure) Wunoo.emptyBin(); sure = !sure }
     }
 }
 
@@ -260,9 +261,9 @@ private fun Deleted(b: Folders.Binned) {
     val p = palette
     val days = ((b.until - System.currentTimeMillis() / 1000) / (24 * 3600f)).roundToInt()
     val left = when {
-        days < 1 -> "Goes for good today"
-        days == 1 -> "Goes for good tomorrow"
-        else -> "Goes for good in $days days"
+        days < 1 -> say("Goes for good today")
+        days == 1 -> say("Goes for good tomorrow")
+        else -> say("Goes for good in {} days", days)
     }
     Row(Modifier.fillMaxWidth().padding(8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
         Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(p.surface), Alignment.Center) {
@@ -270,9 +271,9 @@ private fun Deleted(b: Folders.Binned) {
         }
         Column(Modifier.weight(1f)) {
             Txt(b.name, lines = 1)
-            Txt(if (b.from.isEmpty()) left else "$left. Was in ${b.from}", style = Type.small, color = p.muted, lines = 2)
+            Txt(if (b.from.isEmpty()) left else say("{}. Was in {}", left, b.from), style = Type.small, color = p.muted, lines = 2)
         }
-        Pill("Put back", fill = p.surface) { Wunoo.putBack(b) }
+        Pill(say("Put back"), fill = p.surface) { Wunoo.putBack(b) }
     }
 }
 
@@ -307,19 +308,19 @@ private fun Transfer(t: TransferUpdate) {
             }
             Txt(
                 when (t.state) {
-                    TransferState.WAITING -> "Starts when $name is back"
-                    TransferState.PAUSED -> "Paused, resumes by itself"
-                    TransferState.ACTIVE -> "${size(t.doneBytes)} of ${size(t.totalBytes)}, ${size(t.bytesPerSecond)}/s"
-                    TransferState.DONE -> "${size(t.totalBytes)} ${if (t.outgoing) "sent to" else "from"} $name"
-                    TransferState.FAILED -> t.error ?: "It did not work"
-                    TransferState.CANCELLED -> "Cancelled"
+                    TransferState.WAITING -> say("Starts when {} is back", name)
+                    TransferState.PAUSED -> say("Paused, resumes by itself")
+                    TransferState.ACTIVE -> say("{} of {}, {}/s", size(t.doneBytes), size(t.totalBytes), size(t.bytesPerSecond))
+                    TransferState.DONE -> if (t.outgoing) say("{} sent to {}", size(t.totalBytes), name) else say("{} from {}", size(t.totalBytes), name)
+                    TransferState.FAILED -> t.error ?: say("It did not work")
+                    TransferState.CANCELLED -> say("Cancelled")
                 },
                 style = Type.small,
                 color = if (t.state == TransferState.FAILED) p.danger else p.muted,
                 lines = 2,
             )
         }
-        if (!t.finished) Round(R.drawable.ic_close, "Cancel", p.muted) { Wunoo.cancelTransfer(t.id) }
-        else if (came != null) Pill(if (came.file == null) "Show" else "Open", fill = p.surface) { came.open(context) }
+        if (!t.finished) Round(R.drawable.ic_close, say("Cancel"), p.muted) { Wunoo.cancelTransfer(t.id) }
+        else if (came != null) Pill(if (came.file == null) say("Show") else say("Open"), fill = p.surface) { came.open(context) }
     }
 }

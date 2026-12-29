@@ -136,7 +136,7 @@ class ScreenActivity : ComponentActivity() {
         lifecycleScope.launch { Screens.seen.collect { if (it?.id != r.id && eyes === e) finish() } }
         lifecycleScope.launch {
             delay(PATIENCE)
-            if (e.size.value == null && eyes === e) Screens.close("${Wunoo.nameOf(r.peer)} did not answer")
+            if (e.size.value == null && eyes === e) Screens.close(say("{} did not answer", Wunoo.nameOf(r.peer)))
         }
         // Whoever was asked has forgotten that if the link was gone in between.
         lifecycleScope.launch {
@@ -170,7 +170,7 @@ class ScreenActivity : ComponentActivity() {
         val heard by Screens.heard.collectAsStateWithLifecycle()
         val quiet by e.quiet.collectAsStateWithLifecycle()
         val peer = Wunoo.state.collectAsStateWithLifecycle().value.peers.find { it.id == r.peer }
-        val name = peer?.name ?: "the other device"
+        val name = peer?.name ?: say("the other device")
         val phone = peer?.kind == DeviceKind.PHONE || peer?.kind == DeviceKind.TABLET
         val call by AppCalls.talking.collectAsStateWithLifecycle()
         val hand = remember(r, usable) { if (usable == true) Wunoo.useScreen(r.peer, r.id) else null }
@@ -190,7 +190,7 @@ class ScreenActivity : ComponentActivity() {
                 }
                 kept = null
                 kept = e.shownOn?.let { Stills.keep(this@ScreenActivity, it, size ?: return@launch, name, r.camera) }
-                if (kept == null) Wunoo.toast("The picture could not be kept")
+                if (kept == null) Wunoo.toast(say("The picture could not be kept"))
             }
         }
         LaunchedEffect(kept) {
@@ -238,7 +238,7 @@ class ScreenActivity : ComponentActivity() {
         }
         Box(Modifier.fillMaxSize().background(Night)) {
             size?.let {
-                val label = if (r.camera) "$name's camera" else "$name's screen"
+                val label = if (r.camera) say("{}'s camera", name) else say("{}'s screen", name)
                 Sight(it, e, label, hand, phone, peer?.kind == DeviceKind.PHONE, { bar = false }, { bar = !bar })
             }
             if (size == null) Column(
@@ -248,10 +248,10 @@ class ScreenActivity : ComponentActivity() {
                     Icon(painterResource(if (r.camera) R.drawable.ic_camera else kindIcon(peer?.kind ?: DeviceKind.DESKTOP)), null, Modifier.size(38.dp), p.onThere)
                 }
                 Spacer(Modifier.height(8.dp))
-                Txt("Waiting for $name", style = Type.title.copy(textAlign = TextAlign.Center), color = Color.White)
-                if (!r.offered) Txt(if (r.camera) "Agree there to see through its camera." else "Agree there to see its screen here.", style = Type.body.copy(textAlign = TextAlign.Center), color = Color(0xFFC3C8E2))
+                Txt(say("Waiting for {}", name), style = Type.title.copy(textAlign = TextAlign.Center), color = Color.White)
+                if (!r.offered) Txt(if (r.camera) say("Agree there to see through its camera.") else say("Agree there to see its screen here."), style = Type.body.copy(textAlign = TextAlign.Center), color = Color(0xFFC3C8E2))
                 Spacer(Modifier.height(8.dp))
-                Pill("Cancel", fill = Slate, ink = Color.White) { Screens.close() }
+                Pill(say("Cancel"), fill = Slate, ink = Color.White) { Screens.close() }
             }
             // What is seen is old, so nothing can be done on it.
             AnimatedVisibility(quiet && size != null, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
@@ -259,8 +259,8 @@ class ScreenActivity : ComponentActivity() {
                     Modifier.fillMaxSize().background(Night.copy(alpha = .72f)).pointerInput(Unit) { detectTapGestures { bar = !bar } }.padding(32.dp),
                     Arrangement.spacedBy(8.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
                 ) {
-                    Txt("$name is out of reach", style = Type.title.copy(textAlign = TextAlign.Center), color = Color.White)
-                    Txt("It goes on by itself as soon as the link is back.", style = Type.body.copy(textAlign = TextAlign.Center), color = Color(0xFFC3C8E2))
+                    Txt(say("{} is out of reach", name), style = Type.title.copy(textAlign = TextAlign.Center), color = Color.White)
+                    Txt(say("It goes on by itself as soon as the link is back."), style = Type.body.copy(textAlign = TextAlign.Center), color = Color(0xFFC3C8E2))
                 }
             }
             Box(Modifier.fillMaxSize().drawBehind { if (flash.value > 0) drawRect(Color.White, alpha = flash.value) })
@@ -278,8 +278,8 @@ class ScreenActivity : ComponentActivity() {
                     val wide = (64f * k.look.width / k.look.height).coerceIn(40f, 114f)
                     Image(k.look, null, Modifier.size(wide.dp, 64.dp).clip(RoundedCornerShape(16.dp)), contentScale = ContentScale.Crop)
                     Column {
-                        Txt("Picture kept", style = Type.strong, color = p.onThere)
-                        Txt("In your photos. Tap to open it", style = Type.small, color = p.onThere)
+                        Txt(say("Picture kept"), style = Type.strong, color = p.onThere)
+                        Txt(say("In your photos. Tap to open it"), style = Type.small, color = p.onThere)
                     }
                 }
             }
@@ -298,28 +298,28 @@ class ScreenActivity : ComponentActivity() {
                     Row(Modifier.padding(start = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                         Txt(name, Modifier.weight(1f, fill = two || hint || ask || call != null), Type.strong, p.onThere, 1)
                         if (!two) Sound(heard, r.camera, p.onThere)
-                        if (!two) Round(R.drawable.ic_keep, "Keep a picture", p.onThere) { keep() }
-                        if (hand != null && !two) Round(R.drawable.ic_keys, "Type", p.onThere) { typing = true }
-                        Round(R.drawable.ic_close, "Stop looking", p.onThere) { Screens.close() }
+                        if (!two) Round(R.drawable.ic_keep, say("Keep a picture"), p.onThere) { keep() }
+                        if (hand != null && !two) Round(R.drawable.ic_keys, say("Type"), p.onThere) { typing = true }
+                        Round(R.drawable.ic_close, say("Stop looking"), p.onThere) { Screens.close() }
                     }
                     if (ask || call != null) Row(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
                         // Their app shares what this phone shows, and that is this.
-                        call?.let { Pill("Show in $it", fill = p.onThere, ink = p.there, icon = R.drawable.ic_show) { showIn(it) } }
-                        if (ask) Pill("Use it from here", fill = p.onThere.copy(alpha = .12f), ink = p.onThere, icon = R.drawable.ic_touch) {
+                        call?.let { Pill(say("Show in {}", it), fill = p.onThere, ink = p.there, icon = R.drawable.ic_show) { showIn(it) } }
+                        if (ask) Pill(say("Use it from here"), fill = p.onThere.copy(alpha = .12f), ink = p.onThere, icon = R.drawable.ic_touch) {
                             asked = true
                             Screens.askHands()
                         }
                     }
                     if (two) Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
-                        Round(R.drawable.ic_back, "Back", p.onThere) { hand.press(Keys.BACK, 0u) }
-                        Round(R.drawable.ic_home, "Home", p.onThere) { hand.press(Keys.HOME, 0u) }
-                        Round(R.drawable.ic_apps, "Open apps", p.onThere) { hand.press(Keys.APPS, 0u) }
+                        Round(R.drawable.ic_back, say("Back"), p.onThere) { hand.press(Keys.BACK, 0u) }
+                        Round(R.drawable.ic_home, say("Home"), p.onThere) { hand.press(Keys.HOME, 0u) }
+                        Round(R.drawable.ic_apps, say("Open apps"), p.onThere) { hand.press(Keys.APPS, 0u) }
                         Sound(heard, r.camera, p.onThere)
-                        Round(R.drawable.ic_keep, "Keep a picture", p.onThere) { keep() }
-                        Round(R.drawable.ic_keys, "Type", p.onThere) { typing = true }
+                        Round(R.drawable.ic_keep, say("Keep a picture"), p.onThere) { keep() }
+                        Round(R.drawable.ic_keys, say("Type"), p.onThere) { typing = true }
                     }
                     if (hint) Txt(
-                        "Tap to click. Hold first for a right click, or to drag. Two fingers bring it closer.",
+                        say("Tap to click. Hold first for a right click, or to drag. Two fingers bring it closer."),
                         Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), Type.small, p.onThere,
                     )
                 }
@@ -330,7 +330,7 @@ class ScreenActivity : ComponentActivity() {
     /** Where the other device is heard: here, or there. */
     @Composable
     private fun Sound(heard: Boolean?, camera: Boolean, ink: Color) {
-        if (heard != null) Round(if (heard) R.drawable.ic_volume else R.drawable.ic_mute, if (!heard) "Hear it here" else if (camera) "Hear it no longer" else "Hear it there again", ink) {
+        if (heard != null) Round(if (heard) R.drawable.ic_volume else R.drawable.ic_mute, if (!heard) say("Hear it here") else if (camera) say("Hear it no longer") else say("Hear it there again"), ink) {
             Screens.wantsSound(this, !heard)
         }
     }
@@ -348,8 +348,8 @@ class ScreenActivity : ComponentActivity() {
         Box(
             modifier.offset { IntOffset(0, (y * high).roundToInt()) }.size(28.dp, 92.dp)
                 .draggable(pull, Orientation.Vertical)
-                .clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Show the buttons", role = Role.Button, onClick = onClick)
-                .semantics { contentDescription = "Buttons" },
+                .clickable(remember { MutableInteractionSource() }, null, onClickLabel = say("Show the buttons"), role = Role.Button, onClick = onClick)
+                .semantics { contentDescription = say("Buttons") },
             Alignment.CenterEnd,
         ) {
             Box(Modifier.padding(end = 3.dp).size(6.dp, 60.dp).clip(CircleShape).background(palette.there).border(1.dp, Night.copy(alpha = .35f), CircleShape))
@@ -358,12 +358,12 @@ class ScreenActivity : ComponentActivity() {
 
     private fun open(k: Stills.Kept) {
         val i = Intent(Intent.ACTION_VIEW).setDataAndType(k.at, contentResolver.getType(k.at)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        runCatching { startActivity(i) }.onFailure { Wunoo.toast("No app here shows pictures") }
+        runCatching { startActivity(i) }.onFailure { Wunoo.toast(say("No app here shows pictures")) }
     }
 
     private fun showIn(app: String) {
         AppCalls.open(this)
-        Wunoo.toast("Share the screen in $app, then come back to Wunoo")
+        Wunoo.toast(say("Share the screen in {}, then come back to Wunoo", app))
     }
 
     companion object {

@@ -2137,3 +2137,1005 @@ msgstr "Windows n’a pas de place pour les programmes"
 
 msgid "{} is missing"
 msgstr "Il manque {}"
+
+#: apps/browser-extension/background.js
+msgid "Send page to {}"
+msgstr "Envoyer la page à {}"
+
+msgid "Send link to {}"
+msgstr "Envoyer le lien à {}"
+
+msgid "Send page to"
+msgstr "Envoyer la page à"
+
+msgid "Send link to"
+msgstr "Envoyer le lien à"
+
+#: apps/browser-extension/popup.js
+msgid "Wunoo is not running on this computer. Open it, then try again."
+msgstr "Wunoo n’est pas lancé sur cet ordinateur. Ouvrez-le, puis réessayez."
+
+msgid "Pair a device in the Wunoo window first."
+msgstr "Associez d’abord un appareil dans la fenêtre de Wunoo."
+
+msgid "This page"
+msgstr "Cette page"
+
+msgid "{}, at {}"
+msgstr "{}, à {}"
+
+msgid "Your devices are out of reach"
+msgstr "Vos appareils sont hors de portée"
+
+#: apps/android/app/src/main/java/app/wunoo/CallActivity.kt
+msgid "Allow the microphone there, and come back"
+msgstr "Autorisez là-bas le micro, puis revenez"
+
+msgid "the other phone"
+msgstr "l’autre téléphone"
+
+msgid "You are talking on this {}"
+msgstr "Vous parlez sur cet appareil"
+
+msgid "Bringing it here through {}"
+msgstr "Il arrive ici par {}"
+
+msgid "you"
+msgstr "vous"
+
+msgid "To talk here, a computer with Wunoo and Linux has to be near {}, and paired with it by Bluetooth."
+msgstr "Pour parler ici, un ordinateur avec Wunoo et Linux doit être près de {}, et associé à lui par Bluetooth."
+
+msgid "Loudspeaker"
+msgstr "Haut-parleur"
+
+msgid "Answer there"
+msgstr "Répondre là-bas"
+
+#: apps/android/app/src/main/java/app/wunoo/CameraActivity.kt
+msgid "Allow the camera there, and come back"
+msgstr "Autorisez là-bas la caméra, puis revenez"
+
+msgid "Only the camera is lent. Android does not let Wunoo use the microphone"
+msgstr "Seule la caméra est prêtée. Android ne laisse pas Wunoo utiliser le micro"
+
+msgid "Lend camera and microphone to {}?"
+msgstr "Prêter la caméra et le micro à {} ?"
+
+msgid "{} wants to use both there. It sees and hears what this {} does until you stop."
+msgstr "{0} veut utiliser les deux là-bas. Il voit et entend ce que voit et entend cet appareil jusqu’à ce que vous arrêtiez."
+
+msgid "It sees what this {} sees until you stop. It hears nothing."
+msgstr "Il voit ce que voit cet appareil jusqu’à ce que vous arrêtiez. Il n’entend rien."
+
+msgid "{} wants to use it there. It sees what this {} sees until you stop, and hears nothing."
+msgstr "{0} veut l’utiliser là-bas. Il voit ce que voit cet appareil jusqu’à ce que vous arrêtiez, et n’entend rien."
+
+msgid "Back camera"
+msgstr "Caméra arrière"
+
+msgid "Front camera"
+msgstr "Caméra avant"
+
+msgid "Lend both"
+msgstr "Prêter les deux"
+
+msgid "Tap to see it again"
+msgstr "Touchez pour la revoir"
+
+msgid "This {} is hot, so it sends fewer pictures. It cools down faster without the cable."
+msgstr "Cet appareil est chaud, il envoie donc moins d’images. Il refroidit plus vite sans le câble."
+
+msgid "This {} is hot, so it sends fewer pictures until it has cooled down."
+msgstr "Cet appareil est chaud, il envoie donc moins d’images jusqu’à ce qu’il ait refroidi."
+
+msgid "{} sees and hears this"
+msgstr "{} voit et entend ceci"
+
+msgid "{} sees this"
+msgstr "{} voit ceci"
+
+msgid "The other camera"
+msgstr "L’autre caméra"
+
+msgid "What this camera sees"
+msgstr "Ce que voit cette caméra"
+
+#: apps/android/app/src/main/java/app/wunoo/CameraService.kt
+msgid "{} got too hot to lend its camera. Give it a few minutes"
+msgstr "{} est trop chaud pour prêter sa caméra. Laissez-lui quelques minutes"
+
+msgid "{} is hot and sends fewer pictures until it has cooled down"
+msgstr "{} est chaud et envoie moins d’images jusqu’à ce qu’il ait refroidi"
+
+msgid "Open Wunoo on {} to lend its camera"
+msgstr "Ouvrez Wunoo sur {} pour prêter sa caméra"
+
+msgid "another device"
+msgstr "un autre appareil"
+
+#: apps/android/app/src/main/java/app/wunoo/HandsActivity.kt
+msgid "Now push the pointer over the edge once more"
+msgstr "Poussez maintenant encore une fois le pointeur au-delà du bord"
+
+msgid "Your other devices can use this {} while they see its screen"
+msgstr "Vos autres appareils peuvent utiliser celui-ci tant qu’ils voient son écran"
+
+msgid "Use this {} from {}?"
+msgstr "Utiliser cet appareil depuis {1} ?"
+
+msgid "your other devices"
+msgstr "vos autres appareils"
+
+msgid "Then its mouse and keyboard work here while the pointer is on this {}. You allow that once in Android."
+msgstr "Sa souris et son clavier agissent alors ici tant que le pointeur est sur cet appareil. Vous l’autorisez une fois dans Android."
+
+msgid "What you touch and type there is done here, as long as this screen is shown there. You allow that once in Android."
+msgstr "Ce que vous touchez et tapez là-bas se fait ici, tant que cet écran y est montré. Vous l’autorisez une fois dans Android."
+
+msgid "Open the accessibility settings"
+msgstr "Ouvrez les paramètres d’accessibilité"
+
+msgid "Tap Wunoo, under the downloaded apps"
+msgstr "Touchez Wunoo, sous les applications téléchargées"
+
+msgid "Turn it on, and confirm"
+msgstr "Activez-le, et confirmez"
+
+msgid "Android warns there of full control, as it does for every app that can touch the screen. Wunoo is not told what is on it, or what you type here. Some banking apps do not open while this is on."
+msgstr "Android y avertit d’un contrôle total, comme pour toute application qui peut toucher l’écran. Wunoo ne sait pas ce qui s’y trouve, ni ce que vous tapez ici. Certaines applications bancaires ne s’ouvrent pas tant que ceci est activé."
+
+msgid "Android calls it restricted? Open the app info, tap the three dots there, and choose Allow restricted settings."
+msgstr "Android le dit restreint ? Ouvrez les infos de l’application, touchez les trois points et choisissez Autoriser les paramètres restreints."
+
+msgid "App info"
+msgstr "Infos de l’application"
+
+#: apps/android/app/src/main/java/app/wunoo/HomeWidget.kt
+msgid "No device yet"
+msgstr "Pas encore d’appareil"
+
+msgid "Looking for your devices"
+msgstr "Recherche de vos appareils"
+
+msgid "{} devices connected"
+msgstr "{} appareils connectés"
+
+msgid "Open Wunoo to pair one"
+msgstr "Ouvrez Wunoo pour en associer un"
+
+msgid "On this {}"
+msgstr "Sur cet appareil"
+
+#: apps/android/app/src/main/java/app/wunoo/MainActivity.kt
+msgid "Paired"
+msgstr "Associé"
+
+msgid "Messages, calls and more need your OK"
+msgstr "Messages, appels et plus attendent votre accord"
+
+#: apps/android/app/src/main/java/app/wunoo/MicrophoneActivity.kt
+msgid "Lend this microphone to {}?"
+msgstr "Prêter ce micro à {} ?"
+
+msgid "{} wants to use it there, and hears what this {} hears until you stop."
+msgstr "{0} veut l’utiliser là-bas, et entend ce qu’entend cet appareil jusqu’à ce que vous arrêtiez."
+
+msgid "It hears this microphone again when it is back."
+msgstr "Il entendra de nouveau ce micro à son retour."
+
+msgid "{} hears nothing"
+msgstr "{} n’entend rien"
+
+msgid "You have muted this microphone."
+msgstr "Vous avez coupé ce micro."
+
+msgid "Another app has the microphone for now."
+msgstr "Une autre application a le micro pour le moment."
+
+msgid "{} hears through this microphone"
+msgstr "{} entend par ce micro"
+
+msgid "{} uses it there, until you stop."
+msgstr "{} l’utilise là-bas, jusqu’à ce que vous arrêtiez."
+
+#: apps/android/app/src/main/java/app/wunoo/MicrophoneService.kt
+msgid "Open Wunoo on {} to lend its microphone"
+msgstr "Ouvrez Wunoo sur {} pour prêter son micro"
+
+msgid "The microphone of {} does not work now"
+msgstr "Le micro de {} ne marche pas maintenant"
+
+#: apps/android/app/src/main/java/app/wunoo/PhoneListener.kt
+msgid "Not sent. Answer this one on the phone, or wait for a new message"
+msgstr "Pas envoyé. Répondez à celui-ci sur le téléphone, ou attendez un nouveau message"
+
+msgid "That notification is gone from the phone"
+msgstr "Cette notification n’est plus sur le téléphone"
+
+msgid "The app"
+msgstr "L’application"
+
+msgid "{} no longer accepts a reply to that message"
+msgstr "{} n’accepte plus de réponse à ce message"
+
+#: apps/android/app/src/main/java/app/wunoo/ScreenActivity.kt
+msgid "the other device"
+msgstr "l’autre appareil"
+
+msgid "The picture could not be kept"
+msgstr "Impossible de garder l’image"
+
+msgid "{}'s camera"
+msgstr "Caméra de {}"
+
+msgid "{}'s screen"
+msgstr "Écran de {}"
+
+msgid "In your photos. Tap to open it"
+msgstr "Dans vos photos. Touchez pour l’ouvrir"
+
+msgid "Type"
+msgstr "Taper"
+
+msgid "Show in {}"
+msgstr "Afficher dans {}"
+
+msgid "Tap to click. Hold first for a right click, or to drag. Two fingers bring it closer."
+msgstr "Touchez pour cliquer. Maintenez d’abord pour un clic droit, ou pour faire glisser. Deux doigts rapprochent."
+
+msgid "Show the buttons"
+msgstr "Afficher les boutons"
+
+msgid "Buttons"
+msgstr "Boutons"
+
+msgid "No app here shows pictures"
+msgstr "Aucune application ici n’affiche d’images"
+
+msgid "Share the screen in {}, then come back to Wunoo"
+msgstr "Partagez l’écran dans {}, puis revenez à Wunoo"
+
+#: apps/android/app/src/main/java/app/wunoo/ScreenService.kt
+msgid "{} does not let its sound be heard elsewhere"
+msgstr "{} ne laisse pas entendre son propre son ailleurs"
+
+#: apps/android/app/src/main/java/app/wunoo/Shortcuts.kt
+msgid "That could not be read"
+msgstr "Impossible de lire cela"
+
+msgid "{} devices"
+msgstr "{} appareils"
+
+msgid "Already in the control centre"
+msgstr "Déjà dans le centre de contrôle"
+
+#: apps/android/app/src/main/java/app/wunoo/ShowActivity.kt
+msgid "It can be seen and used there, messages too, until you stop."
+msgstr "Il peut être vu et utilisé là-bas, les messages aussi, jusqu’à ce que vous arrêtiez."
+
+msgid "All of it can be seen there, messages too, until you stop."
+msgstr "Tout peut être vu là-bas, les messages aussi, jusqu’à ce que vous arrêtiez."
+
+#: apps/android/app/src/main/java/app/wunoo/SoundActivity.kt
+msgid "Allow the microphone there. That is Android's word for all sound, and Wunoo only takes what this {} plays"
+msgstr "Autorisez là-bas le micro. C’est ainsi qu’Android appelle tout le son, et Wunoo ne prend que ce que joue cet appareil"
+
+msgid "Let {} hear this {}?"
+msgstr "Laisser {0} entendre cet appareil ?"
+
+msgid "What it plays is then heard there. Android calls that recording, but nothing listens to the microphone."
+msgstr "Ce qu’il joue s’entend alors là-bas. Android appelle cela un enregistrement, mais rien n’écoute le micro."
+
+#: apps/android/app/src/main/java/app/wunoo/TalkService.kt
+msgid "Open Wunoo to talk on this {}"
+msgstr "Ouvrez Wunoo pour parler sur cet appareil"
+
+msgid "Wunoo is not running"
+msgstr "Wunoo n’est pas lancé"
+
+msgid "Another app needs the sound of this {}"
+msgstr "Une autre application a besoin du son de cet appareil"
+
+msgid "The microphone of this {} does not work now"
+msgstr "Le micro de cet appareil ne marche pas maintenant"
+
+#: apps/android/app/src/main/java/app/wunoo/VisitActivity.kt
+msgid "Let the pointer of {} come here?"
+msgstr "Laisser le pointeur de {} venir ici ?"
+
+msgid "Pushed over the edge of its screen, it goes on to this {}, and mouse and keyboard work here. Nothing of this screen is seen there."
+msgstr "Poussé au-delà du bord de son écran, il continue sur cet appareil, et la souris et le clavier agissent ici. Rien de cet écran n’est vu là-bas."
+
+msgid "Let it come"
+msgstr "Le laisser venir"
+
+msgid "Now push the pointer over the edge of the other screen"
+msgstr "Poussez maintenant le pointeur au-delà du bord de l’autre écran"
+
+#: apps/android/app/src/main/java/app/wunoo/Wunoo.kt
+msgid "tablet"
+msgstr "tablette"
+
+msgid "phone"
+msgstr "téléphone"
+
+msgid "Wunoo could not start: {}"
+msgstr "Wunoo n’a pas pu démarrer : {}"
+
+msgid "Looking for {}"
+msgstr "Recherche de {}"
+
+msgid "your devices"
+msgstr "vos appareils"
+
+msgid "Sent to {}'s clipboard"
+msgstr "Envoyé au presse-papiers de {}"
+
+msgid "Will be sent when {} is back"
+msgstr "Sera envoyé au retour de {}"
+
+msgid "Sending to {}"
+msgstr "Envoi à {}"
+
+msgid "Could not send"
+msgstr "Impossible d’envoyer"
+
+msgid "There is no app for files on this {}"
+msgstr "Aucune application pour les fichiers sur cet appareil"
+
+msgid "Nothing is playing on this {}"
+msgstr "Rien n’est en lecture sur cet appareil"
+
+msgid "Nothing is playing on any of your devices"
+msgstr "Rien n’est en lecture sur aucun de vos appareils"
+
+msgid "{} does not say what it is playing. Use Share inside the app instead."
+msgstr "{} ne dit pas ce qu’il lit. Utilisez plutôt Partager dans l’application."
+
+msgid "Only web links can be sent"
+msgstr "Seuls des liens web peuvent être envoyés"
+
+msgid "The clipboard is empty"
+msgstr "Le presse-papiers est vide"
+
+msgid "That picture cannot be sent"
+msgstr "Cette image ne peut pas être envoyée"
+
+msgid "Sent to the clipboard of your devices"
+msgstr "Envoyé au presse-papiers de vos appareils"
+
+msgid "Not everything could be deleted"
+msgstr "Tout n’a pas pu être supprimé"
+
+msgid "{} is back"
+msgstr "{} est de retour"
+
+msgid "{} cannot be put back"
+msgstr "{} ne peut pas être remis"
+
+#: apps/android/app/src/main/java/app/wunoo/device/Abilities.kt
+msgid "Something on {} uses its light right now"
+msgstr "Quelque chose sur {} utilise sa lampe en ce moment"
+
+msgid "{} did not lock"
+msgstr "{} ne s’est pas verrouillé"
+
+msgid "Set a screen lock on this {} first"
+msgstr "Mettez d’abord un verrouillage d’écran sur cet appareil"
+
+msgid "That did not work"
+msgstr "Cela n’a pas marché"
+
+#: apps/android/app/src/main/java/app/wunoo/device/AppCalls.kt
+msgid "{} has to be answered on the phone this time"
+msgstr "Cette fois, il faut répondre à {} sur le téléphone"
+
+msgid "{} has to be hung up on the phone this time"
+msgstr "Cette fois, il faut raccrocher {} sur le téléphone"
+
+#: apps/android/app/src/main/java/app/wunoo/device/Bluetooth.kt
+msgid "Turn on Bluetooth to talk on {}"
+msgstr "Activez le Bluetooth pour parler sur {}"
+
+msgid "Tap to get to the switch"
+msgstr "Touchez pour aller à l’interrupteur"
+
+#: apps/android/app/src/main/java/app/wunoo/device/Calls.kt
+msgid "Allow calls in Wunoo's settings on the phone first"
+msgstr "Autorisez d’abord les appels dans les paramètres de Wunoo sur le téléphone"
+
+msgid "Allow text messages in Wunoo's settings on the phone first"
+msgstr "Autorisez d’abord les SMS dans les paramètres de Wunoo sur le téléphone"
+
+msgid "The phone could not send the message: {}"
+msgstr "Le téléphone n’a pas pu envoyer le message : {}"
+
+msgid "Allow contacts in Wunoo's settings on the phone first"
+msgstr "Autorisez d’abord les contacts dans les paramètres de Wunoo sur le téléphone"
+
+#: apps/android/app/src/main/java/app/wunoo/device/Camera.kt
+msgid "This {} has no camera for that"
+msgstr "Cet appareil n’a pas de caméra pour cela"
+
+msgid "Another app took the camera"
+msgstr "Une autre application a pris la caméra"
+
+msgid "Another app uses the camera"
+msgstr "Une autre application utilise la caméra"
+
+msgid "This {} does not allow the camera to be used now"
+msgstr "Cet appareil ne permet pas d’utiliser la caméra maintenant"
+
+msgid "The camera does not work right now"
+msgstr "La caméra ne marche pas en ce moment"
+
+#: apps/android/app/src/main/java/app/wunoo/device/Cameras.kt
+msgid "Another device asks for the camera of {} right now"
+msgstr "Un autre appareil demande en ce moment la caméra de {}"
+
+msgid "Tap to answer"
+msgstr "Touchez pour répondre"
+
+msgid "{} lent its camera to another device"
+msgstr "{} a prêté sa caméra à un autre appareil"
+
+#: apps/android/app/src/main/java/app/wunoo/device/Copies.kt
+msgid "Picture."
+msgstr "Image."
+
+#: apps/android/app/src/main/java/app/wunoo/device/FarFolders.kt
+msgid "Copied on {}"
+msgstr "Copié sur {}"
+
+msgid "{} is not complete on {}. Save it again."
+msgstr "{} n’est pas complet sur {}. Enregistrez-le de nouveau."
+
+msgid "Something is called so there"
+msgstr "Quelque chose porte déjà ce nom là-bas"
+
+msgid "It can only be copied to another device"
+msgstr "On ne peut que le copier sur un autre appareil"
+
+msgid "Too many are called so there"
+msgstr "Trop de choses portent déjà ce nom là-bas"
+
+#: apps/android/app/src/main/java/app/wunoo/device/Folders.kt
+msgid "That cannot be read"
+msgstr "Impossible de lire cela"
+
+#: apps/android/app/src/main/java/app/wunoo/device/Hands.kt
+msgid "Typing there from here needs Android 13 or newer"
+msgstr "Pour taper là-bas d’ici, il faut Android 13 ou plus récent"
+
+#: apps/android/app/src/main/java/app/wunoo/device/Microphones.kt
+msgid "Another device asks for the microphone of {} right now"
+msgstr "Un autre appareil demande en ce moment le micro de {}"
+
+msgid "{} lent its microphone to another device"
+msgstr "{} a prêté son micro à un autre appareil"
+
+msgid "{} does not lend its microphone now"
+msgstr "{} ne prête pas son micro maintenant"
+
+#: apps/android/app/src/main/java/app/wunoo/device/News.kt
+msgid "Messages on your other phones"
+msgstr "Messages sur vos autres téléphones"
+
+msgid "What else comes in on your other devices"
+msgstr "Le reste de ce qui arrive sur vos autres appareils"
+
+msgid "What is no news on your other devices"
+msgstr "Ce qui n’est pas nouveau sur vos autres appareils"
+
+msgid "Calls on your other phones"
+msgstr "Appels sur vos autres téléphones"
+
+msgid "{} was out of reach"
+msgstr "{} était hors de portée"
+
+msgid "Send again"
+msgstr "Renvoyer"
+
+msgid "You"
+msgstr "Vous"
+
+msgid "Not sent"
+msgstr "Pas envoyé"
+
+msgid "Someone"
+msgstr "Quelqu’un"
+
+msgid "On a call with {}"
+msgstr "En appel avec {}"
+
+msgid "Still sending"
+msgstr "Envoi toujours en cours"
+
+msgid "Not sent: {}"
+msgstr "Pas envoyé : {}"
+
+#: apps/android/app/src/main/java/app/wunoo/device/Notices.kt
+msgid "Your devices"
+msgstr "Vos appareils"
+
+msgid "Seen or heard by another device"
+msgstr "Vu ou entendu par un autre appareil"
+
+msgid "Playing on this {}"
+msgstr "En lecture sur cet appareil"
+
+msgid "Paused on this {}"
+msgstr "En pause sur cet appareil"
+
+msgid "Connected to {}"
+msgstr "Connecté à {}"
+
+msgid "Send clipboard"
+msgstr "Envoyer le presse-papiers"
+
+msgid "It can move to another device"
+msgstr "Il peut passer sur un autre appareil"
+
+msgid "Talk on this {}"
+msgstr "Parler sur cet appareil"
+
+msgid "Paused"
+msgstr "En pause"
+
+msgid "Tap to continue here"
+msgstr "Touchez pour continuer ici"
+
+msgid "Tap to open"
+msgstr "Touchez pour ouvrir"
+
+msgid "{} sees this screen and can use it"
+msgstr "{} voit cet écran et peut l’utiliser"
+
+msgid "{} sees this screen"
+msgstr "{} voit cet écran"
+
+msgid "It sees this screen again then, unless you stop"
+msgstr "Il reverra alors cet écran, sauf si vous arrêtez"
+
+msgid "What this {} plays is heard there"
+msgstr "Ce que joue cet appareil s’entend là-bas"
+
+msgid "Until you stop"
+msgstr "Jusqu’à ce que vous arrêtiez"
+
+msgid "Everything on it, until you stop"
+msgstr "Tout ce qui s’y trouve, jusqu’à ce que vous arrêtiez"
+
+msgid "{} sees through this camera"
+msgstr "{} voit par cette caméra"
+
+msgid "The camera is off until it is back"
+msgstr "La caméra est éteinte jusqu’à son retour"
+
+msgid "It hears this microphone again when it is back"
+msgstr "Il entendra de nouveau ce micro à son retour"
+
+msgid "You have muted this microphone"
+msgstr "Vous avez coupé ce micro"
+
+msgid "Another app has the microphone for now"
+msgstr "Une autre application a le micro pour le moment"
+
+msgid "{} is looking for this {}"
+msgstr "{0} cherche cet appareil"
+
+msgid "Tap to stop"
+msgstr "Touchez pour arrêter"
+
+msgid "New photos go to {}"
+msgstr "Les nouvelles photos vont sur {}"
+
+msgid "Whatever you take from now on is kept there, too."
+msgstr "Tout ce que vous prenez à partir de maintenant y est gardé aussi."
+
+msgid "Don't"
+msgstr "Ne pas envoyer"
+
+msgid "Paused at {}%, resumes by itself"
+msgstr "En pause à {} %, reprend tout seul"
+
+msgid "Paused, resumes by itself"
+msgstr "En pause, reprend tout seul"
+
+msgid "Receiving from {}"
+msgstr "Réception de {}"
+
+msgid "From {}, saved in Downloads"
+msgstr "De {}, enregistré dans Téléchargements"
+
+msgid "{} files from {}, saved in Downloads"
+msgstr "{} fichiers de {}, enregistrés dans Téléchargements"
+
+#: apps/android/app/src/main/java/app/wunoo/device/Opener.kt
+msgid "{} has no app for this link"
+msgstr "{} n’a pas d’application pour ce lien"
+
+#: apps/android/app/src/main/java/app/wunoo/device/Photos.kt
+msgid "That photo is no longer on {}"
+msgstr "Cette photo n’est plus sur {}"
+
+#: apps/android/app/src/main/java/app/wunoo/device/Received.kt
+msgid "It is no longer here"
+msgstr "Il n’est plus ici"
+
+msgid "It is in Downloads, in the Wunoo folder"
+msgstr "Il est dans Téléchargements, dans le dossier Wunoo"
+
+msgid "Tap {} to install it"
+msgstr "Touchez {} pour l’installer"
+
+#: apps/android/app/src/main/java/app/wunoo/device/Reception.kt
+msgid "No signal"
+msgstr "Pas de réseau"
+
+#: apps/android/app/src/main/java/app/wunoo/device/Screens.kt
+msgid "{} shows you its screen"
+msgstr "{} vous montre son écran"
+
+msgid "Tap to see it"
+msgstr "Touchez pour le voir"
+
+msgid "Now allow it on {}"
+msgstr "Autorisez-le maintenant sur {}"
+
+msgid "Something else is heard here now"
+msgstr "On entend maintenant autre chose ici"
+
+msgid "Tap to allow it"
+msgstr "Touchez pour l’autoriser"
+
+msgid "{} is only heard on {}: it does not let other apps hear it"
+msgstr "{} ne s’entend que sur {} : il ne laisse pas d’autres applications l’entendre"
+
+msgid "Tap to see how to allow it"
+msgstr "Touchez pour voir comment l’autoriser"
+
+#: apps/android/app/src/main/java/app/wunoo/device/Talks.kt
+msgid "No computer near {} can bring its calls here now"
+msgstr "Aucun ordinateur près de {} ne peut amener ses appels ici maintenant"
+
+#: apps/android/app/src/main/java/app/wunoo/device/Visits.kt
+msgid "Allow on {} first that it can be used from here."
+msgstr "Autorisez d’abord sur {} qu’on l’utilise d’ici."
+
+msgid "{} does not let the pointer come. Its settings can change that."
+msgstr "{} ne laisse pas venir le pointeur. Ses paramètres peuvent changer cela."
+
+msgid "Say on {} that the pointer may come. It asks there now."
+msgstr "Dites sur {} que le pointeur peut venir. Il le demande là-bas maintenant."
+
+msgid "The pointer of {} is on {} now"
+msgstr "Le pointeur de {} est maintenant sur {}"
+
+msgid "{} can no longer be used from here"
+msgstr "{} ne peut plus être utilisé d’ici"
+
+#: apps/android/app/src/main/java/app/wunoo/ui/Files.kt
+msgid "Send to any device"
+msgstr "Envoyer à n’importe quel appareil"
+
+msgid "It waits until {} is back."
+msgstr "Il attend le retour de {}."
+
+msgid "Or use Share, then Wunoo, in any app."
+msgstr "Ou utilisez Partager, puis Wunoo, dans n’importe quelle application."
+
+msgid "Photos"
+msgstr "Photos"
+
+msgid "Copied on {}. Any app that lets you choose a file has it, too."
+msgstr "Copié sur {}. Toute application qui vous laisse choisir un fichier l’a aussi."
+
+msgid "Get it"
+msgstr "Récupérer"
+
+msgid "Latest photos on {}"
+msgstr "Dernières photos sur {}"
+
+msgid "your phones"
+msgstr "vos téléphones"
+
+msgid "Files you receive are saved in Downloads, in the Wunoo folder."
+msgstr "Les fichiers reçus sont dans Téléchargements, dans le dossier Wunoo."
+
+msgid "Too much to show it all"
+msgstr "Il y en a trop pour tout afficher"
+
+msgid "Find a file or folder"
+msgstr "Chercher un fichier ou un dossier"
+
+msgid "Also in the app Files"
+msgstr "Aussi dans l’application Fichiers"
+
+msgid "And wherever an app lets you choose a file, or where to save one."
+msgstr "Et partout où une application vous laisse choisir un fichier, ou l’endroit où en enregistrer un."
+
+msgid "And wherever an app lets you choose a file."
+msgstr "Et partout où une application vous laisse choisir un fichier."
+
+msgid "Open there"
+msgstr "Ouvrir là-bas"
+
+msgid "{} is out of reach."
+msgstr "{} est hors de portée."
+
+msgid "This folder is empty."
+msgstr "Ce dossier est vide."
+
+msgid "In the bin"
+msgstr "Dans la corbeille"
+
+msgid "It takes up {}."
+msgstr "Cela occupe {}."
+
+msgid "Your other devices deleted this here."
+msgstr "Vos autres appareils ont supprimé ceci ici."
+
+msgid "For good?"
+msgstr "Pour de bon ?"
+
+msgid "Empty"
+msgstr "Vider"
+
+msgid "Goes for good today"
+msgstr "Disparaît pour de bon aujourd’hui"
+
+msgid "Goes for good tomorrow"
+msgstr "Disparaît pour de bon demain"
+
+msgid "Goes for good in {} days"
+msgstr "Disparaît pour de bon dans {} jours"
+
+msgid "{}. Was in {}"
+msgstr "{}. Était dans {}"
+
+msgid "Put back"
+msgstr "Remettre"
+
+msgid "{} of {}, {}/s"
+msgstr "{} sur {}, {}/s"
+
+#: apps/android/app/src/main/java/app/wunoo/ui/Now.kt
+msgid "Nothing playing there"
+msgstr "Rien en lecture là-bas"
+
+msgid "Start a video there and pick it up here."
+msgstr "Lancez une vidéo là-bas et reprenez-la ici."
+
+msgid "This {}"
+msgstr "Cet appareil"
+
+msgid "{} hears this microphone"
+msgstr "{} entend ce micro"
+
+msgid "Whatever you play on this {} can move to {}."
+msgstr "Ce que vous lisez sur cet appareil peut passer sur {1}."
+
+msgid "any of your devices"
+msgstr "n’importe lequel de vos appareils"
+
+msgid "You can also share a link or a file to Wunoo from any app."
+msgstr "Vous pouvez aussi partager un lien ou un fichier avec Wunoo depuis n’importe quelle application."
+
+msgid "On a call on {}"
+msgstr "En appel sur {}"
+
+msgid "{} of 4 bars"
+msgstr "{} barres sur 4"
+
+msgid "Nothing playing"
+msgstr "Rien en lecture"
+
+msgid "By Bluetooth"
+msgstr "Par Bluetooth"
+
+msgid "Its camera"
+msgstr "Sa caméra"
+
+#: apps/android/app/src/main/java/app/wunoo/ui/Send.kt
+msgid "Open the link on"
+msgstr "Ouvrir le lien sur"
+
+msgid "Send the text to"
+msgstr "Envoyer le texte à"
+
+#: apps/android/app/src/main/java/app/wunoo/ui/Setup.kt
+msgid "Pairing…"
+msgstr "Association…"
+
+msgid "Pair a device"
+msgstr "Associer un appareil"
+
+msgid "On a computer, Wunoo shows a code: point this {} at it. Another phone appears below once Wunoo is open on both."
+msgstr "Sur un ordinateur, Wunoo affiche un code : visez-le avec cet appareil. Un autre téléphone apparaît ci-dessous une fois Wunoo ouvert sur les deux."
+
+msgid "Connecting"
+msgstr "Connexion"
+
+msgid "Scan the code"
+msgstr "Scanner le code"
+
+msgid "No camera, or nothing found? Enter the other device's address or link."
+msgstr "Pas de caméra, ou rien trouvé ? Saisissez l’adresse ou le lien de l’autre appareil."
+
+msgid "Messages, notifications and media"
+msgstr "Messages, notifications et musique"
+
+msgid "Read and answer messages on your other devices, and move what you play."
+msgstr "Lisez vos messages et répondez-y sur vos autres appareils, et déplacez ce que vous écoutez ou regardez."
+
+msgid "Open things right away"
+msgstr "Ouvrir les choses aussitôt"
+
+msgid "Videos and links from other devices open without a tap."
+msgstr "Les vidéos et les liens d’autres appareils s’ouvrent sans rien toucher."
+
+msgid "See who is calling, answer, hang up and dial from your other devices."
+msgstr "Voyez qui appelle, répondez, raccrochez et composez depuis vos autres appareils."
+
+msgid "Contacts"
+msgstr "Contacts"
+
+msgid "Names instead of numbers, and search when you dial."
+msgstr "Des noms au lieu de numéros, et la recherche en composant."
+
+msgid "Text messages"
+msgstr "SMS"
+
+msgid "Start a new text message from another device."
+msgstr "Commencez un nouveau SMS depuis un autre appareil."
+
+msgid "See your latest photos and screenshots on your other devices, and open them there."
+msgstr "Voyez vos dernières photos et captures d’écran sur vos autres appareils, et ouvrez-les là-bas."
+
+msgid "All files"
+msgstr "Tous les fichiers"
+
+msgid "Look through this {}'s files on your other devices, and get them there."
+msgstr "Parcourez les fichiers de cet appareil sur vos autres appareils, et récupérez-les là-bas."
+
+msgid "Change files"
+msgstr "Modifier des fichiers"
+
+msgid "Save files on this {} from your other devices, rename and delete them. What is deleted goes to the bin here."
+msgstr "Enregistrez des fichiers sur cet appareil depuis les autres, renommez-les et supprimez-les. Ce qui est supprimé va dans la corbeille d’ici."
+
+msgid "Use this {} from other devices"
+msgstr "Utiliser cet appareil depuis les autres"
+
+msgid "Touch and type on it from the device that sees its screen. Some banking apps do not open while this is on."
+msgstr "Touchez et tapez dessus depuis l’appareil qui voit son écran. Certaines applications bancaires ne s’ouvrent pas tant que ceci est activé."
+
+msgid "Near without Wi-Fi"
+msgstr "Proches sans Wi-Fi"
+
+msgid "Goes on by Bluetooth where this {} shares no network with another device. The two have to be paired by Bluetooth, too."
+msgstr "Continue par Bluetooth là où cet appareil n’a aucun réseau commun avec un autre. Les deux doivent aussi être associés par Bluetooth."
+
+msgid "Stay connected"
+msgstr "Rester connecté"
+
+msgid "Keeps the connection while the phone sleeps."
+msgstr "Garde la connexion pendant que le téléphone dort."
+
+msgid "Autostart"
+msgstr "Démarrage automatique"
+
+msgid "Without it, this {} stops Wunoo in the background."
+msgstr "Sans cela, cet appareil arrête Wunoo en arrière-plan."
+
+msgid "Show alerts"
+msgstr "Afficher les alertes"
+
+msgid "Tells you about arriving files and videos."
+msgstr "Vous prévient des fichiers et vidéos qui arrivent."
+
+msgid "What your devices can do"
+msgstr "Ce que peuvent faire vos appareils"
+
+msgid "On"
+msgstr "Activé"
+
+msgid "Paste what you copy elsewhere"
+msgstr "Coller ce que vous copiez ailleurs"
+
+msgid "To send this {}'s clipboard, use Send clipboard in the control centre."
+msgstr "Pour envoyer ce que vous avez copié ici, utilisez Envoyer le presse-papiers dans le centre de contrôle."
+
+msgid "Show what comes in on your other devices"
+msgstr "Afficher ce qui arrive sur vos autres appareils"
+
+msgid "Messages of another phone, to answer them here, and notifications of a computer while nobody is at it."
+msgstr "Les messages d’un autre téléphone, pour y répondre ici, et les notifications d’un ordinateur quand personne n’est devant."
+
+msgid "What plays gives its color to the card, instead of blue for this {} and yellow for other devices."
+msgstr "Ce qui est en lecture donne sa couleur à la carte, au lieu du bleu pour cet appareil et du jaune pour les autres."
+
+msgid "Keep new photos on {}"
+msgstr "Garder les nouvelles photos sur {}"
+
+msgid "Photos and videos you take from now on go to its Pictures folder by themselves."
+msgstr "Les photos et vidéos que vous prenez à partir de maintenant vont toutes seules dans son dossier Images."
+
+msgid "Let the pointer of {} come here"
+msgstr "Laisser le pointeur de {} venir ici"
+
+msgid "Pushed over the edge of its screen, it goes on to this {}, with mouse and keyboard."
+msgstr "Poussé au-delà du bord de son écran, il continue sur cet appareil, avec la souris et le clavier."
+
+msgid "In the control centre"
+msgstr "Dans le centre de contrôle"
+
+msgid "What plays on your other devices shows up there by itself. Add these for the rest."
+msgstr "Ce qui est en lecture sur vos autres appareils y apparaît tout seul. Ajoutez ceux-ci pour le reste."
+
+msgid "On the home screen"
+msgstr "Sur l’écran d’accueil"
+
+msgid "What plays on your devices, and the button that moves it."
+msgstr "Ce qui est en lecture sur vos appareils, et le bouton qui le déplace."
+
+msgid "Connected by Bluetooth"
+msgstr "Connecté par Bluetooth"
+
+msgid "From all?"
+msgstr "De tous ?"
+
+msgid "This {}'s name"
+msgstr "Nom de cet appareil"
+
+msgid "Name"
+msgstr "Nom"
+
+#: apps/android/app/src/main/java/app/wunoo/ui/Touchpad.kt
+msgid "No computer yet"
+msgstr "Pas encore d’ordinateur"
+
+msgid "Pair one to use this {} as its touchpad and keyboard."
+msgstr "Associez-en un pour utiliser cet appareil comme pavé tactile et clavier."
+
+msgid "Pointer"
+msgstr "Pointeur"
+
+msgid "Slides"
+msgstr "Diapositives"
+
+msgid "Move the pointer on {}"
+msgstr "Déplacez le pointeur sur {}"
+
+msgid "Tap to click, two fingers to right-click or scroll. Hold, then move, to drag."
+msgstr "Touchez pour cliquer, deux doigts pour le clic droit ou le défilement. Maintenez, puis déplacez, pour faire glisser."
+
+msgid "Type on the computer"
+msgstr "Tapez sur l’ordinateur"
+
+msgid "Next slide"
+msgstr "Diapositive suivante"
+
+msgid "Tap anywhere here, or press volume down."
+msgstr "Touchez n’importe où ici, ou appuyez sur volume bas."
+
+msgid "Slide before"
+msgstr "Diapositive précédente"
+
+msgid "Or volume up."
+msgstr "Ou volume haut."
+
+msgid "Start the show"
+msgstr "Lancer le diaporama"
+
+msgid "End"
+msgstr "Terminer"
+
+#: apps/android/app/src/main/java/app/wunoo/ui/Wish.kt
+msgid "Nothing fits. Try the name of a device, or what you want to do, such as “ring”."
+msgstr "Rien ne correspond. Essayez le nom d’un appareil, ou ce que vous voulez faire, comme “sonner”."
+
+msgid "Tap again"
+msgstr "Touchez encore"

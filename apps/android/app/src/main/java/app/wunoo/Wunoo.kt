@@ -3,6 +3,7 @@ package app.wunoo
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Application
+import android.content.res.Configuration
 import android.content.res.Resources
 import android.content.ClipData
 import android.content.ClipDescription
@@ -93,7 +94,15 @@ import uniffi.wunoo.handoffFromPlayer
 class WunooApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        speak(this)
         Wunoo.init(this)
+    }
+
+    override fun onConfigurationChanged(to: Configuration) {
+        super.onConfigurationChanged(to)
+        speak(this)
+        Notices.createChannels(this)
+        News.createChannels(this)
     }
 }
 
@@ -101,7 +110,7 @@ class WunooApp : Application() {
 val isTablet get() = Resources.getSystem().configuration.smallestScreenWidthDp >= 600
 
 /** What people call the device in their hands. */
-val mine get() = if (isTablet) "tablet" else "phone"
+val mine get() = if (isTablet) say("tablet") else say("phone")
 
 /** What the screens show. */
 data class WunooState(
@@ -156,7 +165,7 @@ data class WunooState(
     data class Copied(val on: String, val id: String, val name: String, val count: Int) {
         /** Where they are on that device. */
         val place get() = copiedPlace(id)
-        val all get() = if (count > 1) "$name and ${count - 1} more" else name
+        val all get() = if (count > 1) say("{} and {} more", name, count - 1) else name
     }
     /** [entries] is null until the device has answered. */
     data class Folder(
@@ -324,7 +333,7 @@ object Wunoo {
                     },
                 )
             } catch (e: WunooException) {
-                toast("Wunoo could not start: ${e.message}")
+                toast(say("Wunoo could not start: {}", e.message))
                 _state.update { it.copy(known = true) }
                 return@launch
             }
@@ -375,7 +384,7 @@ object Wunoo {
         crossings.tryEmit(Crossing(null, to, from))
     }
 
-    private fun unreachable(id: String) = "${nameOf(id)} is not reachable right now"
+    private fun unreachable(id: String) = say("{} is not reachable right now", nameOf(id))
 
     // What, then where
 
@@ -391,7 +400,7 @@ object Wunoo {
         val one = ours.find { it.id == to } ?: ours.singleOrNull()
         val there = { s: WunooState -> s.online.any { one == null || it.id == one.id } }
         if (withTimeoutOrNull(800) { state.first(there) } == null) {
-            toast("Looking for ${one?.name ?: "your devices"}")
+            toast(say("Looking for {}", one?.name ?: say("your devices")))
             withTimeoutOrNull(left()) { state.first(there) }
         }
         // The first that is there may not be the one that is meant.
@@ -415,8 +424,8 @@ object Wunoo {
                 toast(
                     when {
                         only != null -> unreachable(only.id)
-                        s.paired.isEmpty() -> "Pair a device first"
-                        else -> "No other device is reachable right now"
+                        s.paired.isEmpty() -> say("Pair a device first")
+                        else -> say("No other device is reachable right now")
                     },
                 )
             }
@@ -449,7 +458,7 @@ object Wunoo {
             Parcel.Screen -> Screens.offer(context, to)
             is Parcel.Text ->
                 if (send(Msg.Clipboard(p.text.take(MAX_CLIPBOARD)), to)) {
-                    toast("Sent to ${nameOf(to)}'s clipboard")
+                    toast(say("Sent to {}'s clipboard", nameOf(to)))
                     cross(Goods.Text, null, to)
                 } else toast(unreachable(to))
             is Parcel.Playing -> {
@@ -487,11 +496,11 @@ object Wunoo {
     private fun sendFiles(p: Parcel.Files, to: String) {
         try {
             node?.sendFiles(to, p.files)
-            if (_state.value.online.none { it.id == to }) return toast("Will be sent when ${nameOf(to)} is back")
-            if (!MainActivity.visible) toast("Sending to ${nameOf(to)}")
+            if (_state.value.online.none { it.id == to }) return toast(say("Will be sent when {} is back", nameOf(to)))
+            if (!MainActivity.visible) toast(say("Sending to {}", nameOf(to)))
             cross(Goods.Files, null, to)
         } catch (e: WunooException) {
-            toast(e.message ?: "Could not send")
+            toast(e.message ?: say("Could not send"))
         }
     }
 
@@ -505,7 +514,7 @@ object Wunoo {
         try {
             node?.sendFiles(to, files)
         } catch (e: WunooException) {
-            send(Msg.Problem(e.message ?: "Could not send"), to)
+            send(Msg.Problem(e.message ?: say("Could not send")), to)
         }
     }
 
@@ -549,19 +558,19 @@ object Wunoo {
 
     /** All that a device lends, in Android's own app for files. */
     fun showInFiles(on: String) {
-        if (!FarFolders.show(context, on)) toast("There is no app for files on this $mine")
+        if (!FarFolders.show(context, on)) toast(say("There is no app for files on this {}", mine))
     }
 
     /** A copy of a file in the folder that is open. */
     fun fetch(e: Entry) {
         val f = _state.value.folder ?: return
         trySend(Msg.FileWant(f.full(e)), f.on)
-        toast("Getting ${e.name.substringAfterLast('/')} from ${nameOf(f.on)}")
+        toast(say("Getting {} from {}", e.name.substringAfterLast('/'), nameOf(f.on)))
     }
 
     fun fetch(c: WunooState.Copied) {
         trySend(Msg.FileWant(c.place), c.on)
-        toast("Getting ${c.all} from ${nameOf(c.on)}")
+        toast(say("Getting {} from {}", c.all, nameOf(c.on)))
     }
 
     /** A file of the folder that is open came into view. */
@@ -599,7 +608,7 @@ object Wunoo {
         val here = _state.value.here
         val player = here.find { it.id == playerId } ?: here.find { it.playing } ?: here.firstOrNull()
         if (player == null) {
-            toast("Nothing is playing on this $mine")
+            toast(say("Nothing is playing on this {}", mine))
             return false
         }
         return offer(Parcel.Playing(player, null))
@@ -618,7 +627,7 @@ object Wunoo {
             s.computers.any { it.id == device } -> trySend(Msg.CallTalk(true), device)
             else -> {
                 trySend(Msg.CallOffer(node?.id() ?: return), device)
-                toast("Waiting for somebody at ${nameOf(device)}")
+                toast(say("Waiting for somebody at {}", nameOf(device)))
             }
         }
     }
@@ -633,7 +642,7 @@ object Wunoo {
     /** The "Continue" tile. Returns whether it has to ask where to. */
     fun continueLikely(): Boolean {
         val (player, from) = _state.value.move ?: run {
-            toast("Nothing is playing on any of your devices")
+            toast(say("Nothing is playing on any of your devices"))
             return false
         }
         if (from == null) return offer(Parcel.Playing(player, null))
@@ -649,7 +658,7 @@ object Wunoo {
             val item = withContext(Dispatchers.IO) { handoffFromPlayer(player) }
             if (item == null) {
                 _state.update { it.copy(moving = null) }
-                val text = "${player.app} does not say what it is playing. Use Share inside the app instead."
+                val text = say("{} does not say what it is playing. Use Share inside the app instead.", player.app)
                 toast(text)
                 crossBack(null, to)
                 send(Msg.Problem(text), to)
@@ -671,7 +680,7 @@ object Wunoo {
     fun sendLink(url: String, title: String, fromPackage: String?, to: String?): Boolean {
         val item = handoffFromLink(url, title)
         if (item == null) {
-            toast("Only web links can be sent")
+            toast(say("Only web links can be sent"))
             return false
         }
         val source = Media.playerForLink(url, fromPackage)?.let(Media::now)
@@ -744,12 +753,12 @@ object Wunoo {
         val picture = Copies.picture(context)
         val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
         val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
-        if (picture == null && text.isNullOrEmpty()) return toast("The clipboard is empty")
+        if (picture == null && text.isNullOrEmpty()) return toast(say("The clipboard is empty"))
         scope.launch(Dispatchers.IO) {
             awake()
             when {
-                _state.value.online.isEmpty() -> toast("No device is reachable right now")
-                picture != null -> toast(if (Copies.send(this@Wunoo.context, picture)) sentTo() else "That picture cannot be sent")
+                _state.value.online.isEmpty() -> toast(say("No device is reachable right now"))
+                picture != null -> toast(if (Copies.send(this@Wunoo.context, picture)) sentTo() else say("That picture cannot be sent"))
                 text != null -> {
                     broadcast(Msg.Clipboard(text.take(MAX_CLIPBOARD)))
                     toast(sentTo())
@@ -759,7 +768,7 @@ object Wunoo {
     }
 
     private fun sentTo() = _state.value.online.singleOrNull().let { one ->
-        if (one != null) "Sent to ${one.name}'s clipboard" else "Sent to the clipboard of your devices"
+        if (one != null) say("Sent to {}'s clipboard", one.name) else say("Sent to the clipboard of your devices")
     }
 
     fun copy(kind: String, wide: Int, high: Int, picture: ByteArray, glimpse: ByteArray) =
@@ -786,14 +795,14 @@ object Wunoo {
     fun emptyBin() {
         scope.launch(Dispatchers.IO) {
             runCatching { Folders.emptyBin() }
-            if (Folders.bin.value.isNotEmpty()) toast("Not everything could be deleted")
+            if (Folders.bin.value.isNotEmpty()) toast(say("Not everything could be deleted"))
         }
     }
 
     fun putBack(b: Folders.Binned) {
         scope.launch(Dispatchers.IO) {
             val done = runCatching { Folders.putBack(b) }.getOrDefault(false)
-            toast(if (done) "${b.name} is back" else "${b.name} cannot be put back")
+            toast(if (done) say("{} is back", b.name) else say("{} cannot be put back", b.name))
             if (!done) Folders.lookIntoBin()
         }
     }
@@ -911,7 +920,7 @@ object Wunoo {
                 LinkService.update(context)
                 ShareTargets.update(context, _state.value)
             }
-            is Event.Joined -> toast("${e.name} joined your devices, through ${e.through}")
+            is Event.Joined -> toast(say("{} joined your devices, through {}", e.name, e.through))
             is Event.Connected -> {
                 connected.tryEmit(e.peer)
                 PhoneState.send(e.peer)
@@ -960,7 +969,7 @@ object Wunoo {
                     )
                 }
                 if (e.ok) {
-                    toast("Paired with ${e.name}")
+                    toast(say("Paired with {}", e.name))
                     // It may have been one of our devices before.
                     Visits.forget(context, e.peer)
                 }
@@ -992,10 +1001,10 @@ object Wunoo {
     }
 
     fun act(device: String, a: Ability) {
-        if (!send(Msg.Do(a.id), device)) toast("${nameOf(device)} is not reachable right now")
+        if (!send(Msg.Do(a.id), device)) toast(say("{} is not reachable right now", nameOf(device)))
     }
 
-    fun nameOf(peer: String) = _state.value.peers.find { it.id == peer }?.name ?: "the other device"
+    fun nameOf(peer: String) = _state.value.peers.find { it.id == peer }?.name ?: say("the other device")
 
     private fun onMessage(peer: String, msg: Msg) {
         when (msg) {
@@ -1037,8 +1046,8 @@ object Wunoo {
                 val phone = s.peers.find { it.id == peer }?.kind in listOf(DeviceKind.PHONE, DeviceKind.TABLET)
                 val problem = when {
                     msg.allowed -> msg.error
-                    phone -> "Allow \"All files\" in Wunoo's settings on ${nameOf(peer)} first"
-                    else -> "Choose a folder to share in Wunoo's settings on ${nameOf(peer)} first"
+                    phone -> say("Allow \"All files\" in Wunoo's settings on {} first", nameOf(peer))
+                    else -> say("Choose a folder to share in Wunoo's settings on {} first", nameOf(peer))
                 }
                 s.copy(folder = f.copy(entries = msg.entries, more = msg.more, problem = problem))
             }
@@ -1059,15 +1068,15 @@ object Wunoo {
             is Msg.HandoffRequest -> {
                 val here = _state.value.here
                 val p = here.find { it.id == msg.player } ?: here.find { it.playing } ?: here.firstOrNull()
-                if (p == null) send(Msg.Problem("Nothing is playing on ${_state.value.name}"), peer) else give(Media.now(p), peer)
+                if (p == null) send(Msg.Problem(say("Nothing is playing on {}", _state.value.name)), peer) else give(Media.now(p), peer)
             }
             is Msg.HandoffResult -> {
                 val via = passed[msg.id]?.takeIf { it.to == peer }
                 if (via != null) {
                     passed.remove(msg.id)
                     toast(
-                        if (msg.ok) "Continuing ${via.title} on ${nameOf(peer)}".replace("  ", " ")
-                        else msg.detail.ifEmpty { "${nameOf(peer)} could not open it" },
+                        if (msg.ok) say("Continuing {} on {}", via.title, nameOf(peer)).replace("  ", " ")
+                        else msg.detail.ifEmpty { say("{} could not open it", nameOf(peer)) },
                     )
                     if (!msg.ok) crossBack(via.from, via.to)
                     // Lets the first device pause.
@@ -1078,7 +1087,7 @@ object Wunoo {
                 _state.update { it.copy(moving = null) }
                 if (msg.ok) player?.let { Media.control(it, MediaAction.Pause) }
                 else {
-                    toast(msg.detail.ifEmpty { "${nameOf(peer)} could not open it" })
+                    toast(msg.detail.ifEmpty { say("{} could not open it", nameOf(peer)) })
                     crossBack(null, peer)
                 }
             }

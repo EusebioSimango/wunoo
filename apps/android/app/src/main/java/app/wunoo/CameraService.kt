@@ -57,11 +57,11 @@ class CameraService : Service() {
         val r = request ?: return
         val me = Wunoo.state.value.name
         // Its hotspot would go, too, and whatever else the system ends then.
-        if (heat == Heat.TOO_HOT) return Cameras.stop(this, "$me got too hot to lend its camera. Give it a few minutes")
+        if (heat == Heat.TOO_HOT) return Cameras.stop(this, say("{} got too hot to lend its camera. Give it a few minutes", me))
         video?.calm(heat)
         if (heat < Heat.HOT || warned) return
         warned = true
-        Wunoo.send(Msg.Problem("$me is hot and sends fewer pictures until it has cooled down"), r.peer)
+        Wunoo.send(Msg.Problem(say("{} is hot and sends fewer pictures until it has cooled down", me)), r.peer)
     }
 
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
@@ -71,7 +71,7 @@ class CameraService : Service() {
         val may = tell(Cameras.lent.value)
         now = this
         if (may) take() else {
-            Cameras.stop(this, "Open Wunoo on ${Wunoo.state.value.name} to lend its camera")
+            Cameras.stop(this, say("Open Wunoo on {} to lend its camera", Wunoo.state.value.name))
             leave()
         }
         return START_NOT_STICKY
@@ -82,7 +82,7 @@ class CameraService : Service() {
         val news = r?.peer to Cameras.away.value
         if (news == said) return true
         return runCatching {
-            val n = Notices.lent(this, r?.let { Wunoo.nameOf(it.peer) } ?: "another device", Cameras.away.value)
+            val n = Notices.lent(this, r?.let { Wunoo.nameOf(it.peer) } ?: say("another device"), Cameras.away.value)
             ServiceCompat.startForeground(this, Notices.ID_CAMERA, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA)
             said = news
         }.onFailure { Log.w("wunoo", "Android does not let the camera run", it) }.isSuccess
@@ -181,7 +181,7 @@ class CameraService : Service() {
                 // One that runs goes on. While nobody looks at Wunoo, Android would not let it begin.
                 if (s != null) return@post s.take()
                 due = due || runCatching { ContextCompat.startForegroundService(c, Intent(c, CameraService::class.java)) }
-                    .onFailure { Cameras.stop(c, "Open Wunoo on ${Wunoo.state.value.name} to lend its camera") }.isSuccess
+                    .onFailure { Cameras.stop(c, say("Open Wunoo on {} to lend its camera", Wunoo.state.value.name)) }.isSuccess
             }
         }
 

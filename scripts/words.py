@@ -5,17 +5,21 @@ says any more goes; what is new stands there with an empty msgstr.
     scripts/words.py            brings the files up to date, and says what is missing
     scripts/words.py --check    only says it, and fails if something is
 """
-import pathlib, re, sys
+import json, pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TEXT = r'"((?:[^"\\]|\\.)*)"'
-# Slint, Rust and Kotlin, each as it says that something is for people.
+# Slint, Rust, the extension of the browser and Kotlin, each as it says that something is for people.
 KINDS = [
     ("crates/wunoo-desktop/ui", "*.slint", rf"@tr\(\s*{TEXT}"),
     ("crates/wunoo-core/src", "*.rs", rf"\b(?:say|also)!\(\s*{TEXT}"),
     ("crates/wunoo-desktop/src", "*.rs", rf"\bsay!\(\s*{TEXT}"),
+    ("apps/browser-extension", "*.js", rf"\bsay\(\s*{TEXT}"),
     ("apps/android/app/src/main/java", "*.kt", rf"\bsay\(\s*{TEXT}"),
 ]
+
+
+SAID = {}
 
 
 def collect():
@@ -27,8 +31,19 @@ def collect():
             s = s.split("#[cfg(test)]\nmod ")[0]
             for m in re.finditer(what, s):
                 if f.name != "words.rs":
+                    SAID.setdefault(folder, []).append([m[1]])
                     found.setdefault(m[1].replace("\\$", "$"), f.relative_to(ROOT).as_posix())
     return found
+
+
+def extension(found):
+    """A browser reads no .po files, so it has its own words as they are there."""
+    here = [t for t, _ in found.items() if any(t in f for f in SAID["apps/browser-extension"])]
+    all = {}
+    for f in sorted((ROOT / "lang").glob("*.po")):
+        old = read(f.read_text())
+        all[f.stem] = {t: old[t] for t in here if old.get(t)}
+    return json.dumps(all, ensure_ascii=False, indent=1) + "\n"
 
 
 def read(po):
@@ -59,6 +74,14 @@ def main():
                 print(f"  missing: {t}")
         elif out != f.read_text():
             f.write_text(out)
+    # It is made of the others, so it is only to be brought up to date.
+    to, now = ROOT / "apps/browser-extension/words.json", extension(found)
+    if not to.exists() or to.read_text() != now:
+        if check:
+            print("words.json of the browser extension is not up to date")
+            missing += 1
+        else:
+            to.write_text(now)
     sys.exit(1 if check and missing else 0)
 
 

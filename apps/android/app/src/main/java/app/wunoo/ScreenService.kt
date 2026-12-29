@@ -64,7 +64,7 @@ class ScreenService : Service() {
         video?.calm(heat)
         if (heat < Heat.HOT || warned) return
         warned = true
-        Wunoo.send(Msg.Problem("${Wunoo.state.value.name} is hot and sends fewer pictures until it has cooled down"), r.peer)
+        Wunoo.send(Msg.Problem(say("{} is hot and sends fewer pictures until it has cooled down", Wunoo.state.value.name)), r.peer)
     }
 
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
@@ -139,7 +139,7 @@ class ScreenService : Service() {
         // It worked without on some versions of Android, so that is not asked for before.
         allowed = false
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) Screens.askSound(this)
-        else request?.let { Wunoo.send(Msg.Problem("${Wunoo.state.value.name} does not let its sound be heard elsewhere"), it.peer) }.also { Screens.says(false) }
+        else request?.let { Wunoo.send(Msg.Problem(say("{} does not let its sound be heard elsewhere", Wunoo.state.value.name)), it.peer) }.also { Screens.says(false) }
     }
 
     private fun hush() {

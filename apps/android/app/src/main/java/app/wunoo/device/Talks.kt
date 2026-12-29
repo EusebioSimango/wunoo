@@ -1,5 +1,6 @@
 package app.wunoo.device
 
+import app.wunoo.say
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioDeviceInfo
@@ -65,7 +66,7 @@ object Talks {
         }
         val before = _calls.value[peer]
         // Started again during the call, an app no longer knows who it is.
-        val who = m.name.ifEmpty { m.number }.ifEmpty { before?.who }.orEmpty().ifEmpty { "Unknown number" }
+        val who = m.name.ifEmpty { m.number }.ifEmpty { before?.who }.orEmpty().ifEmpty { say("Unknown number") }
         val since = m.talkingMs?.let { Media.clock() - it.toLong() } ?: before?.since
         // It is a little different each time.
         val same = before?.since?.takeIf { since != null && kotlin.math.abs(it - since) < 2_000 } ?: since
@@ -90,19 +91,19 @@ object Talks {
     /** Takes the call. The microphone may be used by now, and a page of Wunoo is open. */
     fun take(c: Context, phone: String) {
         if (_now.value?.phone == phone) return
-        val via = way(phone) ?: return Wunoo.toast("No computer near ${Wunoo.nameOf(phone)} can bring its calls here now")
+        val via = way(phone) ?: return Wunoo.toast(say("No computer near {} can bring its calls here now", Wunoo.nameOf(phone)))
         end()
         muted.value = false
         loud.value = false
         val t = Talk(UUID.randomUUID().toString(), phone, via)
         _now.value = t
         TalkService.begin(c)
-        main.postDelayed({ if (_now.value?.let { it.id == t.id && !it.on } == true) end("The call did not come here in time") }, PATIENCE)
+        main.postDelayed({ if (_now.value?.let { it.id == t.id && !it.on } == true) end(say("The call did not come here in time")) }, PATIENCE)
     }
 
     /** Everything is there to hear it. */
     fun ask(t: Talk) {
-        if (!Wunoo.send(Msg.CallCarry(t.id, t.phone), t.via)) end("${Wunoo.nameOf(t.via)} is not reachable right now")
+        if (!Wunoo.send(Msg.CallCarry(t.id, t.phone), t.via)) end(say("{} is not reachable right now", Wunoo.nameOf(t.via)))
     }
 
     fun onCarried(peer: String, m: Msg.CallCarried) = main.post {
@@ -112,7 +113,7 @@ object Talks {
     fun onEnd(peer: String, m: Msg.CallCarryEnd) = main.post {
         val t = _now.value?.takeIf { it.id == m.id && it.via == peer } ?: return@post
         _now.value = null
-        if (t.phone in _calls.value) Wunoo.toast(m.why.ifEmpty { "The call is on ${Wunoo.nameOf(t.phone)} again" })
+        if (t.phone in _calls.value) Wunoo.toast(m.why.ifEmpty { say("The call is on {} again", Wunoo.nameOf(t.phone)) })
     }.let { }
 
     fun away(id: String, on: Boolean) = _now.update { if (it?.id == id) it.copy(away = on) else it }
@@ -127,7 +128,7 @@ object Talks {
 
     fun hangUp() {
         val t = _now.value ?: return
-        if (!Wunoo.send(Msg.CallEnd, t.phone)) Wunoo.toast("${Wunoo.nameOf(t.phone)} is not reachable right now")
+        if (!Wunoo.send(Msg.CallEnd, t.phone)) Wunoo.toast(say("{} is not reachable right now", Wunoo.nameOf(t.phone)))
     }
 
     /** What [Talk.id] is for sound that comes from the computer. */
@@ -138,7 +139,7 @@ object Talks {
         val call = _calls.value[phone]?.takeIf { peer == phone || Wunoo.state.value.computers.any { p -> p.id == peer } } ?: return@post
         if (_now.value?.phone == phone) return@post
         if (MainActivity.visible) c.startActivity(CallActivity.intent(c, phone))
-        else Notices.takeCall(c, "Take over the call with ${call.who}?", "It is on ${Wunoo.nameOf(phone)}", phone)
+        else Notices.takeCall(c, say("Take over the call with {}?", call.who), say("It is on {}", Wunoo.nameOf(phone)), phone)
     }.let { }
 
     fun lost(peer: String) {

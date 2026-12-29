@@ -162,7 +162,10 @@ mod tests {
         };
         for (short, _, file) in LANGUAGES {
             for (id, says) in read(file) {
-                assert_eq!(marks(&id), marks(&says), "{short}: {id}");
+                // "This phone" or "this tablet" is one word less where both are of another gender.
+                let (from, to) = (marks(&id), marks(&says));
+                let less = id.to_lowercase().contains("this {}") && to.len() + 1 == from.len() && to.iter().all(|i| from.contains(i));
+                assert!(from == to || less, "{short}: {id}");
                 assert_eq!(id.ends_with('.'), says.ends_with('.'), "{short}: {id}");
             }
         }

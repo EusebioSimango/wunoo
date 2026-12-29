@@ -1,5 +1,6 @@
 package app.wunoo.device
 
+import app.wunoo.say
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -209,7 +210,7 @@ object Folders : Keeper {
         try {
             Wunoo.answer(pickFromFolder(root, path), peer)
         } catch (e: WunooException) {
-            Wunoo.send(Msg.Problem(e.message?.replaceFirstChar(Char::uppercase) ?: "That cannot be read"), peer)
+            Wunoo.send(Msg.Problem(e.message?.replaceFirstChar(Char::uppercase) ?: say("That cannot be read")), peer)
         }
     }
 }

@@ -1,5 +1,6 @@
 package app.wunoo.device
 
+import app.wunoo.say
 import android.Manifest.permission
 import android.content.ContentUris
 import android.content.Context
@@ -97,7 +98,7 @@ object Keep {
     fun wish(c: Context, peer: String, on: Boolean) {
         val told = Wunoo.send(Msg.PhotosKept(on), peer)
         // It says so itself once it does.
-        if (!on) asked(c, peer, false) else if (!told) Wunoo.toast("${Wunoo.nameOf(peer)} is not reachable right now")
+        if (!on) asked(c, peer, false) else if (!told) Wunoo.toast(say("{} is not reachable right now", Wunoo.nameOf(peer)))
     }
 
     fun permissionChanged(c: Context) {

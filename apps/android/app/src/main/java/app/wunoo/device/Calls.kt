@@ -1,5 +1,6 @@
 package app.wunoo.device
 
+import app.wunoo.say
 import android.Manifest.permission
 import android.annotation.SuppressLint
 import android.content.Context
@@ -31,9 +32,11 @@ object Calls {
     private fun has(c: Context, p: String) =
         ContextCompat.checkSelfPermission(c, p) == PackageManager.PERMISSION_GRANTED
 
+    private fun calls() = say("Allow calls in Wunoo's settings on the phone first")
+
     private fun allowed(c: Context, peer: String, what: String, vararg p: String): Boolean {
         val ok = p.all { has(c, it) }
-        if (!ok) Wunoo.send(Msg.Problem("Allow $what in Wunoo's settings on the phone first"), peer)
+        if (!ok) Wunoo.send(Msg.Problem(what), peer)
         return ok
     }
 
@@ -144,14 +147,14 @@ object Calls {
     @Suppress("DEPRECATION") // The replacements are for default phone apps only.
     fun answer(c: Context, peer: String) {
         if (AppCalls.answer(c, peer)) return
-        if (!allowed(c, peer, "calls", permission.ANSWER_PHONE_CALLS)) return
+        if (!allowed(c, peer, calls(), permission.ANSWER_PHONE_CALLS)) return
         c.getSystemService(TelecomManager::class.java).acceptRingingCall()
     }
 
     @Suppress("DEPRECATION")
     fun end(c: Context, peer: String) {
         if (AppCalls.end(c, peer)) return
-        if (!allowed(c, peer, "calls", permission.ANSWER_PHONE_CALLS)) return
+        if (!allowed(c, peer, calls(), permission.ANSWER_PHONE_CALLS)) return
         c.getSystemService(TelecomManager::class.java).endCall()
     }
 
@@ -164,25 +167,25 @@ object Calls {
     }
 
     fun dial(c: Context, peer: String, number: String) {
-        if (!allowed(c, peer, "calls", permission.CALL_PHONE)) return
+        if (!allowed(c, peer, calls(), permission.CALL_PHONE)) return
         this.number = number
         c.getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel", number, null), null)
     }
 
     fun sendSms(c: Context, peer: String, number: String, text: String) {
-        if (!allowed(c, peer, "text messages", permission.SEND_SMS)) return
+        if (!allowed(c, peer, say("Allow text messages in Wunoo's settings on the phone first"), permission.SEND_SMS)) return
         try {
             val sms = c.getSystemService(SmsManager::class.java)
             sms.sendMultipartTextMessage(number, null, sms.divideMessage(text), null, null)
         } catch (e: Exception) {
-            Wunoo.send(Msg.Problem("The phone could not send the message: ${e.message}"), peer)
+            Wunoo.send(Msg.Problem(say("The phone could not send the message: {}", e.message)), peer)
         }
     }
 
     fun contacts(c: Context, peer: String, id: UInt, query: String) {
         if (!has(c, permission.READ_CONTACTS)) {
             Wunoo.send(Msg.ContactsResult(id, emptyList()), peer)
-            Wunoo.send(Msg.Problem("Allow contacts in Wunoo's settings on the phone first"), peer)
+            Wunoo.send(Msg.Problem(say("Allow contacts in Wunoo's settings on the phone first")), peer)
             return
         }
         val uri = Uri.withAppendedPath(Phone.CONTENT_FILTER_URI, Uri.encode(query))

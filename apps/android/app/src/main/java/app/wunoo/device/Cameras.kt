@@ -1,5 +1,6 @@
 package app.wunoo.device
 
+import app.wunoo.say
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -56,16 +57,16 @@ object Cameras {
         if (_lent.value?.peer == r.peer) return lend(c, r)
         if (_asked.value?.let { it.id == r.id && it.peer == r.peer } == true) return
         if (_asked.value?.let { it.peer != r.peer } == true) {
-            Wunoo.send(Msg.ScreenEnd(r.id, "Another device asks for the camera of ${Wunoo.state.value.name} right now"), r.peer)
+            Wunoo.send(Msg.ScreenEnd(r.id, say("Another device asks for the camera of {} right now", Wunoo.state.value.name)), r.peer)
             return
         }
         _asked.value = r
         val open = CameraActivity.intent(c)
         if (MainActivity.visible || Settings.canDrawOverlays(c)) c.startActivity(open)
-        else Notices.screen(c, "Lend this camera to ${Wunoo.nameOf(r.peer)}?", "Tap to answer", open, R.drawable.ic_camera)
+        else Notices.screen(c, say("Lend this camera to {}?", Wunoo.nameOf(r.peer)), say("Tap to answer"), open, R.drawable.ic_camera)
         Wunoo.scope.launch {
             delay(PATIENCE)
-            if (_asked.value?.id == r.id) refuse("Nobody answered on ${Wunoo.state.value.name}")
+            if (_asked.value?.id == r.id) refuse(say("Nobody answered on {}", Wunoo.state.value.name))
         }
     }
 
@@ -80,10 +81,10 @@ object Cameras {
         val before = _lent.value
         _lent.value = r
         CameraService.lend(c)
-        if (before != null && before.peer != r.peer) Wunoo.send(Msg.ScreenEnd(before.id, "${Wunoo.state.value.name} lent its camera to another device"), before.peer)
+        if (before != null && before.peer != r.peer) Wunoo.send(Msg.ScreenEnd(before.id, say("{} lent its camera to another device", Wunoo.state.value.name)), before.peer)
     }
 
-    fun refuse(why: String = "${Wunoo.state.value.name} does not lend its camera now") {
+    fun refuse(why: String = say("{} does not lend its camera now", Wunoo.state.value.name)) {
         val r = _asked.value ?: return
         _asked.value = null
         Notices.cancelScreen(Wunoo.context)

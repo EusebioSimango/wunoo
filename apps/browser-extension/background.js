@@ -55,6 +55,14 @@ function publish() {
   }, 60);
 }
 
+// The same as in popup.js, but this starts before the words are there.
+let words = {};
+const say = (text, ...rest) => (words[text] ?? text).replaceAll(/\{(\d*)\}/g, (_, n) => (n ? rest[n] : rest.shift()) ?? "");
+fetch(api.runtime.getURL("words.json")).then((r) => r.json()).then((all) => {
+  words = all[api.i18n.getUILanguage().split("-")[0]] ?? {};
+  paint();
+}, () => {});
+
 function paint() {
   api.action.setBadgeText({ text: port ? "" : "!" });
   api.action.setBadgeBackgroundColor({ color: "#B8243F" });
@@ -65,9 +73,10 @@ function paint() {
     for (const what of list.length ? ["page", "link"] : []) {
       const add = (id, title, parentId) => api.contextMenus.create({ id, title, parentId, contexts: [what] });
       if (list.length === 1) {
-        add(`${what}:${list[0].id}`, `Send ${what} to ${list[0].name}`);
+        const name = list[0].name;
+        add(`${what}:${list[0].id}`, what === "page" ? say("Send page to {}", name) : say("Send link to {}", name));
       } else {
-        add(what, `Send ${what} to`);
+        add(what, what === "page" ? say("Send page to") : say("Send link to"));
         for (const d of list) add(`${what}:${d.id}`, d.name, what);
       }
     }

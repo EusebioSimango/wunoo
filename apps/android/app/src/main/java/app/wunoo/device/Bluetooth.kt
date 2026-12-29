@@ -1,5 +1,6 @@
 package app.wunoo.device
 
+import app.wunoo.say
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
@@ -33,12 +34,12 @@ object Bluetooth {
     /** Somebody wants to talk on that computer. No app may turn it on, so this leads to the switch. */
     fun ask(c: Context, peer: String) {
         if (on(c) != false) return send(c, peer)
-        val title = "Turn on Bluetooth to talk on ${Wunoo.nameOf(peer)}"
+        val title = say("Turn on Bluetooth to talk on {}", Wunoo.nameOf(peer))
         val page = Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (Screens.mayOpen(c) && runCatching { c.startActivity(page) }.isSuccess) Wunoo.toast(title)
         else {
             asked = true
-            Notices.screen(c, title, "Tap to get to the switch", page, R.drawable.ic_bluetooth)
+            Notices.screen(c, title, say("Tap to get to the switch"), page, R.drawable.ic_bluetooth)
         }
     }
 }

@@ -1,6 +1,6 @@
 <resources>
     <color name="launcher_background">#171B33</color>
-    <string name="app_name">Wunoo</string>
+    <string name="app_name" translatable="false">Wunoo</string>
     <string name="share_label">Send to a device</string>
     <string name="tile_continue">Continue</string>
     <string name="tile_files">Send files</string>

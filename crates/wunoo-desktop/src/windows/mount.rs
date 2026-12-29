@@ -43,7 +43,7 @@ use windows::{
         Storage::{
             CloudFilters::*,
             FileSystem::{
-                FILE_ACTION_MODIFIED, FILE_ACTION_REMOVED, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_TAG_INFO, FILE_BASIC_INFO,
+                FILE_ACTION_MODIFIED, FILE_ACTION_RENAMED_NEW_NAME, FILE_ACTION_REMOVED, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_TAG_INFO, FILE_BASIC_INFO,
                 FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_LIST_DIRECTORY, FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME,
                 FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE, FILE_NOTIFY_INFORMATION, FILE_READ_ATTRIBUTES, FILE_WRITE_ATTRIBUTES, FILE_WRITE_DATA, FileAttributeTagInfo,
                 GetFileInformationByHandleEx, ReadDirectoryChangesW,
@@ -839,6 +839,12 @@ impl Shelf {
         }
     }
 
+    /// It is as it is there. A new name alone is a change for Windows, too.
+    fn equal(&self, place: &str, m: &fs::Metadata) -> bool {
+        let ms = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64);
+        m.is_file() && self.known(place).is_some_and(|e| !e.folder && e.size == m.len() && Some(e.modified_ms) == ms)
+    }
+
     /// The other device no longer has it. What was changed here stays.
     fn take_away(&self, place: &str) {
         let at = self.path(place);
@@ -853,11 +859,15 @@ impl Shelf {
                 self.take_away(&join(place, &n));
             }
             let _ = fs::remove_dir(&at);
-        } else if is(&at).is_ok_and(|i| i.placeholder && i.same) {
+            return;
+        }
+        let i = is(&at).unwrap_or(Is { placeholder: false, same: false });
+        if i.placeholder && (i.same || self.equal(place, &m)) {
             may_change(&at);
             let _ = fs::remove_file(&at);
         } else {
-            tracing::warn!("a file stays, as it is only here");
+            let place = if cfg!(test) { place } else { "" };
+            tracing::warn!(place, placeholder = i.placeholder, "a file stays, as it is only here");
         }
     }
 
@@ -1024,6 +1034,14 @@ impl Shelf {
             }
             return true;
         }
+        if i.placeholder && self.equal(place, &m) {
+            drop(file);
+            let r = tokio::task::spawn_blocking(move || settled(&at, true)).await;
+            if let Ok(Err(e)) = r {
+                tracing::debug!("Windows still takes it for changed: {e:#}");
+            }
+            return true;
+        }
         if !self.changes {
             return true;
         }
@@ -1178,7 +1196,7 @@ fn watch(shelf: Arc<Shelf>) -> Result<(isize, JoinHandle<()>)> {
                     // What was told to Windows is not new. If it is written into, its end is told, but not
                     // if somebody put another file in its place, as many programs do to save one.
                     let same = |p: &str| is(&shelf.path(p)).map_or(true, |i| i.placeholder && i.same);
-                    if shelf.known(&place).is_none() || i.Action == FILE_ACTION_MODIFIED && !same(&place) {
+                    if shelf.known(&place).is_none() || [FILE_ACTION_MODIFIED, FILE_ACTION_RENAMED_NEW_NAME].contains(&i.Action) && !same(&place) {
                         shelf.look_at(place);
                     }
                 }

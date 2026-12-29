@@ -63,7 +63,7 @@ class MicrophoneActivity : ComponentActivity() {
 
     private var asked: Asked? = null
     private val may = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (it) Microphones.agree(this) else asked?.refused("Allow the microphone there, and come back")
+        if (it) Microphones.agree(this) else asked?.refused(say("Allow the microphone there, and come back"))
     }
 
     override fun onCreate(state: Bundle?) {
@@ -119,9 +119,9 @@ class MicrophoneActivity : ComponentActivity() {
     @Composable
     private fun Question(r: Microphones.Request) {
         val p = palette
-        Sheet(R.drawable.ic_mic, "Lend this microphone to ${Wunoo.nameOf(r.peer)}?", "${r.app} wants to use it there, and hears what this $mine hears until you stop.") {
-            Pill("Not now", Modifier.weight(1f), p.onThere.copy(alpha = .12f), p.onThere) { Microphones.refuse() }
-            Pill("Lend it", Modifier.weight(1f), p.onThere, p.there) { agree() }
+        Sheet(R.drawable.ic_mic, say("Lend this microphone to {}?", Wunoo.nameOf(r.peer)), say("{} wants to use it there, and hears what this {} hears until you stop.", r.app, mine)) {
+            Pill(say("Not now"), Modifier.weight(1f), p.onThere.copy(alpha = .12f), p.onThere) { Microphones.refuse() }
+            Pill(say("Lend it"), Modifier.weight(1f), p.onThere, p.there) { agree() }
         }
     }
 
@@ -133,14 +133,14 @@ class MicrophoneActivity : ComponentActivity() {
         val silent by Microphones.silent.collectAsStateWithLifecycle()
         val away by Microphones.away.collectAsStateWithLifecycle()
         val (title, text) = when {
-            away -> "Waiting for $name" to "It hears this microphone again when it is back."
-            muted -> "$name hears nothing" to "You have muted this microphone."
-            silent -> "$name hears nothing" to "Another app has the microphone for now."
-            else -> "$name hears through this microphone" to "${r.app} uses it there, until you stop."
+            away -> say("Waiting for {}", name) to say("It hears this microphone again when it is back.")
+            muted -> say("{} hears nothing", name) to say("You have muted this microphone.")
+            silent -> say("{} hears nothing", name) to say("Another app has the microphone for now.")
+            else -> say("{} hears through this microphone", name) to say("{} uses it there, until you stop.", r.app)
         }
         Sheet(if (muted || silent) R.drawable.ic_muted else R.drawable.ic_mic, title, text, loud = true) {
-            Pill(if (muted) "Unmute" else "Mute", Modifier.weight(1f), p.onThere.copy(alpha = .12f), p.onThere) { Microphones.mute(!muted) }
-            Pill("Stop", Modifier.weight(1f), p.onThere, p.there) { Microphones.stop(this@MicrophoneActivity) }
+            Pill(if (muted) say("Unmute") else say("Mute"), Modifier.weight(1f), p.onThere.copy(alpha = .12f), p.onThere) { Microphones.mute(!muted) }
+            Pill(say("Stop"), Modifier.weight(1f), p.onThere, p.there) { Microphones.stop(this@MicrophoneActivity) }
         }
     }
 

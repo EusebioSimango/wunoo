@@ -1,5 +1,6 @@
 package app.wunoo.device
 
+import app.wunoo.say
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
@@ -21,7 +22,7 @@ class Received(val folder: String, val file: String?) {
         MediaScannerConnection.scanFile(c, arrayOf(file), null) { _, uri ->
             val view = Intent(Intent.ACTION_VIEW).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             when {
-                uri == null -> Notices.systemToast(c, "It is no longer here")
+                uri == null -> Notices.systemToast(c, say("It is no longer here"))
                 !start(c, view.setDataAndType(uri, c.contentResolver.getType(uri))) -> show(c)
             }
             then()
@@ -35,9 +36,9 @@ class Received(val folder: String, val file: String?) {
         val view = Intent(Intent.ACTION_VIEW).addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         val shown = start(c, view.setDataAndType(there, DocumentsContract.Document.MIME_TYPE_DIR)) || start(c, Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
         when {
-            !shown -> Notices.systemToast(c, "It is in Downloads, in the Wunoo folder")
+            !shown -> Notices.systemToast(c, say("It is in Downloads, in the Wunoo folder"))
             // Android lets only a few apps install others, and its own list of files is one of them.
-            file?.endsWith(APP, ignoreCase = true) == true -> Notices.systemToast(c, "Tap ${file.substringAfterLast('/')} to install it")
+            file?.endsWith(APP, ignoreCase = true) == true -> Notices.systemToast(c, say("Tap {} to install it", file.substringAfterLast('/')))
         }
     }
 

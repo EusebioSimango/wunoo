@@ -85,12 +85,12 @@ class CameraActivity : ComponentActivity() {
     private var asked: Asked? = null
     private val may = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (!allowed(Manifest.permission.CAMERA)) {
-            asked?.refused("Allow the camera there, and come back")
+            asked?.refused(say("Allow the camera there, and come back"))
             return@registerForActivityResult
         }
         if (Microphones.asksWithCamera() && !allowed(Manifest.permission.RECORD_AUDIO)) {
             Microphones.refuse()
-            Wunoo.toast("Only the camera is lent. Android does not let Wunoo use the microphone")
+            Wunoo.toast(say("Only the camera is lent. Android does not let Wunoo use the microphone"))
         }
         lend()
     }
@@ -175,16 +175,16 @@ class CameraActivity : ComponentActivity() {
                 Icon(painterResource(R.drawable.ic_camera), null, Modifier.size(38.dp), p.onThere)
             }
             Spacer(Modifier.height(8.dp))
-            Txt(if (both) "Lend camera and microphone to $name?" else "Lend this camera to $name?", style = Type.display.copy(textAlign = TextAlign.Center), color = Color.White)
+            Txt(if (both) say("Lend camera and microphone to {}?", name) else say("Lend this camera to {}?", name), style = Type.display.copy(textAlign = TextAlign.Center), color = Color.White)
             Txt(
-                if (both) "${hears?.app} wants to use both there. It sees and hears what this $mine does until you stop."
-                else if (r.app.isEmpty()) "It sees what this $mine sees until you stop. It hears nothing."
-                else "${r.app} wants to use it there. It sees what this $mine sees until you stop, and hears nothing.",
+                if (both) say("{} wants to use both there. It sees and hears what this {} does until you stop.", hears?.app, mine)
+                else if (r.app.isEmpty()) say("It sees what this {} sees until you stop. It hears nothing.", mine)
+                else say("{} wants to use it there. It sees what this {} sees until you stop, and hears nothing.", r.app, mine),
                 Modifier.widthIn(max = 420.dp), Type.body.copy(textAlign = TextAlign.Center), Pale,
             )
             Spacer(Modifier.height(8.dp))
             Row(Modifier.clip(CircleShape).background(Slate).padding(4.dp)) {
-                for ((which, word) in listOf(false to "Back camera", true to "Front camera")) Pill(
+                for ((which, word) in listOf(false to say("Back camera"), true to say("Front camera"))) Pill(
                     word, fill = if (front == which) Color.White else Color.Transparent, ink = if (front == which) Night else Color.White,
                 ) {
                     front = which
@@ -193,8 +193,8 @@ class CameraActivity : ComponentActivity() {
             }
             Spacer(Modifier.height(16.dp))
             Row(Modifier.widthIn(max = 420.dp).fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
-                Pill("Not now", Modifier.weight(1f), Slate, Color.White) { refuse() }
-                Pill(if (both) "Lend both" else "Lend it", Modifier.weight(1f), p.there, p.onThere) { agree() }
+                Pill(say("Not now"), Modifier.weight(1f), Slate, Color.White) { refuse() }
+                Pill(if (both) say("Lend both") else say("Lend it"), Modifier.weight(1f), p.there, p.onThere) { agree() }
             }
         }
     }
@@ -235,7 +235,7 @@ class CameraActivity : ComponentActivity() {
             Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
         ) {
             Who(r)
-            Txt("Tap to see it again", style = Type.small, color = Pale)
+            Txt(say("Tap to see it again"), style = Type.small, color = Pale)
             Warm()
         }
     }
@@ -245,7 +245,7 @@ class CameraActivity : ComponentActivity() {
     private fun Warm(modifier: Modifier = Modifier) {
         val heat by Heat.level.collectAsStateWithLifecycle()
         if (heat >= Heat.HOT) Txt(
-            if (Heat.plugged) "This $mine is hot, so it sends fewer pictures. It cools down faster without the cable." else "This $mine is hot, so it sends fewer pictures until it has cooled down.",
+            if (Heat.plugged) say("This {} is hot, so it sends fewer pictures. It cools down faster without the cable.", mine) else say("This {} is hot, so it sends fewer pictures until it has cooled down.", mine),
             Modifier.widthIn(max = 320.dp).then(modifier), Type.small.copy(textAlign = TextAlign.Center), Pale,
         )
     }
@@ -262,7 +262,7 @@ class CameraActivity : ComponentActivity() {
             Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
         ) {
             Icon(painterResource(R.drawable.ic_see), null, Modifier.size(20.dp), ink)
-            Txt(if (away) "Waiting for $name" else if (hears) "$name sees and hears this" else "$name sees this", style = Type.strong, color = ink, lines = 1)
+            Txt(if (away) say("Waiting for {}", name) else if (hears) say("{} sees and hears this", name) else say("{} sees this", name), style = Type.strong, color = ink, lines = 1)
         }
     }
 
@@ -277,18 +277,18 @@ class CameraActivity : ComponentActivity() {
     private fun Buttons(r: Cameras.Request, live: Cameras.Live?, onTouch: () -> Unit) {
         val muted by Microphones.muted.collectAsStateWithLifecycle()
         val heard = heardBy(r)
-        Round(R.drawable.ic_flip, "The other camera", Color.White, large = true, enabled = live != null) {
+        Round(R.drawable.ic_flip, say("The other camera"), Color.White, large = true, enabled = live != null) {
             onTouch()
             live?.camera?.let {
                 CameraService.setFront(this, !it.front)
                 it.swap()
             }
         }
-        if (heard) Round(if (muted) R.drawable.ic_muted else R.drawable.ic_mic, if (muted) "Unmute" else "Mute", Color.White, large = true) {
+        if (heard) Round(if (muted) R.drawable.ic_muted else R.drawable.ic_mic, if (muted) say("Unmute") else say("Mute"), Color.White, large = true) {
             onTouch()
             Microphones.mute(!muted)
         }
-        Round(R.drawable.ic_close, "Stop", palette.onThere, large = true, solid = palette.there) {
+        Round(R.drawable.ic_close, say("Stop"), palette.onThere, large = true, solid = palette.there) {
             if (heard) Microphones.stop(this)
             Cameras.stop(this)
         }
@@ -325,7 +325,7 @@ class CameraActivity : ComponentActivity() {
                         }
                     }
                 },
-                Modifier.fillMaxSize().semantics { contentDescription = "What this camera sees" },
+                Modifier.fillMaxSize().semantics { contentDescription = say("What this camera sees") },
             )
             Box(
                 Modifier.fillMaxSize()
