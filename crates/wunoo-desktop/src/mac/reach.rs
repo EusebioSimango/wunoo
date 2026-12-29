@@ -717,7 +717,11 @@ mod tests {
         for (k, down, flags) in [(0, true, none), (0, false, none), (55, true, command), (8, true, command), (8, false, command), (55, false, none)] {
             key(k, down, flags);
         }
-        rests();
+        // The stroke of C comes last. A Mac with a lot to do takes its time.
+        let until = Instant::now() + Duration::from_secs(10);
+        while !said.lock().iter().any(|m| matches!(m, Msg::ScreenKey { .. })) && Instant::now() < until {
+            thread::sleep(Duration::from_millis(20));
+        }
         let all: Vec<Msg> = std::mem::take(&mut *said.lock());
         let far = all.iter().filter_map(|m| if let Msg::ScreenMove { x, y, .. } = m { Some((*x, *y)) } else { None }).next_back().unwrap();
         assert!(far.0 > 0.02 && far.1 > 0.5, "{far:?}");
