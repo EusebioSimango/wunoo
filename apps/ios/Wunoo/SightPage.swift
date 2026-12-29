@@ -158,7 +158,9 @@ private struct Pane: UIViewRepresentable {
         // What is seen is old, so nothing can be done on it.
         if g.hand !== sight.hand { g.hand = sight.hand }
         g.isUserInteractionEnabled = !sight.quiet
-        (g.onTouch, g.onTap, g.onWith) = (sight.hand == nil ? {} : touched, tapped, { with = $0 })
+        g.onTouch = { if sight.hand != nil { touched() } }
+        g.onTap = tapped
+        g.onWith = { with = $0 }
         g.accessibilityLabel = label
         if typing != g.isFirstResponder { DispatchQueue.main.async { _ = typing ? g.becomeFirstResponder() : g.resignFirstResponder() } }
     }

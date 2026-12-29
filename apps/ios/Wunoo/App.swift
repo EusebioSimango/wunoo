@@ -83,10 +83,12 @@ struct Root: View {
 /// What all pages lie on.
 struct Paper<Content: View>: View {
     @Environment(\.palette) private var p
-    @ViewBuilder let content: () -> Content
+    private let content: Content
+
+    init(@ViewBuilder content: () -> Content) { self.content = content() }
 
     var body: some View {
-        content().frame(maxWidth: .infinity, maxHeight: .infinity).background(p.ground.ignoresSafeArea())
+        content.frame(maxWidth: .infinity, maxHeight: .infinity).background(p.ground.ignoresSafeArea())
             .toolbarBackground(p.ground, for: .tabBar)
     }
 }

@@ -31,7 +31,9 @@ import VideoToolbox
     private var over = false
 
     init(_ r: Request) {
-        (id, request, eyes) = (r.id, r, Eyes())
+        id = r.id
+        request = r
+        eyes = Eyes()
         eyes.sight = self
         let w = Wunoo.shared
         w.node?.watchScreen(peer: r.peer, id: r.id, viewer: eyes)
@@ -123,7 +125,7 @@ final class Eyes: Viewer, @unchecked Sendable {
             let size = CGSize(width: Int(picture.width), height: Int(picture.height))
             main { if $0.size != size { $0.size = size } }
         }
-        guard let format, let sample = sample(picture.data, parts, picture.hevc, format) else { return false }
+        guard let format, let sample = sampled(picture.data, parts, picture.hevc, format) else { return false }
         // The next one says more. This one is only needed to know that.
         mark(sample, last ? kCMSampleAttachmentKey_DisplayImmediately : kCMSampleAttachmentKey_DoNotDisplay)
         layer.enqueue(sample)
@@ -183,7 +185,7 @@ final class Eyes: Viewer, @unchecked Sendable {
     }
 
     /// iOS wants to know how long each part is, where the stream says where it begins.
-    private func sample(_ d: Data, _ parts: [Range<Int>], _ hevc: Bool, _ format: CMVideoFormatDescription) -> CMSampleBuffer? {
+    private func sampled(_ d: Data, _ parts: [Range<Int>], _ hevc: Bool, _ format: CMVideoFormatDescription) -> CMSampleBuffer? {
         var body = Data(capacity: d.count + 4 * parts.count)
         for r in parts where !isHead(d[r.lowerBound], hevc) {
             withUnsafeBytes(of: UInt32(r.count).bigEndian) { body.append(contentsOf: $0) }

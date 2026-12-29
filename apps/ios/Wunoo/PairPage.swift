@@ -8,7 +8,9 @@ struct PairPage: View {
     @State private var scans = false
     @State private var typed = ""
     /// Not the first one.
-    var another = false
+    private let another: Bool
+
+    init(another: Bool = false) { self.another = another }
 
     var body: some View {
         ScrollView {
@@ -68,7 +70,9 @@ struct PairPage: View {
 struct CodeSheet: View {
     @EnvironmentObject private var w: Wunoo
     @Environment(\.palette) private var p
-    let code: Wunoo.Code
+    private let code: Wunoo.Code
+
+    init(code: Wunoo.Code) { self.code = code }
 
     var body: some View {
         VStack(spacing: 16) {
