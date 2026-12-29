@@ -1,5 +1,5 @@
 import { ScrollView, ListView } from "std-widgets.slint";
-import { Theme, Colours, Room, Seen, Txt, Icon, Btn, Field, Writer, Switch, Toggle, RoundBtn, PlayBtn, KindIcon } from "theme.slint";
+import { Theme, Colours, Room, Seen, Follow, Txt, Icon, Btn, Field, Writer, Switch, Toggle, RoundBtn, PlayBtn, KindIcon } from "theme.slint";
 import { ScreenWindow, ShownWindow } from "screen.slint";
 import { TrayWindow, Berth, Sign } from "tray.slint";
 import { Air, Flyer, Dock, Card, Row } from "air.slint";
@@ -555,6 +555,7 @@ component Loudness inherits Rectangle {
     Icon { x: 12px; source: @image-url("icons/volume.svg"); tint: root.ink; width: 20px; height: 20px; }
     if root.held >= 0 && root.width > 100px: Txt { x: parent.width - self.width - 14px; width: self.preferred-width; text: round(root.now * 100) + "%"; color: root.ink; font-size: Theme.small; font-weight: 600; }
     keys := FocusScope {
+        changed has-focus => { if (self.has-focus) { Seen.show(root.absolute-position, root.height); } }
         key-pressed(e) => {
             if (e.text == Key.LeftArrow) { Api.set-volume(d.id, max(0, d.volume - 5)); return accept; }
             if (e.text == Key.RightArrow) { Api.set-volume(d.id, min(100, d.volume + 5)); return accept; }
@@ -760,6 +761,7 @@ component Tile inherits Card {
 // The other devices next to this one. They share the height, and scroll when there
 // is not enough of it.
 component Others inherits Rectangle {
+    Follow { pane: flick.absolute-position; wide: flick.width; tall: flick.height; content: flick.content-height; moves <=> flick.content-y; }
     flick := Flickable {
         content-height: max(self.height, col.preferred-height);
         col := VerticalLayout {
@@ -1487,8 +1489,9 @@ component NowPage inherits Rectangle {
     changed has-alerts => { if (!has-alerts) { had-alerts = false; } }
 
     // One below the other, and all of it moves.
-    if Room.narrow: Flickable {
+    if Room.narrow: flick := Flickable {
         content-height: max(self.height, all.preferred-height);
+        Follow { pane: flick.absolute-position; wide: flick.width; tall: flick.height; content: flick.content-height; moves <=> flick.content-y; }
         all := VerticalLayout {
             spacing: 14px;
             alignment: start;
@@ -2142,7 +2145,8 @@ component PairPanel inherits Rectangle {
         }
     }
     // Beside each other, or one below the other where that does not fit.
-    if Api.code == "": Flickable {
+    if Api.code == "": flick := Flickable {
+        Follow { pane: flick.absolute-position; wide: flick.width; tall: flick.height; content: flick.content-height; moves <=> flick.content-y; }
         content-height: max(self.height, Room.slim ? code.height + words.preferred-height : 0px);
         code := VerticalLayout {
             x: Room.slim ? (parent.width - self.width) / 2 : 0px;
@@ -2735,12 +2739,7 @@ component SettingsPage inherits Rectangle {
     property <length> gap: 14px;
     // Beside them is the bar.
     property <length> each: columns == 1 ? min(root.width - 14px, 640px) : min((root.width - 14px + gap) / columns - gap, 600px);
-    // Whoever goes on with the keys sees where they are.
-    property <int> seen: Seen.times;
-    changed seen => {
-        if (Seen.top < pane.absolute-position.y) { pane.content-y += pane.absolute-position.y - Seen.top + 12px; }
-        else if (Seen.top + Seen.high > pane.absolute-position.y + pane.height) { pane.content-y -= Seen.top + Seen.high - pane.absolute-position.y - pane.height + 12px; }
-    }
+    Follow { pane: pane.absolute-position; wide: pane.width; tall: pane.height; content: pane.content-height; moves <=> pane.content-y; }
     pane := ScrollView {
         content-width: self.visible-width;
         content-height: max(mine.y + mine.height, work.y + work.height, theirs.y + theirs.height, news.y + news.height, part.y + part.height) + root.gap;

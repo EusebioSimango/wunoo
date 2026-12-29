@@ -111,10 +111,31 @@ export global Room {
 
 // What the next key is for. Its page scrolls there.
 export global Seen {
-    out property <length> top;
+    out property <Point> at;
     out property <length> high;
     out property <int> times;
-    public function show(at: length, tall: length) { top = at; high = tall; times += 1; }
+    public function show(where: Point, tall: length) { at = where; high = tall; times += 1; }
+}
+
+// Belongs to what scrolls: it goes along with whoever uses the keys, so that they see where they are.
+export component Follow inherits Rectangle {
+    in property <Point> pane;
+    in property <length> wide;
+    in property <length> tall;
+    in property <length> content;
+    in-out property <length> moves;
+    property <int> seen: Seen.times;
+    width: 0;
+    height: 0;
+    changed seen => {
+        // There may be more than one side by side.
+        if (Seen.at.x >= root.pane.x && Seen.at.x < root.pane.x + root.wide) {
+            if (Seen.at.y < root.pane.y) { root.moves = min(0px, root.moves + root.pane.y - Seen.at.y + 12px); }
+            else if (Seen.at.y + Seen.high > root.pane.y + root.tall) {
+                root.moves = min(0px, max(root.tall - root.content, root.moves - (Seen.at.y + Seen.high - root.pane.y - root.tall + 12px)));
+            }
+        }
+    }
 }
 
 export component Txt inherits Text {
@@ -170,7 +191,7 @@ export component Btn inherits Rectangle {
     }
     focus := FocusScope {
         enabled: root.enabled;
-        changed has-focus => { if (self.has-focus) { Seen.show(root.absolute-position.y, root.height); } }
+        changed has-focus => { if (self.has-focus) { Seen.show(root.absolute-position, root.height); } }
         key-pressed(e) => {
             if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; }
             reject
@@ -361,7 +382,7 @@ export component Toggle inherits Rectangle {
         }
     }
     keys := FocusScope {
-        changed has-focus => { if (self.has-focus) { Seen.show(root.absolute-position.y, root.height); } }
+        changed has-focus => { if (self.has-focus) { Seen.show(root.absolute-position, root.height); } }
         key-pressed(e) => {
             if (e.text == Key.Return || e.text == Key.Space) { root.toggled(); return accept; }
             reject
@@ -398,6 +419,7 @@ export component RoundBtn inherits Rectangle {
     Icon { source: root.icon; tint: root.solid ? root.on-ink : root.ink; width: root.large ? 24px : 20px; height: self.width; }
     keys := FocusScope {
         enabled: root.enabled;
+        changed has-focus => { if (self.has-focus) { Seen.show(root.absolute-position, root.height); } }
         key-pressed(e) => {
             if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; }
             reject
