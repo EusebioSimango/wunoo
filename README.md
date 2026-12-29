@@ -65,7 +65,8 @@ Computer:
 The video of screens is much faster if `nasm` is installed when it is built. It is optional.
 
 Or as a package for Debian, Ubuntu and Mint: `scripts/deb.sh`, then `sudo apt install
-./target/wunoo_*.deb`. It starts with every session.
+./target/wunoo_*.deb`. It starts with every session. For Fedora and openSUSE it is `scripts/rpm.sh`
+and `./target/wunoo-*.rpm`, with `dnf install` or `zypper install`.
 
 On Windows the first two lines are the same, with the build tools of Visual Studio. There is an installer
 with every [build](https://github.com/Tnsor-Labs/wunoo/actions/workflows/build.yml) under *wunoo-windows-setup*. It

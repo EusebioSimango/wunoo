@@ -54,12 +54,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nasm pkg-config libfontconfig-dev dpkg-dev
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nasm pkg-config libfontconfig-dev dpkg-dev rpm
       - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: scripts/deb.sh
+      - run: scripts/rpm.sh --no-build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: wunoo-linux-deb, path: target/wunoo_*.deb, retention-days: 14, if-no-files-found: error }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: wunoo-linux-rpm, path: target/wunoo-*.rpm, retention-days: 14, if-no-files-found: error }
 
   deb-installs:
     name: Package on ${{ matrix.on }}
@@ -83,6 +86,32 @@ jobs:
           r=0; HOME=$(mktemp -d) SLINT_BACKEND=winit-software timeout 15 xvfb-run -a wunoo || r=$?
           test "$r" = 124
       - run: apt-get remove -y wunoo && test ! -e /usr/bin/wunoo
+
+  rpm-installs:
+    name: Package on ${{ matrix.on }}
+    needs: deb
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { on: "fedora:latest", get: "dnf install -y --setopt=install_weak_deps=False", also: "xorg-x11-server-Xvfb" }
+          - { on: "opensuse/tumbleweed", get: "zypper --non-interactive --no-gpg-checks install --no-recommends --allow-unsigned-rpm", also: "xorg-x11-server-Xvfb" }
+    container: ${{ matrix.on }}
+    steps:
+      # openSUSE comes without what unpacks it.
+      - run: command -v gzip || zypper --non-interactive install tar gzip
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: wunoo-linux-rpm }
+      - run: ${{ matrix.get }} ./wunoo-*.rpm
+      - run: wunoo --version && test "$(/usr/lib/wunoo/wunoo-display --version)" = 1
+      - run: |
+          ${{ matrix.get }} ${{ matrix.also }}
+          Xvfb :9 -screen 0 1280x900x24 & sleep 3
+          r=0; DISPLAY=:9 HOME=$(mktemp -d) SLINT_BACKEND=winit-software timeout 15 wunoo || r=$?
+          test "$r" = 124
+      - run: rpm -e wunoo && test ! -e /usr/bin/wunoo
 
   windows:
     name: Windows
