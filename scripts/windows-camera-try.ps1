@@ -10,7 +10,9 @@ $key = 'HKLM:\Software\Classes\CLSID\{5D1C0B3E-8A47-4F6B-9A2C-57554E4F4F01}'
 "it is at $((Get-ItemProperty "$key\InprocServer32").'(default)')"
 try {
     cargo test --locked -p wunoo-desktop --bin wunoo -- --ignored --nocapture windows::webcam 2>&1 | Out-Host
-    if ($LASTEXITCODE) {
+    $failed = $LASTEXITCODE
+    Get-Content C:\ProgramData\wunoo-camera.log -ErrorAction SilentlyContinue | Out-Host
+    if ($failed) {
         Get-Service FrameServer, FrameServerMonitor | Format-Table Name, Status | Out-Host
         Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-15) } -ErrorAction SilentlyContinue |
             Where-Object { $_.ProviderName -match 'Error|Frame' } | Select-Object -First 8 | Format-List TimeCreated, ProviderName, Message | Out-Host

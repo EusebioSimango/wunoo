@@ -37,7 +37,7 @@ use windows::{
     },
     core::{HSTRING, PCWSTR, w},
 };
-use wunoo_core::Viewer;
+use wunoo_core::{Viewer, say};
 
 use super::wide;
 pub use crate::webcam::Card;
@@ -128,9 +128,9 @@ impl Shown {
         unsafe {
             MFStartup(MF_VERSION, MFSTARTUP_FULL)?;
             let c = MFCreateVirtualCamera(MFVirtualCameraType_SoftwareCameraSource, MFVirtualCameraLifetime_Session, MFVirtualCameraAccess_CurrentUser, &HSTRING::from(NAME), &class, None)
-                .context("Windows makes no such camera")?;
+                .with_context(|| say!("Windows makes no such camera"))?;
             let me = Self(c);
-            me.0.Start(None).context("Windows does not begin with the camera")?;
+            me.0.Start(None).with_context(|| say!("Windows does not begin with the camera"))?;
             Ok(me)
         }
     }
@@ -300,8 +300,8 @@ fn called(way: &str) -> String {
     let file = way.rsplit('#').next().unwrap_or(way);
     let name = file.strip_suffix(".exe").unwrap_or(file);
     match name.to_lowercase().as_str() {
-        "msedge" => "Edge".into(),
-        "ms-teams" | "teams" => "Teams".into(),
+        "msedge" => say!("Edge"),
+        "ms-teams" | "teams" => say!("Teams"),
         "obs64" => "OBS".into(),
         "vlc" => "VLC".into(),
         _ => name.chars().take(1).flat_map(char::to_uppercase).chain(name.chars().skip(1)).collect(),
@@ -313,11 +313,11 @@ pub async fn set_up() -> Result<()> {
     // SAFETY: a plain call.
     let can = tokio::task::spawn_blocking(|| unsafe { MFIsVirtualCameraTypeSupported(MFVirtualCameraType_SoftwareCameraSource) }).await?;
     if !can.is_ok_and(|c| c.as_bool()) {
-        bail!("This needs Windows 11");
+        bail!(say!("This needs Windows 11"));
     }
     tokio::task::spawn_blocking(|| agree("on")).await??;
     if find().is_none() {
-        bail!("Windows does not know the camera yet. Restart the computer");
+        bail!(say!("Windows does not know the camera yet. Restart the computer"));
     }
     Ok(())
 }
@@ -350,15 +350,15 @@ fn agree(what: &str) -> Result<()> {
     unsafe {
         if let Err(e) = ShellExecuteExW(&mut i) {
             if e.code() == ERROR_CANCELLED.to_hresult() {
-                bail!("Not set up, as nobody agreed");
+                bail!(say!("Not set up, as nobody agreed"));
             }
-            return Err(e).context("Windows does not ask for an administrator");
+            return Err(e).with_context(|| say!("Windows does not ask for an administrator"));
         }
         let (waited, mut code) = (WaitForSingleObject(i.hProcess, 60_000), 1);
         let _ = GetExitCodeProcess(i.hProcess, &mut code);
         let _ = CloseHandle(i.hProcess);
         if waited != WAIT_OBJECT_0 || code != 0 {
-            bail!("Windows could not set up the camera");
+            bail!(say!("Windows could not set up the camera"));
         }
     }
     Ok(())
@@ -367,7 +367,7 @@ fn agree(what: &str) -> Result<()> {
 /// What an administrator does for all users. The part goes to where programs of all users are: Windows
 /// runs it for everybody, so nobody else may change it.
 pub fn for_all(on: bool) -> Result<()> {
-    let within = PathBuf::from(std::env::var_os("ProgramFiles").context("Windows has no place for programs")?).join("Wunoo camera");
+    let within = PathBuf::from(std::env::var_os("ProgramFiles").with_context(|| say!("Windows has no place for programs"))?).join("Wunoo camera");
     let to = within.join(FILE);
     if !on {
         // SAFETY: only a name.
@@ -382,7 +382,7 @@ pub fn for_all(on: bool) -> Result<()> {
     let from = std::env::current_exe()?.with_file_name(FILE);
     std::fs::create_dir_all(&within)?;
     clear(&to);
-    std::fs::copy(&from, &to).with_context(|| format!("{} is missing", from.display()))?;
+    std::fs::copy(&from, &to).with_context(|| say!("{} is missing", from.display()))?;
     let set = |sub: &str, name: PCWSTR, v: &str| {
         let v: Vec<u16> = v.encode_utf16().chain([0]).collect();
         // SAFETY: the text is as long as said.
@@ -467,6 +467,18 @@ mod tests {
     #[ignore = "needs the camera"]
     fn other_programs_see_it() {
         let _ = tracing_subscriber::fmt().with_env_filter("wunoo=debug").with_test_writer().try_init();
+        let looks = |n: usize| unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            MFStartup(MF_VERSION, MFSTARTUP_FULL).unwrap();
+            let (_, source) = camera().expect("no program finds it");
+            let r = MFCreateSourceReaderFromMediaSource(&source, None).unwrap();
+            (0..n).for_each(|_| drop(read(&r)));
+        };
+        // This is the other program, see below. It ends as programs do: at once.
+        if std::env::var_os("WUNOO_LOOKS").is_some() {
+            looks(30);
+            std::process::exit(0);
+        }
         let (tx, news) = channel();
         println!("it is at {:?}", find());
         let begin = Instant::now();
@@ -520,8 +532,21 @@ mod tests {
             let _ = one.ShutdownObject();
         }
         let begin = Instant::now();
-        assert_eq!(news.recv_timeout(Duration::from_secs(20)).unwrap(), None);
-        println!("nobody looks any more, noticed after {:?}", begin.elapsed());
+        println!("{:?} after {:?}, once this one has let go of it", news.recv_timeout(Duration::from_secs(10)), begin.elapsed());
+        let begin = Instant::now();
+        let me = std::env::current_exe().unwrap();
+        let o = std::process::Command::new(me).args(["--ignored", "windows::webcam::tests::other_programs_see_it"]).env("WUNOO_LOOKS", "1").status().unwrap();
+        assert!(o.success());
+        println!("another program has looked for {:?}", begin.elapsed());
+        let begin = Instant::now();
+        let mut last = Some(String::new());
+        while begin.elapsed() < Duration::from_secs(15) && last.is_some() {
+            if let Ok(n) = news.recv_timeout(Duration::from_secs(1)) {
+                println!("{n:?} after {:?}", begin.elapsed());
+                last = n;
+            }
+        }
+        assert_eq!(last, None, "it is not noticed that nobody looks any more");
         drop(cam);
         let begin = Instant::now();
         while unsafe { camera() }.is_some() {

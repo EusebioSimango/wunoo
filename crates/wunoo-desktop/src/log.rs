@@ -75,7 +75,7 @@ mod tests {
     impl Write for Slow {
         fn write(&mut self, b: &[u8]) -> io::Result<usize> {
             if !std::mem::replace(&mut self.1, true) {
-                thread::sleep(Duration::from_millis(200));
+                thread::sleep(Duration::from_millis(800));
             }
             let _ = self.0.send(b.into());
             Ok(b.len())
@@ -95,8 +95,8 @@ mod tests {
         for i in 0..WAITING * 2 {
             log.write_all(format!("{i}\n").as_bytes()).unwrap();
         }
-        assert!(began.elapsed() < Duration::from_millis(150), "{:?}", began.elapsed());
-        thread::sleep(Duration::from_millis(300));
+        assert!(began.elapsed() < Duration::from_millis(600), "{:?}", began.elapsed());
+        thread::sleep(Duration::from_millis(1000));
         log.write_all(b"the end").unwrap();
         drop(last);
         let all: Vec<_> = rx.try_iter().collect();

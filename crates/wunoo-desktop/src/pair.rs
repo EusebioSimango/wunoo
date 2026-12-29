@@ -27,7 +27,7 @@ impl Keeper for Keeps {
     fn changed(&self, _: String) {}
 
     fn bin(&self, file: String) -> Option<String> {
-        let to = self.0.join(file.rsplit('/').next()?);
+        let to = self.0.join(Path::new(&file).file_name()?);
         fs::rename(file, &to).ok()?;
         Some(to.to_str()?.into())
     }

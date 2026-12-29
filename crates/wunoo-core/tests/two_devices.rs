@@ -109,8 +109,13 @@ impl Dev {
 fn paired() -> (Dev, Dev) {
     let (a, b) = (Dev::new("laptop"), Dev::new("phone"));
     b.node.pair_with_link(a.link()).unwrap();
+    // Says why not, if that is so.
+    b.wait("connection", |e| match e {
+        Event::Connected { .. } => Some(()),
+        Event::PairFinished { ok: false, reason, .. } => panic!("they do not pair: {reason}"),
+        _ => None,
+    });
     a.wait_connected();
-    b.wait_connected();
     (a, b)
 }
 

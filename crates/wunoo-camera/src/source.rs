@@ -34,6 +34,16 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// What Windows does with the camera, for whoever looks for a mistake in it. Only in builds for that:
+/// it runs in a service, which has nobody to talk to.
+fn trace(what: std::fmt::Arguments) {
+    if cfg!(debug_assertions) {
+        let to = std::fs::OpenOptions::new().create(true).append(true).open(r"C:\ProgramData\wunoo-camera.log");
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        let _ = to.map(|mut f| std::io::Write::write_all(&mut f, format!("{:.3} {what}\n", t.as_secs_f64() % 3600.0).as_bytes()));
+    }
+}
+
 /// These may be used by any thread, as Windows says of all that belongs to its media.
 struct Free<T>(T);
 
@@ -97,6 +107,7 @@ impl IMFActivate_Impl for Activate_Impl {
     }
 
     fn ShutdownObject(&self) -> Result<()> {
+        trace(format_args!("ShutdownObject"));
         if let Some(s) = lock(&self.source).take() {
             // SAFETY: a plain call.
             let _ = unsafe { s.0.Shutdown() };
@@ -242,17 +253,20 @@ impl IMFMediaSource_Impl for Source_Impl {
     }
 
     fn Stop(&self) -> Result<()> {
+        trace(format_args!("Stop"));
         self.stream()?.stop(true);
         // SAFETY: a plain call.
         unsafe { self.news.0.QueueEventParamVar(MESourceStopped.0 as u32, &NONE, S_OK, &PROPVARIANT::from(MFGetSystemTime())) }
     }
 
     fn Pause(&self) -> Result<()> {
+        trace(format_args!("Pause"));
         // What is seen now cannot wait.
         Err(MF_E_INVALID_STATE_TRANSITION.into())
     }
 
     fn Shutdown(&self) -> Result<()> {
+        trace(format_args!("Shutdown"));
         let s = lock(&self.stream).take().ok_or(MF_E_SHUTDOWN)?;
         s.stop(false);
         lock(&s.of).take();
@@ -366,18 +380,27 @@ fn hand_on(wants: &mpsc::Receiver<Free<Option<IUnknown>>>, from: Pictures, two: 
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let mut next = Instant::now();
     let mut from = Some(from);
+    let mut n = 0u32;
+    trace(format_args!("pictures begin"));
     loop {
         let token = match wants.recv_timeout(PATIENCE) {
             Ok(t) => t,
-            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            Err(mpsc::RecvTimeoutError::Disconnected) => return trace(format_args!("pictures end after {n}")),
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 // Windows may keep a camera running for somebody who has gone. No phone is to go on for that.
-                from = None;
+                if from.take().is_some() {
+                    trace(format_args!("nobody asks any more, after {n}"));
+                }
                 continue;
             }
         };
         if from.is_none() {
+            trace(format_args!("somebody asks again"));
             from = Pictures::new().ok();
+        }
+        n += 1;
+        if n.is_multiple_of(150) {
+            trace(format_args!("{n} pictures"));
         }
         let Some(from) = &from else { continue };
         let now = Instant::now();
