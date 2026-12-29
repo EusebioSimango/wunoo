@@ -2687,7 +2687,8 @@ component SettingsPage inherits Rectangle {
     ScrollView {
         VerticalLayout {
             x: 0;
-            width: min(root.width, 640px);
+            // Beside it is the bar.
+            width: min(root.width - 14px, 640px);
             alignment: start;
             spacing: 6px;
             Txt { text: @tr("Name shown on your other devices"); font-weight: 600; }
@@ -2698,17 +2699,30 @@ component SettingsPage inherits Rectangle {
             }
             Rectangle { height: 14px; }
             Txt { text: @tr("Language"); font-weight: 600; }
-            Flickable {
-                height: 40px;
-                content-width: max(self.width, tongues.preferred-width);
-                content-height: self.height;
-                tongues := HorizontalLayout {
+            // There are going to be more of them, and each is to be seen.
+            tongues := Rectangle {
+                property <int> many: max(2, floor(self.width / 150px));
+                property <length> each: (self.width + 8px) / self.many;
+                height: ceil((Api.languages.length + 1) / self.many) * 48px - 8px;
+                Btn {
+                    x: 0;
                     y: 0;
+                    width: tongues.each - 8px;
                     height: 40px;
-                    spacing: 8px;
-                    alignment: start;
-                    Btn { text: Room.narrow ? @tr("Automatic") : @tr("As this computer"); fill: Api.language == "" ? Theme.here : Theme.raised; ink: Api.language == "" ? Theme.on-here : Theme.ink; clicked => { Api.speak(""); } }
-                    for l in Api.languages: Btn { text: l.title; fill: Api.language == l.id ? Theme.here : Theme.raised; ink: Api.language == l.id ? Theme.on-here : Theme.ink; clicked => { Api.speak(l.id); } }
+                    text: Room.narrow ? @tr("Automatic") : @tr("As this computer");
+                    fill: Api.language == "" ? Theme.here : Theme.raised;
+                    ink: Api.language == "" ? Theme.on-here : Theme.ink;
+                    clicked => { Api.speak(""); }
+                }
+                for l[i] in Api.languages: Btn {
+                    x: mod(i + 1, tongues.many) * tongues.each;
+                    y: floor((i + 1) / tongues.many) * 48px;
+                    width: tongues.each - 8px;
+                    height: 40px;
+                    text: l.title;
+                    fill: Api.language == l.id ? Theme.here : Theme.raised;
+                    ink: Api.language == l.id ? Theme.on-here : Theme.ink;
+                    clicked => { Api.speak(l.id); }
                 }
             }
             Rectangle { height: 14px; }
@@ -2722,7 +2736,7 @@ component SettingsPage inherits Rectangle {
             Txt { text: @tr("Folder your devices can look through"); font-weight: 600; }
             HorizontalLayout {
                 spacing: 8px;
-                Txt { text: Api.shared-folder == "" ? @tr("None. They see nothing on this computer.") : Api.shared-folder; color: Theme.muted; horizontal-stretch: 1; }
+                Txt { text: Api.shared-folder == "" ? @tr("None. They see nothing on this computer.") : Api.shared-folder; color: Theme.muted; horizontal-stretch: 1; wrap: Api.shared-folder == "" ? word-wrap : no-wrap; vertical-alignment: center; }
                 if Api.shared-folder != "": Btn { text: @tr("Stop sharing"); clicked => { Api.stop-sharing(); } }
                 Btn { text: Api.shared-folder == "" ? @tr("Choose") : @tr("Change"); clicked => { Api.pick-shared-folder(); } }
             }
@@ -2731,7 +2745,7 @@ component SettingsPage inherits Rectangle {
             Txt { text: @tr("Programs your devices can start"); font-weight: 600; }
             HorizontalLayout {
                 spacing: 8px;
-                Txt { text: Api.starts.length == 0 ? @tr("None yet. Choose some, and they can be started from your phone.") : @tr("On your other devices they are behind the name of this computer."); color: Theme.muted; horizontal-stretch: 1; }
+                Txt { text: Api.starts.length == 0 ? @tr("None yet. Choose some, and they can be started from your phone.") : @tr("On your other devices they are behind the name of this computer."); color: Theme.muted; horizontal-stretch: 1; wrap: word-wrap; vertical-alignment: center; }
                 Btn { text: @tr("Add"); clicked => { Api.picks-programs = true; } }
             }
             for p in Api.starts: HorizontalLayout {
