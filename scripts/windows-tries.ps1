@@ -48,10 +48,7 @@ try {
     if ((As Anna pair) -notmatch "(wunoo://[^'\s]+)") { throw 'no link to pair with' }
     Shot 'pairing'
     As Ben 'pair', $Matches[1] | Out-Null
-    Until 'both see the code' { (State Anna).pairing.code -and (State Anna).pairing.code -eq (State Ben).pairing.code }
-    Shot 'code'
-    As Anna 'confirm', 'true' | Out-Null
-    As Ben 'confirm', 'true' | Out-Null
+    # Whoever has the link has seen it on the other one, so there is no code to compare.
     Until 'they know each other' { (State Anna).devices.name -contains 'Ben' -and (State Ben).devices.name -contains 'Anna' }
     Start-Sleep 2
     Shot 'paired'
