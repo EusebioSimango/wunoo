@@ -3,6 +3,7 @@
 
 use std::{
     ffi::c_void,
+    ptr::{self, NonNull},
     slice,
     sync::Arc,
     thread,
@@ -10,14 +11,14 @@ use std::{
 };
 
 use anyhow::{Context, Result, ensure};
-use objc2_core_foundation::CGRect;
+use objc2_core_foundation::{CFDictionary, CFString, CFType, CGRect};
 use objc2_core_graphics::{CGDirectDisplayID, CGDisplayBounds, CGDisplayCopyDisplayMode, CGDisplayMode};
 use objc2_core_media::{CMSampleBuffer, CMTime, CMTimeFlags};
 use objc2_screen_capture_kit::{SCStreamConfiguration, SCStreamOutputType};
 use parking_lot::{Condvar, Mutex};
 
 use super::{Film, stream::Stream};
-use crate::{film::{Area, News, Source, fit}, system::input};
+use crate::{film::{Area, News, Planes, Source, fit}, system::input};
 
 /// Monitors may be changed.
 const LOOK_ANYWAY: Duration = Duration::from_millis(500);
@@ -36,47 +37,110 @@ unsafe extern "C" {
 unsafe extern "C" {
     fn CVPixelBufferLockBaseAddress(p: *mut c_void, how: u64) -> i32;
     fn CVPixelBufferUnlockBaseAddress(p: *mut c_void, how: u64) -> i32;
+    static kCVPixelBufferIOSurfacePropertiesKey: &'static CFString;
+    fn CVPixelBufferCreate(with: *const c_void, w: usize, h: usize, kind: u32, how: *const CFDictionary<CFString, CFType>, to: *mut *mut c_void) -> i32;
+    fn CVPixelBufferGetWidth(p: *mut c_void) -> usize;
+    fn CVPixelBufferGetHeight(p: *mut c_void) -> usize;
     fn CVPixelBufferGetPlaneCount(p: *mut c_void) -> usize;
     fn CVPixelBufferGetBaseAddressOfPlane(p: *mut c_void, n: usize) -> *const u8;
     fn CVPixelBufferGetBytesPerRowOfPlane(p: *mut c_void, n: usize) -> usize;
     fn CVPixelBufferGetHeightOfPlane(p: *mut c_void, n: usize) -> usize;
 }
 
-/// A picture, for as long as no other one is taken.
-pub struct Taken<'a>(pub &'a Kept);
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    fn CFRetain(it: *const c_void) -> *const c_void;
+    fn CFRelease(it: *const c_void);
+}
 
-/// How bright its dots are, then the two colours in turns, each with the length of its lines.
-#[derive(Default)]
-pub struct Kept([(Vec<u8>, usize); 2]);
+/// A picture as the Mac has it, which stays there until nobody has it any more.
+pub struct Pixels(NonNull<c_void>);
+// SAFETY: only read, from any thread.
+unsafe impl Send for Pixels {}
 
-impl Kept {
-    pub fn planes(&self) -> [(&[u8], usize); 2] {
-        [0, 1].map(|i| (&self.0[i].0[..], self.0[i].1))
-    }
-
-    /// Keeps a picture of the Mac. False if it has none, as when nothing has changed.
-    fn keep(&mut self, of: &CMSampleBuffer) -> bool {
-        // SAFETY: it is only read while it is held.
-        unsafe {
-            let p = CMSampleBufferGetImageBuffer(of);
-            // 1: only to read.
-            if p.is_null() || CVPixelBufferGetPlaneCount(p) != 2 || CVPixelBufferLockBaseAddress(p, 1) != 0 {
-                return false;
-            }
-            for (n, (to, line)) in self.0.iter_mut().enumerate() {
-                *line = CVPixelBufferGetBytesPerRowOfPlane(p, n);
-                to.clear();
-                to.extend_from_slice(slice::from_raw_parts(CVPixelBufferGetBaseAddressOfPlane(p, n), *line * CVPixelBufferGetHeightOfPlane(p, n)));
-            }
-            CVPixelBufferUnlockBaseAddress(p, 1);
-        }
-        true
+impl Clone for Pixels {
+    fn clone(&self) -> Self {
+        // SAFETY: it is there, and one more has it now.
+        unsafe { CFRetain(self.0.as_ptr()) };
+        Self(self.0)
     }
 }
 
+impl Drop for Pixels {
+    fn drop(&mut self) {
+        // SAFETY: one less has it.
+        unsafe { CFRelease(self.0.as_ptr()) };
+    }
+}
+
+impl Pixels {
+    /// None if there is none, as when nothing has changed.
+    fn from(of: &CMSampleBuffer) -> Option<Self> {
+        // SAFETY: only asks, and it belongs to the other one until one more has it.
+        unsafe {
+            let p = NonNull::new(CMSampleBufferGetImageBuffer(of)).filter(|p| CVPixelBufferGetPlaneCount(p.as_ptr()) == 2)?;
+            CFRetain(p.as_ptr());
+            Some(Self(p))
+        }
+    }
+
+    /// The same as this, for the graphics chip.
+    pub fn of(p: &Planes) -> Result<Self> {
+        let (w, h) = p.size;
+        let none = CFDictionary::<CFString, CFType>::empty();
+        // SAFETY: it is written to while it is held, and only as far as it goes.
+        unsafe {
+            let how = CFDictionary::<CFString, CFType>::from_slices(&[kCVPixelBufferIOSurfacePropertiesKey], &[&*none]);
+            let mut to = ptr::null_mut();
+            let r = CVPixelBufferCreate(ptr::null(), w, h, KIND, &*how, &mut to);
+            let it = Self(NonNull::new(to).filter(|_| r == 0).context("no room for a picture")?);
+            ensure!(CVPixelBufferLockBaseAddress(to, 0) == 0, "it cannot be written to");
+            let line = |n: usize, y: usize| CVPixelBufferGetBaseAddressOfPlane(to, n).cast_mut().add(y * CVPixelBufferGetBytesPerRowOfPlane(to, n));
+            for (y, from) in p.y.chunks_exact(w).enumerate() {
+                slice::from_raw_parts_mut(line(0, y), w).copy_from_slice(from);
+            }
+            for (y, (u, v)) in p.u.chunks_exact(w / 2).zip(p.v.chunks_exact(w / 2)).enumerate() {
+                let to = slice::from_raw_parts_mut(line(1, y), w);
+                for (two, (u, v)) in to.chunks_exact_mut(2).zip(u.iter().zip(v)) {
+                    two.copy_from_slice(&[*u, *v]);
+                }
+            }
+            CVPixelBufferUnlockBaseAddress(to, 0);
+            Ok(it)
+        }
+    }
+
+    pub fn as_ptr(&self) -> *mut c_void {
+        self.0.as_ptr()
+    }
+
+    pub fn size(&self) -> (usize, usize) {
+        // SAFETY: only asks.
+        unsafe { (CVPixelBufferGetWidth(self.as_ptr()), CVPixelBufferGetHeight(self.as_ptr())) }
+    }
+
+    /// How bright its dots are, then the two colours in turns, each with the length of its lines.
+    pub fn read<T>(&self, with: impl FnOnce([(&[u8], usize); 2]) -> T) -> Result<T> {
+        let p = self.as_ptr();
+        // SAFETY: it is only read while it is held. 1: only to read.
+        unsafe {
+            ensure!(CVPixelBufferLockBaseAddress(p, 1) == 0, "a picture cannot be read");
+            let done = with([0, 1].map(|n| {
+                let line = CVPixelBufferGetBytesPerRowOfPlane(p, n);
+                (slice::from_raw_parts(CVPixelBufferGetBaseAddressOfPlane(p, n), line * CVPixelBufferGetHeightOfPlane(p, n)), line)
+            }));
+            CVPixelBufferUnlockBaseAddress(p, 1);
+            Ok(done)
+        }
+    }
+}
+
+/// A picture, for as long as no other one is taken.
+pub struct Taken<'a>(pub &'a Pixels);
+
 #[derive(Default)]
 struct Latest {
-    picture: Kept,
+    picture: Option<Pixels>,
     /// It was not taken yet.
     new: bool,
     /// Why there are no more.
@@ -91,7 +155,7 @@ pub struct Grabber {
     dots: (u32, u32),
     latest: Shared,
     /// The one that was taken last.
-    now: Kept,
+    now: Option<Pixels>,
     begun: bool,
     looked: Instant,
     _stream: Stream,
@@ -120,16 +184,17 @@ impl Grabber {
             c.setColorMatrix(objc2_core_graphics::kCGDisplayStreamYCbCrMatrix_ITU_R_709_2);
             // Up to sixty a second.
             c.setMinimumFrameInterval(CMTime { value: 1, timescale: 60, flags: CMTimeFlags::Valid, epoch: 0 });
-            c.setQueueDepth(4);
+            // The Mac has so many of them, and some are in use here.
+            c.setQueueDepth(6);
             c.setShowsCursor(false);
             c
         };
         let latest = Shared::default();
         let (to, end) = (latest.clone(), latest.clone());
         let came = Box::new(move |b: &CMSampleBuffer| {
-            let mut l = to.0.lock();
-            if l.picture.keep(b) {
-                l.new = true;
+            if let Some(p) = Pixels::from(b) {
+                let mut l = to.0.lock();
+                (l.picture, l.new) = (Some(p), true);
                 to.1.notify_all();
             }
         });
@@ -138,7 +203,7 @@ impl Grabber {
             end.1.notify_all();
         };
         let stream = Stream::open(monitor, &how, SCStreamOutputType::Screen, came, over)?;
-        Ok(Self { monitor, area, dots, latest, now: Kept::default(), begun: false, looked: Instant::now(), _stream: stream })
+        Ok(Self { monitor, area, dots, latest, now: None, begun: false, looked: Instant::now(), _stream: stream })
     }
 }
 
@@ -196,9 +261,9 @@ impl Source for Grabber {
             }
         }
         if std::mem::take(&mut l.new) {
-            std::mem::swap(&mut l.picture, &mut self.now);
+            self.now = l.picture.take();
         }
         self.begun = true;
-        Ok(Some(Taken(&self.now)))
+        Ok(self.now.as_ref().map(Taken))
     }
 }

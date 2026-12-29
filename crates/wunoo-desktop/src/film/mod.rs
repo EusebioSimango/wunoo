@@ -7,6 +7,8 @@ pub mod eyes;
 mod grain;
 mod plain;
 pub mod pointer;
+#[cfg(not(target_os = "linux"))]
+pub mod trial;
 
 use std::{
     ops::Range,

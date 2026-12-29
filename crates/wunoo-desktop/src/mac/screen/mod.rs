@@ -1,17 +1,18 @@
 //! The screen of this computer for other devices, and the video of their screens. Cameras of a Mac cannot
 //! be lent yet.
 
+mod chip;
 mod grab;
 mod here;
 pub mod stream;
 
 use std::sync::Arc;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use parking_lot::Mutex;
 use wunoo_core::{Node, say};
 
-use grab::Grabber;
+use grab::{Grabber, Pixels};
 pub use grab::Taken;
 use here::Here;
 
@@ -20,43 +21,45 @@ pub use crate::film::{Area, Looks, Showing, eyes::{Eyes, Glass, Shot}};
 
 /// Makes video of pictures.
 pub struct Film {
-    now: Planes,
-    by: Plain,
+    by: By,
+}
+
+enum By {
+    /// With the picture that is seen now.
+    Chip(chip::Maker, Option<Pixels>),
+    Plain(Box<(Planes, Plain)>),
 }
 
 impl Film {
     /// Always H.264, which every device can see.
-    pub fn open(from: (u32, u32), _hevc: bool, _on_chip: bool) -> Result<Self> {
-        Ok(Self { now: Planes::new(fit(from)), by: Plain::new()? })
+    pub fn open(from: (u32, u32), _hevc: bool, on_chip: bool) -> Result<Self> {
+        let to = fit(from);
+        let chip = on_chip.then(|| chip::Maker::new(to).inspect_err(|e| tracing::info!("no video from the graphics chip: {e:#}")).ok()).flatten();
+        Ok(Self {
+            by: match chip {
+                Some(m) => By::Chip(m, None),
+                None => By::Plain(Box::new((Planes::new(to), Plain::new()?))),
+            },
+        })
     }
 
     pub fn is_on_chip(&self) -> bool {
-        false
+        matches!(self.by, By::Chip(..))
     }
 
     pub fn is_hevc(&self) -> bool {
         false
     }
 
-    /// It cannot make a picture again, or only a part of it.
+    /// Neither can make a picture again, or only a part of it.
     pub fn able(&self, size: (u32, u32)) -> Able {
         Able { tiles: (1, 1), mixes: false, again: false, size }
     }
 
-    /// The Mac has made it as it has to be, but with both colours in one.
     pub fn look_at(&mut self, p: Taken) -> Result<()> {
-        let ((w, h), [(y, y_line), (uv, uv_line)]) = (self.now.size, p.0.planes());
-        if y.len() < y_line * h || uv.len() < uv_line * (h / 2) || y_line < w || uv_line < w {
-            bail!("a picture of another size");
-        }
-        for (to, from) in self.now.y.chunks_exact_mut(w).zip(y.chunks_exact(y_line)) {
-            to.copy_from_slice(&from[..w]);
-        }
-        let (us, vs) = (self.now.u.chunks_exact_mut(w / 2), self.now.v.chunks_exact_mut(w / 2));
-        for ((u, v), from) in us.zip(vs).zip(uv.chunks_exact(uv_line)) {
-            for ((u, v), two) in u.iter_mut().zip(v).zip(from.chunks_exact(2)) {
-                (*u, *v) = (two[0], two[1]);
-            }
+        match &mut self.by {
+            By::Chip(_, now) => *now = Some(p.0.clone()),
+            By::Plain(b) => p.0.read(|p| apart(p, &mut b.0))??,
         }
         Ok(())
     }
@@ -66,10 +69,31 @@ impl Film {
     }
 
     pub fn make(&mut self, key: bool, qp: i32, _: Part) -> Result<Vec<u8>> {
-        self.by.make(&self.now, key, qp)
+        match &mut self.by {
+            By::Chip(m, now) => m.make(now.as_ref().context("there is no picture yet")?, key, qp),
+            By::Plain(b) => b.1.make(&b.0, key, qp),
+        }
     }
 
     pub fn keep(&mut self) {}
+}
+
+/// The Mac has made it as it has to be, but with both colours in one.
+fn apart([(y, y_line), (uv, uv_line)]: [(&[u8], usize); 2], to: &mut Planes) -> Result<()> {
+    let (w, h) = to.size;
+    if y.len() < y_line * h || uv.len() < uv_line * (h / 2) || y_line < w || uv_line < w {
+        bail!("a picture of another size");
+    }
+    for (to, from) in to.y.chunks_exact_mut(w).zip(y.chunks_exact(y_line)) {
+        to.copy_from_slice(&from[..w]);
+    }
+    let (us, vs) = (to.u.chunks_exact_mut(w / 2), to.v.chunks_exact_mut(w / 2));
+    for ((u, v), from) in us.zip(vs).zip(uv.chunks_exact(uv_line)) {
+        for ((u, v), two) in u.iter_mut().zip(v).zip(from.chunks_exact(2)) {
+            (*u, *v) = (two[0], two[1]);
+        }
+    }
+    Ok(())
 }
 
 impl Showing {
@@ -127,6 +151,8 @@ impl Lens {
 mod tests {
     use std::time::{Duration, Instant};
 
+    use openh264::formats::YUVSource;
+
     use super::*;
     use crate::film::{News, Source};
 
@@ -139,14 +165,18 @@ mod tests {
         };
         println!("the screen: {:?}, dots: {:?}", from.area(), from.dots());
         let mut film = Film::open(from.dots(), false, true).unwrap();
+        println!("on the graphics chip: {}", film.is_on_chip());
+        let mut eyes = openh264::decoder::Decoder::new().unwrap();
         let (begun, mut new, mut bytes) = (Instant::now(), 0, 0);
         for i in 0..20 {
             new += u32::from(from.changed(Duration::from_millis(40)).unwrap() == News::Drawn);
             let p = from.take().unwrap().expect("a picture");
             film.look_at(p).unwrap();
-            bytes += film.make(i == 0, 30, Part::All).unwrap().len();
+            let data = film.make(i == 0, 30, Part::All).unwrap();
+            bytes += data.len();
+            let seen = eyes.decode(&data).unwrap().expect("it is seen at once");
+            assert!(seen.y().iter().any(|y| *y != seen.y()[0]), "nothing is to be seen");
         }
         println!("20 pictures in {:?}, new: {new}, bytes: {bytes}", begun.elapsed());
-        assert!(film.now.y.iter().any(|y| *y != film.now.y[0]), "nothing is to be seen");
     }
 }
