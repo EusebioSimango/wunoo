@@ -16,8 +16,12 @@ pub mod lan;
 mod later;
 pub mod media;
 pub mod motion;
+pub mod mount;
 pub mod news;
 pub mod notify;
+/// What was copied on another device is put up here for whoever pastes it, as on Linux.
+#[path = "../linux/paste.rs"]
+pub mod paste;
 pub mod power;
 pub mod programs;
 pub mod reach;
@@ -30,12 +34,11 @@ pub mod thumbs;
 pub mod tray;
 pub mod volume;
 
-pub use crate::later::{elsewhere, microphone, mount, near, pinch, portal, radio, relay, webcam};
-pub use later::{display, drag, handsfree, paste};
+pub use crate::later::{elsewhere, microphone, near, pinch, portal, radio, relay, webcam};
+pub use later::{display, drag, handsfree};
 
-/// What people call it, and where they look for files.
+/// What people call it.
 pub const NAME: &str = "a Mac";
-pub const FILES: &str = "the Finder";
 /// The Mac knows programs by such a name.
 pub const ID: &str = "app.wunoo";
 
@@ -46,6 +49,11 @@ static COPIES: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 /// And by those that move the mouse.
 #[cfg(test)]
 static MOUSE: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
+mod offer {
+    /// Says where they are, as soon as somebody wants to know.
+    pub type Files = std::sync::Arc<dyn Fn() -> anyhow::Result<Vec<std::path::PathBuf>> + Send + Sync>;
+}
 
 /// A Mac lets only one thread touch what is on the screen. It does so in its own time.
 fn on_main(what: impl FnOnce(objc2::MainThreadMarker) + Send + 'static) {

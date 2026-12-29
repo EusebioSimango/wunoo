@@ -46,9 +46,8 @@ use anyhow::{Context, Result, bail};
 use windows::core::{HSTRING, RuntimeType};
 use windows_future::{AsyncStatus, IAsyncOperation};
 
-/// What people call it, and where they look for files.
+/// What people call it.
 pub const NAME: &str = "Windows";
-pub const FILES: &str = "the Explorer";
 
 /// Windows does some things only for programs with a name, and shows it with their messages.
 pub const ID: &str = "app.wunoo";

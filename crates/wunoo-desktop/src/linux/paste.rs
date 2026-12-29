@@ -1,9 +1,8 @@
 //! Files that were copied on another device, for whoever pastes them here. Nothing comes over before
-//! that. Then they are put up as a folder, see `mount.rs`, where no file manager shows it. The one
+//! that. Then they are put up as a folder, see `mount.rs`, where no file manager shows it. A Mac does the same. The one
 //! in which somebody pastes them copies them from there, as it copies any others.
 
 use std::{
-    fs, io,
     path::PathBuf,
     sync::{
         Arc, Weak,
@@ -17,7 +16,7 @@ use parking_lot::Mutex;
 use wunoo_core::{Node, copied_place, say};
 
 use super::{
-    mount::{Device, Mount},
+    mount::{Device, Mount, inside},
     offer::Files,
 };
 
@@ -64,7 +63,7 @@ impl Pasted {
     pub fn files(self: &Arc<Self>, there: &There) -> Result<Vec<PathBuf>> {
         let at = self.place(there)?;
         self.keep_few();
-        let files = fs::read_dir(at).and_then(|all| all.map(|f| Ok(f?.path())).collect::<io::Result<Vec<_>>>());
+        let files = inside(&self.node, &there.peer, &copied_place(&there.id), &at);
         if !files.as_ref().is_ok_and(|f| !f.is_empty()) {
             self.take_away(|(t, ..)| t == there);
         }
@@ -137,16 +136,18 @@ async fn look_after(p: Weak<Pasted>) {
 
 #[cfg(test)]
 mod tests {
-    use std::{os::unix::fs::PermissionsExt, process::Command};
+    use std::{fs, os::unix::fs::PermissionsExt, process::Command};
 
     use super::*;
     use crate::pair::two;
 
-    /// Puts real folders there. Needs `fusermount3`.
+    /// Puts real folders there. Needs `fusermount3` on Linux.
     #[test]
-    #[ignore]
+    #[cfg_attr(target_os = "linux", ignore)]
     fn what_was_copied_there_can_be_copied_here() {
         let t = std::env::temp_dir().join(format!("wunoo-paste-{}", std::process::id()));
+        fs::create_dir_all(&t).unwrap();
+        let t = t.canonicalize().unwrap();
         let work = t.join("work");
         fs::create_dir_all(work.join(".git/refs")).unwrap();
         fs::create_dir_all(t.join("shared")).unwrap();

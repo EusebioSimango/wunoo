@@ -17,7 +17,8 @@ trap 'kill $friend 2>/dev/null || true; cat "$dir/friend.log"; xcrun simctl shut
 until grep -q "^wunoo:" "$dir/friend.log"; do sleep 0.2; done
 SIMCTL_CHILD_WUNOO_LINK=$(grep "^wunoo:" "$dir/friend.log") SIMCTL_CHILD_WUNOO_LOG=1 \
     xcrun simctl launch --stdout="$PWD/$dir/app.log" --stderr="$PWD/$dir/app-errors.log" "$id" app.wunoo -AppleLanguages '(en)'
-until_() { for _ in $(seq 300); do grep -q "$1" "$dir/friend.log" && return; kill -0 $friend 2>/dev/null || return 1; sleep 0.2; done; return 1; }
+# Its first start takes such a simulator more than a minute.
+until_() { for _ in $(seq 900); do grep -q "$1" "$dir/friend.log" && return; kill -0 $friend 2>/dev/null || return 1; sleep 0.2; done; return 1; }
 shot() { xcrun simctl io "$id" screenshot "$dir/try-$1.png" 2> /dev/null; }
 until_ "^ok: connected" || { shot failed; exit 1; }
 sleep 2; shot paired

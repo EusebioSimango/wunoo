@@ -83,44 +83,6 @@ pub mod microphone {
     }
 }
 
-/// The folders of other devices among those of this computer.
-pub mod mount {
-    use std::{path::Path, sync::Arc, time::Duration};
-
-    use anyhow::{Result, bail};
-    use wunoo_core::Node;
-
-    use crate::system::FILES;
-
-    pub struct Device {
-        pub id: String,
-        pub name: String,
-        pub sign: &'static str,
-        pub changes: bool,
-        pub top: String,
-    }
-
-    pub enum Mount {}
-
-    impl Mount {
-        pub fn new(_: Arc<Node>, _: Device, _: &Path, _: impl FnOnce() + Send + 'static) -> Result<Self> {
-            bail!("Folders of other devices cannot be in {FILES} yet. You can look through them in Wunoo")
-        }
-
-        pub fn path(&self) -> &Path {
-            match *self {}
-        }
-
-        pub fn file(&self, _: &str) -> std::path::PathBuf {
-            match *self {}
-        }
-
-        pub fn unused(&self) -> Duration {
-            match *self {}
-        }
-    }
-}
-
 /// Devices without a network, by Bluetooth.
 pub mod near {
     use anyhow::{Result, bail};

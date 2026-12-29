@@ -1,19 +1,22 @@
 //! The clipboard, both ways. A Mac does not say when something was copied, but counts it.
 
 use std::{
+    path::PathBuf,
     sync::{Arc, mpsc},
     thread,
     time::Duration,
 };
 
-use anyhow::Result;
+use anyhow::{Result, ensure};
 use arboard::ImageData;
 use objc2::rc::autoreleasepool;
+use objc2::runtime::ProtocolObject;
 use objc2_app_kit::NSPasteboard;
+use objc2_foundation::{NSArray, NSString, NSURL};
 use parking_lot::Mutex;
 use tokio::sync::mpsc::UnboundedSender;
 
-use super::paste::Files;
+use super::offer::Files;
 use crate::{app::Input, copies};
 
 /// Longer than anything a person copies on purpose, and well under the frame limit.
@@ -30,6 +33,9 @@ enum Copied {
     /// As PNG.
     Picture(Vec<u8>),
     Dots((u32, u32), Arc<Vec<u8>>),
+    /// The Mac asks at once where they are, so they are put up as soon as they are copied. What is in them comes
+    /// only if somebody pastes them.
+    Files(Files),
 }
 
 pub struct Clipboard {
@@ -66,6 +72,7 @@ impl Clipboard {
                     Copied::Text(t) => writer.set_text(t).map_err(Into::into),
                     Copied::Picture(png) => copies::unpack(&png).and_then(|(size, dots)| put(&mut writer, size, &dots)),
                     Copied::Dots(size, dots) => put(&mut writer, size, &dots),
+                    Copied::Files(files) => files().and_then(|f| put_files(&f)),
                 });
                 *o = count();
                 if let Err(e) = r {
@@ -117,13 +124,21 @@ impl Clipboard {
     }
 
     pub fn set_files(&self, files: Files) {
-        files.cannot();
+        let _ = self.set.send(Copied::Files(files));
     }
 
     /// `dots`: four bytes for each.
     pub fn set_dots(&self, size: (u32, u32), dots: Arc<Vec<u8>>) {
         let _ = self.set.send(Copied::Dots(size, dots));
     }
+}
+
+fn put_files(files: &[PathBuf]) -> Result<()> {
+    let urls: Vec<_> = files.iter().filter_map(|f| Some(ProtocolObject::from_retained(NSURL::fileURLWithPath(&NSString::from_str(f.to_str()?))))).collect();
+    let b = NSPasteboard::generalPasteboard();
+    b.clearContents();
+    ensure!(b.writeObjects(&NSArray::from_retained_slice(&urls)), "the Mac does not take them");
+    Ok(())
 }
 
 fn put(to: &mut arboard::Clipboard, size: (u32, u32), dots: &[u8]) -> Result<()> {
@@ -153,7 +168,6 @@ fn look(c: &mut arboard::Clipboard) -> Option<Input> {
 
 #[cfg(test)]
 mod tests {
-    use objc2_foundation::{NSArray, NSString};
     use tokio::sync::mpsc::unbounded_channel;
 
     use super::*;

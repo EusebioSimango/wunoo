@@ -145,6 +145,11 @@ impl Drop for Mount {
     }
 }
 
+/// What is in `there` of that device, as it is called at `at`, where it is put up.
+pub fn inside(_: &Node, _: &str, _: &str, at: &Path) -> io::Result<Vec<PathBuf>> {
+    fs::read_dir(at)?.map(|f| Ok(f?.path())).collect()
+}
+
 fn now() -> u64 {
     std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_millis() as u64)
 }
