@@ -42,6 +42,7 @@ shot later
 
 # The field for everything, over whatever is in front.
 as Anna type
+until_ "one can just type" grep -q "for everything has the keys" seen/Anna.log
 sleep 2
 shot type
 as Anna type
