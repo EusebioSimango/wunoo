@@ -36,7 +36,8 @@
 		<string>FamiljenGrotesk-SemiBold.ttf</string>
 		<string>FamiljenGrotesk-Bold.ttf</string>
 	</array>
-	<key>UILaunchScreen</key><dict/>
+	<!-- As the app itself, so that nothing flashes. -->
+	<key>UILaunchScreen</key><dict><key>UIColorName</key><string>Ground</string></dict>
 	<key>UIApplicationSceneManifest</key>
 	<dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
 	<key>UISupportedInterfaceOrientations</key>

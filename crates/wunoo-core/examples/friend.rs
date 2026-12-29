@@ -32,13 +32,13 @@ fn main() {
     .unwrap();
     println!("{}&a=127.0.0.1:{}", node.create_pair_link(), node.port());
     let wait = |what: &str, f: &mut dyn FnMut(&Event) -> bool| {
-        let end = Instant::now() + Duration::from_secs(60);
+        let end = Instant::now() + Duration::from_secs(180);
         while let Ok(e) = events.recv_timeout(end.saturating_duration_since(Instant::now())) {
             if f(&e) {
                 return println!("ok: {what}");
             }
         }
-        eprintln!("not within a minute: {what}");
+        eprintln!("not in time: {what}");
         std::process::exit(1);
     };
     let mut peer = String::new();

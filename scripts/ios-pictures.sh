@@ -3,7 +3,7 @@
 #     scripts/ios-pictures.sh DIR        after scripts/ios-app.sh try
 set -euo pipefail
 cd "$(dirname "$0")/.."
-dir=$1; mkdir -p "$dir"
+dir=$1; mkdir -p "$dir"; dir=$(cd "$dir" && pwd)
 app=target/ios/Wunoo.app
 runtime=$(scripts/ios-runtime.sh)
 one() {
@@ -13,13 +13,18 @@ one() {
     time xcrun simctl bootstatus "$id" -b > /dev/null
     xcrun simctl status_bar "$id" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
     xcrun simctl install "$id" $app
+    # Something that can be given to another device.
+    echo "https://wunoo.app" | xcrun simctl pbcopy "$id" || true
     # It has a lot to do at first.
     sleep 10
     shot() {
         local name=$1; shift
         xcrun simctl terminate "$id" app.wunoo 2> /dev/null || true
-        env SIMCTL_CHILD_WUNOO_PRETEND=1 "$@" xcrun simctl launch "$id" app.wunoo "${words[@]}" > /dev/null
-        sleep 4
+        : > "$dir/seen.log"
+        env SIMCTL_CHILD_WUNOO_PRETEND=1 "$@" xcrun simctl launch --stderr="$dir/seen.log" "$id" app.wunoo "${words[@]}" > /dev/null
+        # It says when its first page is there.
+        for _ in $(seq 60); do grep -q seen "$dir/seen.log" && break; sleep 0.5; done
+        sleep 1
         xcrun simctl io "$id" screenshot "$dir/$what-$name.png" 2> /dev/null
         echo "$what $name"
     }
@@ -44,6 +49,7 @@ one() {
         esac
     done
     xcrun simctl shutdown "$id"
+    rm -f "$dir/seen.log"
 }
 one phone "iPhone 16 Pro" now dark-now first messages chat touchpad files settings fr-now
 one small "iPhone SE (3rd generation)" now fr-files large-now large-files

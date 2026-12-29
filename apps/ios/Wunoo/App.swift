@@ -3,6 +3,8 @@ import SwiftUI
 @main struct WunooApp: App {
     @Environment(\.scenePhase) private var phase
 
+    init() { dressTabs() }
+
     var body: some Scene {
         WindowGroup {
             Root().environmentObject(Wunoo.shared).modifier(Themed())
@@ -18,6 +20,26 @@ import SwiftUI
             }
         }
     }
+}
+
+/// The bar below has the colours and letters of the app, too. Those of iOS are too pale to read on ours.
+private func dressTabs() {
+    func colour(_ of: @escaping (Palette) -> Color) -> UIColor { UIColor { UIColor(of(Palette(dark: $0.userInterfaceStyle == .dark))) } }
+    let bar = UITabBarAppearance()
+    bar.configureWithOpaqueBackground()
+    bar.backgroundColor = colour(\.ground)
+    bar.shadowColor = .clear
+    let letters = UIFont(name: "FamiljenGroteskRoman-Medium", size: 11) ?? .systemFont(ofSize: 11)
+    for item in [bar.stackedLayoutAppearance, bar.inlineLayoutAppearance, bar.compactInlineLayoutAppearance] {
+        for (state, of) in [(item.normal, colour(\.muted)), (item.selected, colour(\.hereWords))] {
+            state.iconColor = of
+            state.titleTextAttributes = [.foregroundColor: of, .font: letters]
+            state.badgeBackgroundColor = colour(\.there)
+            state.badgeTextAttributes = [.foregroundColor: colour(\.onThere), .font: letters]
+        }
+    }
+    UITabBar.appearance().standardAppearance = bar
+    UITabBar.appearance().scrollEdgeAppearance = bar
 }
 
 struct Root: View {
@@ -50,7 +72,11 @@ struct Root: View {
         .fullScreenCover(isPresented: Binding(get: { w.ringing != nil }, set: { if !$0 { w.stopRinging() } })) {
             Found(by: w.ringing.map(w.nameOf) ?? "").environmentObject(w).modifier(Themed())
         }
-        .onAppear { ways.onChange = { w.networkChanged() } }
+        .onAppear {
+            ways.onChange = { w.networkChanged() }
+            // The machine that takes pictures waits for this.
+            if Wunoo.pretends { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { FileHandle.standardError.write(Data("seen\n".utf8)) } }
+        }
     }
 
     private var offer: String {
@@ -92,7 +118,6 @@ struct Paper<Content: View>: View {
 
     var body: some View {
         content.frame(maxWidth: .infinity, maxHeight: .infinity).background(p.ground.ignoresSafeArea())
-            .toolbarBackground(p.ground, for: .tabBar)
     }
 }
 

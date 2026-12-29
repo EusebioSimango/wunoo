@@ -10,7 +10,7 @@ struct NowPage: View {
         ScrollView {
             if wide == .regular {
                 HStack(alignment: .top, spacing: 8) {
-                    HereCard()
+                    HereCard().frame(maxWidth: 340)
                     VStack(spacing: 8) { others }
                 }
                 .padding(12)
@@ -34,6 +34,7 @@ private struct DeviceCard: View {
     @EnvironmentObject private var w: Wunoo
     @Environment(\.palette) private var p
     let device: Peer
+    @Environment(\.dynamicTypeSize) private var letters
     @State private var picks = false
     @State private var asks: Ability?
 
@@ -42,14 +43,17 @@ private struct DeviceCard: View {
     private var ink: Color { device.isOnline ? p.onIdle : p.ink }
 
     var body: some View {
+        // With very large letters a name needs all of the width.
+        let large = letters.isAccessibilitySize
+        let line = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 4) {
+            line {
                 Menu { more } label: {
                     HStack(spacing: 12) {
                         Image(systemName: kindIcon(device.kind)).font(.system(size: 20, weight: .medium)).frame(width: 28)
                         VStack(alignment: .leading, spacing: 0) {
                             HStack(spacing: 6) {
-                                Text(device.name).font(.heading).lineLimit(1).minimumScaleFactor(0.75)
+                                Text(device.name).font(.heading).lineLimit(large ? 3 : 1).minimumScaleFactor(0.75).multilineTextAlignment(.leading)
                                 if device.isOnline { Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold)) }
                             }
                             HStack(spacing: 6) {
@@ -66,9 +70,11 @@ private struct DeviceCard: View {
                     .frame(minHeight: 46).contentShape(Rectangle())
                 }
                 .disabled(!device.isOnline)
-                Spacer(minLength: 0)
-                if device.isOnline { Round(icon: "eye", label: say("See the screen of {}", device.name), ink: ink) { w.see(device.id) } }
-                Round(icon: "arrow.up.to.line", label: say("Send files to {}", device.name), ink: ink) { picks = true }
+                if !large { Spacer(minLength: 0) }
+                HStack(spacing: 4) {
+                    if device.isOnline { Round(icon: "eye", label: say("See the screen of {}", device.name), ink: ink) { w.see(device.id) } }
+                    Round(icon: "arrow.up.to.line", label: say("Send files to {}", device.name), ink: ink) { picks = true }
+                }
             }
             if let player { Playing(on: device.id, player: player, at: w.there[device.id]?.at ?? .now, ink: ink, fill: fill).transition(.opacity) }
         }
@@ -111,6 +117,7 @@ private struct Playing: View {
     let player: Player
     let at: Date
     let ink, fill: Color
+    @Environment(\.dynamicTypeSize) private var letters
     @State private var pulled: Double?
 
     var body: some View {
@@ -121,8 +128,8 @@ private struct Playing: View {
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)).accessibilityHidden(true)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(player.title.isEmpty ? player.app : player.title).font(.strong).lineLimit(2)
-                    Text([player.artist, player.app].filter { !$0.isEmpty }.joined(separator: ", ")).font(.little).lineLimit(1)
+                    Text(player.title.isEmpty ? player.app : player.title).font(.strong).lineLimit(letters.isAccessibilitySize ? 5 : 2)
+                    Text([player.artist, player.app].filter { !$0.isEmpty }.joined(separator: ", ")).font(.little).lineLimit(letters.isAccessibilitySize ? 2 : 1)
                 }
                 Spacer(minLength: 0)
                 Round(icon: player.playing ? "pause.fill" : "play.fill", label: player.playing ? say("Pause") : say("Play"), ink: fill, solid: ink) {
@@ -214,6 +221,8 @@ private struct HereCard: View {
     @EnvironmentObject private var w: Wunoo
     @Environment(\.palette) private var p
     @State private var text: String?
+    /// To ask only that tells nobody what it is, and needs no permission.
+    @State private var has = UIPasteboard.general.hasStrings
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -223,14 +232,20 @@ private struct HereCard: View {
             }
             .frame(minHeight: 46)
             Text(say("Copy a link or a text in any app, and send it from here to another device."))
-            PasteButton(payloadType: String.self) { all in DispatchQueue.main.async { give(all.first) } }
-                .buttonBorderShape(.capsule).tint(p.mark).foregroundStyle(p.onMark).disabled(w.online.isEmpty)
+            if has, !w.online.isEmpty {
+                PasteButton(payloadType: String.self) { all in DispatchQueue.main.async { give(all.first) } }
+                    .buttonBorderShape(.capsule).tint(p.mark).foregroundStyle(p.onMark)
+            }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in look() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in look() }
         .padding(.vertical, 12).padding(.horizontal, 18).padding(.bottom, 6).slab(p.here, p.onHere)
         .confirmationDialog(say("Send to…"), isPresented: Binding(get: { text != nil }, set: { if !$0 { text = nil } }), titleVisibility: .visible, presenting: text) { t in
             ForEach(w.online) { d in Button(d.name) { w.give(t, to: d) } }
         }
     }
+
+    private func look() { withAnimation { has = UIPasteboard.general.hasStrings } }
 
     private func give(_ t: String?) {
         guard let t, !t.isEmpty else { return }

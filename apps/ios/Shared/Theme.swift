@@ -43,13 +43,13 @@ extension EnvironmentValues {
     }
 }
 
-/// They grow with the size of letters that is set in iOS.
+/// They grow with the size of letters that is set in iOS. The files call themselves so, whatever their own names.
 extension Font {
-    static let display = Font.custom("FamiljenGrotesk-Bold", size: 28, relativeTo: .title)
-    static let heading = Font.custom("FamiljenGrotesk-Bold", size: 20, relativeTo: .title3)
-    static let plain = Font.custom("FamiljenGrotesk-Regular", size: 17, relativeTo: .body)
-    static let strong = Font.custom("FamiljenGrotesk-SemiBold", size: 17, relativeTo: .body)
-    static let little = Font.custom("FamiljenGrotesk-Regular", size: 14, relativeTo: .footnote)
+    static let display = Font.custom("FamiljenGroteskRoman-Bold", size: 28, relativeTo: .title)
+    static let heading = Font.custom("FamiljenGroteskRoman-Bold", size: 20, relativeTo: .title3)
+    static let plain = Font.custom("FamiljenGroteskRoman-Regular", size: 17, relativeTo: .body)
+    static let strong = Font.custom("FamiljenGroteskRoman-SemiBold", size: 17, relativeTo: .body)
+    static let little = Font.custom("FamiljenGroteskRoman-Regular", size: 14, relativeTo: .footnote)
 }
 
 /// Gives all below it the colours, for light and dark.

@@ -41,7 +41,10 @@ struct FilesPage: View {
                     Text(say("Look through")).font(.heading).accessibilityAddTraits(.isHeader)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) { ForEach(w.online) { d in Button(d.name) { w.browse(d.id) }.buttonStyle(PillStyle(fill: p.surface, ink: p.ink)) } }
+                            .padding(.horizontal, 16)
                     }
+                    // As far as the edge of the screen, where it goes on.
+                    .padding(.horizontal, -16)
                 }
                 if !w.transfers.isEmpty {
                     HStack {
