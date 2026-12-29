@@ -68,7 +68,7 @@ import UniformTypeIdentifiers
         let (turn, sink) = (turn, Sink(self))
         work.async {
             guard turn.take(patience: 5) else {
-                return DispatchQueue.main.async { MainActor.assumeIsolated { self.problem = say("Wunoo is busy. Try again in a moment.") } }
+                return DispatchQueue.main.async { MainActor.assumeIsolated { self.problem = self.say("Wunoo is busy. Try again in a moment.") } }
             }
             let started = Result { try Home.start(name, kind, os, port: 0, sink) }
             DispatchQueue.main.async { MainActor.assumeIsolated { self.begun(started) } }

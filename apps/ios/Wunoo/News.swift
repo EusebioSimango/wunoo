@@ -68,7 +68,8 @@ import SwiftUI
         let said = c.lines.map(\.text)
         let fresh = i == nil || c.lines.count != max(n.conversation.count, 1) || c.last != (n.conversation.last?.text ?? n.text)
         c.news = n
-        c.sending.removeAll { t in c.lines.contains { $0.sender == nil && $0.text == t } && !said.contains(t) }
+        let lines = c.lines
+        c.sending.removeAll { t in lines.contains { $0.sender == nil && $0.text == t } && !said.contains(t) }
         // Nobody has to be told what they wrote themselves.
         let theirs = c.lines.last?.sender != nil
         if fresh && theirs && open != id { c.new = true }
