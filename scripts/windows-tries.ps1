@@ -109,12 +109,6 @@ try {
     }
     foreach ($w in $ways.Keys) { & $ways[$w] | Out-Host }
     foreach ($w in $ways.Keys) { Until "$w is with Ben" { Test-Path "$top/Ben-has/Photos/$w" } }
-    # This one leaves nothing there, and says nothing. Not even whoever watches the folder hears of it.
-    $traced = "$top/traced.txt"; $Error.Clear()
-    Trace-Command -Name LocationGlobber, PathResolution, FileSystemProvider, SessionState, CmdletProviderClasses -FilePath $traced -Option All -Expression { Set-Content -Path "$photos\path.txt" -Value 'from Anna' -Verbose }
-    "with -Path: $((Get-ChildItem $photos -Force).Name -join ', '); errors: $($Error -join '; ')"
-    "elsewhere: $((Get-ChildItem $top -Recurse -Force -Filter path.txt).FullName -join ', ')"
-    if (Test-Path $traced) { Get-Content $traced | Where-Object { $_ -match 'path\.txt|rror|xception|exist' } | Select-Object -First 80 | ForEach-Object { $_.Trim() } }
     Until 'what is new in there is with Ben' { (Get-Content -Raw "$top/Ben-has/Photos/new.txt") -eq 'from Anna' }
     Start-Process explorer.exe (Resolve-Path "$folders/Photos").Path
     Start-Sleep 6

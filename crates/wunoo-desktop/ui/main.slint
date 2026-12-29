@@ -1,5 +1,5 @@
 import { ScrollView, ListView } from "std-widgets.slint";
-import { Theme, Colours, Room, Txt, Icon, Btn, Field, Writer, Switch, Toggle, RoundBtn, PlayBtn, KindIcon } from "theme.slint";
+import { Theme, Colours, Room, Seen, Txt, Icon, Btn, Field, Writer, Switch, Toggle, RoundBtn, PlayBtn, KindIcon } from "theme.slint";
 import { ScreenWindow, ShownWindow } from "screen.slint";
 import { TrayWindow, Berth, Sign } from "tray.slint";
 import { Air, Flyer, Dock, Card, Row } from "air.slint";
@@ -2683,114 +2683,175 @@ export component WishWindow inherits Window {
     }
 }
 
+// Settings that belong together.
+component Group inherits Rectangle {
+    in property <string> title;
+    height: all.y + all.preferred-height + 14px;
+    border-radius: 24px;
+    background: Theme.surface;
+    accessible-role: groupbox;
+    accessible-label: title;
+    Txt { x: 20px; y: 16px; width: parent.width - 40px; height: 26px; text: root.title; font-size: 18px; font-weight: 700; }
+    // Its width is said, or what takes more than one line would lose the last of them.
+    all := VerticalLayout {
+        x: 20px;
+        y: 52px;
+        width: parent.width - 40px;
+        height: self.preferred-height;
+        alignment: start;
+        spacing: 6px;
+        @children
+    }
+}
+
 component SettingsPage inherits Rectangle {
-    ScrollView {
-        VerticalLayout {
+    property <int> columns: root.width >= 1320px ? 3 : root.width >= 780px ? 2 : 1;
+    property <length> gap: 14px;
+    // Beside them is the bar.
+    property <length> each: columns == 1 ? min(root.width - 14px, 640px) : min((root.width - 14px + gap) / columns - gap, 600px);
+    // Whoever goes on with the keys sees where they are.
+    property <int> seen: Seen.times;
+    changed seen => {
+        if (Seen.top < pane.absolute-position.y) { pane.content-y += pane.absolute-position.y - Seen.top + 12px; }
+        else if (Seen.top + Seen.high > pane.absolute-position.y + pane.height) { pane.content-y -= Seen.top + Seen.high - pane.absolute-position.y - pane.height + 12px; }
+    }
+    pane := ScrollView {
+        content-width: self.visible-width;
+        content-height: max(mine.y + mine.height, work.y + work.height, theirs.y + theirs.height, news.y + news.height, part.y + part.height) + root.gap;
+        Rectangle {
             x: 0;
-            // Beside it is the bar.
-            width: min(root.width - 14px, 640px);
-            alignment: start;
-            spacing: 6px;
-            Txt { text: @tr("Name shown on your other devices"); font-weight: 600; }
-            HorizontalLayout {
-                spacing: 8px;
-                name := Field { text: Api.name; accepted(t) => { Api.set-name(t); } }
-                VerticalLayout { alignment: center; Btn { height: 44px; text: @tr("Save"); enabled: name.text != Api.name && name.text != ""; clicked => { Api.set-name(name.text); } } }
-            }
-            Rectangle { height: 14px; }
-            Txt { text: @tr("Language"); font-weight: 600; }
-            // There are going to be more of them, and each is to be seen.
-            tongues := Rectangle {
-                property <int> many: max(2, floor(self.width / 150px));
-                property <length> each: (self.width + 8px) / self.many;
-                height: ceil((Api.languages.length + 1) / self.many) * 48px - 8px;
-                Btn {
-                    x: 0;
-                    y: 0;
-                    width: tongues.each - 8px;
-                    height: 40px;
-                    text: Room.narrow ? @tr("Automatic") : @tr("As this computer");
-                    fill: Api.language == "" ? Theme.here : Theme.raised;
-                    ink: Api.language == "" ? Theme.on-here : Theme.ink;
-                    clicked => { Api.speak(""); }
+            y: 0;
+            width: 100%;
+            height: 100%;
+            mine := Group {
+                title: @tr("This computer");
+                x: 0;
+                y: 0;
+                width: root.each;
+                Txt { text: @tr("Name shown on your other devices"); font-weight: 600; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    name := Field { text: Api.name; accepted(t) => { Api.set-name(t); } }
+                    VerticalLayout { alignment: center; Btn { height: 44px; text: @tr("Save"); enabled: name.text != Api.name && name.text != ""; clicked => { Api.set-name(name.text); } } }
                 }
-                for l[i] in Api.languages: Btn {
-                    x: mod(i + 1, tongues.many) * tongues.each;
-                    y: floor((i + 1) / tongues.many) * 48px;
-                    width: tongues.each - 8px;
-                    height: 40px;
-                    text: l.title;
-                    fill: Api.language == l.id ? Theme.here : Theme.raised;
-                    ink: Api.language == l.id ? Theme.on-here : Theme.ink;
-                    clicked => { Api.speak(l.id); }
+                Rectangle { height: 10px; }
+                Txt { text: @tr("Language"); font-weight: 600; }
+                // There are going to be more of them, and each is to be seen.
+                tongues := Rectangle {
+                    property <int> many: max(2, floor(self.width / 150px));
+                    property <length> each: (self.width + 8px) / self.many;
+                    height: ceil((Api.languages.length + 1) / self.many) * 48px - 8px;
+                    Btn {
+                        x: 0;
+                        y: 0;
+                        width: tongues.each - 8px;
+                        height: 40px;
+                        text: tongues.each < 230px ? @tr("Automatic") : @tr("As this computer");
+                        fill: Api.language == "" ? Theme.here : Theme.raised;
+                        ink: Api.language == "" ? Theme.on-here : Theme.ink;
+                        clicked => { Api.speak(""); }
+                    }
+                    for l[i] in Api.languages: Btn {
+                        x: mod(i + 1, tongues.many) * tongues.each;
+                        y: floor((i + 1) / tongues.many) * 48px;
+                        width: tongues.each - 8px;
+                        height: 40px;
+                        text: l.title;
+                        fill: Api.language == l.id ? Theme.here : Theme.raised;
+                        ink: Api.language == l.id ? Theme.on-here : Theme.ink;
+                        clicked => { Api.speak(l.id); }
+                    }
                 }
-            }
-            Rectangle { height: 14px; }
-            Txt { text: @tr("Received files"); font-weight: 600; }
-            HorizontalLayout {
-                spacing: 8px;
-                Txt { text: Api.download-dir; color: Theme.muted; horizontal-stretch: 1; }
-                Btn { text: @tr("Change"); clicked => { Api.pick-download-dir(); } }
-            }
-            Rectangle { height: 14px; }
-            Txt { text: @tr("Folder your devices can look through"); font-weight: 600; }
-            HorizontalLayout {
-                spacing: 8px;
-                Txt { text: Api.shared-folder == "" ? @tr("None. They see nothing on this computer.") : Api.shared-folder; color: Theme.muted; horizontal-stretch: 1; wrap: Api.shared-folder == "" ? word-wrap : no-wrap; vertical-alignment: center; }
-                if Api.shared-folder != "": Btn { text: @tr("Stop sharing"); clicked => { Api.stop-sharing(); } }
-                Btn { text: Api.shared-folder == "" ? @tr("Choose") : @tr("Change"); clicked => { Api.pick-shared-folder(); } }
-            }
-            if Api.shared-folder != "": Toggle { label: @tr("They may change files in it"); hint: @tr("Save, rename and delete, from their own file manager. What they delete goes to the bin here."); on: Api.shared-changes; toggled => { Api.toggle-shared-changes(); } }
-            Rectangle { height: 14px; }
-            Txt { text: @tr("Programs your devices can start"); font-weight: 600; }
-            HorizontalLayout {
-                spacing: 8px;
-                Txt { text: Api.starts.length == 0 ? @tr("None yet. Choose some, and they can be started from your phone.") : @tr("On your other devices they are behind the name of this computer."); color: Theme.muted; horizontal-stretch: 1; wrap: word-wrap; vertical-alignment: center; }
-                Btn { text: @tr("Add"); clicked => { Api.picks-programs = true; } }
-            }
-            for p in Api.starts: HorizontalLayout {
-                height: 48px;
-                spacing: 14px;
-                VerticalLayout { alignment: center; Picture { of: p; } }
-                Txt { text: p.title; font-weight: 600; horizontal-stretch: 0; }
-                Txt { text: p.detail; color: Theme.muted; horizontal-stretch: 1; }
-                VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/close.svg"); label: @tr("Do not let them start {}", p.title); ink: Theme.ink; clicked => { Api.no-longer-start(p.id); } } }
-            }
-            Rectangle { height: 14px; }
-            Toggle { label: @tr("Share the clipboard"); hint: @tr("Copy on one device, paste on the others. Passwords from password managers are never sent."); on: Api.sync-clipboard; toggled => { Api.toggle-clipboard(); } }
-            Toggle {
-                label: @tr("Just type, from anywhere");
-                hint: !Api.just-type ? @tr("A shortcut opens the field for everything over any program.") : Api.type-keys != "" ? @tr("{} opens the field for everything over any program.", Api.type-keys) : @tr("Here only the desktop can do that. Give the command “wunoo type” a shortcut in its settings.");
-                on: Api.just-type;
-                toggled => { Api.toggle-just-type(); }
-            }
-            if Api.can-take: Toggle { label: @tr("Devices at the edge while you drag"); hint: @tr("Drag a file, a link or a text to the edge of the screen, and let go over the device that should get it."); on: Api.take-drags; toggled => { Api.toggle-take-drags(); } }
-            Toggle { label: @tr("Show phone notifications"); hint: @tr("Pop up on this computer as they arrive."); on: Api.show-notifications; toggled => { Api.toggle-notifications(); } }
-            Toggle { label: @tr("Tell your phones what comes in here"); hint: @tr("While nobody is at this computer, on the phones where you have switched that on."); on: Api.tell-news; toggled => { Api.toggle-tell-news(); } }
-            Toggle { label: @tr("Tell me when a battery runs low"); hint: @tr("That of another device, before it goes off."); on: Api.low-batteries; toggled => { Api.toggle-low-batteries(); } }
-            Toggle { label: @tr("Pause media during calls"); hint: @tr("Playback here stops when the phone rings and picks up afterwards."); on: Api.pause-on-call; toggled => { Api.toggle-pause-on-call(); } }
-            Toggle { label: @tr("Unlock with a phone"); hint: @tr("It asks for your finger or your code first. Your devices can always lock this computer."); on: Api.unlock-by-phone; toggled => { Api.toggle-unlock-by-phone(); } }
-            for c in Api.carried: Toggle { label: @tr("Lock when I leave with {}", c.name); hint: @tr("About a minute after its Bluetooth is out of reach and nobody touches anything. You are told first."); on: c.on; toggled => { Api.lock-without(c.id, !c.on); } }
-            Toggle { label: @tr("Use this computer as the phone's speaker"); hint: @tr("Over Bluetooth, for everything that sounds on it. Calls move here only when you say so, either way."); on: Api.phone-speaker; toggled => { Api.toggle-phone-speaker(); } }
-            if Api.has-wifi: Toggle { label: @tr("Keep Wi-Fi awake"); hint: @tr("Nothing gets stuck on its way to your other devices. Takes a little more of the battery."); on: Api.wifi-awake; toggled => { Api.toggle-wifi-awake(); } }
-            Toggle { label: @tr("Colors from the cover"); hint: @tr("What plays gives its color to the card, instead of blue for this computer and yellow for other devices."); on: Api.cover-colors; toggled => { Api.toggle-cover-colors(); } }
-            Rectangle { height: 14px; }
-            Txt { text: @tr("A phone as the camera of this computer"); font-weight: 600; }
-            HorizontalLayout {
-                spacing: 8px;
-                Txt {
-                    text: Api.camera-ready ? @tr("Choose \"Wunoo camera\" in any program. Your phone asks you each time.") : Platform.os == OperatingSystemType.windows ? @tr("For calls in the browser and in all other programs. It is set up once, and Windows asks you whether it may be.") : @tr("For calls in the browser and in all other programs. It is set up once, with your password.");
-                    color: Theme.muted;
-                    horizontal-stretch: 1;
-                    wrap: word-wrap;
-                    overflow: clip;
+                Rectangle { height: 10px; }
+                Txt { text: @tr("Received files"); font-weight: 600; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Txt { text: Api.download-dir; color: Theme.muted; horizontal-stretch: 1; }
+                    Btn { text: @tr("Change"); clicked => { Api.pick-download-dir(); } }
                 }
-                VerticalLayout { alignment: start; Btn { text: Api.camera-busy ? @tr("Waiting for you") : Api.camera-ready ? @tr("Remove") : @tr("Set up"); enabled: !Api.camera-busy; clicked => { Api.set-up-camera(Api.camera-ready); } } }
+                Rectangle { height: 10px; }
+                Toggle { label: @tr("Colors from the cover"); hint: @tr("What plays gives its color to the card, instead of blue for this computer and yellow for other devices."); on: Api.cover-colors; toggled => { Api.toggle-cover-colors(); } }
+                if Api.has-wifi: Toggle { label: @tr("Keep Wi-Fi awake"); hint: @tr("Nothing gets stuck on its way to your other devices. Takes a little more of the battery."); on: Api.wifi-awake; toggled => { Api.toggle-wifi-awake(); } }
             }
-            Toggle { label: @tr("A phone as the microphone of this computer"); hint: @tr("Every program has it in its list of microphones. Your phone asks you each time."); on: Api.microphones; toggled => { Api.toggle-microphones(); } }
-            Rectangle { height: 14px; }
-            Txt { text: @tr("Browser extension"); font-weight: 600; }
-            Txt { text: Api.browser-connected ? @tr("Connected. Videos continue at the exact second.") : @tr("Not connected. Add it so videos on any site continue at the exact second."); color: Theme.muted; wrap: word-wrap; overflow: clip; }
+            work := Group {
+                title: @tr("While you work");
+                x: root.columns == 3 ? 2 * (root.each + root.gap) : 0;
+                y: root.columns == 3 ? 0 : mine.y + mine.height + root.gap;
+                width: root.each;
+                Toggle { label: @tr("Share the clipboard"); hint: @tr("Copy on one device, paste on the others. Passwords from password managers are never sent."); on: Api.sync-clipboard; toggled => { Api.toggle-clipboard(); } }
+                Toggle {
+                    label: @tr("Just type, from anywhere");
+                    hint: !Api.just-type ? @tr("A shortcut opens the field for everything over any program.") : Api.type-keys != "" ? @tr("{} opens the field for everything over any program.", Api.type-keys) : @tr("Here only the desktop can do that. Give the command “wunoo type” a shortcut in its settings.");
+                    on: Api.just-type;
+                    toggled => { Api.toggle-just-type(); }
+                }
+                if Api.can-take: Toggle { label: @tr("Devices at the edge while you drag"); hint: @tr("Drag a file, a link or a text to the edge of the screen, and let go over the device that should get it."); on: Api.take-drags; toggled => { Api.toggle-take-drags(); } }
+                Rectangle { height: 10px; }
+                Txt { text: @tr("Browser extension"); font-weight: 600; }
+                Txt { text: Api.browser-connected ? @tr("Connected. Videos continue at the exact second.") : @tr("Not connected. Add it so videos on any site continue at the exact second."); color: Theme.muted; wrap: word-wrap; overflow: clip; }
+            }
+            theirs := Group {
+                title: @tr("What your devices can do here");
+                x: root.columns == 1 ? 0 : root.each + root.gap;
+                y: root.columns == 1 ? work.y + work.height + root.gap : 0;
+                width: root.each;
+                Txt { text: @tr("Folder your devices can look through"); font-weight: 600; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Txt { text: Api.shared-folder == "" ? @tr("None. They see nothing on this computer.") : Api.shared-folder; color: Theme.muted; horizontal-stretch: 1; wrap: Api.shared-folder == "" ? word-wrap : no-wrap; vertical-alignment: center; }
+                    if Api.shared-folder != "": Btn { text: @tr("Stop sharing"); clicked => { Api.stop-sharing(); } }
+                    Btn { text: Api.shared-folder == "" ? @tr("Choose") : @tr("Change"); clicked => { Api.pick-shared-folder(); } }
+                }
+                if Api.shared-folder != "": Toggle { label: @tr("They may change files in it"); hint: @tr("Save, rename and delete, from their own file manager. What they delete goes to the bin here."); on: Api.shared-changes; toggled => { Api.toggle-shared-changes(); } }
+                Rectangle { height: 10px; }
+                Txt { text: @tr("Programs your devices can start"); font-weight: 600; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Txt { text: Api.starts.length == 0 ? @tr("None yet. Choose some, and they can be started from your phone.") : @tr("On your other devices they are behind the name of this computer."); color: Theme.muted; horizontal-stretch: 1; wrap: word-wrap; vertical-alignment: center; }
+                    Btn { text: @tr("Add"); clicked => { Api.picks-programs = true; } }
+                }
+                for p in Api.starts: HorizontalLayout {
+                    height: 48px;
+                    spacing: 14px;
+                    VerticalLayout { alignment: center; Picture { of: p; } }
+                    Txt { text: p.title; font-weight: 600; horizontal-stretch: 0; }
+                    Txt { text: p.detail; color: Theme.muted; horizontal-stretch: 1; }
+                    VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/close.svg"); label: @tr("Do not let them start {}", p.title); ink: Theme.ink; clicked => { Api.no-longer-start(p.id); } } }
+                }
+                Rectangle { height: 10px; }
+                Toggle { label: @tr("Unlock with a phone"); hint: @tr("It asks for your finger or your code first. Your devices can always lock this computer."); on: Api.unlock-by-phone; toggled => { Api.toggle-unlock-by-phone(); } }
+                for c in Api.carried: Toggle { label: @tr("Lock when I leave with {}", c.name); hint: @tr("About a minute after its Bluetooth is out of reach and nobody touches anything. You are told first."); on: c.on; toggled => { Api.lock-without(c.id, !c.on); } }
+            }
+            news := Group {
+                title: @tr("News and calls");
+                x: root.columns == 3 ? work.x : theirs.x;
+                y: root.columns == 3 ? work.y + work.height + root.gap : theirs.y + theirs.height + root.gap;
+                width: root.each;
+                Toggle { label: @tr("Show phone notifications"); hint: @tr("Pop up on this computer as they arrive."); on: Api.show-notifications; toggled => { Api.toggle-notifications(); } }
+                Toggle { label: @tr("Tell your phones what comes in here"); hint: @tr("While nobody is at this computer, on the phones where you have switched that on."); on: Api.tell-news; toggled => { Api.toggle-tell-news(); } }
+                Toggle { label: @tr("Tell me when a battery runs low"); hint: @tr("That of another device, before it goes off."); on: Api.low-batteries; toggled => { Api.toggle-low-batteries(); } }
+                Toggle { label: @tr("Pause media during calls"); hint: @tr("Playback here stops when the phone rings and picks up afterwards."); on: Api.pause-on-call; toggled => { Api.toggle-pause-on-call(); } }
+            }
+            part := Group {
+                title: @tr("A phone as part of this computer");
+                x: theirs.x;
+                y: root.columns == 3 ? theirs.y + theirs.height + root.gap : news.y + news.height + root.gap;
+                width: root.each;
+                Txt { text: @tr("A phone as the camera of this computer"); font-weight: 600; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Txt {
+                        text: Api.camera-ready ? @tr("Choose \"Wunoo camera\" in any program. Your phone asks you each time.") : Platform.os == OperatingSystemType.windows ? @tr("For calls in the browser and in all other programs. It is set up once, and Windows asks you whether it may be.") : @tr("For calls in the browser and in all other programs. It is set up once, with your password.");
+                        color: Theme.muted;
+                        horizontal-stretch: 1;
+                        wrap: word-wrap;
+                        overflow: clip;
+                    }
+                    VerticalLayout { alignment: start; Btn { text: Api.camera-busy ? @tr("Waiting for you") : Api.camera-ready ? @tr("Remove") : @tr("Set up"); enabled: !Api.camera-busy; clicked => { Api.set-up-camera(Api.camera-ready); } } }
+                }
+                Toggle { label: @tr("A phone as the microphone of this computer"); hint: @tr("Every program has it in its list of microphones. Your phone asks you each time."); on: Api.microphones; toggled => { Api.toggle-microphones(); } }
+                Toggle { label: @tr("Use this computer as the phone's speaker"); hint: @tr("Over Bluetooth, for everything that sounds on it. Calls move here only when you say so, either way."); on: Api.phone-speaker; toggled => { Api.toggle-phone-speaker(); } }
+            }
         }
     }
 }

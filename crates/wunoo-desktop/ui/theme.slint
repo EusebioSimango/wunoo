@@ -109,6 +109,14 @@ export global Room {
     pure public function sheet(wants: length) -> length { return min(wants, width - 24px); }
 }
 
+// What the next key is for. Its page scrolls there.
+export global Seen {
+    out property <length> top;
+    out property <length> high;
+    out property <int> times;
+    public function show(at: length, tall: length) { top = at; high = tall; times += 1; }
+}
+
 export component Txt inherits Text {
     font-family: Theme.font;
     font-size: Theme.body;
@@ -162,6 +170,7 @@ export component Btn inherits Rectangle {
     }
     focus := FocusScope {
         enabled: root.enabled;
+        changed has-focus => { if (self.has-focus) { Seen.show(root.absolute-position.y, root.height); } }
         key-pressed(e) => {
             if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; }
             reject
@@ -352,6 +361,7 @@ export component Toggle inherits Rectangle {
         }
     }
     keys := FocusScope {
+        changed has-focus => { if (self.has-focus) { Seen.show(root.absolute-position.y, root.height); } }
         key-pressed(e) => {
             if (e.text == Key.Return || e.text == Key.Space) { root.toggled(); return accept; }
             reject

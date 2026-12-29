@@ -682,6 +682,9 @@ msgstr "Pulsa otra vez"
 msgid "Nothing fits. Try the name of a device or a person, or what you want to do, such as “ring”."
 msgstr "Nada encaja. Prueba con el nombre de un dispositivo o de una persona, o con lo que quieres hacer, como “sonar”."
 
+msgid "This computer"
+msgstr "Este ordenador"
+
 msgid "Name shown on your other devices"
 msgstr "Nombre que se muestra en tus otros dispositivos"
 
@@ -702,6 +705,57 @@ msgstr "Archivos recibidos"
 
 msgid "Change"
 msgstr "Cambiar"
+
+msgid "Colors from the cover"
+msgstr "Colores de la portada"
+
+msgid "What plays gives its color to the card, instead of blue for this computer and yellow for other devices."
+msgstr "Lo que suena da su color a la tarjeta, en vez de azul para este ordenador y amarillo para otros dispositivos."
+
+msgid "Keep Wi-Fi awake"
+msgstr "Mantener despierto el Wi-Fi"
+
+msgid "Nothing gets stuck on its way to your other devices. Takes a little more of the battery."
+msgstr "Nada se atasca de camino a tus otros dispositivos. Gasta un poco más de batería."
+
+msgid "While you work"
+msgstr "Mientras trabajas"
+
+msgid "Share the clipboard"
+msgstr "Compartir el portapapeles"
+
+msgid "Copy on one device, paste on the others. Passwords from password managers are never sent."
+msgstr "Copia en un dispositivo y pega en los demás. Las contraseñas de los gestores de contraseñas nunca se envían."
+
+msgid "Just type, from anywhere"
+msgstr "Solo escribe, desde cualquier sitio"
+
+msgid "A shortcut opens the field for everything over any program."
+msgstr "Un atajo abre el campo para todo sobre cualquier programa."
+
+msgid "{} opens the field for everything over any program."
+msgstr "{} abre el campo para todo sobre cualquier programa."
+
+msgid "Here only the desktop can do that. Give the command “wunoo type” a shortcut in its settings."
+msgstr "Aquí solo el escritorio puede hacerlo. Da al comando “wunoo type” un atajo en sus ajustes."
+
+msgid "Devices at the edge while you drag"
+msgstr "Dispositivos en el borde mientras arrastras"
+
+msgid "Drag a file, a link or a text to the edge of the screen, and let go over the device that should get it."
+msgstr "Arrastra un archivo, un enlace o un texto al borde de la pantalla, y suéltalo sobre el dispositivo que debe recibirlo."
+
+msgid "Browser extension"
+msgstr "Extensión del navegador"
+
+msgid "Connected. Videos continue at the exact second."
+msgstr "Conectada. Los vídeos continúan en el segundo exacto."
+
+msgid "Not connected. Add it so videos on any site continue at the exact second."
+msgstr "No está conectada. Añádela para que los vídeos de cualquier sitio continúen en el segundo exacto."
+
+msgid "What your devices can do here"
+msgstr "Lo que pueden hacer aquí tus dispositivos"
 
 msgid "Folder your devices can look through"
 msgstr "Carpeta que tus dispositivos pueden mirar"
@@ -736,29 +790,20 @@ msgstr "Añadir"
 msgid "Do not let them start {}"
 msgstr "No dejar que inicien {}"
 
-msgid "Share the clipboard"
-msgstr "Compartir el portapapeles"
+msgid "Unlock with a phone"
+msgstr "Desbloquear con un teléfono"
 
-msgid "Copy on one device, paste on the others. Passwords from password managers are never sent."
-msgstr "Copia en un dispositivo y pega en los demás. Las contraseñas de los gestores de contraseñas nunca se envían."
+msgid "It asks for your finger or your code first. Your devices can always lock this computer."
+msgstr "Primero pide tu dedo o tu código. Tus dispositivos siempre pueden bloquear este ordenador."
 
-msgid "Just type, from anywhere"
-msgstr "Solo escribe, desde cualquier sitio"
+msgid "Lock when I leave with {}"
+msgstr "Bloquear cuando me voy con {}"
 
-msgid "A shortcut opens the field for everything over any program."
-msgstr "Un atajo abre el campo para todo sobre cualquier programa."
+msgid "About a minute after its Bluetooth is out of reach and nobody touches anything. You are told first."
+msgstr "Más o menos un minuto después de que su Bluetooth esté fuera de alcance y nadie toque nada. Se te avisa antes."
 
-msgid "{} opens the field for everything over any program."
-msgstr "{} abre el campo para todo sobre cualquier programa."
-
-msgid "Here only the desktop can do that. Give the command “wunoo type” a shortcut in its settings."
-msgstr "Aquí solo el escritorio puede hacerlo. Da al comando “wunoo type” un atajo en sus ajustes."
-
-msgid "Devices at the edge while you drag"
-msgstr "Dispositivos en el borde mientras arrastras"
-
-msgid "Drag a file, a link or a text to the edge of the screen, and let go over the device that should get it."
-msgstr "Arrastra un archivo, un enlace o un texto al borde de la pantalla, y suéltalo sobre el dispositivo que debe recibirlo."
+msgid "News and calls"
+msgstr "Novedades y llamadas"
 
 msgid "Show phone notifications"
 msgstr "Mostrar notificaciones del teléfono"
@@ -784,35 +829,8 @@ msgstr "Pausar durante las llamadas"
 msgid "Playback here stops when the phone rings and picks up afterwards."
 msgstr "Lo que suena aquí se para cuando suena el teléfono y sigue después."
 
-msgid "Unlock with a phone"
-msgstr "Desbloquear con un teléfono"
-
-msgid "It asks for your finger or your code first. Your devices can always lock this computer."
-msgstr "Primero pide tu dedo o tu código. Tus dispositivos siempre pueden bloquear este ordenador."
-
-msgid "Lock when I leave with {}"
-msgstr "Bloquear cuando me voy con {}"
-
-msgid "About a minute after its Bluetooth is out of reach and nobody touches anything. You are told first."
-msgstr "Más o menos un minuto después de que su Bluetooth esté fuera de alcance y nadie toque nada. Se te avisa antes."
-
-msgid "Use this computer as the phone's speaker"
-msgstr "Usar este ordenador como altavoz del teléfono"
-
-msgid "Over Bluetooth, for everything that sounds on it. Calls move here only when you say so, either way."
-msgstr "Por Bluetooth, para todo lo que suena en él. Las llamadas solo pasan aquí cuando tú lo dices, en cualquier caso."
-
-msgid "Keep Wi-Fi awake"
-msgstr "Mantener despierto el Wi-Fi"
-
-msgid "Nothing gets stuck on its way to your other devices. Takes a little more of the battery."
-msgstr "Nada se atasca de camino a tus otros dispositivos. Gasta un poco más de batería."
-
-msgid "Colors from the cover"
-msgstr "Colores de la portada"
-
-msgid "What plays gives its color to the card, instead of blue for this computer and yellow for other devices."
-msgstr "Lo que suena da su color a la tarjeta, en vez de azul para este ordenador y amarillo para otros dispositivos."
+msgid "A phone as part of this computer"
+msgstr "Un teléfono como parte de este ordenador"
 
 msgid "A phone as the camera of this computer"
 msgstr "Un teléfono como cámara de este ordenador"
@@ -835,14 +853,11 @@ msgstr "Un teléfono como micrófono de este ordenador"
 msgid "Every program has it in its list of microphones. Your phone asks you each time."
 msgstr "Todos los programas lo tienen en su lista de micrófonos. Tu teléfono te pregunta cada vez."
 
-msgid "Browser extension"
-msgstr "Extensión del navegador"
+msgid "Use this computer as the phone's speaker"
+msgstr "Usar este ordenador como altavoz del teléfono"
 
-msgid "Connected. Videos continue at the exact second."
-msgstr "Conectada. Los vídeos continúan en el segundo exacto."
-
-msgid "Not connected. Add it so videos on any site continue at the exact second."
-msgstr "No está conectada. Añádela para que los vídeos de cualquier sitio continúen en el segundo exacto."
+msgid "Over Bluetooth, for everything that sounds on it. Calls move here only when you say so, either way."
+msgstr "Por Bluetooth, para todo lo que suena en él. Las llamadas solo pasan aquí cuando tú lo dices, en cualquier caso."
 
 msgid "Give it back"
 msgstr "Devolverla"
@@ -867,9 +882,6 @@ msgstr "Estás hablando allí"
 
 msgid "Move the call there"
 msgstr "Pasar la llamada allí"
-
-msgid "This computer"
-msgstr "Este ordenador"
 
 msgid "Moving to the phone"
 msgstr "Pasando al teléfono"
