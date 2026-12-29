@@ -3,30 +3,6 @@
 
 export const FONT: string = 'Familjen';
 
-@Extend(Text)
-export function big() {
-  .fontFamily(FONT)
-  .fontSize(22)
-  .fontWeight(FontWeight.Bold)
-  .fontColor($r('app.color.ink'))
-  .maxLines(1)
-  .textOverflow({ overflow: TextOverflow.Ellipsis })
-}
-
-@Extend(Text)
-export function plain() {
-  .fontFamily(FONT)
-  .fontSize(16)
-  .fontColor($r('app.color.ink'))
-}
-
-@Extend(Text)
-export function small() {
-  .fontFamily(FONT)
-  .fontSize(14)
-  .fontColor($r('app.color.muted'))
-}
-
 /** A word in a full round shape. */
 @ComponentV2
 export struct Pill {

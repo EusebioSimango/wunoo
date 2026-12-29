@@ -1,9 +1,34 @@
 import { KeyboardAvoidMode } from '@kit.ArkUI';
 import { deviceInfo, pasteboard } from '@kit.BasicServicesKit';
-import { big, FONT, Pill, plain, Round, small } from '../parts/Look';
+import { FONT, Pill, Round } from '../parts/Look';
 import { say } from '../parts/Say';
 import { Peer, Player, Told } from '../parts/Told';
 import { isOver, wunoo, Wunoo } from '../parts/Wunoo';
+
+// These cannot come from another file.
+@Extend(Text)
+function big() {
+  .fontFamily(FONT)
+  .fontSize(22)
+  .fontWeight(FontWeight.Bold)
+  .fontColor($r('app.color.ink'))
+  .maxLines(1)
+  .textOverflow({ overflow: TextOverflow.Ellipsis })
+}
+
+@Extend(Text)
+function plain() {
+  .fontFamily(FONT)
+  .fontSize(16)
+  .fontColor($r('app.color.ink'))
+}
+
+@Extend(Text)
+function small() {
+  .fontFamily(FONT)
+  .fontSize(14)
+  .fontColor($r('app.color.muted'))
+}
 
 function kindIcon(kind: string): Resource {
   switch (kind) {
@@ -142,13 +167,16 @@ struct NowPage {
       } else {
         // The system asks nobody if somebody presses this one.
         Row({ space: 8 }) {
-          PasteButton({ text: PasteDescription.PASTE_TO_CONTINUE, buttonType: ButtonType.Capsule })
+          PasteButton({ text: PasteDescription.PASTE, buttonType: ButtonType.Capsule })
             .fontColor($r('app.color.here')).backgroundColor($r('app.color.on_here')).height(48)
             .onClick(async (_: ClickEvent, result: PasteButtonOnClickResult) => {
               if (result !== PasteButtonOnClickResult.SUCCESS) {
                 return;
               }
               const text = (await pasteboard.getSystemPasteboard().getData()).getPrimaryText();
+              if (text === undefined || text === '') {
+                return;
+              }
               for (const p of this.w.online) {
                 this.w.give(text, p);
               }

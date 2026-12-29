@@ -88,12 +88,16 @@ export class Wunoo {
     if (this.runs) {
       return;
     }
-    this.kept = preferences.getPreferencesSync(context, { name: 'settings' });
-    this.name = this.kept.getSync('name', this.name) as string;
-    this.pastes = this.kept.getSync('pastes', true) as boolean;
     const gets = context.filesDir + '/received';
-    if (!fs.accessSync(gets)) {
-      fs.mkdirSync(gets);
+    try {
+      this.kept = preferences.getPreferencesSync(context, { name: 'settings' });
+      this.name = this.kept.getSync('name', this.name) as string;
+      this.pastes = this.kept.getSync('pastes', true) as boolean;
+      if (!fs.accessSync(gets)) {
+        fs.mkdirSync(gets);
+      }
+    } catch (e) {
+      console.warn(`the settings cannot be read: ${(e as Error).message}`);
     }
     const c: Config = {
       data_dir: context.filesDir + '/core',
@@ -309,7 +313,7 @@ export class Wunoo {
     this.ringer.stop();
   }
 
-  /** What was copied here: a link opens there, a text can be pasted there. HarmonyOS asks before it lets an app read it. */
+  /** A text that was copied here can be pasted there. */
   give(text: string, to: Peer): void {
     if (this.trySend(to.id, { t: 'clipboard', text: text.substring(0, 1000000) })) {
       this.tell(say("Copied on {}", to.name));
