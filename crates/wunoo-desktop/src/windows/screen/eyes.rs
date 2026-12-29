@@ -1,16 +1,10 @@
-//! The video of the screens and cameras of other devices. This computer cannot show its own screen
-//! or camera on Windows yet.
+//! Makes pictures of the video that comes from other devices.
 
-use std::{ffi::{CStr, c_void}, sync::Arc};
+use std::ffi::{CStr, c_void};
 
 use anyhow::{Result, bail};
 use openh264::{decoder::Decoder, formats::YUVSource};
-use parking_lot::Mutex;
-use wunoo_core::{Node, Voice};
 use yuv::{YuvPlanarImage, YuvRange, YuvStandardMatrix};
-
-/// Where something is among the monitors, and how large.
-pub type Area = (i16, i16, u16, u16);
 
 /// A picture that can be shown: three planes in a row, and how long their lines are.
 pub struct Shot {
@@ -86,74 +80,4 @@ impl Glass {
     }
 
     pub fn draw(&mut self, _: Option<&Shot>, _: (u32, u32), _: bool) {}
-}
-
-/// A camera of this computer.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Found {
-    /// By which it is asked for.
-    pub node: String,
-    /// For people.
-    pub name: String,
-}
-
-pub fn has_camera() -> bool {
-    false
-}
-
-pub fn watch_cameras(_: impl Fn(Vec<Found>) + Send + 'static) {}
-
-pub struct Lens {
-    pub node: String,
-}
-
-pub type Next = Arc<Mutex<Option<Box<Lens>>>>;
-
-impl Lens {
-    pub fn new(_: &Found) -> Result<Self> {
-        bail!("Cameras of a computer with Windows cannot be lent yet")
-    }
-
-    pub fn next_one(&self) -> Next {
-        Next::default()
-    }
-}
-
-/// What Wayland gives away. Windows has nothing like it.
-pub struct Cast;
-
-impl Cast {
-    pub fn new(_: (), _: u32) -> Result<Self> {
-        bail!("there is no such thing on Windows")
-    }
-}
-
-/// What becomes of whoever looks at this screen.
-#[allow(dead_code, reason = "nobody can look yet")]
-pub enum Looks {
-    /// They are out of reach, or back again.
-    Away(bool),
-    /// No more, whoever ended it.
-    Over,
-}
-
-/// Shows this screen until it is dropped. There can be none yet.
-pub enum Showing {}
-
-impl Showing {
-    pub fn start(_: &Node, _: &str, _: &str, _: (bool, bool), _: Option<Cast>, _: impl Fn(Looks) + Send + Sync + 'static) -> Result<Self> {
-        bail!("A computer with Windows cannot show its screen yet")
-    }
-
-    pub fn camera(_: &Node, _: &str, _: &str, _: bool, _: Lens, _: impl Fn(Looks) + Send + Sync + 'static) -> Result<Self> {
-        bail!("Cameras of a computer with Windows cannot be lent yet")
-    }
-
-    pub fn voice(&self) -> Arc<Voice> {
-        match *self {}
-    }
-
-    pub fn area(&self) -> Arc<Mutex<Area>> {
-        match *self {}
-    }
 }

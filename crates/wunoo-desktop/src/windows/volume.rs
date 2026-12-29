@@ -1,9 +1,11 @@
 //! How loud this computer is, and its microphone.
 
+use std::{fs, path::PathBuf, ptr};
+
 use anyhow::Result;
 use windows::Win32::{
     Media::Audio::{EDataFlow, Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eConsole, eRender},
-    System::Com::{CLSCTX_ALL, CoCreateInstance},
+    System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree},
 };
 
 /// Of the one that Windows uses.
@@ -31,10 +33,10 @@ pub async fn set(percent: u8) {
         let v = of(eRender)?;
         // SAFETY: a number from 0 to 1.
         unsafe {
-            v.SetMasterVolumeLevelScalar(f32::from(percent.min(100)) / 100.0, std::ptr::null())?;
+            v.SetMasterVolumeLevelScalar(f32::from(percent.min(100)) / 100.0, ptr::null())?;
             // Whoever turns it up wants to hear something.
             if percent > 0 {
-                v.SetMute(false, std::ptr::null())?;
+                v.SetMute(false, ptr::null())?;
             }
         }
         Ok(())
@@ -59,7 +61,7 @@ pub async fn microphone_on() -> bool {
 
 pub async fn mute_microphone(on: bool) -> bool {
     // SAFETY: says only that.
-    ask(move || Ok(unsafe { of(eCapture)?.SetMute(on, std::ptr::null()) }?)).await.is_some()
+    ask(move || Ok(unsafe { of(eCapture)?.SetMute(on, ptr::null()) }?)).await.is_some()
 }
 
 /// Programs cannot be given the microphone of another device on Windows yet.
@@ -69,4 +71,55 @@ pub async fn use_microphone(_: &str) -> bool {
 
 pub async fn usual_microphone() {}
 
-pub fn undo_silence() {}
+/// A loudspeaker that Wunoo has silenced.
+pub struct Silenced(IAudioEndpointVolume);
+// SAFETY: all threads may use it.
+unsafe impl Send for Silenced {}
+
+/// Remembers which one it is, should Wunoo not get to undo it.
+fn mark() -> PathBuf {
+    crate::settings::data_dir().join("silenced")
+}
+
+/// Nothing is heard from this computer any more, but others still can hear what it plays. `None` if
+/// it was silent already.
+pub fn silence() -> Option<Silenced> {
+    let silence = || -> Result<Option<Silenced>> {
+        // SAFETY: as Windows wants it. The name is ours, and given back.
+        unsafe {
+            let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+            let device = all.GetDefaultAudioEndpoint(eRender, eConsole)?;
+            let v: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None)?;
+            if v.GetMute()?.as_bool() {
+                return Ok(None);
+            }
+            let id = device.GetId()?;
+            let _ = fs::write(mark(), id.to_string().unwrap_or_default());
+            CoTaskMemFree(Some(id.0.cast_const().cast()));
+            v.SetMute(true, ptr::null())?;
+            Ok(Some(Silenced(v)))
+        }
+    };
+    silence().inspect_err(|e| tracing::debug!("this computer does not fall silent: {e:#}")).ok()?
+}
+
+impl Silenced {
+    pub fn undo(self) {
+        // SAFETY: says only that.
+        let _ = unsafe { self.0.SetMute(false, ptr::null()) };
+        let _ = fs::remove_file(mark());
+    }
+}
+
+/// If it ended without that last time.
+pub fn undo_silence() {
+    let Ok(id) = fs::read_to_string(mark()) else { return };
+    let _ = fs::remove_file(mark());
+    // SAFETY: as Windows wants it. It may be gone by now.
+    let _ = unsafe {
+        CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
+            .and_then(|all| all.GetDevice(&super::wide(&id)))
+            .and_then(|d| d.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None))
+            .and_then(|v| v.SetMute(false, ptr::null()))
+    };
+}

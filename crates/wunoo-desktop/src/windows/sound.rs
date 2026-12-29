@@ -1,4 +1,5 @@
-//! What is heard on a device whose screen is seen here.
+//! What is heard on a device whose screen is seen here, and what this computer plays, for a device that
+//! sees its screen.
 
 use std::{
     sync::{Arc, atomic::{AtomicBool, Ordering::Relaxed}},
@@ -11,19 +12,22 @@ use windows::{
     Win32::{
         Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0},
         Media::Audio::{
-            AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
-            IAudioClient, IAudioRenderClient, IAudioSessionControl, IMMDeviceEnumerator, MMDeviceEnumerator, WAVE_FORMAT_PCM, WAVEFORMATEX, eConsole, eRender,
+            AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_LOOPBACK,
+            AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioCaptureClient, IAudioClient, IAudioRenderClient, IAudioSessionControl, IMMDevice, IMMDeviceEnumerator,
+            MMDeviceEnumerator, WAVE_FORMAT_PCM, WAVEFORMATEX, eCapture, eConsole, eRender,
         },
         System::{
-            Com::{CLSCTX_ALL, CoCreateInstance},
+            Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree},
             Threading::{AvSetMmThreadCharacteristicsW, CreateEventW, WaitForSingleObject},
         },
     },
     core::w,
 };
+use parking_lot::Mutex;
 use wunoo_core::{Ear, Voice};
 
 use super::wide;
+use crate::hush::Hush;
 
 /// Bytes of a sample, left and right.
 const SAMPLE: u32 = 4;
@@ -34,6 +38,10 @@ const PART: u32 = Ear::HZ / 50;
 /// Somebody may plug in headphones, and Windows needs a moment for that.
 const TRIES: u32 = 8;
 const AGAIN: Duration = Duration::from_millis(400);
+/// If nothing came for so many samples, there is nothing to be heard.
+const SILENCE: u64 = Ear::HZ as u64 / 25;
+/// What is on its way when a loudspeaker falls silent is over by then.
+const SETTLES: Duration = Duration::from_millis(250);
 
 struct Event(HANDLE);
 
@@ -41,6 +49,19 @@ impl Drop for Event {
     fn drop(&mut self) {
         // SAFETY: not used after this.
         let _ = unsafe { CloseHandle(self.0) };
+    }
+}
+
+/// The form of [`Ear::next`], whatever Windows makes of it.
+fn form() -> WAVEFORMATEX {
+    WAVEFORMATEX {
+        wFormatTag: WAVE_FORMAT_PCM as u16,
+        nChannels: 2,
+        nSamplesPerSec: Ear::HZ,
+        nAvgBytesPerSec: Ear::HZ * SAMPLE,
+        nBlockAlign: SAMPLE as u16,
+        wBitsPerSample: 16,
+        cbSize: 0,
     }
 }
 
@@ -61,17 +82,8 @@ impl Loud {
             let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
             let on = all.GetDefaultAudioEndpoint(eRender, eConsole).context("This computer has nothing to play sound with")?;
             let client: IAudioClient = on.Activate(CLSCTX_ALL, None)?;
-            let form = WAVEFORMATEX {
-                wFormatTag: WAVE_FORMAT_PCM as u16,
-                nChannels: 2,
-                nSamplesPerSec: Ear::HZ,
-                nAvgBytesPerSec: Ear::HZ * SAMPLE,
-                nBlockAlign: SAMPLE as u16,
-                wBitsPerSample: 16,
-                cbSize: 0,
-            };
             let how = AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
-            client.Initialize(AUDCLNT_SHAREMODE_SHARED, how, WAITS, 0, &form, None).context("Windows does not play this")?;
+            client.Initialize(AUDCLNT_SHAREMODE_SHARED, how, WAITS, 0, &form(), None).context("Windows does not play this")?;
             let hungry = Event(CreateEventW(None, false, false, None)?);
             client.SetEventHandle(hungry.0)?;
             if let Ok(s) = client.GetService::<IAudioSessionControl>() {
@@ -134,8 +146,15 @@ impl Drop for Going {
 
 /// Plays what is heard on `device`.
 pub fn hear(ear: Arc<Ear>, device: &str, failed: impl FnOnce(String) + Send + 'static) -> Going {
+    let name = device.to_string();
+    start(move |on| Loud::open(&name)?.play(&ear, on).map(|()| true), failed)
+}
+
+/// `each` goes on for as long as it is wanted, and says whether that is all. If it fails again and
+/// again, `failed` hears why.
+fn start(each: impl Fn(&AtomicBool) -> Result<bool> + Send + 'static, failed: impl FnOnce(String) + Send + 'static) -> Going {
     let on = Arc::new(AtomicBool::new(true));
-    let (going, name) = (on.clone(), device.to_string());
+    let going = on.clone();
     let run = move || {
         let mut n = 0;
         // It gets its turn in time, also when this computer is busy.
@@ -144,11 +163,12 @@ pub fn hear(ear: Arc<Ear>, device: &str, failed: impl FnOnce(String) + Send + 's
         let (mut tries, mut last) = (0, String::new());
         while going.load(Relaxed) {
             let begun = Instant::now();
-            match Loud::open(&name).and_then(|l| l.play(&ear, &going)) {
-                Ok(()) => return,
+            match each(&going) {
+                Ok(true) => return,
+                Ok(false) => continue,
                 Err(e) => last = format!("{e:#}"),
             }
-            tracing::info!("the sound of a screen broke off: {last}");
+            tracing::info!("sound broke off: {last}");
             tries = if begun.elapsed() > Duration::from_secs(5) { 0 } else { tries + 1 };
             if tries > TRIES {
                 break;
@@ -165,16 +185,175 @@ pub fn hear(ear: Arc<Ear>, device: &str, failed: impl FnOnce(String) + Send + 's
     Going(on)
 }
 
-/// This computer is not heard elsewhere yet.
-pub struct Said;
-
-pub fn say(_: Arc<Voice>, failed: impl FnOnce(String) + Send + 'static) -> Said {
-    failed("a computer with Windows cannot be heard yet".into());
-    Said
+/// What this computer plays, or what its microphone hears.
+struct Heard {
+    client: IAudioClient,
+    from: IAudioCaptureClient,
+    /// There is something.
+    ready: Event,
+    all: IMMDeviceEnumerator,
+    id: String,
+    mic: bool,
 }
 
-pub fn lend(v: Arc<Voice>, failed: impl FnOnce(String) + Send + 'static) -> Said {
-    say(v, failed)
+impl Heard {
+    fn open(mic: bool) -> Result<Self> {
+        // SAFETY: as Windows wants it, with places that are there until it returns.
+        unsafe {
+            let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+            let why = if mic { "it has no microphone" } else { "it has nothing to play sound with" };
+            let on = all.GetDefaultAudioEndpoint(if mic { eCapture } else { eRender }, eConsole).context(why)?;
+            let client: IAudioClient = on.Activate(CLSCTX_ALL, None)?;
+            let its = if mic { 0 } else { AUDCLNT_STREAMFLAGS_LOOPBACK };
+            let how = its | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+            client.Initialize(AUDCLNT_SHAREMODE_SHARED, how, WAITS * 2, 0, &form(), None).context("Windows does not hand over its sound")?;
+            let ready = Event(CreateEventW(None, false, false, None)?);
+            client.SetEventHandle(ready.0)?;
+            Ok(Self { from: client.GetService()?, client, ready, id: id(&on)?, all, mic })
+        }
+    }
+
+    /// Whether Windows uses another one by now, such as headphones that were just plugged in.
+    fn is_old(&self) -> bool {
+        // SAFETY: only asks.
+        let now = unsafe { self.all.GetDefaultAudioEndpoint(if self.mic { eCapture } else { eRender }, eConsole) };
+        now.map_err(anyhow::Error::from).and_then(|d| id(&d)).is_ok_and(|i| i != self.id)
+    }
+
+    /// Hands it over until nobody wants it any more. False if another one has to go on with it.
+    fn go(&self, v: &Voice, on: &AtomicBool, hush: &Mutex<Option<Silent>>) -> Result<bool> {
+        // SAFETY: only as much is read as there is.
+        unsafe { self.client.Start()? };
+        let (begun, mut handed, mut looked) = (Instant::now(), 0u64, Instant::now());
+        while on.load(Relaxed) {
+            // SAFETY: its own.
+            unsafe { WaitForSingleObject(self.ready.0, 10) };
+            let mut b = vec![];
+            // SAFETY: as above, and each part is given back before the next one.
+            unsafe {
+                while self.from.GetNextPacketSize()? > 0 {
+                    let (mut at, mut n, mut how) = (std::ptr::null_mut(), 0, 0);
+                    self.from.GetBuffer(&mut at, &mut n, &mut how, None, None)?;
+                    let bytes = (n * SAMPLE) as usize;
+                    if how & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || at.is_null() {
+                        b.resize(b.len() + bytes, 0);
+                    } else {
+                        b.extend_from_slice(std::slice::from_raw_parts(at, bytes));
+                    }
+                    self.from.ReleaseBuffer(n)?;
+                }
+            }
+            // While nothing plays Windows says nothing, but whoever listens has to hear that.
+            let now = (begun.elapsed().as_micros() as u64 * u64::from(Ear::HZ)) / 1_000_000;
+            if b.is_empty() && now > handed + SILENCE {
+                b.resize(((now - handed - SILENCE / 2) * u64::from(SAMPLE)) as usize, 0);
+            }
+            handed = (handed + b.len() as u64 / u64::from(SAMPLE)).max(now.saturating_sub(SILENCE));
+            if let Some(h) = &mut *hush.lock() {
+                h.heard(&b, v.is_heard());
+            }
+            if !b.is_empty() && !v.say(b) {
+                return Ok(true);
+            }
+            if looked.elapsed() > Duration::from_secs(1) {
+                looked = Instant::now();
+                if self.is_old() {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
+    }
+}
+
+impl Drop for Heard {
+    fn drop(&mut self) {
+        // SAFETY: not used after this.
+        let _ = unsafe { self.client.Stop() };
+    }
+}
+
+fn id(d: &IMMDevice) -> Result<String> {
+    // SAFETY: the name is ours, and given back.
+    unsafe {
+        let id = d.GetId()?;
+        let s = id.to_string();
+        CoTaskMemFree(Some(id.0.cast_const().cast()));
+        Ok(s?)
+    }
+}
+
+/// While somebody elsewhere hears this computer, it is silent itself. With a few loudspeakers that
+/// silences it for the others as well, and then it goes on to be heard here, too.
+#[derive(Default)]
+struct Silent {
+    hush: Option<Hush>,
+    /// When there was something to be heard last, and when it was silenced.
+    sound: Option<Instant>,
+    since: Option<Instant>,
+}
+
+/// Those loudspeakers were used here.
+static SILENCES_ALL: AtomicBool = AtomicBool::new(false);
+
+impl Silent {
+    fn heard(&mut self, b: &[u8], by_somebody: bool) {
+        let now = Instant::now();
+        let is_sound = b.iter().any(|v| *v != 0);
+        if let Some(since) = self.since {
+            // It played until just then, and nothing has come since.
+            if is_sound && since.elapsed() > SETTLES {
+                self.since = None;
+            } else if since.elapsed() > SETTLES * 4 {
+                self.since = None;
+                if self.sound.is_some_and(|s| s <= since + SETTLES && since.saturating_duration_since(s) < SETTLES) {
+                    tracing::info!("this loudspeaker cannot be silent alone, so it is not");
+                    SILENCES_ALL.store(true, Relaxed);
+                }
+            }
+        }
+        if is_sound {
+            self.sound = Some(now);
+        }
+        // Not before it works, and not while nobody is there.
+        if !by_somebody || SILENCES_ALL.load(Relaxed) {
+            self.hush = None;
+        } else if self.hush.is_none() {
+            self.hush = Some(Hush::new());
+            self.since = Some(now);
+        }
+    }
+}
+
+/// What this computer plays or hears is heard elsewhere until this is dropped.
+pub struct Said {
+    _going: Going,
+    /// Nothing once it is over, or if it is the microphone.
+    hush: Arc<Mutex<Option<Silent>>>,
+}
+
+impl Drop for Said {
+    fn drop(&mut self) {
+        // The other thread may still wait for sound.
+        *self.hush.lock() = None;
+    }
+}
+
+/// Lets others hear what this computer plays, which is then silent itself.
+pub fn say(voice: Arc<Voice>, failed: impl FnOnce(String) + Send + 'static) -> Said {
+    record(voice, false, failed)
+}
+
+/// The same with what the microphone hears. The computer goes on playing.
+pub fn lend(voice: Arc<Voice>, failed: impl FnOnce(String) + Send + 'static) -> Said {
+    record(voice, true, failed)
+}
+
+fn record(voice: Arc<Voice>, mic: bool, failed: impl FnOnce(String) + Send + 'static) -> Said {
+    let hush = Arc::new(Mutex::new((!mic).then(Silent::default)));
+    let here = hush.clone();
+    let going = start(move |on| Heard::open(mic)?.go(&voice, on, &here), failed);
+    Said { _going: going, hush }
 }
 
 #[cfg(test)]

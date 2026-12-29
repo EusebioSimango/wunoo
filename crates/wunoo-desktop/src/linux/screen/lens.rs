@@ -15,11 +15,11 @@ use yuv::{YuvBiPlanarImage, YuvConversionMode, YuvPackedImage, YuvRange, YuvStan
 use zune_jpeg::{JpegDecoder, zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions}};
 
 use super::{
-    Source,
+    Film,
     cast::{Agreed, BUFFERS, DMABUF, MEMORY, MEMORY_FD, PIXELS, RATE, SIZE, VIDEO, agreed},
-    grab::{Area, News, Taken},
-    va::Chip,
+    grab::Taken,
 };
+use crate::film::{Area, News, Source};
 use crate::linux::pipewire::*;
 
 const YUY2: u32 = 4;
@@ -394,7 +394,7 @@ impl Source for Lens {
         Ok(self)
     }
 
-    fn work_for(&mut self, _: Option<&Arc<Chip>>, _: (u32, u32)) -> Result<()> {
+    fn work_for(&mut self, _: &Film, _: (u32, u32)) -> Result<()> {
         Ok(())
     }
 

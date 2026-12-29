@@ -14,18 +14,17 @@ const STRIPS: u32 = 4;
 
 pub struct Plain {
     encoder: Encoder,
-    from: (usize, usize),
-    now: Planes,
-    small: Vec<u8>,
     /// How coarse it is set to be. `None` before the first picture.
     qp: Option<i32>,
 }
 
-struct Planes {
-    size: (usize, usize),
-    y: Vec<u8>,
-    u: Vec<u8>,
-    v: Vec<u8>,
+/// A picture as video is made of it: how bright each dot is, and two colours for every four of them.
+pub struct Planes {
+    pub size: (usize, usize),
+    pub y: Vec<u8>,
+    pub u: Vec<u8>,
+    pub v: Vec<u8>,
+    small: Vec<u8>,
 }
 
 impl YUVSource for Planes {
@@ -46,8 +45,40 @@ impl YUVSource for Planes {
     }
 }
 
+impl Planes {
+    pub fn new((w, h): (u32, u32)) -> Self {
+        let (w, h) = (w as usize, h as usize);
+        Self { size: (w, h), y: vec![0; w * h], u: vec![0; w * h / 4], v: vec![0; w * h / 4], small: vec![] }
+    }
+
+    /// Shows this from now on: pixels of four bytes each, blue, green, red and one that does not
+    /// count.
+    pub fn show(&mut self, bgrx: &[u8], from: (u32, u32)) -> Result<()> {
+        let (w, h) = self.size;
+        let from = (from.0 as usize, from.1 as usize);
+        let from = if from == self.size {
+            bgrx
+        } else {
+            shrink(bgrx, from, self.size, &mut self.small);
+            &self.small
+        };
+        let mut to = YuvPlanarImageMut {
+            y_plane: BufferStoreMut::Borrowed(&mut self.y),
+            y_stride: w as u32,
+            u_plane: BufferStoreMut::Borrowed(&mut self.u),
+            u_stride: w as u32 / 2,
+            v_plane: BufferStoreMut::Borrowed(&mut self.v),
+            v_stride: w as u32 / 2,
+            width: w as u32,
+            height: h as u32,
+        };
+        yuv::bgra_to_yuv420(&mut to, from, w as u32 * 4, YuvRange::Limited, YuvStandardMatrix::Bt709, YuvConversionMode::Balanced)
+            .context("cannot convert a picture")
+    }
+}
+
 impl Plain {
-    pub fn new(from: (u32, u32), to: (u32, u32)) -> Result<Self> {
+    pub fn new() -> Result<Self> {
         let cfg = EncoderConfig::new()
             // How coarse each picture is gets told for each of them.
             .rate_control_mode(RateControlMode::Off)
@@ -63,44 +94,15 @@ impl Plain {
             .num_threads(STRIPS as u16)
             // Not for television, see `va`.
             .vui(VuiConfig::bt709().transfer_characteristics(TransferCharacteristics::Srgb));
-        let (w, h) = (to.0 as usize, to.1 as usize);
-        Ok(Self {
-            encoder: Encoder::with_api_config(OpenH264API::from_source(), cfg)?,
-            from: (from.0 as usize, from.1 as usize),
-            now: Planes { size: (w, h), y: vec![0; w * h], u: vec![0; w * h / 4], v: vec![0; w * h / 4] },
-            small: vec![],
-            qp: None,
-        })
+        Ok(Self { encoder: Encoder::with_api_config(OpenH264API::from_source(), cfg)?, qp: None })
     }
 
-    /// Pixels of four bytes each: blue, green, red and one that does not count.
-    pub fn look_at(&mut self, bgrx: &[u8]) -> Result<()> {
-        let (w, h) = self.now.size;
-        let from = if self.from == self.now.size {
-            bgrx
-        } else {
-            shrink(bgrx, self.from, self.now.size, &mut self.small);
-            &self.small
-        };
-        let mut to = YuvPlanarImageMut {
-            y_plane: BufferStoreMut::Borrowed(&mut self.now.y),
-            y_stride: w as u32,
-            u_plane: BufferStoreMut::Borrowed(&mut self.now.u),
-            u_stride: w as u32 / 2,
-            v_plane: BufferStoreMut::Borrowed(&mut self.now.v),
-            v_stride: w as u32 / 2,
-            width: w as u32,
-            height: h as u32,
-        };
-        yuv::bgra_to_yuv420(&mut to, from, w as u32 * 4, YuvRange::Limited, YuvStandardMatrix::Bt709, YuvConversionMode::Balanced)
-            .context("cannot convert a picture")
-    }
-
-    /// Video of the picture last looked at, which has to be sent: the next one follows on it.
-    pub fn make(&mut self, key: bool, qp: i32) -> Result<Vec<u8>> {
+    /// Video of a picture, which has to be sent: the next one follows on it. All are of the same
+    /// size.
+    pub fn make(&mut self, now: &Planes, key: bool, qp: i32) -> Result<Vec<u8>> {
         if self.qp.is_none() {
             // It takes a picture to get it ready for settings.
-            self.encoder.encode(&self.now)?;
+            self.encoder.encode(now)?;
         }
         let key = key || self.qp.is_none();
         if self.qp != Some(qp) {
@@ -110,7 +112,7 @@ impl Plain {
         if key {
             self.encoder.force_intra_frame();
         }
-        Ok(self.encoder.encode(&self.now)?.to_vec())
+        Ok(self.encoder.encode(now)?.to_vec())
     }
 
     /// What `openh264` has no setting for.
@@ -171,14 +173,14 @@ mod tests {
 
     #[test]
     fn pictures_are_made_in_strips_and_as_coarse_as_told() {
-        let mut film = Plain::new((640, 480), (640, 480)).unwrap();
+        let (mut film, mut now) = (Plain::new().unwrap(), Planes::new((640, 480)));
         let page = |n: usize| image(640, 480, |x, y| [(x * (y / 16 + n)) as u8, (x / 5 * y) as u8, (x * y) as u8]);
-        film.look_at(&page(1)).unwrap();
-        let first = film.make(true, 28).unwrap();
+        now.show(&page(1), (640, 480)).unwrap();
+        let first = film.make(&now, true, 28).unwrap();
         assert_eq!(slices(&first), [5; STRIPS as usize]);
         let mut size = |n, qp| {
-            film.look_at(&page(n)).unwrap();
-            let p = film.make(false, qp).unwrap();
+            now.show(&page(n), (640, 480)).unwrap();
+            let p = film.make(&now, false, qp).unwrap();
             // Another setting is no reason to begin again.
             assert_eq!(slices(&p), [1; STRIPS as usize]);
             p.len()

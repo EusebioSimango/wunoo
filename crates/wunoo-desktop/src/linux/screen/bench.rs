@@ -14,7 +14,11 @@ use std::{
 
 use wunoo_core::{DeviceKind, Event, EventSink, NodeConfig, PointerShape, Viewer};
 
+use parking_lot::Mutex;
+use std::sync::atomic::AtomicBool;
+
 use super::*;
+use crate::film::{Rest, Taking, Told};
 
 /// In each direction.
 #[derive(Clone, Copy)]
@@ -181,7 +185,7 @@ impl Source for Scene {
     fn anew(self) -> Result<Self> {
         Ok(self)
     }
-    fn work_for(&mut self, _: Option<&Arc<Chip>>, _: (u32, u32)) -> Result<()> {
+    fn work_for(&mut self, _: &Film, _: (u32, u32)) -> Result<()> {
         Ok(())
     }
     fn changed(&mut self, wait: Duration) -> Result<News> {
@@ -288,8 +292,8 @@ fn over_links() {
         let (key, over) = (Arc::new(AtomicBool::new(true)), Arc::new(AtomicBool::new(false)));
         let told = Told { key: key.clone(), over: over.clone(), tell: Box::new(|_| {}) };
         let show = a.show_screen(b.id(), "s".into(), true, Arc::new(told)).unwrap();
-        let taking = Taking { show, kinds: vec![kind], key, over, area: Default::default() };
-        let maker = Maker::with(&chip, Scene::SIZE, &taking.kinds).unwrap();
+        let taking = Taking { show, hevc: kind == Kind::Hevc, key, over, area: Default::default() };
+        let maker = Maker::with(&chip, Scene::SIZE, &[kind]).unwrap();
         let film = Film::Chip { maker: Box::new(maker), canvas: None, from: Scene::SIZE };
         // It is there for a while before anything happens on it.
         let start = Instant::now() + BEFORE;
@@ -331,7 +335,7 @@ fn in_a_room() {
         };
         let new = look.changed.iter().filter(|c| **c).count();
         let mut tried = String::new();
-        let what = |o: &[va::Patch]| o.iter().map(|p| format!("{:?}x{:?}", p.rows, p.cols)).collect::<Vec<_>>().join("+");
+        let what = |o: &[crate::film::Patch]| o.iter().map(|p| format!("{:?}x{:?}", p.rows, p.cols)).collect::<Vec<_>>().join("+");
         let mut make = |qp: i32, part: Part| {
             let d = film.make(first, qp, part)?;
             let what = match part {

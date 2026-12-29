@@ -1,5 +1,6 @@
 # Tries the app on a Windows that nobody uses, such as a machine at GitHub: two of them on one
-# computer pair and send something to each other. Pictures of the screen go to the folder "seen".
+# computer pair, send something to each other, and one sees the screen of the other. Pictures of all that
+# go to the folder "seen".
 param([Parameter(Mandatory)][string]$Exe)
 $ErrorActionPreference = 'Stop'
 $Exe = (Resolve-Path $Exe).Path
@@ -62,6 +63,32 @@ try {
     }
     Start-Sleep 1
     Shot 'sent'
+
+    # Anna shows her screen to Ben, who opens a window with it on that same screen. Something moves there,
+    # and the pointer is out of the way: in that window it would move itself.
+    [System.Windows.Forms.Cursor]::Position = '2,2'
+    $what = @'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$f = New-Object System.Windows.Forms.Form -Property @{ Width = 260; Height = 160; StartPosition = 'Manual'; Location = '10,560'; TopMost = $true; Text = 'Moves' }
+$n = 0; $t = New-Object System.Windows.Forms.Timer -Property @{ Interval = 30 }
+$t.Add_Tick({ $script:n++; $f.BackColor = [System.Drawing.Color]::FromArgb(($n * 9) % 256, 120, 200) }); $t.Start(); [System.Windows.Forms.Application]::Run($f)
+'@
+    $what = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($what))
+    $moves = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-EncodedCommand', $what
+    $all['moves'] = $moves
+    As Anna 'screen', '--to', 'Ben' | Out-Null
+    Until 'Ben sees the screen of Anna' { (State Anna).screen_shown -contains 'Ben' }
+    Until 'pictures of it come' { Select-String -Quiet 'screen: 60 pictures' "$PWD/seen/Anna.log" }
+    Start-Sleep 2
+    Shot 'screen'
+    $all.Anna.Refresh(); $was = $all.Anna.TotalProcessorTime.TotalMilliseconds
+    Start-Sleep 5
+    $all.Anna.Refresh(); "showing it takes $([int](($all.Anna.TotalProcessorTime.TotalMilliseconds - $was) / 50)) % of one core"
+    Select-String 'screen: 60 pictures|the long way|no video from|video is made by|does not make video|begin again|no more pictures|cannot follow' "$PWD/seen/Anna.log" | Select-Object -Last 8 | ForEach-Object { "screen: $($_.Line)" }
+    As Anna 'screen', '--stop' | Out-Null
+    Until 'it is no longer shown' { -not (State Anna).screen_shown }
+    $moves | Stop-Process -Force; $all.Remove('moves')
+    Start-Sleep 1
 
     # DeX needs Wi-Fi, which there is none of. It has to say so, and the app has to go on.
     try { As Anna display } catch { "display: $_" }

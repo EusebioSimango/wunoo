@@ -24,10 +24,11 @@ use crate::{
     browser::{FromBrowser, ID_PREFIX},
     copies,
     goods::Goods,
+    input::{self, Hands},
     ipc::{self, Reply, Request},
     kept::Still,
     system::{
-        clipboard::{self, Clipboard}, elsewhere::Elsewhere, handsfree, input::{self, Hands}, lan, media, motion, news, notify::Notifier, paste::{Pasted, There}, power, programs, screen::{Found, Lens, has_camera, watch_cameras}, session, thumbs, tray,
+        clipboard::{self, Clipboard}, elsewhere::Elsewhere, handsfree, lan, media, motion, news, notify::Notifier, paste::{Pasted, There}, power, programs, screen::{Found, Lens, has_camera, watch_cameras}, session, thumbs, tray,
         volume,
     },
     popup::Popup,

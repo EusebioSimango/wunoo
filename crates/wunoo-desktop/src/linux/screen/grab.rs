@@ -17,22 +17,11 @@ use x11rb::{
     rust_connection::RustConnection,
 };
 
-use super::{Source, va::{Chip, Surface}};
+use super::{Film, va::{Chip, Surface}};
+use crate::film::{Area, News, Source};
 
 /// Not everything that draws says so, and monitors may be turned or changed.
 const LOOK_ANYWAY: Duration = Duration::from_millis(500);
-
-pub type Area = (i16, i16, u16, u16);
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum News {
-    Nothing,
-    Drawn,
-    /// Nobody said so, but it is time to look.
-    Perhaps,
-    /// The monitor has another size, and all has to begin again.
-    Resized,
-}
 
 /// How the picture of the screen gets here.
 enum Way {
@@ -70,6 +59,11 @@ impl Grabber {
         let area = monitor(&conn, root)?;
         Ok(Self { conn, root, depth, damage, drawn, area, way: None, looked: Instant::now() })
     }
+
+    fn work_with(&mut self, chip: Option<&Arc<Chip>>) -> Result<()> {
+        self.way = Some(Way::new(&self.conn, self.root, self.depth, self.area, chip)?);
+        Ok(())
+    }
 }
 
 impl Source for Grabber {
@@ -83,9 +77,8 @@ impl Source for Grabber {
 
     /// Makes pictures for `chip`, if it is the one that also draws the screen. Otherwise, or
     /// without one, they are for anyone.
-    fn work_for(&mut self, chip: Option<&Arc<Chip>>, _: (u32, u32)) -> Result<()> {
-        self.way = Some(Way::new(&self.conn, self.root, self.depth, self.area, chip)?);
-        Ok(())
+    fn work_for(&mut self, film: &Film, _: (u32, u32)) -> Result<()> {
+        self.work_with(film.chip())
     }
 
     /// Waits until something on the monitor was drawn, but not longer than that.
@@ -342,10 +335,10 @@ mod tests {
         let chip = Chip::all().next().unwrap();
         let mut card = Grabber::new().unwrap();
         let size = (card.area.2.into(), card.area.3.into());
-        card.work_for(Some(&chip), size).unwrap();
+        card.work_with(Some(&chip)).unwrap();
         assert!(matches!(card.way, Some(Way::Card { .. })));
         let mut memory = Grabber::new().unwrap();
-        memory.work_for(None, size).unwrap();
+        memory.work_with(None).unwrap();
         let copy = chip.canvas(size).unwrap();
         let (mut same, mut best) = (0, usize::MAX);
         let mut t = Duration::ZERO;

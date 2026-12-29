@@ -7,7 +7,10 @@ compile_error!("Only Linux and Windows have what it takes so far. See docs/ROADM
 mod app;
 mod browser;
 mod copies;
+mod film;
 mod goods;
+mod hush;
+mod input;
 mod ipc;
 mod kept;
 #[cfg(target_os = "linux")]

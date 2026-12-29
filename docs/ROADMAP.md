@@ -54,7 +54,8 @@ as a screen instead, as in 2.
 
 ## The app for Windows
 Its first version has what `README.md` says. What it does not have is in `src/windows/later.rs`. In this order:
-1. Showing the screen of the computer, and using it from another device.
+1. Done: showing the screen of the computer, hearing it, and using it from another device. To be tried on
+   computers with different graphics chips, and with several monitors.
 2. Copied files, dragging to the edge of the screen, what comes in on the computer for the phone.
 3. The folders of other devices in the Explorer, one mouse for several computers, the phone as camera and
    microphone, talking on the computer in a call, and Bluetooth.

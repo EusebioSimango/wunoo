@@ -183,6 +183,25 @@ the computer says that it locks in 10 seconds. Whoever touches something then is
 not asked again before the phone has been back. The same goes for those who worked on for a while
 after it had gone.
 
+## The screen of a computer with Windows
+
+How pictures become video that fits the link, how the pointer goes ahead of them, and what is done with
+buttons and keys is the same everywhere (`film/`, `input.rs`). Each system only has its own way to the
+pictures and to the pointer (`screen/`, `input.rs` in the folder for it).
+
+- **Pictures.** Windows hands out what a monitor shows, as it lies in the graphics chip, and says when there
+  is a new one (desktop duplication). The chip makes it smaller, upright, and into the colours of video, so
+  that little has to be fetched from it (`turn.rs`). If that is not to be had, the screen is copied thirty
+  times a second and compared.
+- **Video.** The parts that chips bring for H.264 do not all do as they are told: some keep a picture back,
+  and some do not care how coarse it is to be, which slow links depend on. So each has to make four pictures
+  first, which are decoded and compared (`chip.rs`). If anything is wrong, the processor makes the video.
+- **What cannot be seen.** Windows hides its question for an administrator, and the lock screen, from every program.
+  The last picture stays until that is over. Programs that run as administrator are seen, but do not take
+  anything from other devices, and whoever tries is told so.
+- **Sound.** What the computer plays is taken from the loudspeaker, which is silent meanwhile. Should that silence
+  it for the other device as well, it is turned on again.
+
 ## The screen of a computer with Wayland
 
 There no program sees more than its own windows, or touches others. The desktop itself gives its

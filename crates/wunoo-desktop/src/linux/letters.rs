@@ -6,7 +6,8 @@ use std::{collections::HashSet, sync::OnceLock, time::{Duration, Instant}};
 use anyhow::Result;
 use x11rb::{connection::Connection, protocol::xproto::ConnectionExt};
 
-use super::{input::keysym, load::functions};
+use super::load::functions;
+use crate::input::keysym;
 
 functions! {
     "libxkbcommon.so.0" {

@@ -47,7 +47,7 @@ since December 2026 a first version for Windows. Other systems are where it is g
 | Android 11+ | Works |
 | Linux, X11 | Works |
 | Linux, Wayland | Works, tried with GNOME 46. The desktop asks once before others can see or use the computer. Before its own mouse can go over to them it asks after each login, and only newer desktops remember the answer. Background clipboard depends on the desktop |
-| Windows 10 and 11 | New, and tried little so far. There are devices, files both ways, messages and calls of the phone with answers, music and videos, texts and pictures on the clipboard, the browser extension, folders of other devices in Wunoo's window, screens and cameras of other devices with their sound, and DeX of a Samsung with mouse and keyboard. Not yet: showing or using the computer from elsewhere, talking on it in a call, Bluetooth, the phone as camera or microphone, copied files, and dragging to the edge of the screen |
+| Windows 10 and 11 | New, and tried little so far. There are devices, files both ways, messages and calls of the phone with answers, music and videos, texts and pictures on the clipboard, the browser extension, folders of other devices in Wunoo's window, screens and cameras of other devices with their sound, the screen of the computer on other devices, where it can be heard and used, and DeX of a Samsung with mouse and keyboard. Not yet: talking on it in a call, Bluetooth, the phone as camera or microphone, copied files, and dragging to the edge of the screen |
 | Computer to computer | Works between Linux machines |
 | Phone to phone | Works between two emulated phones; not tried on two real ones |
 | Browsers | Extension for Chrome, Edge, Brave and Firefox. Optional: gives exact links and positions |

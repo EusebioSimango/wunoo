@@ -301,6 +301,10 @@ pub mod portal {
         false
     }
 
+    pub async fn hands() -> Result<Allowed> {
+        bail!("there is no such thing on Windows")
+    }
+
     pub async fn screen(_: bool) -> Result<Allowed> {
         bail!("there is no such thing on Windows")
     }

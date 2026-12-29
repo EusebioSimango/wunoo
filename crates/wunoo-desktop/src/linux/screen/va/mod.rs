@@ -19,6 +19,7 @@ use std::{
 
 use anyhow::{Result, bail};
 
+use crate::film::{Part, Patch};
 use bits::Bits;
 use sys::*;
 
@@ -279,23 +280,6 @@ impl Drop for Work {
             }
         }
     }
-}
-
-/// What to make video of.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Part<'a> {
-    All,
-    /// Only this. The rest stays as it is over there, which takes next to nothing.
-    Only(&'a [Patch]),
-    /// The same, and up to three patches of it as fine as that. See [`Maker::mixes`].
-    Finer(&'a [Patch], &'a [Patch], i32),
-}
-
-/// Some of the tiles of a picture.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Patch {
-    pub cols: Range<usize>,
-    pub rows: Range<usize>,
 }
 
 /// How wide and high a tile is.
@@ -998,7 +982,8 @@ impl Drop for Maker {
 mod tests {
     use std::{io::Read, time::{Duration, Instant}};
 
-    use super::{super::grain::patches, *};
+    use super::*;
+    use crate::film::patches;
 
     #[test]
     #[ignore = "needs a graphics chip that makes video"]

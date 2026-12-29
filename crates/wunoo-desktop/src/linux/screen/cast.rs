@@ -12,7 +12,8 @@ use std::{
 use anyhow::{Context, Result, bail};
 use parking_lot::{Condvar, Mutex};
 
-use super::{Source, grab::{Area, News, Taken}, pointer::{self, Mouse, Shape}, va::{Chip, Surface}};
+use super::{Film, grab::Taken, va::{Chip, Surface}};
+use crate::film::{Area, News, Source, pointer::{self, Mouse, Shape}};
 use crate::linux::pipewire::*;
 
 /// The ways in which graphics chips store pictures that video can be made of, as the kernel calls
@@ -483,7 +484,8 @@ impl Source for Cast {
         Ok(self)
     }
 
-    fn work_for(&mut self, chip: Option<&Arc<Chip>>, size: (u32, u32)) -> Result<()> {
+    fn work_for(&mut self, film: &Film, size: (u32, u32)) -> Result<()> {
+        let chip = film.chip();
         self.known.clear();
         self.copy.clear();
         (self.chip, self.size) = (chip.cloned(), size);

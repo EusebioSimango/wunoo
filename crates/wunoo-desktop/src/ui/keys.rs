@@ -2,7 +2,7 @@
 
 use wunoo_core::{Hand, screen::hand::BACK};
 
-use crate::system::input::keysym;
+use crate::input::keysym;
 
 const SHIFT: u8 = 1;
 /// Those that make something else of a letter than text.

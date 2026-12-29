@@ -22,7 +22,8 @@ use x11rb::{
     },
 };
 
-use super::{drag, loan::{Lent, Loans}, offer::{self, Fetched, Files, Had, Has, Offer, Reader}, portal};
+pub use super::loan::Lent;
+use super::{drag, loan::Loans, offer::{self, Fetched, Files, Had, Has, Offer, Reader}, portal};
 use crate::{app::Input, copies, settings};
 
 /// Longer than anything a person copies on purpose, and well under the frame limit.

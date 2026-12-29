@@ -21,7 +21,7 @@ use std::{
 use anyhow::Result;
 use wunoo_core::Room;
 
-use super::va::{Part, Patch};
+use super::{Part, Patch};
 
 /// From 0 to 51. Below this no difference is seen.
 const FINE: i32 = 20;
@@ -185,7 +185,7 @@ impl Grain {
     }
 
     /// The same for all there is to see, on average.
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub fn mean(&self) -> i32 {
         let all: f64 = self.detail.iter().map(|d| f64::from(*d)).sum();
         let sum: f64 = self.there.iter().zip(&self.detail).map(|(t, d)| f64::from(*t) * f64::from(*d)).sum();
