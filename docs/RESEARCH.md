@@ -81,6 +81,17 @@ The cover of a song came with every change, to every device. At 0.25 Mbit/s the 
 later. Now each message only says which picture belongs to it. Whoever does not have it asks, on a stream
 that gives way to everything else (`c241724`).
 
+## A cache that is too small can cost more than none
+Whoever opens a file of another device reads on from several places in it, and what they are likely to want next is
+fetched before they ask. We kept four such places for each file. A file manager on Windows asks for more than that at
+once. Then each of those that waited took the place of another, which asked again, and took the place of the next one:
+in 26 seconds 2.4 GB went over for a file of 20 MB, and it was still not there. Nothing had failed, so nothing said so;
+a test that hung in one of 300 runs did, once it counted what went over.
+
+Now a place that somebody waits for is not given away, however many there are. 24 places of that file, read at the same
+time and five times in a row, take 2.1 seconds instead of never ending. That is
+`many_places_of_a_file_are_read_at_once` in [two_devices.rs](../crates/wunoo-core/tests/two_devices.rs).
+
 ## What we do not know yet
 
 - How this does on 2.4 GHz with many others around, day after day, and not only on links that a program makes slow.
