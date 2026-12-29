@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/wunoo-calls", "crates/wunoo-camera", "crates/wunoo-core", "crates/wunoo-desktop"]
+members = ["crates/wunoo-calls", "crates/wunoo-camera", "crates/wunoo-core", "crates/wunoo-desktop", "crates/wunoo-harmony"]
 
 [workspace.package]
 version = "0.1.0"
