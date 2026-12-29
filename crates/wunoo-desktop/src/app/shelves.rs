@@ -259,8 +259,8 @@ impl App {
     }
 
     fn open_shelf(&self, on: &str, path: &str) {
-        if let Some(at) = self.shelf(on) {
-            open_file(&at.join(path).to_string_lossy());
+        if let Some(m) = self.shelves.all.get(on).and_then(|f| f.mount.as_ref()) {
+            open_file(&m.file(path).to_string_lossy());
         }
     }
 

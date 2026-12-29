@@ -38,7 +38,10 @@ $all = @{}
 try {
     foreach ($who in 'Anna', 'Ben') {
         New-Item -ItemType Directory -Force "$top/$who", "$top/$who-gets" | Out-Null
-        @{ name = $who; download_dir = "$top/$who-gets" } | ConvertTo-Json | Set-Content -Encoding utf8NoBOM "$top/$who/settings.json"
+        # Each lets the other look through a folder, and change it.
+        New-Item -ItemType Directory -Force "$top/$who-has/Photos" | Out-Null
+        Set-Content -NoNewline "$top/$who-has/Photos/note.txt" "from $who"
+        @{ name = $who; download_dir = "$top/$who-gets"; shared_folder = "$top/$who-has"; shared_changes = $true } | ConvertTo-Json | Set-Content -Encoding utf8NoBOM "$top/$who/settings.json"
         $env:WUNOO_HOME = "$top/$who"
         $env:WUNOO_LOG = 'info,wunoo=debug'
         $all[$who] = Start-Process $Exe -PassThru -RedirectStandardError "$PWD/seen/$who.log" -RedirectStandardOutput "$PWD/seen/$who.out"
@@ -76,6 +79,20 @@ try {
     }
     Start-Sleep 1
     Shot 'sent'
+
+    # The folders of Ben are in the Explorer of Anna.
+    Copy-Item seen/paired.png "$top/Ben-has/Photos/"
+    As Anna 'folders', 'Ben' | Out-Null
+    $folders = "$top/Anna/Wunoo/Ben"
+    Until 'the folders of Ben are here' { (Get-Content -Raw "$folders/Photos/note.txt") -eq 'from Ben' }
+    Set-Content -NoNewline "$folders/Photos/new.txt" 'from Anna'
+    Until 'what is new in there is with Ben' { (Get-Content -Raw "$top/Ben-has/Photos/new.txt") -eq 'from Anna' }
+    Start-Process explorer.exe (Resolve-Path "$folders/Photos").Path
+    Start-Sleep 6
+    Shot 'folders'
+    (New-Object -ComObject Shell.Application).Windows() | ForEach-Object { $_.Quit() }
+    As Anna 'folders', 'Ben', '--off' | Out-Null
+    Until 'they are gone again, and nothing with Ben is' { -not (Test-Path $folders) -and (Test-Path "$top/Ben-has/Photos/new.txt") }
 
     # Files that were copied are pasted by Windows itself, which gets them from the other one. Both
     # see the same clipboard here, and it does not matter whose are pasted in the end.

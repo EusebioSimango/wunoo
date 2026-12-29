@@ -111,6 +111,10 @@ pub mod mount {
             match *self {}
         }
 
+        pub fn file(&self, _: &str) -> std::path::PathBuf {
+            match *self {}
+        }
+
         pub fn unused(&self) -> Duration {
             match *self {}
         }

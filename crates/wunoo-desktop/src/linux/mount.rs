@@ -120,6 +120,11 @@ impl Mount {
         &self.at
     }
 
+    /// Where it is here, by its place on the other device.
+    pub fn file(&self, place: &str) -> PathBuf {
+        self.at.join(place)
+    }
+
     /// For how long nobody has had a file of it open.
     pub fn unused(&self) -> Duration {
         let open = self.shelf.open.lock().values().any(|o| matches!(o, Open::File(_) | Open::Own(..)));

@@ -16,6 +16,7 @@ mod keyboard;
 pub mod lan;
 pub mod media;
 pub mod motion;
+pub mod mount;
 pub mod news;
 pub mod notify;
 pub mod paste;
@@ -31,7 +32,7 @@ pub mod thumbs;
 pub mod tray;
 pub mod volume;
 
-pub use crate::later::{elsewhere, microphone, mount, near, pinch, portal, radio, relay, webcam};
+pub use crate::later::{elsewhere, microphone, near, pinch, portal, radio, relay, webcam};
 
 use std::{
     thread,

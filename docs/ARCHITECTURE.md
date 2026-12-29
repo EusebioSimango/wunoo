@@ -431,6 +431,14 @@ device to the place where it is wanted, and shows how far it is. If the other de
 reading ends with an error, and never with a file that is only shorter. Programs that ask for the names of
 files on a disk see none: for them all would have to come over first, whether somebody wants them or not.
 
+The folders of another device are in the Explorer by the way that OneDrive uses, too (`windows/mount.rs`).
+It needs no driver and no administrator. Windows is told what is in a folder when somebody looks into it,
+each time anew, and gets what is in a file once somebody reads it, and only that part. After a while it is
+let go of again. Files that a program makes in there are ordinary ones at first. Once nobody writes into
+them any more they go over, and stand for those on the other device from then on. What cannot go over stays
+on this computer: nothing is taken away that is only here. When the folders go because the device is away,
+that is Wunoo's own doing, and Windows says so with each file: nothing is deleted there because of it.
+
 A phone has nowhere to paste files. There they are one more place in Android's list of places wherever an
 app lets somebody choose a file (`FarFolders.kt`), and Wunoo itself gets them on request. Android hides
 whatever has a name with a dot in front of it in its address there, so `.copied` never is in one. A picture
