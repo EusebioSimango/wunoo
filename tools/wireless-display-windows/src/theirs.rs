@@ -1,7 +1,12 @@
-//! The first way: Windows is the display, and gives its picture and sound to this program.
+//! Windows is the display, and gives its picture and sound to this program.
 
 use std::{
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering::Relaxed},
+        mpsc,
+    },
+    thread,
     time::Duration,
 };
 
@@ -21,15 +26,19 @@ use windows::{
 
 use crate::{
     report::{ask, is_so, lock, say, soon, typed, wait, write},
-    window::Window,
+    hands::{self, Keys},
+    plugged::{Device, Plugged},
+    window::{Did, Window},
 };
 
 const NAME: &str = "Wunoo test";
+const SIZE: (u32, u32) = (1920, 1080);
 
 #[derive(Default)]
 struct Came {
     connection: Option<MiracastReceiverConnection>,
     source: Option<MediaSource>,
+    plugged: Option<Plugged>,
     over: bool,
 }
 
@@ -69,7 +78,7 @@ fn take(r: &MiracastReceiver, s: &MiracastReceiverSettings, asks: bool) -> Resul
         write(&format!("1: opened the settings: {}", open.is_ok()));
         ask("Then come back here and press Enter.");
         // Windows needs a moment to stop being one.
-        std::thread::sleep(Duration::from_secs(3));
+        thread::sleep(Duration::from_secs(3));
     }
 }
 
@@ -109,15 +118,10 @@ fn listen(came: &Arc<Mutex<Came>>, asks: bool) -> Result<(Before, MiracastReceiv
     session.ConnectionCreated(&TypedEventHandler::new(move |_, a: windows::core::Ref<windows::Media::Miracast::MiracastReceiverConnectionCreatedEventArgs>| {
         let connection = a.ok()?.Connection()?;
         write(&format!("1: a phone is linked, with a number: {}", a.ok()?.Pin().is_ok_and(|p| !p.is_empty())));
-        if let Ok(d) = connection.InputDevices() {
-            write(&format!("1: keyboard: {:?}, controller: {:?}", d.Keyboard().and_then(|k| k.SetTransmitInput(true)), d.GameController().and_then(|k| k.SetTransmitInput(true))));
-            if let Ok(k) = d.Keyboard() {
-                let _ = k.Changed(&TypedEventHandler::new(|k: windows::core::Ref<windows::Media::Miracast::MiracastReceiverKeyboardDevice>, _| {
-                    let k = k.ok()?;
-                    write(&format!("1: the phone wants the keyboard: {:?}, gets it: {:?}", k.IsRequestedByTransmitter(), k.IsTransmittingInput()));
-                    Ok(())
-                }));
-            }
+        // As early as it can be, so that the phone hears of all of them when it asks what is here.
+        match connection.InputDevices().map_err(Into::into).and_then(|d| Plugged::new(&d)) {
+            Ok(p) => lock(&c).plugged = Some(p),
+            Err(e) => write(&format!("1: neither mouse nor keyboard: {e:#}")),
         }
         lock(&c).connection = Some(connection);
         Ok(())
@@ -178,21 +182,96 @@ pub fn run(window: &Window) -> Result<()> {
         let _ = session.Close();
         bail!("No picture came");
     };
-    window.show(source, (1920, 1080), None);
-    say("Now look at the window that this program has opened, and use it with mouse and keyboard.");
+    window.show(source, SIZE);
+    let plugged = lock(&came).plugged.take();
+    let as_pen = Arc::new(AtomicBool::new(false));
+    if let Some(p) = plugged {
+        let (tx, rx) = mpsc::channel();
+        let (came, pen) = (came.clone(), as_pen.clone());
+        thread::spawn(move || hand_on(&p, &rx, &came, &pen));
+        window.hands(tx);
+    }
+    say("Now look at the window that this program has opened.");
     is_so("Do you see DeX in that window?");
-    is_so("Do you hear the sound of the phone here, for example of a video?");
-    is_so("Does a pointer move in DeX when you move your mouse over that window?");
-    is_so("Do letters arrive in DeX when you click into the window and type?");
-    is_so("Did it feel quick?");
-    let c = lock(&came).connection.take();
-    if let Some(c) = c {
-        if let Ok(k) = c.InputDevices().and_then(|d| d.Keyboard()) {
-            write(&format!("1: at the end, wants the keyboard: {:?}, gets it: {:?}", k.IsRequestedByTransmitter(), k.IsTransmittingInput()));
-        }
+    is_so("Move your mouse over that window. Does a second pointer move in DeX?");
+    is_so("Click into that window. Does DeX react?");
+    is_so("Open something in DeX to write in, such as a search. Do letters arrive when you type?");
+    is_so("Turn the wheel over something long. Does DeX scroll?");
+    as_pen.store(true, Relaxed);
+    say("From now on the mouse is a pen for the phone. Move it over that window again.");
+    is_so("Click on something small in DeX. Does it react exactly where your own pointer is?");
+    is_so("Hold the button down and move. Can you move a window of DeX like that?");
+    is_so("Was the pen quicker than the mouse before?");
+    window.no_hands();
+    write(&format!("1: the phone is still there: {}", !lock(&came).over));
+    if let Some(c) = lock(&came).connection.take() {
         let _ = c.Disconnect(MiracastReceiverDisconnectReason::Finished);
     }
     session.Close()?;
     while typed().is_some() {}
     Ok(())
+}
+
+/// Tells the phone what is done in the window, until nobody does anything there any more.
+fn hand_on(to: &Plugged, did: &mpsc::Receiver<Did>, came: &Mutex<Came>, as_pen: &AtomicBool) {
+    // It opens the way back only after the picture, and what is said before that is lost.
+    thread::sleep(Duration::from_secs(2));
+    to.describe();
+    let mut pen = false;
+    let mut keys = Keys::default();
+    let (mut at, mut told, mut buttons) = ((0.0, 0.0), None::<(f32, f32)>, 0u8);
+    let (mut sent, mut failed) = (0u32, 0u32);
+    while let Ok(first) = did.recv() {
+        if lock(came).over {
+            break;
+        }
+        if !pen && as_pen.load(Relaxed) {
+            // The mouse lets go first.
+            let _ = to.mouse.say(&hands::mouse(0, (0, 0), 0, 0));
+            pen = to.describe_pen();
+            buttons = 0;
+        }
+        let mut say = |device: &Device, what: &[u8]| match device.say(what) {
+            Ok(()) => sent += 1,
+            Err(e) => {
+                if failed == 0 {
+                    write(&format!("1: the phone does not hear it: {e}"));
+                }
+                failed += 1;
+            }
+        };
+        // Of many moves, only the last one matters.
+        let mut all = vec![first];
+        all.extend(did.try_iter());
+        let mut all = all.into_iter().peekable();
+        while let Some(d) = all.next() {
+            let (mut wheel, mut side) = (0, 0);
+            match d {
+                Did::Move(..) if matches!(all.peek(), Some(Did::Move(..))) => continue,
+                Did::Move(x, y) => at = (x, y),
+                Did::Button(n, down) => buttons = if down { buttons | 1 << n } else { buttons & !(1 << n) },
+                Did::Wheel(up, right) => (wheel, side) = (up.round() as i8, right.round() as i8),
+                Did::Key(k, down) => {
+                    say(&to.keyboard, &keys.key(k, down));
+                    continue;
+                }
+                Did::Left => {
+                    say(&to.keyboard, &keys.none());
+                    continue;
+                }
+            }
+            match &to.pen {
+                Some(p) if pen && (wheel, side) == (0, 0) => say(p, &hands::pen(buttons, at)),
+                _ => {
+                    let dots = |now: f32, before: f32, all: u32| ((now - before) * all as f32).round() as i32;
+                    let by = told.filter(|_| !pen).map_or((0, 0), |t| (dots(at.0, t.0, SIZE.0), dots(at.1, t.1, SIZE.1)));
+                    say(&to.mouse, &hands::mouse(if pen { 0 } else { buttons }, by, wheel, side));
+                    told = Some(at);
+                }
+            }
+        }
+        // Up to 125 times a second.
+        thread::sleep(Duration::from_millis(8));
+    }
+    write(&format!("1: said {sent} things to the phone, {failed} failed"));
 }

@@ -1,8 +1,6 @@
 //! Finds out how a Windows computer can be a wireless display for a phone, such as a Samsung with
-//! DeX. There are two ways, and only a real computer with a real phone can tell which one works:
-//!
-//! 1. Windows does it all, and gives the picture away ([`theirs`]).
-//! 2. Windows only makes the link, and the rest is what Wunoo does on Linux ([`link`], [`ours`]).
+//! DeX, and be its mouse and keyboard. Windows is the display, and gives the picture away
+//! ([`theirs`]). What the mouse and the keyboard do goes back on the same way ([`plugged`]).
 //!
 //! What came of it is written to a text file, without names and addresses.
 
@@ -12,59 +10,18 @@ fn main() {
     std::process::exit(1);
 }
 
-// What Wunoo has on Linux already, as it is. It knows these names from the core, of which nothing
-// else is needed here.
-#[cfg(windows)]
-extern crate self as wunoo_core;
-#[cfg(windows)]
-#[path = "../../../crates/wunoo-desktop/src/linux/display/hands.rs"]
-mod hands;
-#[cfg(windows)]
-#[path = "../../../crates/wunoo-desktop/src/linux/display/stream.rs"]
-mod stream;
-#[cfg(windows)]
-#[path = "../../../crates/wunoo-desktop/src/linux/display/talk.rs"]
-mod talk;
-
 #[cfg(windows)]
 mod check;
 #[cfg(windows)]
-mod link;
+mod hands;
 #[cfg(windows)]
-mod ours;
+mod plugged;
 #[cfg(windows)]
 mod report;
 #[cfg(windows)]
 mod theirs;
 #[cfg(windows)]
 mod window;
-
-#[cfg(windows)]
-pub use wanted::*;
-
-/// Of the core, what `hands` asks for.
-#[cfg(windows)]
-mod wanted {
-    use proto::MouseButton;
-
-    #[derive(Debug, Clone, Copy)]
-    pub enum Msg {
-        ScreenMove { x: f32, y: f32 },
-        ScreenTouch { x: f32, y: f32, button: MouseButton, down: bool },
-        ScreenWheel { dx: f32, dy: f32 },
-        #[allow(dead_code, reason = "the core has many more")]
-        Other,
-    }
-
-    pub mod proto {
-        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-        pub enum MouseButton {
-            Left,
-            Right,
-            Middle,
-        }
-    }
-}
 
 #[cfg(windows)]
 fn main() -> std::process::ExitCode {
@@ -88,10 +45,10 @@ fn main() -> std::process::ExitCode {
     };
     let mut args = std::env::args().skip(1);
     if args.next().as_deref() == Some("--check") {
-        return check::run(&window, args.next().as_deref());
+        return check::run(&window);
     }
 
-    say("This finds out how Wunoo can show DeX on Windows. There are two tests, of a few minutes each.");
+    say("This finds out how Wunoo can show DeX on Windows. It takes a few minutes.");
     say("Nothing is installed, and nothing is sent anywhere.");
     say("");
     say("Before you begin:");
@@ -103,27 +60,10 @@ fn main() -> std::process::ExitCode {
     ask("Press Enter to begin.");
 
     say("");
-    say("TEST 1: Windows does it all");
     if let Err(e) = theirs::run(&window) {
-        say(&format!("Test 1 does not work here: {e:#}"));
+        say(&format!("It does not work here: {e:#}"));
     }
     window.clear();
-
-    say("");
-    say("TEST 2: Windows makes the link, and Wunoo does the rest");
-    // As a display that waits to be asked, and as one that has a network of its own.
-    for own in [false, true] {
-        match link::run(&window, own) {
-            Ok(true) => break,
-            Ok(false) => {}
-            Err(e) => say(&format!("That does not work here: {e:#}")),
-        }
-        window.clear();
-        if !own {
-            say("");
-            say("Once more, in a slightly different way:");
-        }
-    }
 
     say("");
     say("If you have changed 'Projecting to this PC', you can put it back now.");

@@ -4,7 +4,6 @@ use std::{
     cell::Cell,
     sync::{Arc, Mutex, mpsc},
     thread,
-    time::Duration,
 };
 
 use anyhow::{Context, Result};
@@ -25,18 +24,25 @@ use windows::{
                 RO_INIT_SINGLETHREADED, RoInitialize,
             },
         },
-        UI::{HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext}, WindowsAndMessaging::*},
+        UI::{
+            HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
+            Input::KeyboardAndMouse::{ReleaseCapture, SetCapture},
+            WindowsAndMessaging::*,
+        },
     },
     core::{Interface, Ref, h, w},
 };
 use windows_numerics::{Vector2, Vector3};
-use wunoo_core::{Msg, proto::MouseButton};
-
 use crate::report::{lock, write};
 
 /// What somebody did in the window.
 pub enum Did {
-    Mouse(Msg),
+    /// To a part of the picture.
+    Move(f32, f32),
+    /// Left, right or the middle one, from 0.
+    Button(u8, bool),
+    /// Clicks up, and to the right.
+    Wheel(f32, f32),
     /// By its number in the tables of USB.
     Key(u8, bool),
     /// The window is no longer the one that is typed in.
@@ -55,7 +61,6 @@ pub struct Window {
     tx: mpsc::Sender<Do>,
     at: isize,
     to: To,
-    player: MediaPlayer,
 }
 
 /// Something is in the channel.
@@ -73,14 +78,11 @@ impl Window {
                 let _ = ready.send(Err(e));
             }
         })?;
-        let (at, player) = is_ready.recv().context("it broke")??;
-        Ok(Self { tx, at, to, player })
+        let at = is_ready.recv().context("it broke")??;
+        Ok(Self { tx, at, to })
     }
 
-    pub fn show(&self, source: MediaSource, size: (u32, u32), hands: Option<mpsc::Sender<Did>>) {
-        if let Some(h) = hands {
-            self.hands(h);
-        }
+    pub fn show(&self, source: MediaSource, size: (u32, u32)) {
         self.tell(Do::Show(source, size));
     }
 
@@ -96,12 +98,6 @@ impl Window {
 
     pub fn no_hands(&self) {
         *lock(&self.to) = None;
-    }
-
-    /// How far the player is.
-    pub fn now(&self) -> Duration {
-        let at = self.player.PlaybackSession().and_then(|s| s.Position()).map_or(0, |p| p.Duration);
-        Duration::from_nanos(at.max(0) as u64 * 100)
     }
 
     pub fn at(&self) -> HWND {
@@ -176,7 +172,7 @@ impl State {
     }
 }
 
-fn work(rx: mpsc::Receiver<Do>, to: To, ready: &mpsc::Sender<Result<(isize, MediaPlayer)>>) -> Result<()> {
+fn work(rx: mpsc::Receiver<Do>, to: To, ready: &mpsc::Sender<Result<isize>>) -> Result<()> {
     // SAFETY: a window as Windows wants it to be made, all on this thread. The state is never
     // taken away, so the window can always look at it.
     unsafe {
@@ -218,12 +214,11 @@ fn work(rx: mpsc::Receiver<Do>, to: To, ready: &mpsc::Sender<Result<(isize, Medi
         let surface = player.GetSurface(&compositor)?;
         visual.SetBrush(&compositor.CreateSurfaceBrushWithSurface(&surface.CompositionSurface()?)?)?;
         target.SetRoot(&visual)?;
-        let same = player.clone();
         let state = State { rx, to, player, visual, size: Cell::new((1920, 1080)) };
         state.fit(at)?;
         SetWindowLongPtrW(at, GWLP_USERDATA, Box::into_raw(Box::new(state)) as isize);
         let _ = ShowWindow(at, SW_SHOWNOACTIVATE);
-        let _ = ready.send(Ok((at.0 as isize, same)));
+        let _ = ready.send(Ok(at.0 as isize));
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
             let _ = TranslateMessage(&m);
@@ -241,10 +236,19 @@ unsafe extern "system" fn on(at: HWND, what: u32, wp: WPARAM, lp: LPARAM) -> LRE
     let Some(s) = state else { return usual() };
     let (x, y) = (i32::from(lp.0 as u16 as i16), i32::from((lp.0 >> 16) as u16 as i16));
     let touch = |button, down| {
+        // It goes on being told of the mouse, even when that leaves it.
+        // SAFETY: a window of this thread.
+        unsafe {
+            if down {
+                SetCapture(at);
+            } else {
+                let _ = ReleaseCapture();
+            }
+        }
         let (x, y) = s.part(at, x, y);
-        s.did(Did::Mouse(Msg::ScreenTouch { x, y, button, down }));
+        s.did(Did::Move(x, y));
+        s.did(Did::Button(button, down));
     };
-    let turn = |dx, dy| s.did(Did::Mouse(Msg::ScreenWheel { dx, dy }));
     let clicks = f32::from((wp.0 >> 16) as u16 as i16) / 120.0;
     match what {
         NEWS => {
@@ -257,14 +261,16 @@ unsafe extern "system" fn on(at: HWND, what: u32, wp: WPARAM, lp: LPARAM) -> LRE
         }
         WM_MOUSEMOVE => {
             let (x, y) = s.part(at, x, y);
-            s.did(Did::Mouse(Msg::ScreenMove { x, y }));
+            s.did(Did::Move(x, y));
         }
-        WM_LBUTTONDOWN => touch(MouseButton::Left, true),
-        WM_LBUTTONUP => touch(MouseButton::Left, false),
-        WM_RBUTTONDOWN => touch(MouseButton::Right, true),
-        WM_RBUTTONUP => touch(MouseButton::Right, false),
-        WM_MOUSEWHEEL => turn(0.0, clicks),
-        WM_MOUSEHWHEEL => turn(-clicks, 0.0),
+        WM_LBUTTONDOWN => touch(0, true),
+        WM_LBUTTONUP => touch(0, false),
+        WM_RBUTTONDOWN => touch(1, true),
+        WM_RBUTTONUP => touch(1, false),
+        WM_MBUTTONDOWN => touch(2, true),
+        WM_MBUTTONUP => touch(2, false),
+        WM_MOUSEWHEEL => s.did(Did::Wheel(clicks, 0.0)),
+        WM_MOUSEHWHEEL => s.did(Did::Wheel(0.0, clicks)),
         WM_KEYDOWN | WM_KEYUP | WM_SYSKEYDOWN | WM_SYSKEYUP => {
             let down = matches!(what, WM_KEYDOWN | WM_SYSKEYDOWN);
             // It says a key that is held again and again, and the phone does that itself.

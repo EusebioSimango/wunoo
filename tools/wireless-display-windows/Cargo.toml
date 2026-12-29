@@ -12,29 +12,23 @@ publish = false
 
 [target.'cfg(windows)'.dependencies]
 anyhow = "1"
-socket2 = "0.6"
 windows-future = "0.3.2"
 windows-numerics = "0.3.1"
 windows = { version = "0.62.2", features = [
     "ApplicationModel_Core",
-    "Devices_Enumeration",
-    "Devices_WiFiDirect",
     "Foundation_Collections",
     "Foundation_Numerics",
     "Graphics",
     "Media_Core",
-    "Media_MediaProperties",
     "Media_Miracast",
     "Media_Playback",
-    "Networking",
-    "Security_Cryptography",
-    "Storage_Streams",
     "System",
     "UI_Composition_Desktop",
     "Win32_Graphics_Gdi",
     "Win32_System_LibraryLoader",
     "Win32_System_WinRT_Composition",
     "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }
 

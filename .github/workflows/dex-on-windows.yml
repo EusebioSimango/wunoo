@@ -1,11 +1,11 @@
-# Builds the small program that finds out how DeX can be shown on Windows, and tries it with a
-# pretended phone. A machine at GitHub has no Wi-Fi, so the rest is for a real computer.
+# Builds the small program that finds out how DeX can be shown on Windows, and tries what needs no
+# phone. A machine at GitHub has no Wi-Fi, so the rest is for a real computer.
 name: DeX on Windows, test
 
 on:
   push:
     branches: [windows]
-    paths: [tools/wireless-display-windows/**, crates/wunoo-desktop/src/linux/display/**, .github/workflows/dex-on-windows.yml]
+    paths: [tools/wireless-display-windows/**, .github/workflows/dex-on-windows.yml]
   workflow_dispatch:
 
 permissions:
@@ -36,15 +36,15 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with: { workspaces: tools/wireless-display-windows }
       - run: cargo build --release --locked
-      - name: A pretended phone shows a film
+      - name: The window, the mouse and the keys
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           New-Item -ItemType Directory seen | Out-Null
-          $p = Start-Process target/release/wunoo-dex-test.exe -ArgumentList '--check', 'check.ts' -PassThru -NoNewWindow
+          $p = Start-Process target/release/wunoo-dex-test.exe -ArgumentList '--check' -PassThru -NoNewWindow
           $null = $p.Handle
           foreach ($n in 1..25) {
-            Start-Sleep 3
+            Start-Sleep 1
             $r = [System.Windows.Forms.SystemInformation]::VirtualScreen
             $b = New-Object System.Drawing.Bitmap $r.Width, $r.Height
             [System.Drawing.Graphics]::FromImage($b).CopyFromScreen($r.Location, [System.Drawing.Point]::Empty, $r.Size)
