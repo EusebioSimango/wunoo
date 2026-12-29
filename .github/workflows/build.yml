@@ -168,8 +168,12 @@ jobs:
       - run: scripts/windows-camera-try.ps1 target/debug
         shell: pwsh
         timeout-minutes: 15
+      # Its Start menu is open by now, and would lie over the windows of the tests.
       - if: always()
-        run: cargo test --locked --no-fail-fast -p wunoo-desktop --bin wunoo -- --nocapture
+        run: |
+          Get-Process SearchHost, StartMenuExperienceHost -ErrorAction SilentlyContinue | Stop-Process -Force
+          cargo test --locked --no-fail-fast -p wunoo-desktop --bin wunoo -- --nocapture
+        shell: pwsh
       - if: always()
         run: scripts/windows-tries.ps1 target/debug/wunoo.exe
         shell: pwsh

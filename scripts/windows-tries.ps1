@@ -35,7 +35,8 @@ function Until($what, [scriptblock]$is, $seconds = 30) {
 }
 
 # What a Windows that nobody has used yet puts over everything else.
-Get-Process WWAHost, UserOOBEBroker, CloudExperienceHostBroker -ErrorAction SilentlyContinue | Stop-Process -Force
+# An open Start menu would also get all that is typed.
+Get-Process WWAHost, UserOOBEBroker, CloudExperienceHostBroker, SearchHost, StartMenuExperienceHost -ErrorAction SilentlyContinue | Stop-Process -Force
 function Note($when) { "$when, Ben has: $((Get-ChildItem "$top/Ben-has/Photos" -Force).Name -join ', ')" }
 
 $all = @{}
