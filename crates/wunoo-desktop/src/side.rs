@@ -42,7 +42,6 @@ impl Side {
     }
 
     /// Of a movement, how far it goes over this side, and how far along it.
-    #[cfg_attr(windows, allow(dead_code, reason = "the mouse does not leave Windows yet"))]
     pub fn over(self, dx: f32, dy: f32) -> (f32, f32) {
         match self {
             Side::Left => (-dx, dy),

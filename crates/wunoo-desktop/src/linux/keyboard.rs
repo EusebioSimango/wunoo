@@ -12,6 +12,7 @@ use anyhow::{Context, Result};
 use x11rb::{protocol::xproto::{AtomEnum, ConnectionExt}, rust_connection::RustConnection};
 
 use super::load::functions;
+use crate::beside::Stroke;
 
 type Ptr = *mut c_void;
 
@@ -44,16 +45,6 @@ functions! {
         xkb_compose_state_get_utf8(Ptr, *mut c_char, usize) -> i32;
         xkb_compose_state_reset(Ptr) -> ();
     }
-}
-
-/// What a key does, as `Hand` wants it.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Stroke {
-    Text(String),
-    /// By its number, and what is held down with it, see `Msg::ScreenKey`.
-    Key(u32, u8),
-    /// The key with the logo. It belongs to the desktop, wherever the pointer is.
-    Logo,
 }
 
 pub struct Keyboard {

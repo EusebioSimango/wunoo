@@ -21,6 +21,11 @@ type On = Box<dyn FnMut(HWND, u32, WPARAM, LPARAM) -> Option<LRESULT>>;
 pub struct Post(isize);
 
 impl Post {
+    /// For the thread of that window itself.
+    pub fn of(at: HWND) -> Self {
+        Self(at.0 as isize)
+    }
+
     pub fn at(self) -> HWND {
         HWND(self.0 as _)
     }

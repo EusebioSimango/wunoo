@@ -10,6 +10,7 @@ pub mod handsfree;
 pub mod hurry;
 pub mod input;
 pub mod install;
+mod keyboard;
 pub mod lan;
 mod later;
 pub mod media;
@@ -20,6 +21,7 @@ pub mod paste;
 mod post;
 pub mod power;
 pub mod programs;
+pub mod reach;
 pub mod screen;
 pub mod session;
 pub mod sound;
@@ -27,7 +29,7 @@ pub mod thumbs;
 pub mod tray;
 pub mod volume;
 
-pub use later::{bin, drag, elsewhere, microphone, mount, near, pinch, portal, radio, reach, relay, webcam};
+pub use later::{bin, drag, elsewhere, microphone, mount, near, pinch, portal, radio, relay, webcam};
 
 use std::{
     thread,

@@ -103,7 +103,7 @@ fn part(at: i32, of: i32) -> i32 {
 }
 
 /// Whether that window belongs to an administrator, and Wunoo does not.
-fn is_above(window: HWND) -> bool {
+pub(super) fn is_above(window: HWND) -> bool {
     /// `None` if it is not even told.
     fn elevated(process: HANDLE) -> Option<bool> {
         // SAFETY: writes to places that are there, and gives the token back.
@@ -133,7 +133,7 @@ fn is_above(window: HWND) -> bool {
 
 /// The key for a number of X11, which is how devices tell each other of keys, if it is not a
 /// character.
-fn named(sym: u32) -> Option<VIRTUAL_KEY> {
+pub(super) fn named(sym: u32) -> Option<VIRTUAL_KEY> {
     Some(match sym {
         0xff08 => VK_BACK,
         0xff09 => VK_TAB,

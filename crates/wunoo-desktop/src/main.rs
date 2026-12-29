@@ -5,6 +5,8 @@
 compile_error!("Only Linux and Windows have what it takes so far. See docs/ROADMAP.md for macOS.");
 
 mod app;
+#[cfg_attr(windows, allow(dead_code, reason = "Windows asks nobody, and tells of everything"))]
+mod beside;
 mod browser;
 mod copies;
 mod film;
@@ -16,6 +18,7 @@ mod kept;
 #[cfg(target_os = "linux")]
 mod linux;
 mod log;
+mod mark;
 #[cfg(test)]
 mod pair;
 mod popup;

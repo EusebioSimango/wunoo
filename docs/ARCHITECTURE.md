@@ -336,6 +336,15 @@ two minutes after the last movement. If somebody turns it off, the pointer goes 
 those in that it is paired with, as it does with a phone that is a touchpad. If two of them push at the
 same moment, neither goes: each would move the other one for ever.
 
+Windows has no barrier (`windows/reach.rs`). It shows a program every movement before it happens, and waits
+for that program meanwhile, so this is only on while a device lies there and is within reach, in a thread
+that does nothing else. What would go beyond the edge is the push. While the pointer is away, that thread
+keeps back whatever mouse and keyboard do, and Windows never hears of it. Only keys that went down before are
+still seen going up. What comes of a key is asked of the layout that is in use (`windows/keyboard.rs`), with
+what is held remembered here, since Windows does not know of it. Nothing goes over while something is
+pulled, a menu is open or a game keeps the pointer. Windows shows nothing of what goes to a program of an
+administrator, so with one of those in front the pointer stays, or the keys would go there.
+
 To a computer with Wayland the pointer can come, once somebody there has allowed it. Its desktop takes
 movements from a program that sees no screen, but no places, and does not say where the pointer is. So it
 is pushed into the lower right corner first, from where the way is known (`known_place`): in the upper left
