@@ -3,7 +3,7 @@ name: iOS
 
 on:
   push:
-    branches: [main, windows, ios]
+    branches: [main, ios]
     paths: ["apps/ios/**", "crates/wunoo-core/**", "lang/**", "scripts/*ios*", ".github/workflows/ios.yml", "Cargo.lock"]
   workflow_dispatch:
 
