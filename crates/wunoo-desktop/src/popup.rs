@@ -8,7 +8,7 @@ pub struct Popup {
     pub body: String,
     /// (id, label); "default" is a click on the popup itself.
     pub actions: Vec<(String, String)>,
-    #[cfg_attr(windows, allow(dead_code, reason = "Windows wants them as files, and they are nobody's business on the disk"))]
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code, reason = "others want them as files, and they are nobody's business on the disk"))]
     pub icon: Option<Vec<u8>>,
     pub urgent: bool,
 }

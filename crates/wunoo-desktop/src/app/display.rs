@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::{system::{display::link::{self, Link}, hurry::Hurry}, view::DisplayView};
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 use crate::system::{display::{Showing, Told, Way}, sound};
 
 pub enum News {
@@ -13,10 +13,10 @@ pub enum News {
     SetsUp,
     Link(link::News),
     /// Mouse and keyboard work on the phone.
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     Hands,
     /// The phone shows nothing any more, and why if something went wrong.
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     Over(Option<String>),
 }
 
@@ -37,13 +37,13 @@ struct Now {
 
 /// The phone is seen here. On Windows, the link has the window, with the sound and the mouse.
 struct Seen {
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     id: String,
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     ear: Arc<wunoo_core::Ear>,
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     sound: Option<sound::Going>,
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     _showing: Showing,
     _first: Hurry,
 }
@@ -58,7 +58,7 @@ impl App {
             match (&n.link, &n.seen) {
                 #[cfg(windows)]
                 (Some(l), Some(_)) => l.raise(),
-                #[cfg(unix)]
+                #[cfg(target_os = "linux")]
                 (_, Some(s)) => if let Some(ui) = &self.ui {
                     ui.raise_screen(&s.id);
                 },
@@ -120,15 +120,15 @@ impl App {
             }
             #[cfg(windows)]
             News::Link(link::News::Over(why)) => self.end_display(why),
-            #[cfg(unix)]
+            #[cfg(target_os = "linux")]
             News::Link(link::News::Linked { phone, own }) => {
                 if let Err(e) = self.show_display(phone, own) {
                     self.end_display(Some(format!("{e:#}")));
                 }
             }
-            #[cfg(unix)]
+            #[cfg(target_os = "linux")]
             News::Link(link::News::Over(why)) | News::Over(why) => self.end_display(why),
-            #[cfg(unix)]
+            #[cfg(target_os = "linux")]
             News::Hands => {
                 if let (Some(ui), Some(s)) = (&self.ui, &now.seen) {
                     ui.set_usable(&s.id, true);
@@ -137,7 +137,7 @@ impl App {
         }
     }
 
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     fn show_display(&mut self, phone: std::net::Ipv4Addr, own: std::net::Ipv4Addr) -> Result<()> {
         let tell = self.tell_display();
         let (Some(ui), Some(now)) = (&self.ui, &mut self.display.now) else { return Ok(()) };
@@ -154,18 +154,18 @@ impl App {
         Ok(())
     }
 
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     pub(super) fn hear_display(&mut self, _: &str, _: bool) -> bool {
         false
     }
 
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     pub(super) fn close_display(&mut self, _: &str) -> bool {
         false
     }
 
     /// False if it is not about this.
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     pub(super) fn hear_display(&mut self, id: &str, on: bool) -> bool {
         let Some(n) = &mut self.display.now else { return false };
         let Some(s) = n.seen.as_mut().filter(|s| s.id == id) else { return false };
@@ -178,7 +178,7 @@ impl App {
     }
 
     /// The window was closed. False if it is not about this.
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     pub(super) fn close_display(&mut self, id: &str) -> bool {
         let this = self.display.now.as_ref().and_then(|n| n.seen.as_ref()).is_some_and(|s| s.id == id);
         if this {
@@ -202,9 +202,9 @@ impl App {
     pub(super) fn end_display(&mut self, why: Option<String>) {
         let Some(now) = self.display.now.take() else { return };
         self.close_popup("display".into());
-        #[cfg(windows)]
+        #[cfg(not(target_os = "linux"))]
         drop(now);
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         if let Some(s) = now.seen {
             if let Some(ui) = &self.ui {
                 ui.close_screen(&s.id);

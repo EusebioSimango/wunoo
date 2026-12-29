@@ -24,6 +24,7 @@ pub struct Planes {
     pub y: Vec<u8>,
     pub u: Vec<u8>,
     pub v: Vec<u8>,
+    #[cfg_attr(target_os = "macos", allow(dead_code, reason = "a Mac does that with its graphics chip"))]
     small: Vec<u8>,
 }
 
@@ -53,6 +54,7 @@ impl Planes {
 
     /// Shows this from now on: pixels of four bytes each, blue, green, red and one that does not
     /// count.
+    #[cfg_attr(target_os = "macos", allow(dead_code, reason = "a Mac does that with its graphics chip"))]
     pub fn show(&mut self, bgrx: &[u8], from: (u32, u32)) -> Result<()> {
         let (w, h) = self.size;
         let from = (from.0 as usize, from.1 as usize);
@@ -141,6 +143,7 @@ impl Plain {
     }
 }
 
+#[cfg_attr(target_os = "macos", allow(dead_code, reason = "a Mac does that with its graphics chip"))]
 /// Each pixel from the four nearest ones.
 fn shrink(from: &[u8], (w, h): (usize, usize), (nw, nh): (usize, usize), to: &mut Vec<u8>) {
     to.resize(nw * nh * 4, 0);

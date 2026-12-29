@@ -2,7 +2,6 @@
 //! computer with Windows cannot be lent yet.
 
 mod chip;
-mod eyes;
 mod grab;
 mod here;
 mod turn;
@@ -14,7 +13,7 @@ use parking_lot::Mutex;
 use wunoo_core::Node;
 
 pub use crate::film::{Area, Looks, Showing};
-pub use eyes::{Eyes, Glass, Shot};
+pub use crate::film::eyes::{Eyes, Glass, Shot};
 pub use grab::Taken;
 use crate::film::{Able, Look, Part, Plain, Planes, fit};
 use grab::Grabber;

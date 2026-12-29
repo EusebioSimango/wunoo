@@ -26,6 +26,7 @@ License: GPL-3.0-only AND OFL-1.1
 URL: https://github.com/Tnsor-Labs/wunoo
 Vendor: Tnsor Labs, Lda
 $window
+Requires: font(:lang=en)
 Recommends: pipewire
 Recommends: bluez
 Recommends: fuse3

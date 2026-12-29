@@ -1,0 +1,55 @@
+#!/bin/bash
+# Tries the app on a Mac that nobody uses, such as a machine at GitHub: two of them on one computer pair,
+# and send something to each other. Pictures of that go to the folder "seen". $1: the program.
+set -euo pipefail
+exe=$1
+top=$(mktemp -d)
+mkdir -p seen
+pids=()
+trap 'kill "${pids[@]}" 2>/dev/null || true' EXIT
+
+shot() { screencapture -x "seen/$1.png" || echo "no picture of the screen"; }
+# One of the two, with a home of its own.
+as() { local who=$1; shift; WUNOO_HOME="$top/$who" "$exe" "$@"; }
+until_() {
+    local what=$1 end=$((SECONDS + 30)); shift
+    until "$@" > /dev/null 2>&1; do
+        if [ $SECONDS -gt $end ]; then shot failed; echo "not within 30 s: $what"; tail -40 seen/*.log; exit 1; fi
+        sleep 0.3
+    done
+    echo "ok: $what"
+}
+knows() { as "$1" status | python3 -c "import json,sys; sys.exit('$2' not in [d['name'] for d in json.load(sys.stdin)['devices']])"; }
+
+for who in Anna Ben; do
+    mkdir -p "$top/$who" "$top/$who-gets"
+    printf '{ "name": "%s", "download_dir": "%s" }' $who "$top/$who-gets" > "$top/$who/settings.json"
+    WUNOO_HOME="$top/$who" WUNOO_LOG=info,wunoo=debug "$exe" 2> seen/$who.log &
+    pids+=($!)
+    until_ "$who is there" as $who status
+done
+sleep 3
+shot window
+link=$(as Anna pair | grep -o "wunoo://[^' ]*")
+as Ben pair "$link"
+until_ "Anna knows Ben" knows Anna Ben
+until_ "Ben knows Anna" knows Ben Anna
+sleep 2
+shot paired
+
+big="$top/a file, with ä and 👍.bin"
+head -c 50000000 /dev/urandom > "$big"
+as Anna send "$big" --to Ben
+came() { local f; f=$(find "$top/Ben-gets" -name '*.bin'); [ -n "$f" ] && cmp "$f" "$big"; }
+until_ "the file is there, and whole" came
+sleep 1
+shot sent
+as Anna status | python3 -c "
+import json,sys
+s=json.load(sys.stdin)
+print({k: v for k, v in s.items() if k in ('battery','volume','toast')})"
+ps -o rss=,%cpu=,command= -p "${pids[0]}" -p "${pids[1]}"
+for who in Anna Ben; do as $who quit; done
+wait
+pids=()
+echo "ok: both have ended"

@@ -1,6 +1,6 @@
 //! Integration with a Windows session.
 //!
-//! What Wunoo cannot do here yet is in `later.rs`, all in one place. It says so to whoever asks for
+//! What Wunoo cannot do here yet is in `later.rs` above, all in one place. It says so to whoever asks for
 //! it, and nothing else in Wunoo has to know.
 
 pub mod bin;
@@ -14,7 +14,6 @@ pub mod input;
 pub mod install;
 mod keyboard;
 pub mod lan;
-mod later;
 pub mod media;
 pub mod motion;
 pub mod news;
@@ -31,7 +30,7 @@ pub mod thumbs;
 pub mod tray;
 pub mod volume;
 
-pub use later::{elsewhere, microphone, mount, near, pinch, portal, radio, relay, webcam};
+pub use crate::later::{elsewhere, microphone, mount, near, pinch, portal, radio, relay, webcam};
 
 use std::{
     thread,
@@ -41,6 +40,10 @@ use std::{
 use anyhow::{Context, Result, bail};
 use windows::core::{HSTRING, RuntimeType};
 use windows_future::{AsyncStatus, IAsyncOperation};
+
+/// What people call it, and where they look for files.
+pub const NAME: &str = "Windows";
+pub const FILES: &str = "the Explorer";
 
 /// Windows does some things only for programs with a name, and shows it with their messages.
 pub const ID: &str = "app.wunoo";

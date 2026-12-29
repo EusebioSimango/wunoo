@@ -96,6 +96,38 @@ $end = (Get-Date).AddSeconds(2); while ((Get-Date) -lt $end) { [System.Windows.F
     if ((Get-FileHash "$to/copied/within/big.bin").Hash -ne (Get-FileHash $big).Hash) { throw 'what was pasted is not what was copied' }
     'ok: what was copied there can be pasted here'
 
+    # Somebody drags a file out of a program that knows nothing of Wunoo, which has to notice it.
+    [System.Windows.Forms.Cursor]::Position = '2,2'
+    $what = @'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type -Name Mouse -Namespace Tries -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(uint how, int x, int y, uint data, System.IntPtr more);'
+$f = New-Object System.Windows.Forms.Form -Property @{ Width = 260; Height = 160; StartPosition = 'Manual'; Location = '300,300'; TopMost = $true; Text = 'Drags' }
+$f.Add_MouseDown({
+    $files = New-Object System.Collections.Specialized.StringCollection
+    [void]$files.Add('FILE')
+    $data = New-Object System.Windows.Forms.DataObject
+    $data.SetFileDropList($files)
+    "it ended with $($f.DoDragDrop($data, 'Copy'))"
+    $f.Close()
+})
+$n = 0; $t = New-Object System.Windows.Forms.Timer -Property @{ Interval = 1000 }
+$f.Add_Shown({ $f.Activate(); [System.Windows.Forms.Cursor]::Position = '430,400'; $t.Start() })
+$t.Add_Tick({ $t.Stop(); [Tries.Mouse]::mouse_event(2, 0, 0, 0, 0) })
+# Another thread moves the mouse, as this one is busy with the dragging.
+$ps = [PowerShell]::Create().AddScript({
+    param($m)
+    Start-Sleep 4
+    1..120 | ForEach-Object { $m::mouse_event(1, $(if ($_ % 2) { 3 } else { -2 }), 0, 0, 0); Start-Sleep -Milliseconds 20 }
+    $m::mouse_event(4, 0, 0, 0, 0)
+}).AddArgument([Tries.Mouse])
+[void]$ps.BeginInvoke()
+[System.Windows.Forms.Application]::Run($f)
+'@
+    $what = $what.Replace('FILE', (Resolve-Path $big).Path)
+    powershell -NoProfile -STA -EncodedCommand ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($what))) 2>&1 | Out-Host
+    Select-String 'the mouse belongs|somebody drags|nobody says' "$PWD/seen/Anna.log" | Select-Object -Last 8 | ForEach-Object { "drag: $($_.Line)" }
+    Until 'Wunoo notices that a file is dragged' { Select-String -Quiet 'somebody drags files' "$PWD/seen/Anna.log" }
+
     # Anna shows her screen to Ben, who opens a window with it on that same screen. Something moves there,
     # and the pointer is out of the way: in that window it would move itself.
     [System.Windows.Forms.Cursor]::Position = '2,2'

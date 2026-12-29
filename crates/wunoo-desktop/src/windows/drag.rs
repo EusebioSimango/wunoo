@@ -202,7 +202,9 @@ unsafe extern "system" fn on_event(_: HWINEVENTHOOK, what: u32, from: HWND, _: i
     let mut class = [0; 32];
     // SAFETY: writes there.
     let n = unsafe { GetClassNameW(from, &mut class) } as usize;
-    if String::from_utf16_lossy(&class[..n]) == DRAGS {
+    let class = String::from_utf16_lossy(&class[..n]);
+    tracing::debug!("the mouse belongs to {class}: {}", what == EVENT_SYSTEM_CAPTURESTART);
+    if class == DRAGS {
         with(|w| w.event(what == EVENT_SYSTEM_CAPTURESTART));
     }
 }
@@ -244,7 +246,10 @@ impl Work {
         }
         match d.asked {
             None if d.since.elapsed() < SOON => {}
-            Some(t) if t.elapsed() > SAYS => self.over(),
+            Some(t) if t.elapsed() > SAYS => {
+                tracing::debug!("nobody says what is dragged");
+                self.over();
+            }
             _ => {
                 d.asked.get_or_insert_with(Instant::now);
                 self.asks.over((at.0 as i16 - 3, at.1 as i16 - 3, 7, 7));
@@ -257,6 +262,13 @@ impl Work {
         let Some(d) = &self.now else { return };
         match (&d.goods, d.at) {
             (Some(g), Some(at)) => {
+                let kind = match g {
+                    Goods::Files(_) => "files",
+                    Goods::Page { .. } => "a page",
+                    Goods::Text(_) => "a text",
+                    Goods::Promise | Goods::Made(_) => "something that becomes a file",
+                };
+                tracing::debug!("somebody drags {kind}");
                 let area = |r: windows::Win32::Foundation::RECT| (r.left as i16, r.top as i16, (r.right - r.left) as u16, (r.bottom - r.top) as u16);
                 let rooms = monitors().into_iter().map(|(_, i)| area(i.rcWork)).collect();
                 (self.news)(News::Begun { goods: g.clone(), at, rooms });
@@ -621,6 +633,7 @@ mod tests {
     #[test]
     fn what_is_dragged_is_known_and_can_be_let_go_here() {
         let _mouse = super::super::MOUSE.lock();
+        let _ = tracing_subscriber::fmt().with_env_filter("wunoo=debug").with_test_writer().try_init();
         let t = std::env::temp_dir().join(format!("wunoo-drag-{}", std::process::id()));
         fs::create_dir_all(t.join("shared")).unwrap();
         let file = t.join("Olá.txt");
@@ -647,6 +660,7 @@ mod tests {
                         let i: IShellItem = SHCreateItemFromParsingName(&super::super::wide(&from), None).unwrap();
                         i.BindToHandler(None, &BHID_DataObject).unwrap()
                     };
+                    println!("it begins, a promise: {promise}");
                     let from: IDropSource = Drags2.into();
                     let mut how = DROPEFFECT_NONE;
                     let r = DoDragDrop(&data, &from, DROPEFFECT_COPY, &mut how);

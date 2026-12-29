@@ -2,6 +2,8 @@
 //! sees. Where the pictures come from, and what a graphics chip does for them, is in the part for
 //! each system, under `screen`.
 
+#[cfg(not(target_os = "linux"))]
+pub mod eyes;
 mod grain;
 mod plain;
 pub mod pointer;
@@ -46,7 +48,7 @@ pub enum News {
     Nothing,
     Drawn,
     /// Nobody said so, but it is time to look.
-    #[cfg_attr(windows, allow(dead_code, reason = "Windows always says so"))]
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code, reason = "others always say so"))]
     Perhaps,
     /// The monitor has another size, and all has to begin again.
     Resized,
@@ -156,6 +158,11 @@ impl Drop for Showing {
 pub trait Source: Sized {
     /// Which part of the display they show.
     fn area(&self) -> Area;
+    /// How many dots they have, if that is more than programs know of.
+    fn dots(&self) -> (u32, u32) {
+        let area = self.area();
+        (area.2.into(), area.3.into())
+    }
     /// The same after it had another size.
     fn anew(self) -> Result<Self>;
     /// Whose pictures they are going to be, all of this size.
@@ -183,7 +190,7 @@ impl Taking {
         while !self.over.load(Relaxed) {
             let area = source.area();
             *self.area.lock() = area;
-            let size = (area.2.into(), area.3.into());
+            let size = source.dots();
             let film = Film::open(size, self.hevc, on_chip)?;
             on_chip = film.is_on_chip();
             match self.take(&mut source, film, size) {

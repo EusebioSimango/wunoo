@@ -244,7 +244,7 @@ pub enum Input {
     /// How loud this computer is now.
     Volume(u8),
     /// What the programs here tell while nobody is here.
-    #[cfg_attr(windows, allow(dead_code, reason = "Windows tells nobody yet"))]
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code, reason = "others tell nobody"))]
     News(news::News),
     /// How full its battery is, and whether it is plugged in.
     Battery((u8, bool)),
@@ -529,7 +529,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
             download_dir: settings.download_dir.display().to_string(),
             name: settings.name.clone(),
             kind: own_kind(),
-            os: if cfg!(windows) { "Windows" } else { "Linux" }.into(),
+            os: if cfg!(windows) { "Windows" } else if cfg!(target_os = "macos") { "macOS" } else { "Linux" }.into(),
             port: std::env::var("WUNOO_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(0),
             discovery: std::env::var_os("WUNOO_NO_DISCOVERY").is_none(),
             on_battery: false,

@@ -1,4 +1,4 @@
-//! What Wunoo cannot do on Windows yet. Each of these has the same names as its part for Linux. If
+//! What Wunoo can do only on Linux so far. Each of these has the same names as its part there. If
 //! somebody asks for it, they are told; what works by itself elsewhere just does not happen.
 
 #![allow(dead_code, reason = "they have all that their parts for Linux have")]
@@ -24,12 +24,14 @@ pub mod elsewhere {
     }
 }
 
-/// The sound of a call for another device. Windows keeps it to itself, see `crates/wunoo-calls`.
+/// The sound of a call for another device.
 pub mod relay {
     use std::sync::Arc;
 
     use anyhow::{Result, bail};
     use wunoo_core::{Ear, Voice};
+
+    use crate::system::NAME;
 
     pub const CAN: bool = false;
 
@@ -37,7 +39,7 @@ pub mod relay {
 
     impl Relay {
         pub fn new() -> Result<Self> {
-            bail!("Windows gives the sound of a call to no other device");
+            bail!("{NAME} gives the sound of a call to no other device")
         }
 
         pub fn leads(&self, _: Arc<Voice>, _: Arc<Ear>) {
@@ -57,6 +59,8 @@ pub mod microphone {
     use anyhow::{Result, bail};
     use wunoo_core::Ear;
 
+    use crate::system::NAME;
+
     pub enum News {
         Wanted(Option<String>),
         Gone,
@@ -66,7 +70,7 @@ pub mod microphone {
 
     impl Microphone {
         pub fn new(_: &str, _: &str, _: impl Fn(News) + Send + Sync + 'static) -> Result<Self> {
-            bail!("Programs on Windows cannot use the microphone of another device yet")
+            bail!("Programs on {NAME} cannot use the microphone of another device yet")
         }
 
         pub fn plays(&self, _: Option<Arc<Ear>>) {
@@ -86,6 +90,8 @@ pub mod mount {
     use anyhow::{Result, bail};
     use wunoo_core::Node;
 
+    use crate::system::FILES;
+
     pub struct Device {
         pub id: String,
         pub name: String,
@@ -98,7 +104,7 @@ pub mod mount {
 
     impl Mount {
         pub fn new(_: Arc<Node>, _: Device, _: &Path, _: impl FnOnce() + Send + 'static) -> Result<Self> {
-            bail!("Folders of other devices cannot be in the Explorer of Windows yet. You can look through them in Wunoo")
+            bail!("Folders of other devices cannot be in {FILES} yet. You can look through them in Wunoo")
         }
 
         pub fn path(&self) -> &Path {
@@ -116,7 +122,7 @@ pub mod near {
     use anyhow::{Result, bail};
     use wunoo_core::store::InBluetooth;
 
-    use super::super::session::System;
+    use crate::system::{NAME, session::System};
 
     pub type Address = [u8; 6];
     pub type Stream = tokio::io::DuplexStream;
@@ -127,7 +133,7 @@ pub mod near {
     }
 
     pub async fn me(_: &System) -> Result<InBluetooth> {
-        bail!("not on Windows yet")
+        bail!("not on {NAME} yet")
     }
 
     pub fn pick(_: &[Known], _: &str, _: Option<&InBluetooth>, _: &[InBluetooth], _: bool) -> Vec<Address> {
@@ -135,7 +141,7 @@ pub mod near {
     }
 
     pub async fn open(_: &System, _: impl Fn(Stream) + Send + Sync + 'static) -> Result<()> {
-        bail!("not on Windows yet")
+        bail!("not on {NAME} yet")
     }
 
     pub fn not_open(_: &anyhow::Error) -> bool {
@@ -143,7 +149,7 @@ pub mod near {
     }
 
     pub async fn dial(_: Address) -> Result<Stream> {
-        bail!("not on Windows yet")
+        bail!("not on {NAME} yet")
     }
 }
 
@@ -151,14 +157,18 @@ pub mod near {
 pub mod pinch {
     use anyhow::{Result, bail};
 
+    use crate::system::NAME;
+
     pub fn watch(_: u32, _: impl Fn(f32, f32, f32) + Send + 'static) -> Result<()> {
-        bail!("not on Windows yet")
+        bail!("not on {NAME} yet")
     }
 }
 
-/// What a desktop with Wayland has to allow. Windows asks for nothing like that.
+/// What a desktop with Wayland has to allow. No other one asks for anything like that.
 pub mod portal {
     use anyhow::{Result, bail};
+
+    use crate::system::NAME;
 
     #[derive(Clone, Copy)]
     pub struct Monitor {
@@ -177,7 +187,7 @@ pub mod portal {
         }
 
         pub async fn pipe(&self) -> Result<()> {
-            bail!("there is no such thing on Windows")
+            bail!("there is no such thing on {NAME}")
         }
 
         pub fn over(&self) -> impl Future<Output = Result<()>> + Send + use<> {
@@ -209,11 +219,11 @@ pub mod portal {
     }
 
     pub async fn hands() -> Result<Allowed> {
-        bail!("there is no such thing on Windows")
+        bail!("there is no such thing on {NAME}")
     }
 
     pub async fn screen(_: bool) -> Result<Allowed> {
-        bail!("there is no such thing on Windows")
+        bail!("there is no such thing on {NAME}")
     }
 }
 
@@ -222,6 +232,8 @@ pub mod radio {
     use std::io;
 
     use anyhow::{Result, bail};
+
+    use crate::system::NAME;
 
     pub enum Who {
         Settings,
@@ -258,7 +270,7 @@ pub mod radio {
     }
 
     pub async fn keep_awake(_: &str, _: bool) -> Result<()> {
-        bail!("this cannot be changed on Windows yet")
+        bail!("this cannot be changed on {NAME} yet")
     }
 }
 
@@ -268,6 +280,8 @@ pub mod webcam {
 
     use anyhow::{Result, bail};
     use wunoo_core::Viewer;
+
+    use crate::system::NAME;
 
     #[derive(Debug, Clone, Copy, PartialEq)]
     pub enum Card {
@@ -298,7 +312,7 @@ pub mod webcam {
     }
 
     pub async fn set_up() -> Result<()> {
-        bail!("Programs on Windows cannot use the camera of a phone yet")
+        bail!("Programs on {NAME} cannot use the camera of a phone yet")
     }
 
     pub async fn take_away() -> Result<()> {

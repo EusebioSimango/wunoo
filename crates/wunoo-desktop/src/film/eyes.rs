@@ -1,4 +1,4 @@
-//! Makes pictures of the video that comes from other devices.
+//! Makes pictures of the video that comes from other devices, with nothing but the processor.
 
 use std::ffi::{CStr, c_void};
 
@@ -76,7 +76,7 @@ pub struct Glass;
 
 impl Glass {
     pub fn new(_: &dyn Fn(&CStr) -> *const c_void) -> Result<Self> {
-        bail!("the graphics chip is not used for them on Windows yet")
+        bail!("the graphics chip is not used for them on {} yet", crate::system::NAME)
     }
 
     pub fn draw(&mut self, _: Option<&Shot>, _: (u32, u32), _: bool) {}

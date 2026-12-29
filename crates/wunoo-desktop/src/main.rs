@@ -1,25 +1,31 @@
 // Or Windows would open a terminal with it.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-#[cfg(not(any(target_os = "linux", windows)))]
-compile_error!("Only Linux and Windows have what it takes so far. See docs/ROADMAP.md for macOS.");
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+compile_error!("Only Linux, Windows and macOS have what it takes.");
 
 mod app;
-#[cfg_attr(windows, allow(dead_code, reason = "Windows asks nobody, and tells of everything"))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code, reason = "others ask nobody, and tell of everything"))]
 mod beside;
 mod browser;
 mod copies;
 mod film;
+#[cfg_attr(target_os = "macos", allow(dead_code, reason = "nothing can be dragged to a device there yet"))]
 mod goods;
 mod hush;
 mod input;
 mod ipc;
 mod kept;
+#[cfg(not(target_os = "linux"))]
+mod later;
 #[cfg(target_os = "linux")]
 mod linux;
 mod log;
+#[cfg(target_os = "macos")]
+mod mac;
+#[cfg_attr(target_os = "macos", allow(dead_code, reason = "nothing goes over an edge there yet"))]
 mod mark;
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "macos")))]
 mod pair;
 mod popup;
 mod recent;
@@ -34,6 +40,8 @@ mod windows;
 /// What only the system that it runs on can do. Each has the same parts, with the same names.
 #[cfg(target_os = "linux")]
 use linux as system;
+#[cfg(target_os = "macos")]
+use mac as system;
 #[cfg(windows)]
 use windows as system;
 
@@ -153,7 +161,7 @@ enum Cmd {
     /// Add Wunoo to the application menu, the file manager and browsers
     Install,
     /// Undo that. Your devices and settings stay
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     Uninstall,
     /// Lay out the files of a system package below this folder
     #[command(hide = true)]
@@ -192,6 +200,8 @@ fn main() -> Result<()> {
         let _last = lines.last();
         log.with_writer(move || lines.clone()).init();
         system::driver::keep_pictures_whole();
+        #[cfg(target_os = "macos")]
+        system::install::settle();
         return app::run(cli.headless, cli.hidden);
     };
     log.with_writer(std::io::stderr).init();
@@ -203,7 +213,7 @@ fn main() -> Result<()> {
     let q = match cmd {
         Cmd::NativeHost => unreachable!("handled above"),
         Cmd::Install => return system::install::install(),
-        #[cfg(windows)]
+        #[cfg(not(target_os = "linux"))]
         Cmd::Uninstall => return system::install::uninstall(),
         Cmd::Package { root } => return system::install::package(&root),
         #[cfg(debug_assertions)]
