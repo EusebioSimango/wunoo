@@ -13,6 +13,7 @@ import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import app.wunoo.Wunoo
+import app.wunoo.mine
 import uniffi.wunoo.Ability
 import uniffi.wunoo.Msg
 
@@ -90,7 +91,7 @@ object Abilities {
     /** Whoever holds this phone shows with their finger or its code that it is theirs. */
     fun prove(from: Activity, why: String, done: () -> Unit, over: () -> Unit = {}) {
         if (!from.getSystemService(KeyguardManager::class.java).isDeviceSecure) {
-            Wunoo.toast("Set a screen lock on this phone first")
+            Wunoo.toast("Set a screen lock on this $mine first")
             return over()
         }
         BiometricPrompt.Builder(from).setTitle(why).setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL).build()

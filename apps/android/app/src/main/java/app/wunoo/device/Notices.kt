@@ -26,6 +26,7 @@ import app.wunoo.Wunoo
 import app.wunoo.WunooState
 import app.wunoo.finished
 import app.wunoo.isOnline
+import app.wunoo.mine
 import app.wunoo.outgoing
 import uniffi.wunoo.Handoff
 import uniffi.wunoo.TransferState
@@ -88,7 +89,7 @@ object Notices {
         if (here != null) {
             val art = here.art?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
             b.setContentTitle(here.title)
-                .setContentText(if (here.playing) "Playing on this phone" else "Paused on this phone")
+                .setContentText(if (here.playing) "Playing on this $mine" else "Paused on this $mine")
                 .setLargeIcon(art)
                 .addAction(0, if (on.size == 1) "Continue on ${on[0]}" else "Continue on…", quick(c, QuickActivity.CONTINUE))
         } else {
@@ -119,7 +120,7 @@ object Notices {
         )
         val on = s.paired.find { it.id == (s.callAt ?: s.callSound) }
         b.setContentText(if (on != null) "You are talking on ${on.name}" else "It can move to another device")
-        if (on != null) talk(null, "Talk on this phone")
+        if (on != null) talk(null, "Talk on this $mine")
         Wunoo.talkers(s).take(if (on != null) 2 else 3).forEach { talk(it.id, "Talk on ${it.name}") }
         return b.build()
     }
@@ -205,7 +206,7 @@ object Notices {
     fun shown(c: Context, name: String): Notification {
         val title = if (Screens.away) "Waiting for $name to come back" else if (Hands.on) "$name sees this screen and can use it" else "$name sees this screen"
         val text = if (Screens.away) "It sees this screen again then, unless you stop"
-        else if (Screens.says) "What this phone plays is heard there" else if (Hands.on) "Until you stop" else "Everything on it, until you stop"
+        else if (Screens.says) "What this $mine plays is heard there" else if (Hands.on) "Until you stop" else "Everything on it, until you stop"
         return seen(
             c, if (Hands.on) R.drawable.ic_touch else R.drawable.ic_see, title, text, app(c), ActionReceiver.STOP_SHOWING,
             if (Screens.says) "Hear it here" to ActionReceiver.HEAR_HERE else null,
@@ -264,7 +265,7 @@ object Notices {
             .setContentTitle(if (call == null) "On a call" else "On a call with ${call.who}")
             .setContentText(
                 when {
-                    t == null || t.on -> if (muted) "They cannot hear you" else "You are talking on this phone"
+                    t == null || t.on -> if (muted) "They cannot hear you" else "You are talking on this $mine"
                     else -> "Bringing it here through ${Wunoo.nameOf(t.via)}"
                 },
             )
@@ -303,7 +304,7 @@ object Notices {
         )
         manager(c).notify(
             ID_RING,
-            builder(c, ARRIVAL).setContentTitle("$who is looking for this phone").setContentText("Tap to stop")
+            builder(c, ARRIVAL).setContentTitle("$who is looking for this $mine").setContentText("Tap to stop")
                 .setContentIntent(stop).setDeleteIntent(stop).addAction(0, "Stop", stop).setAutoCancel(true).build(),
         )
     }

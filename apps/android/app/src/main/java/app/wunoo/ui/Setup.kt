@@ -65,6 +65,7 @@ import app.wunoo.R
 import app.wunoo.Tiles
 import app.wunoo.Wunoo
 import app.wunoo.WunooState
+import app.wunoo.mine
 import com.google.zxing.BarcodeFormat
 import com.journeyapps.barcodescanner.BarcodeView
 import com.journeyapps.barcodescanner.DefaultDecoderFactory
@@ -106,7 +107,7 @@ fun PairScreen(s: WunooState, modifier: Modifier = Modifier, onCancel: (() -> Un
         Arrangement.spacedBy(14.dp),
     ) {
         Txt(if (s.pairing) "Pairing…" else "Pair a device", Modifier.padding(top = 12.dp), Type.display)
-        Txt("On a computer, Wunoo shows a code: point this phone at it. Another phone appears below once Wunoo is open on both.", color = p.muted)
+        Txt("On a computer, Wunoo shows a code: point this $mine at it. Another phone appears below once Wunoo is open on both.", color = p.muted)
         Box(Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(28.dp)).background(p.here), Alignment.Center) {
             if (scanning && !s.pairing) Scanner(Modifier.fillMaxSize()) {
                 scanning = false
@@ -228,18 +229,18 @@ private val abilities: List<Ability> = buildList {
     add(Ability("Contacts", "Names instead of numbers, and search when you dial.", { granted(it, permission.READ_CONTACTS) }, Ask.Permissions(permission.READ_CONTACTS)))
     add(Ability("Text messages", "Start a new text message from another device.", { granted(it, permission.SEND_SMS) }, Ask.Permissions(permission.SEND_SMS)))
     add(Ability("Photos", "See your latest photos and screenshots on your other devices, and open them there.", { Photos.allowed(it) }, Ask.Permissions(*Photos.permissions), extra = true))
-    add(Ability("All files", "Look through this phone's files on your other devices, and get them there.", { Folders.allowed() }, Ask.Screen(Folders::askIntent), extra = true))
+    add(Ability("All files", "Look through this $mine's files on your other devices, and get them there.", { Folders.allowed() }, Ask.Screen(Folders::askIntent), extra = true))
     add(
-        Ability("Change files", "Save files on this phone from your other devices, rename and delete them. What is deleted goes to the bin here.",
+        Ability("Change files", "Save files on this $mine from your other devices, rename and delete them. What is deleted goes to the bin here.",
             { Wunoo.state.value.letsChange }, Ask.Tap { Wunoo.setLetsChange(true) }, extra = true,
             end = { Wunoo.setLetsChange(false) }, exists = { Folders.allowed() }),
     )
     add(
-        Ability("Use this phone from other devices", "Touch and type on it from the device that sees its screen. Some banking apps do not open while this is on.",
+        Ability("Use this $mine from other devices", "Touch and type on it from the device that sees its screen. Some banking apps do not open while this is on.",
             { Hands.on }, Ask.Screen { HandsActivity.intent(it, null) }, extra = true, end = { Hands.off() }),
     )
     if (Build.VERSION.SDK_INT >= 31) add(
-        Ability("Near without Wi-Fi", "Goes on by Bluetooth where this phone shares no network with another device. The two have to be paired by Bluetooth, too.",
+        Ability("Near without Wi-Fi", "Goes on by Bluetooth where this $mine shares no network with another device. The two have to be paired by Bluetooth, too.",
             { Near.may(it) }, Ask.Permissions(permission.BLUETOOTH_CONNECT), exists = { Near.exists(it) }),
     )
     add(
@@ -248,7 +249,7 @@ private val abilities: List<Ability> = buildList {
             Ask.Screen { Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${it.packageName}")) }),
     )
     add(
-        Ability("Autostart", "Without it, this phone stops Wunoo in the background.", { Autostart.on(it) },
+        Ability("Autostart", "Without it, this $mine stops Wunoo in the background.", { Autostart.on(it) },
             Ask.Screen { Autostart.intent }, exists = { Autostart.exists(it) }),
     )
     if (Build.VERSION.SDK_INT >= 33) {
@@ -306,7 +307,7 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
         }
         Choice(
             "Paste what you copy elsewhere",
-            "To send this phone's clipboard, use Send clipboard in the control centre.",
+            "To send this $mine's clipboard, use Send clipboard in the control centre.",
             s.syncClipboard, Wunoo::setSyncClipboard,
         )
         Choice(
@@ -316,7 +317,7 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
         )
         Choice(
             "Colors from the cover",
-            "What plays gives its color to the card, instead of blue for this phone and yellow for other devices.",
+            "What plays gives its color to the card, instead of blue for this $mine and yellow for other devices.",
             s.coverColors, Wunoo::setCoverColors,
         )
         val keepers by Keep.by.collectAsStateWithLifecycle()
@@ -335,7 +336,7 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
         for (d in s.paired) guests[d.id]?.let { may ->
             Choice(
                 "Let the pointer of ${d.name} come here",
-                "Pushed over the edge of its screen, it goes on to this phone, with mouse and keyboard.",
+                "Pushed over the edge of its screen, it goes on to this $mine, with mouse and keyboard.",
                 may,
             ) { Visits.allow(context, d.id, it) }
         }
@@ -375,7 +376,7 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
         }
         Pill("Pair another device", Modifier.padding(vertical = 8.dp), p.surface, onClick = onPair)
 
-        Txt("This phone's name", Modifier.padding(top = 16.dp, bottom = 4.dp), Type.title)
+        Txt("This $mine's name", Modifier.padding(top = 16.dp, bottom = 4.dp), Type.title)
         var name by remember(s.name) { mutableStateOf(s.name) }
         Row(Modifier.padding(bottom = 32.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Field(name, "Name", Modifier.weight(1f), { Wunoo.setName(name) }) { name = it }

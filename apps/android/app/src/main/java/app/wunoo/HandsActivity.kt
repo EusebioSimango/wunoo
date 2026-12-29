@@ -65,7 +65,7 @@ class HandsActivity : ComponentActivity() {
         if (!Hands.on) return
         Wunoo.toast(
             if (intent.getBooleanExtra("visit", false)) "Now push the pointer over the edge once more"
-            else "Your other devices can use this phone while they see its screen",
+            else "Your other devices can use this $mine while they see its screen",
         )
         finish()
     }
@@ -81,9 +81,9 @@ class HandsActivity : ComponentActivity() {
                 Icon(painterResource(R.drawable.ic_touch), null, Modifier.size(38.dp), p.onThere)
             }
             Spacer(Modifier.height(8.dp))
-            Txt("Use this phone from ${name ?: "your other devices"}?", style = Type.display.copy(textAlign = TextAlign.Center), color = Color.White)
+            Txt("Use this $mine from ${name ?: "your other devices"}?", style = Type.display.copy(textAlign = TextAlign.Center), color = Color.White)
             Txt(
-                if (intent.getBooleanExtra("visit", false)) "Then its mouse and keyboard work here while the pointer is on this phone. You allow that once in Android."
+                if (intent.getBooleanExtra("visit", false)) "Then its mouse and keyboard work here while the pointer is on this $mine. You allow that once in Android."
                 else "What you touch and type there is done here, as long as this screen is shown there. You allow that once in Android.",
                 Modifier.widthIn(max = 420.dp), Type.body.copy(textAlign = TextAlign.Center), Pale,
             )

@@ -3,6 +3,7 @@ package app.wunoo
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Application
+import android.content.res.Resources
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -95,6 +96,12 @@ class WunooApp : Application() {
         Wunoo.init(this)
     }
 }
+
+/** Whether this is one, as Android draws the line. */
+val isTablet get() = Resources.getSystem().configuration.smallestScreenWidthDp >= 600
+
+/** What people call the device in their hands. */
+val mine get() = if (isTablet) "tablet" else "phone"
 
 /** What the screens show. */
 data class WunooState(
@@ -294,14 +301,13 @@ object Wunoo {
             val downloads = File(
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Wunoo",
             )
-            val tablet = context.resources.configuration.smallestScreenWidthDp >= 600
             val n = try {
                 Node.start(
                     NodeConfig(
                         dataDir = context.noBackupFilesDir.resolve("node").path,
                         downloadDir = downloads.path,
                         name = _state.value.name,
-                        kind = if (tablet) DeviceKind.TABLET else DeviceKind.PHONE,
+                        kind = if (isTablet) DeviceKind.TABLET else DeviceKind.PHONE,
                         os = "Android ${Build.VERSION.RELEASE}",
                         port = 0u,
                         discovery = true,
@@ -543,7 +549,7 @@ object Wunoo {
 
     /** All that a device lends, in Android's own app for files. */
     fun showInFiles(on: String) {
-        if (!FarFolders.show(context, on)) toast("There is no app for files on this phone")
+        if (!FarFolders.show(context, on)) toast("There is no app for files on this $mine")
     }
 
     /** A copy of a file in the folder that is open. */
@@ -593,7 +599,7 @@ object Wunoo {
         val here = _state.value.here
         val player = here.find { it.id == playerId } ?: here.find { it.playing } ?: here.firstOrNull()
         if (player == null) {
-            toast("Nothing is playing on this phone")
+            toast("Nothing is playing on this $mine")
             return false
         }
         return offer(Parcel.Playing(player, null))

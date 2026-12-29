@@ -177,9 +177,9 @@ class CameraActivity : ComponentActivity() {
             Spacer(Modifier.height(8.dp))
             Txt(if (both) "Lend camera and microphone to $name?" else "Lend this camera to $name?", style = Type.display.copy(textAlign = TextAlign.Center), color = Color.White)
             Txt(
-                if (both) "${hears?.app} wants to use both there. It sees and hears what this phone does until you stop."
-                else if (r.app.isEmpty()) "It sees what this phone sees until you stop. It hears nothing."
-                else "${r.app} wants to use it there. It sees what this phone sees until you stop, and hears nothing.",
+                if (both) "${hears?.app} wants to use both there. It sees and hears what this $mine does until you stop."
+                else if (r.app.isEmpty()) "It sees what this $mine sees until you stop. It hears nothing."
+                else "${r.app} wants to use it there. It sees what this $mine sees until you stop, and hears nothing.",
                 Modifier.widthIn(max = 420.dp), Type.body.copy(textAlign = TextAlign.Center), Pale,
             )
             Spacer(Modifier.height(8.dp))
@@ -245,7 +245,7 @@ class CameraActivity : ComponentActivity() {
     private fun Warm(modifier: Modifier = Modifier) {
         val heat by Heat.level.collectAsStateWithLifecycle()
         if (heat >= Heat.HOT) Txt(
-            if (Heat.plugged) "This phone is hot, so it sends fewer pictures. It cools down faster without the cable." else "This phone is hot, so it sends fewer pictures until it has cooled down.",
+            if (Heat.plugged) "This $mine is hot, so it sends fewer pictures. It cools down faster without the cable." else "This $mine is hot, so it sends fewer pictures until it has cooled down.",
             Modifier.widthIn(max = 320.dp).then(modifier), Type.small.copy(textAlign = TextAlign.Center), Pale,
         )
     }

@@ -12,6 +12,7 @@ import app.wunoo.ScreenService
 import app.wunoo.ShowActivity
 import app.wunoo.SoundActivity
 import app.wunoo.Wunoo
+import app.wunoo.mine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -204,7 +205,7 @@ object Screens {
         val r = shown ?: return
         val page = SoundActivity.intent(c, r.id, r.peer)
         if (mayOpen(c)) c.startActivity(page)
-        else Notices.screen(c, "Let ${Wunoo.nameOf(r.peer)} hear this phone?", "Tap to allow it", page, R.drawable.ic_volume)
+        else Notices.screen(c, "Let ${Wunoo.nameOf(r.peer)} hear this $mine?", "Tap to allow it", page, R.drawable.ic_volume)
     }
 
     fun soundAnswered(c: Context, id: String?, yes: Boolean) {
@@ -269,7 +270,7 @@ object Screens {
         if (Hands.on) return tellHands()
         val page = HandsActivity.intent(c, peer)
         if (mayOpen(c)) c.startActivity(page)
-        else Notices.screen(c, "Use this phone from ${Wunoo.nameOf(peer)}?", "Tap to see how to allow it", page, R.drawable.ic_touch)
+        else Notices.screen(c, "Use this $mine from ${Wunoo.nameOf(peer)}?", "Tap to see how to allow it", page, R.drawable.ic_touch)
     }
 
     // Showing

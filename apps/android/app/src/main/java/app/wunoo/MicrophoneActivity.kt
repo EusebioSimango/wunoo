@@ -119,7 +119,7 @@ class MicrophoneActivity : ComponentActivity() {
     @Composable
     private fun Question(r: Microphones.Request) {
         val p = palette
-        Sheet(R.drawable.ic_mic, "Lend this microphone to ${Wunoo.nameOf(r.peer)}?", "${r.app} wants to use it there, and hears what this phone hears until you stop.") {
+        Sheet(R.drawable.ic_mic, "Lend this microphone to ${Wunoo.nameOf(r.peer)}?", "${r.app} wants to use it there, and hears what this $mine hears until you stop.") {
             Pill("Not now", Modifier.weight(1f), p.onThere.copy(alpha = .12f), p.onThere) { Microphones.refuse() }
             Pill("Lend it", Modifier.weight(1f), p.onThere, p.there) { agree() }
         }

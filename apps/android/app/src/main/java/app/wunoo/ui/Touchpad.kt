@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import app.wunoo.Wunoo
 import app.wunoo.WunooState
 import app.wunoo.isOnline
+import app.wunoo.mine
 import kotlin.math.hypot
 import uniffi.wunoo.MouseButton
 import android.os.SystemClock
@@ -67,7 +68,7 @@ fun TouchpadScreen(s: WunooState, modifier: Modifier = Modifier) {
     if (pc == null) {
         Column(modifier.fillMaxSize().padding(32.dp), Arrangement.Center) {
             Txt("No computer yet", style = Type.title)
-            Txt("Pair one to use this phone as its touchpad and keyboard.", color = p.muted)
+            Txt("Pair one to use this $mine as its touchpad and keyboard.", color = p.muted)
         }
         return
     }

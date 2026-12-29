@@ -56,7 +56,7 @@ class VisitActivity : ComponentActivity() {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Txt("Let the pointer of $name come here?", style = Type.title, color = p.onThere)
                                 Txt(
-                                    "Pushed over the edge of its screen, it goes on to this phone, and mouse and keyboard work here. Nothing of this screen is seen there.",
+                                    "Pushed over the edge of its screen, it goes on to this $mine, and mouse and keyboard work here. Nothing of this screen is seen there.",
                                     style = Type.small, color = p.onThere,
                                 )
                             }

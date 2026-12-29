@@ -93,7 +93,7 @@ class HomeWidget : AppWidgetProvider() {
                 }
                 else -> {
                     val art = playing.art?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-                    look(R.drawable.widget_here, HERE_INK, playing.title, "On this phone", art)
+                    look(R.drawable.widget_here, HERE_INK, playing.title, "On this $mine", art)
                     v.setInt(R.id.move, "setBackgroundResource", R.drawable.widget_pill_there)
                     v.setTextColor(R.id.move, THERE_INK)
                     v.setTextViewText(R.id.move, s.online.singleOrNull()?.let { "Continue on ${it.name}" } ?: "Continue on…")

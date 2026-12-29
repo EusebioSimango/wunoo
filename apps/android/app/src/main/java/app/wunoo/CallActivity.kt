@@ -179,7 +179,7 @@ class CallActivity : ComponentActivity() {
                 Txt(
                     when {
                         talk?.away == true -> "Waiting for ${Wunoo.nameOf(talk.via)} to come back"
-                        here -> time + if (muted) "They cannot hear you" else "You are talking on this phone"
+                        here -> time + if (muted) "They cannot hear you" else "You are talking on this $mine"
                         talk != null && call.rings -> "Answering"
                         talk != null -> "Bringing it here through ${Wunoo.nameOf(talk.via)}"
                         call.rings -> "Calling ${call.app.ifEmpty { "you" }} on $name"

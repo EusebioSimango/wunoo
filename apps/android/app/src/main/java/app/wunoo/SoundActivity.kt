@@ -38,7 +38,7 @@ class SoundActivity : ComponentActivity() {
     private var answered = false
 
     private val ask = registerForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
-        if (!yes) asked?.refused("Allow the microphone there. That is Android's word for all sound, and Wunoo only takes what this phone plays")
+        if (!yes) asked?.refused("Allow the microphone there. That is Android's word for all sound, and Wunoo only takes what this $mine plays")
         answer(yes)
         finish()
     }
@@ -62,7 +62,7 @@ class SoundActivity : ComponentActivity() {
                     ) {
                         Icon(painterResource(R.drawable.ic_volume), null, Modifier.size(28.dp), p.onThere)
                         Column {
-                            Txt("Let $name hear this phone?", style = Type.title, color = p.onThere)
+                            Txt("Let $name hear this $mine?", style = Type.title, color = p.onThere)
                             Txt("What it plays is then heard there. Android calls that recording, but nothing listens to the microphone.", style = Type.small, color = p.onThere)
                         }
                     }

@@ -216,7 +216,7 @@ internal fun App(made: WunooState? = null, first: Int = 0, wish: String? = null)
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Txt("Messages, calls and more need your OK", Modifier.weight(1f), lines = 1)
+                        Txt("Messages, calls and more need your OK", Modifier.weight(1f), lines = 2)
                         Txt("Set up", style = Type.strong)
                     }
                     NowScreen(s, fill)
@@ -270,7 +270,7 @@ private fun Tabs(tab: Tab, side: Boolean, wish: () -> Unit, choose: (Tab) -> Uni
     ) {
         val ink = if (t == tab) p.ink else p.muted
         Icon(painterResource(t.icon), null, Modifier.size(22.dp), ink)
-        Txt(t.label, style = Type.small, color = ink, lines = 1)
+        Txt(t.label, style = Type.small, color = ink, lines = 1, fits = true)
     }
     @Composable
     fun Wish(modifier: Modifier) = Box(modifier.clip(RoundedCornerShape(18.dp)).background(p.here).clickable(role = Role.Button) { wish() }, Alignment.Center) {

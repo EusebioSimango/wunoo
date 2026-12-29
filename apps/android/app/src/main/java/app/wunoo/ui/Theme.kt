@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -158,7 +159,12 @@ fun Txt(
     style: TextStyle = Type.body,
     color: Color = palette.ink,
     lines: Int = Int.MAX_VALUE,
-) = Text(text, modifier, color = color, style = style, maxLines = lines, overflow = TextOverflow.Ellipsis)
+    /** It is rather a little smaller than cut off, for names and such on small screens with large letters. */
+    fits: Boolean = false,
+) = Text(
+    text, modifier, color = color, style = style, maxLines = lines, overflow = TextOverflow.Ellipsis, softWrap = !fits || lines > 1,
+    autoSize = if (fits) TextAutoSize.StepBased(style.fontSize * .7f, style.fontSize, .5.sp) else null,
+)
 
 @Composable
 fun Pill(

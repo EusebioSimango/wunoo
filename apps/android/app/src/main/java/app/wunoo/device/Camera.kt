@@ -17,6 +17,7 @@ import android.util.Log
 import android.util.Range
 import android.util.Size
 import android.view.OrientationEventListener
+import app.wunoo.mine
 import java.util.concurrent.Executor
 import kotlin.math.abs
 import kotlin.math.min
@@ -113,7 +114,7 @@ class Camera(private val c: Context, private val handler: Handler, front: Boolea
         val n = ++turn
         val on = painter ?: return
         attempt {
-            val id = find(front) ?: find(!front)?.also { front = !front } ?: return failed("This phone has no camera for that")
+            val id = find(front) ?: find(!front)?.also { front = !front } ?: return failed("This $mine has no camera for that")
             val about = manager.getCameraCharacteristics(id)
             val size = best(about)
             on.source = size.width to size.height
@@ -140,7 +141,7 @@ class Camera(private val c: Context, private val handler: Handler, front: Boolea
                     if (n == turn) failed(
                         when (error) {
                             ERROR_CAMERA_IN_USE, ERROR_MAX_CAMERAS_IN_USE -> "Another app uses the camera"
-                            ERROR_CAMERA_DISABLED -> "This phone does not allow the camera to be used now"
+                            ERROR_CAMERA_DISABLED -> "This $mine does not allow the camera to be used now"
                             else -> "The camera does not work right now"
                         },
                     )

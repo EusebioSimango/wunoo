@@ -8,6 +8,8 @@ import android.os.Bundle
 import android.util.LruCache
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import app.wunoo.isTablet
+import app.wunoo.mine
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -192,7 +194,7 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
     fun Here(fills: Boolean, big: Boolean) = Slab(
         on = null,
         kind = null,
-        device = "This phone",
+        device = "This $mine",
         status = s.shownTo?.let {
             val name = Wunoo.nameOf(it)
             if (s.shownAway) "Waiting for $name to come back" else "$name sees ${if (Hands.on) "and can use " else ""}this screen"
@@ -201,7 +203,7 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
         player = s.here.firstOrNull(),
         readAt = Media.clock(),
         empty = "Nothing playing here" to
-            "Whatever you play on this phone can move to ${if (several) "any of your devices" else others[0].name}. " +
+            "Whatever you play on this $mine can move to ${if (several) "any of your devices" else others[0].name}. " +
             "You can also share a link or a file to Wunoo from any app.",
         moveLabel = if (s.online.size > 1) "Continue on…" else "Continue on ${(s.online.firstOrNull() ?: others[0]).name}",
         canMove = s.online.isNotEmpty(),
@@ -262,7 +264,7 @@ private fun Calls(s: WunooState) {
     for (call in calls.values) key(call.phone) {
         val here = now?.takeIf { it.phone == call.phone }?.on == true
         val on = Wunoo.nameOf(call.phone)
-        val where = if (here) "You are talking on this phone" else if (call.rings) on else "On a call on ${call.at?.let(Wunoo::nameOf) ?: on}"
+        val where = if (here) "You are talking on this $mine" else if (call.rings) on else "On a call on ${call.at?.let(Wunoo::nameOf) ?: on}"
         CallLine(here, if (call.rings) "${call.who} is calling" else call.who, where, { c.startActivity(CallActivity.intent(c, call.phone)) }) { ink, fill ->
             if (now?.phone != call.phone && remember(ways, s.peers) { Talks.way(call.phone) } != null)
                 Pill(if (call.rings) "Answer here" else "Talk here", Modifier, ink, fill) { c.startActivity(CallActivity.intent(c, call.phone, take = true)) }
@@ -272,7 +274,7 @@ private fun Calls(s: WunooState) {
     val at = s.paired.find { it.id == (s.callAt ?: s.callSound) }
     val to = remember(s, ways) { Wunoo.talkers(s) }
     if (at == null && to.isEmpty()) return
-    CallLine(at == null, s.call.ifEmpty { "On a call" }, if (at == null) "You are talking on this phone" else "You are talking on ${at.name}", null, under = if (to.size > 1) ({ ink, _ ->
+    CallLine(at == null, s.call.ifEmpty { "On a call" }, if (at == null) "You are talking on this $mine" else "You are talking on ${at.name}", null, under = if (to.size > 1) ({ ink, _ ->
         FlowRow(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
             for (d in to) Pill(d.name, Modifier.widthIn(max = 220.dp), ink.copy(alpha = .16f), ink, kindIcon(d.kind)) { Wunoo.talkOn(d.id) }
         }
@@ -505,10 +507,10 @@ private fun Slab(
                     Alignment.Center,
                 ) {
                     if (guest != null && !begun) Guest(guest.art, ink)
-                    else Icon(painterResource(kind?.let(::kindIcon) ?: R.drawable.ic_phone), null, Modifier.size(24.dp), ink)
+                    else Icon(painterResource(kindIcon(kind ?: if (isTablet) DeviceKind.TABLET else DeviceKind.PHONE)), null, Modifier.size(24.dp), ink)
                 }
                 Column(Modifier.weight(1f, false).animateContentSize(tween(ROOM))) {
-                    Txt(device, style = Type.title, color = ink, lines = 1)
+                    Txt(device, style = Type.title, color = ink, lines = 1, fits = true)
                     val word = if (guest != null && !begun) "Opening it ${if (there) "there" else "here"}"
                     else if (fills || !online) status else status.ifEmpty { "Nothing playing" }
                     if (word.isNotEmpty() || near) Row(Modifier, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {

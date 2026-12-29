@@ -41,7 +41,7 @@ class TalkService : Service() {
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
         // Android insists on this, also if the call is over by now.
         if (!tell(Talks.now.value)) {
-            Talks.end("Open Wunoo to talk on this phone")
+            Talks.end("Open Wunoo to talk on this $mine")
             stopSelf()
             return START_NOT_STICKY
         }
@@ -84,8 +84,8 @@ class TalkService : Service() {
             override fun onEnd() = over(t)
         })
         val ear = Wunoo.listen(t.via) ?: return Talks.end("Wunoo is not running")
-        hears = Hears(this, ear, call = true) { over(t, "Another app needs the sound of this phone") }
-        if (hears?.begin() != true) return Talks.end("Another app needs the sound of this phone")
+        hears = Hears(this, ear, call = true) { over(t, "Another app needs the sound of this $mine") }
+        if (hears?.begin() != true) return Talks.end("Another app needs the sound of this $mine")
         Talks.ask(t)
     }
 
@@ -98,7 +98,7 @@ class TalkService : Service() {
         show = s
         // This source leaves out what the phone itself plays, or whoever calls would hear themselves.
         listens = Listens(s.microphone(), MediaRecorder.AudioSource.VOICE_COMMUNICATION, { Talks.muted.value }, silent = {}) {
-            over(t, "The microphone of this phone does not work now")
+            over(t, "The microphone of this $mine does not work now")
         }.also { it.begin() }
     }
 
@@ -137,7 +137,7 @@ class TalkService : Service() {
         /** Only while a page of Wunoo is open: Android gives nobody else the microphone. */
         fun begin(c: Context) {
             runCatching { ContextCompat.startForegroundService(c, Intent(c, TalkService::class.java)) }
-                .onFailure { Talks.end("Open Wunoo to talk on this phone") }
+                .onFailure { Talks.end("Open Wunoo to talk on this $mine") }
         }
     }
 }
