@@ -16,6 +16,8 @@ mod kept;
 #[cfg(target_os = "linux")]
 mod linux;
 mod log;
+#[cfg(test)]
+mod pair;
 mod popup;
 mod recent;
 mod settings;

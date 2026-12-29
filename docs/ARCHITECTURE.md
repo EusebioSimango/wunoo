@@ -399,6 +399,12 @@ No text says where they are: GNOME reads every text as soon as it is copied, and
 time for nobody. And once the file manager is closed that they were copied in, GNOME only has that text of
 its own, which must not take their place on the other devices.
 
+Windows needs no folder for that: it can take files that are not on any disk (`windows/paste.rs`). Once
+somebody pastes, the Explorer asks for their names, and then reads one after the other from the other
+device to the place where it is wanted, and shows how far it is. If the other device is gone meanwhile,
+reading ends with an error, and never with a file that is only shorter. Programs that ask for the names of
+files on a disk see none: for them all would have to come over first, whether somebody wants them or not.
+
 A phone has nowhere to paste files. There they are one more place in Android's list of places wherever an
 app lets somebody choose a file (`FarFolders.kt`), and Wunoo itself gets them on request. Android hides
 whatever has a name with a dot in front of it in its address there, so `.copied` never is in one. A picture

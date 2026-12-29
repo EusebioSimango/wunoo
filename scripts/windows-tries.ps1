@@ -64,6 +64,36 @@ try {
     Start-Sleep 1
     Shot 'sent'
 
+    # Files that were copied are pasted by Windows itself, which gets them from the other one. Both
+    # see the same clipboard here, and it does not matter whose are pasted in the end.
+    $copied = "$top/copied"; $to = "$top/pasted"
+    New-Item -ItemType Directory -Force "$copied/within", $to | Out-Null
+    Copy-Item $big "$copied/within/big.bin"; Set-Content "$copied/ä.txt" 'small'
+    $what = @'
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+Set-Clipboard -LiteralPath 'COPIED'
+function Until($what, $is) {
+    $end = (Get-Date).AddSeconds(60)
+    while (-not (& $is)) {
+        if ((Get-Date) -gt $end) { "not in time: $what"; [System.Windows.Forms.Clipboard]::GetDataObject().GetFormats(); exit 1 }
+        [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 100
+    }
+}
+Until 'files to paste' { $f = [System.Windows.Forms.Clipboard]::GetDataObject().GetFormats(); $f -contains 'FileGroupDescriptorW' -and $f -notcontains 'FileDrop' }
+Start-Sleep 1
+$t = Get-Date
+(New-Object -ComObject Shell.Application).NameSpace('PASTED').Self.InvokeVerb('Paste')
+Until 'all of them there' { (Get-Item 'PASTED\copied\within\big.bin' -ErrorAction SilentlyContinue).Length -eq 50MB -and (Test-Path 'PASTED\copied\*.txt') }
+"pasted within $([int]((Get-Date) - $t).TotalMilliseconds) ms"
+$end = (Get-Date).AddSeconds(2); while ((Get-Date) -lt $end) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
+'@
+    $what = $what.Replace('COPIED', (Resolve-Path $copied).Path).Replace('PASTED', (Resolve-Path $to).Path)
+    powershell -NoProfile -STA -EncodedCommand ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($what))) 2>&1 | Out-Host
+    if ($LASTEXITCODE) { Shot 'failed'; throw 'what was copied could not be pasted' }
+    if ((Get-FileHash "$to/copied/within/big.bin").Hash -ne (Get-FileHash $big).Hash) { throw 'what was pasted is not what was copied' }
+    'ok: what was copied there can be pasted here'
+
     # Anna shows her screen to Ben, who opens a window with it on that same screen. Something moves there,
     # and the pointer is out of the way: in that window it would move itself.
     [System.Windows.Forms.Cursor]::Position = '2,2'

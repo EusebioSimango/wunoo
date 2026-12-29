@@ -887,7 +887,7 @@ impl Shelf {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+mod tests {
     use std::{
         io::{Read, Seek, SeekFrom, Write},
         os::unix::process::CommandExt,
@@ -895,64 +895,8 @@ pub(super) mod tests {
         sync::mpsc,
     };
 
-    use wunoo_core::{DeviceKind, Event, EventSink, Keeper, NodeConfig};
-
     use super::*;
-
-    struct Sink(Mutex<mpsc::Sender<Event>>);
-    impl EventSink for Sink {
-        fn on_event(&self, e: Event) {
-            let _ = self.0.lock().send(e);
-        }
-    }
-
-    /// Has a folder for its bin.
-    struct Keeps(PathBuf);
-    impl Keeper for Keeps {
-        fn preview(&self, file: String, side: u32) -> Option<Vec<u8>> {
-            file.ends_with(".mp4").then(|| format!("{side} dots").into())
-        }
-
-        fn changed(&self, _: String) {}
-
-        fn bin(&self, file: String) -> Option<String> {
-            let to = self.0.join(file.rsplit('/').next()?);
-            fs::rename(file, &to).ok()?;
-            Some(to.to_str()?.into())
-        }
-
-        fn take_back(&self, binned: String, to: String) -> bool {
-            fs::rename(binned, to).is_ok()
-        }
-    }
-
-    fn device(dir: &Path, name: &str) -> (Arc<Node>, mpsc::Receiver<Event>) {
-        let (tx, rx) = mpsc::channel();
-        let p = |s: &str| dir.join(name).join(s).display().to_string();
-        let cfg = NodeConfig {
-            data_dir: p("data"),
-            download_dir: p("downloads"),
-            name: name.into(),
-            kind: DeviceKind::Desktop,
-            os: "test".into(),
-            port: std::net::UdpSocket::bind("[::]:0").unwrap().local_addr().unwrap().port(),
-            discovery: false,
-            on_battery: false,
-            camera: false,
-            microphone: false,
-        };
-        (Node::start(cfg, Arc::new(Sink(Mutex::new(tx)))).unwrap(), rx)
-    }
-
-    /// A laptop and a phone that know each other, and the phone shares the folder `shared`.
-    pub fn two(t: &Path, changes: bool) -> (Arc<Node>, Arc<Node>) {
-        let ((a, heard), (b, _b)) = (device(t, "laptop"), device(t, "phone"));
-        fs::create_dir(t.join("bin")).unwrap();
-        b.share(t.join("shared"), Arc::new(Keeps(t.join("bin"))), changes);
-        b.pair_with_link(format!("{}&a=127.0.0.1:{}", a.create_pair_link(), a.port())).unwrap();
-        while !matches!(heard.recv_timeout(Duration::from_secs(20)).unwrap(), Event::Connected { .. }) {}
-        (a, b)
-    }
+    use crate::pair::{Keeps, two};
 
     fn phone(b: &Node, changes: bool) -> Device {
         Device { id: b.id(), name: "Ana's phone".into(), sign: "phone", changes, top: String::new() }

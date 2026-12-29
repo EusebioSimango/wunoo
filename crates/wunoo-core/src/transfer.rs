@@ -320,7 +320,7 @@ pub fn sources_from_paths(paths: &[PathBuf]) -> Result<Vec<FileSource>> {
 
 /// Makes a relative path from a peer safe to create under the download folder on
 /// any filesystem.
-fn safe_path(name: &str) -> Vec<String> {
+pub fn safe_path(name: &str) -> Vec<String> {
     let parts: Vec<String> = name
         .split(['/', '\\'])
         .map(|part| {

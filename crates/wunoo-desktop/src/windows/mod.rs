@@ -16,6 +16,7 @@ pub mod media;
 pub mod motion;
 pub mod news;
 pub mod notify;
+pub mod paste;
 mod post;
 pub mod power;
 pub mod programs;
@@ -26,7 +27,7 @@ pub mod thumbs;
 pub mod tray;
 pub mod volume;
 
-pub use later::{bin, drag, elsewhere, microphone, mount, near, paste, pinch, portal, radio, reach, relay, webcam};
+pub use later::{bin, drag, elsewhere, microphone, mount, near, pinch, portal, radio, reach, relay, webcam};
 
 use std::{
     thread,
@@ -43,6 +44,10 @@ pub const ID: &str = "app.wunoo";
 /// Held by tests that move the mouse. There is only one.
 #[cfg(test)]
 static MOUSE: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
+/// Held by tests that copy something. There is only one clipboard.
+#[cfg(test)]
+static COPIES: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
 /// What Windows does in its own time. It may never come back, so nobody waits for longer than so
 /// many seconds.

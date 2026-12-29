@@ -1072,9 +1072,9 @@ impl App {
             return;
         }
         self.copied_anew();
-        let (pasted, there) = (self.pasted.clone(), There { device: self.name_of(&peer), peer, id });
+        let there = There { device: self.name_of(&peer), peer, id };
         if let Some(c) = &self.clipboard {
-            c.set_files(Arc::new(move || pasted.files(&there)));
+            c.set_files(self.pasted.promise(there));
         }
     }
 

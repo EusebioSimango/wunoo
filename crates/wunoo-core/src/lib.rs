@@ -37,7 +37,7 @@ pub use pictures::MOST_COPIED;
 pub use node::{Event, EventSink, FileSource, Node, NodeConfig, Peer, PeerStatus, Signal};
 pub use proto::*;
 pub use screen::{Ear, Hand, Picture, PointerShape, Room, Show, Turn, Viewer, Voice, Watched};
-pub use transfer::{Direction, TransferState, TransferUpdate};
+pub use transfer::{Direction, TransferState, TransferUpdate, safe_path};
 
 #[cfg(feature = "ffi")]
 uniffi::setup_scaffolding!("wunoo");

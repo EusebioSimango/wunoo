@@ -197,35 +197,6 @@ pub mod near {
     }
 }
 
-/// Files that were copied on another device.
-pub mod paste {
-    use std::{path::PathBuf, sync::Arc};
-
-    use anyhow::{Result, bail};
-    use wunoo_core::Node;
-
-    #[derive(Clone, PartialEq)]
-    pub struct There {
-        pub peer: String,
-        pub device: String,
-        pub id: String,
-    }
-
-    pub struct Pasted;
-
-    impl Pasted {
-        pub fn new(_: Arc<Node>, _: PathBuf) -> Arc<Self> {
-            Arc::new(Self)
-        }
-
-        pub fn files(self: &Arc<Self>, _: &There) -> Result<Vec<PathBuf>> {
-            bail!("Files that were copied on another device cannot be pasted on Windows yet")
-        }
-
-        pub fn sleeps(&self, _: bool) {}
-    }
-}
-
 /// Two fingers on a touchpad.
 pub mod pinch {
     use anyhow::{Result, bail};

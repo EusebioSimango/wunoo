@@ -1,7 +1,6 @@
 //! The clipboard, both ways. Windows tells when something was copied.
 
 use std::{
-    path::PathBuf,
     sync::{Arc, mpsc},
     thread,
     time::Duration,
@@ -23,17 +22,17 @@ use windows::{
     core::w,
 };
 
-use super::post;
-use crate::{app::Input, copies, settings};
+use super::{
+    paste::{Board, Files},
+    post,
+};
+use crate::{app::Input, copies};
 
 /// Longer than anything a person copies on purpose, and well under the frame limit.
 const MAX_TEXT: usize = 512 * 1024;
 /// Other programs may have the clipboard at the same moment.
 const TRIES: u32 = 10;
 const AGAIN: Duration = Duration::from_millis(30);
-
-/// Says where they are, as soon as somebody wants to know.
-pub type Files = Arc<dyn Fn() -> Result<Vec<PathBuf>> + Send + Sync>;
 
 enum Copied {
     Text(String),
@@ -44,6 +43,7 @@ enum Copied {
 
 pub struct Clipboard {
     set: mpsc::Sender<Copied>,
+    board: Board,
 }
 
 /// To know a picture again.
@@ -130,7 +130,7 @@ impl Clipboard {
                 }
             }
         })?;
-        Ok(Self { set })
+        Ok(Self { set, board: Board::open()? })
     }
 
     pub fn lender(&self) -> Lender {
@@ -145,10 +145,8 @@ impl Clipboard {
         let _ = self.set.send(Copied::Picture(png));
     }
 
-    /// Files that were copied elsewhere cannot be pasted here yet: they would all have to come over
-    /// first, whether somebody wants them or not.
-    pub fn set_files(&self, _: Files) {
-        tracing::info!("files were copied on another device, and cannot be pasted on Windows yet");
+    pub fn set_files(&self, files: Files) {
+        self.board.put(files);
     }
 
     /// `dots`: four bytes for each.
@@ -176,8 +174,7 @@ fn look(c: &mut arboard::Clipboard, ours: &Mutex<Ours>) -> Option<Input> {
         && !files.is_empty()
     {
         *ours.lock() = Ours::default();
-        let back = files.iter().any(|f| f.starts_with(settings::pasted_dir()));
-        return (!back).then_some(Input::CopiedFiles(files));
+        return Some(Input::CopiedFiles(files));
     }
     if let Ok(t) = tries(|| c.get_text())
         && !t.is_empty()
@@ -244,6 +241,7 @@ mod tests {
     /// All in one, as there is only one clipboard.
     #[test]
     fn what_is_copied_goes_on_but_does_not_come_back() {
+        let _one = super::super::COPIES.lock();
         let (tx, mut rx) = unbounded_channel();
         let ours = Clipboard::start(tx).unwrap();
         let mut other = arboard::Clipboard::new().unwrap();

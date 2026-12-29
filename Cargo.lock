@@ -7092,6 +7092,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "windows",
+ "windows-core",
  "windows-future",
  "windows-numerics",
  "winresource",

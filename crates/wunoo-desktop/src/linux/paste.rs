@@ -16,7 +16,10 @@ use anyhow::{Context, Result, ensure};
 use parking_lot::Mutex;
 use wunoo_core::{Node, copied_place};
 
-use super::mount::{Device, Mount};
+use super::{
+    mount::{Device, Mount},
+    offer::Files,
+};
 
 /// Whoever pastes a file into a mail that is not sent yet needs it later, too.
 const UNUSED: Duration = Duration::from_secs(12 * 60 * 60);
@@ -49,6 +52,12 @@ impl Pasted {
     /// They get their place `within` that folder.
     pub fn new(node: Arc<Node>, within: PathBuf) -> Arc<Self> {
         Arc::new(Self { node, within, all: Mutex::default(), asleep: AtomicBool::new(false) })
+    }
+
+    /// For the clipboard.
+    pub fn promise(self: &Arc<Self>, there: There) -> Files {
+        let me = self.clone();
+        Arc::new(move || me.files(&there))
     }
 
     /// Where they are here now.
@@ -130,7 +139,8 @@ async fn look_after(p: Weak<Pasted>) {
 mod tests {
     use std::{os::unix::fs::PermissionsExt, process::Command};
 
-    use super::{super::mount::tests::two, *};
+    use super::*;
+    use crate::pair::two;
 
     /// Puts real folders there. Needs `fusermount3`.
     #[test]
