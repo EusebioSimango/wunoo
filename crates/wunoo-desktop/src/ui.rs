@@ -34,6 +34,7 @@ mod keys;
 mod programs;
 mod tray;
 mod usb;
+mod wishes;
 
 pub use flights::{Crossing, What};
 
@@ -88,6 +89,7 @@ struct Screen {
     /// card would be taken for a new one.
     abilities: HashMap<String, (Vec<view::Ability>, ModelRc<Ability>)>,
     programs: programs::Programs,
+    wishes: wishes::Wishes,
     flights: flights::Flights,
 }
 
@@ -670,10 +672,19 @@ impl Window {
             }
         });
         let (weak, focus) = (win.as_weak(), win.as_weak());
+        let held = Cell::new(winit::keyboard::ModifiersState::empty());
         accept_drops(
             win.window(), None, tx,
             move |on| if let Some(w) = weak.upgrade() { w.global::<Api>().set_dragging(on) },
-            move |e| if let (WindowEvent::Focused(on), Some(w)) = (e, focus.upgrade()) { w.global::<Api>().set_focused(*on) },
+            move |e| {
+                let Some(w) = focus.upgrade() else { return };
+                match e {
+                    WindowEvent::Focused(on) => w.global::<Api>().set_focused(*on),
+                    WindowEvent::ModifiersChanged(m) => held.set(m.state()),
+                    WindowEvent::KeyboardInput { event, .. } if wishes::is_for_it(event, held.get()) => w.global::<Api>().invoke_wish(SharedString::new()),
+                    _ => {}
+                }
+            },
         );
         // Closing the window keeps Wunoo connected; the status icon brings it back.
         win.window().on_close_requested(|| slint::CloseRequestResponse::HideWindow);
@@ -916,6 +927,7 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_let_run, |name, line| Action::LetStart(Start { id: name.clone().into(), name: name.into(), command: Some(line.into()) }));
     on!(on_no_longer_start, |id| Action::NoLongerStart { id: id.into() });
     programs::wire(win);
+    wishes::wire(win, send.clone());
     on!(on_toggle_phone_speaker, || Action::TogglePhoneSpeaker);
     on!(on_toggle_cover_colors, || Action::ToggleCoverColors);
     on!(on_see_screen, |id| Action::SeeScreen { on: id.into() });
@@ -1667,6 +1679,11 @@ impl Screen {
                 label: (&c.label).into(),
             });
             api.set_contacts(model(rows.collect()));
+        }
+        // A clock that ticks changes nothing here.
+        let around = v.contacts != old.contacts || v.devices != old.devices || v.here != old.here || v.chats != old.chats || v.call != old.call;
+        if around && api.get_wishing() {
+            self.wish(&api);
         }
 
         api.set_screen_asked(v.screen_asked.clone().unwrap_or_default().into());

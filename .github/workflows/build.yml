@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nasm pkg-config libfontconfig-dev xvfb ffmpeg libpulse0 fonts-dejavu-core
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nasm pkg-config libfontconfig-dev xvfb ffmpeg libpulse0 fonts-dejavu-core libxkbcommon-x11-0
       - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo test --locked --no-fail-fast -p wunoo-core
@@ -76,6 +76,12 @@ jobs:
         with: { name: wunoo-linux-deb }
       - run: apt-get update && apt-get install -y --no-install-recommends ./wunoo_*.deb
       - run: wunoo --version && test "$(/usr/lib/wunoo/wunoo-display --version)" = 1
+      # Its window opens and stays, with nothing on the system but what the package asks for. 124: it was
+      # still there when its time was up.
+      - run: |
+          apt-get install -y --no-install-recommends xvfb xauth
+          r=0; HOME=$(mktemp -d) SLINT_BACKEND=winit-software timeout 15 xvfb-run -a wunoo || r=$?
+          test "$r" = 124
       - run: apt-get remove -y wunoo && test ! -e /usr/bin/wunoo
 
   windows:

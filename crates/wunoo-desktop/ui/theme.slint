@@ -186,6 +186,8 @@ export component Field inherits Rectangle {
     callback edited(string);
     public function clear() { input.text = ""; }
     public function take-focus() { input.focus(); }
+    // One goes on after what is there already.
+    public function begin(with: string) { input.text = with; input.focus(); input.set-selection-offsets(9999, 9999); }
     height: 44px;
     horizontal-stretch: 1;
     border-radius: 12px;

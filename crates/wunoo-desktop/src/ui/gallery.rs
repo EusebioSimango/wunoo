@@ -33,6 +33,8 @@ const SCENES: &[(&str, Page, bool, Fill)] = &[
     ("files", Page::Files, false, |_| ()),
     ("devices", Page::Devices, false, |_| ()),
     ("settings", Page::Settings, false, |_| ()),
+    ("wish", Page::Now, false, |_| ()),
+    ("wishes", Page::Now, false, |_| ()),
     ("asks", Page::Now, false, |v| {
         v.screen_asked = Some("Ana's phone".into());
         v.asked_for = ("screen", String::new());
@@ -181,6 +183,12 @@ pub fn take(dir: &Path, only: &str) -> Result<()> {
                 });
                 let api = w.global::<Api>();
                 api.set_page(scene.1);
+                api.set_wishing(false);
+                match scene.0 {
+                    "wish" => api.invoke_wish("".into()),
+                    "wishes" => api.invoke_wish("ana".into()),
+                    _ => {}
+                }
                 api.set_call_big(scene.2);
                 if scene.1 == Page::Messages {
                     api.invoke_select_chat("c1".into());

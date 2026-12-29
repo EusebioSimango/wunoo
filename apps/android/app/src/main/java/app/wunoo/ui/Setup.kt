@@ -14,6 +14,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -275,7 +277,7 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
     }
 
     Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).wrapContentWidth(Alignment.Start).widthIn(max = 640.dp),
         Arrangement.spacedBy(6.dp),
     ) {
         Txt("What your devices can do", Modifier.padding(top = 12.dp, bottom = 4.dp), Type.title)

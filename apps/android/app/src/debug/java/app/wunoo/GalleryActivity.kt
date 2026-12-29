@@ -30,7 +30,7 @@ class GalleryActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(state)
         val made = day(intent.getStringExtra("what").orEmpty())
-        setContent { WunooTheme { App(made, intent.getIntExtra("tab", 0)) } }
+        setContent { WunooTheme { App(made, intent.getIntExtra("tab", 0), intent.getStringExtra("wish")) } }
     }
 
     private fun day(what: String): WunooState {

@@ -28,6 +28,7 @@ pub mod store;
 pub mod tint;
 pub mod tls;
 pub mod transfer;
+pub mod wishes;
 
 pub use change::FarWriter;
 pub use copied::copied_place;

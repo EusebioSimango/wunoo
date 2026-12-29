@@ -74,6 +74,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.wunoo.device.AppCalls
 import app.wunoo.device.Opener
 import app.wunoo.device.Screens
+import uniffi.wunoo.Can
+import app.wunoo.ui.WishSheet
 import app.wunoo.ui.FilesScreen
 import app.wunoo.ui.Air
 import app.wunoo.ui.Ambient
@@ -148,14 +150,17 @@ private enum class Tab(val label: String, val icon: Int) {
     Settings("Settings", R.drawable.ic_settings),
 }
 
+private val pages = Tab.entries.map { Can(it.name.lowercase(), it.label, it.name.lowercase(), false) }
+
+/** [made], [first] and [wish]: something else than what there is, for pictures of the pages. */
 @OptIn(ExperimentalLayoutApi::class)
-/** [made] and [first]: something else than what there is, for pictures of the pages. */
 @Composable
-internal fun App(made: WunooState? = null, first: Int = 0) {
+internal fun App(made: WunooState? = null, first: Int = 0, wish: String? = null) {
     val real by Wunoo.state.collectAsStateWithLifecycle()
     val s = made ?: real
     var tab by rememberSaveable { mutableStateOf(Tab.entries[first]) }
     var adding by rememberSaveable { mutableStateOf(false) }
+    var wishing by rememberSaveable { mutableStateOf(wish != null) }
     val context = LocalContext.current
     var missing by remember { mutableIntStateOf(missingAbilities(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { missing = missingAbilities(context) }
@@ -186,7 +191,7 @@ internal fun App(made: WunooState? = null, first: Int = 0) {
         // On a tablet, or a phone that lies on its side, the pages are named beside them.
         val wide = maxWidth >= 600.dp
         Row(Modifier.fillMaxSize()) {
-        if (wide && s.known && s.paired.isNotEmpty() && !adding && s.code == null) Tabs(tab, true) { tab = it }
+        if (wide && s.known && s.paired.isNotEmpty() && !adding && s.code == null) Tabs(tab, true, { wishing = true }) { tab = it }
         Column(Modifier.weight(1f).fillMaxHeight()) {
             // Otherwise it would seem for a moment as if all devices were forgotten.
             if (!s.known) return@Column
@@ -222,10 +227,11 @@ internal fun App(made: WunooState? = null, first: Int = 0) {
             }
             } }
             // While typing, the room goes to the page.
-            if (!wide && !WindowInsets.isImeVisible) Tabs(tab, false) { tab = it }
+            if (!wide && !WindowInsets.isImeVisible) Tabs(tab, false, { wishing = true }) { tab = it }
         }
         }
         }
+        WishSheet(s, wishing, pages, wish.orEmpty(), { wishing = false }) { to -> Tab.entries.find { it.name.lowercase() == to }?.let { tab = it } }
         SendSheet(s)
         Flights(air)
         AnimatedVisibility(
@@ -245,7 +251,7 @@ internal fun App(made: WunooState? = null, first: Int = 0) {
 
 /** The pages: at the foot, where the thumb is, or at the side of a wide screen. */
 @Composable
-private fun Tabs(tab: Tab, side: Boolean, choose: (Tab) -> Unit) {
+private fun Tabs(tab: Tab, side: Boolean, wish: () -> Unit, choose: (Tab) -> Unit) {
     val p = palette
     val at by animateFloatAsState(tab.ordinal.toFloat(), tween(240), label = "tab")
 
@@ -266,9 +272,15 @@ private fun Tabs(tab: Tab, side: Boolean, choose: (Tab) -> Unit) {
         Icon(painterResource(t.icon), null, Modifier.size(22.dp), ink)
         Txt(t.label, style = Type.small, color = ink, lines = 1)
     }
-    if (side) Column(Modifier.fillMaxHeight().padding(start = 12.dp), Arrangement.Center) {
+    @Composable
+    fun Wish(modifier: Modifier) = Box(modifier.clip(RoundedCornerShape(18.dp)).background(p.here).clickable(role = Role.Button) { wish() }, Alignment.Center) {
+        Icon(painterResource(R.drawable.ic_keys), "What would you like to do?", Modifier.size(24.dp), p.onHere)
+    }
+    if (side) Column(Modifier.fillMaxHeight().padding(start = 12.dp), Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+        Wish(Modifier.size(56.dp))
         Column(under.width(84.dp)) { for (t in Tab.entries) One(t, Modifier.fillMaxWidth().height(68.dp)) }
-    } else Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).then(under)) {
-        for (t in Tab.entries) One(t, Modifier.weight(1f))
+    } else Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        Row(under.weight(1f)) { for (t in Tab.entries) One(t, Modifier.weight(1f)) }
+        Wish(Modifier.size(52.dp))
     }
 }

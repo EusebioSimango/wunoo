@@ -11,11 +11,13 @@ adb shell svc power stayon true
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 
-# One of them: how it is called, what is there, the page, and whether it is dark.
+# One of them: how it is called, what is there, the page, whether it is dark, and what is typed.
 take() {
     case "$1" in *"$only"*) ;; *) return 0 ;; esac
     adb shell cmd uimode night "$4" >/dev/null
-    adb shell am start -W -S -n app.wunoo/.GalleryActivity --es what "$2" --ei tab "$3" >/dev/null
+    adb shell am start -W -S -n app.wunoo/.GalleryActivity --es what "$2" --ei tab "$3" ${5:+--es wish "$5"} >/dev/null
+    # Until the keyboard is there, too.
+    [ -z "${5:-}" ] || sleep 3
     # A black one is a few kilobytes: nothing has been drawn yet.
     for i in 1 2 3 4 5 6; do
         sleep 2
@@ -36,6 +38,7 @@ for size in "phone 1080x2400 420 1.0" "small 720x1280 320 1.3" "tablet 2000x1200
     take "$1-plain" plain 0 no
     take "$1-first" first 0 no
     take "$1-send" send 0 no
+    take "$1-wish" several 0 no desk
     take "$1-touchpad" several 1 no
     take "$1-files" several 2 no
     take "$1-settings" several 3 no

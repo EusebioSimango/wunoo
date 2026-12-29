@@ -38,6 +38,8 @@ export struct Act { id: string, title: string }
 export struct AlertRow { key: string, device: string, app: string, title: string, text: string, time: string, actions: [Act], has-icon: bool, icon: image, fresh: bool, leaves: bool }
 export struct TransferRow { id: string, title: string, outgoing: bool, state: string, progress: float, detail: string, fresh: bool, leaves: bool }
 export struct ContactRow { name: string, number: string, label: string, has-photo: bool, photo: image }
+/* `there`: it happens on another device. `asks`: once more, before it is done. */
+export struct WishRow { title: string, sign: string, picture: image, there: bool, asks: bool }
 
 export enum Page { now, messages, calls, files, devices, settings }
 
@@ -195,6 +197,21 @@ export global Api {
     // Follows the window height; set from outside the layout to avoid a loop.
     in-out property <length> art-size: 132px;
 
+    // One field for everything, over whatever page is open.
+    in-out property <bool> wishing;
+    in-out property <string> wish-begins;
+    in property <[WishRow]> wishes;
+    // Somebody to whom a text is being written there.
+    in-out property <string> wish-to;
+    public function wish(begins: string) {
+        if (has-device && !wishing) { wish-begins = begins; wish-to = ""; wish-typed(begins); wishing = true; }
+    }
+    callback wish-typed(string);
+    // It is the one that was meant.
+    callback wish-for(int);
+    callback wish-text(string);
+    // It is a letter or a number, not an arrow or the like.
+    pure callback begins(string) -> bool;
     callback continue-there();
     callback continue-here(/* device */ string, string);
     callback pass(/* device */ string, string);
@@ -1347,6 +1364,32 @@ component Goings inherits VerticalLayout {
     }
 }
 
+// Where one finds it with the pointer.
+component WishBtn inherits Rectangle {
+    // Only the sign.
+    in property <bool> small;
+    height: 44px;
+    border-radius: 14px;
+    background: Theme.ink.with-alpha(touch.pressed ? 0.14 : touch.has-hover ? 0.1 : 0.06);
+    accessible-role: button;
+    accessible-label: "What would you like to do?";
+    accessible-action-default => { Api.wish(""); }
+    HorizontalLayout {
+        alignment: root.small ? center : stretch;
+        padding-left: root.small ? 0px : 14px;
+        padding-right: root.small ? 0px : 12px;
+        spacing: 10px;
+        VerticalLayout { alignment: center; Icon { source: @image-url("icons/keys.svg"); tint: Theme.muted; } }
+        if !root.small: Txt { text: "Just type"; color: Theme.muted; font-weight: 500; horizontal-stretch: 1; }
+        if !root.small && !Room.narrow: Txt { text: "Ctrl K"; color: Theme.muted; font-size: Theme.small; horizontal-stretch: 0; }
+    }
+    keys := FocusScope {
+        key-pressed(e) => { if (e.text == Key.Return || e.text == Key.Space) { Api.wish(""); return accept; } reject }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { Api.wish(""); } }
+    if keys.has-focus: Rectangle { border-radius: 14px; border-width: 2px; border-color: Theme.here-words; }
+}
+
 component NowPage inherits Rectangle {
     property <bool> had-alerts;
     property <bool> has-alerts: Api.alerts.length > 0;
@@ -1359,6 +1402,7 @@ component NowPage inherits Rectangle {
         all := VerticalLayout {
             spacing: 14px;
             alignment: start;
+            WishBtn { }
             VerticalLayout {
                 spacing: 6px;
                 HereSlab { height: Api.has-here ? 292px + Api.art-size : 190px; }
@@ -2394,6 +2438,123 @@ component ProgramSheet inherits Rectangle {
     }
 }
 
+component WishItem inherits Rectangle {
+    in property <WishRow> w;
+    in property <bool> chosen;
+    height: 52px;
+    border-radius: 16px;
+    background: chosen ? Theme.raised : transparent;
+    accessible-role: button;
+    accessible-label: w.title;
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 14px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 36px;
+                height: 36px;
+                border-radius: 12px;
+                background: w.there ? Theme.there : Theme.here;
+                if w.picture.width > 0: Image { width: 24px; height: 24px; source: w.picture; }
+                if w.picture.width == 0: Icon {
+                    width: 20px;
+                    height: 20px;
+                    tint: w.there ? Theme.on-there : Theme.on-here;
+                    source: w.sign == "play" ? @image-url("icons/play.svg") : w.sign == "pause" ? @image-url("icons/pause.svg")
+                        : w.sign == "next" ? @image-url("icons/next.svg") : w.sign == "call" ? @image-url("icons/call.svg")
+                        : w.sign == "hangup" ? @image-url("icons/hangup.svg") : w.sign == "message" ? @image-url("icons/message.svg")
+                        : w.sign == "bell" ? @image-url("icons/bell.svg") : w.sign == "see" ? @image-url("icons/see.svg")
+                        : w.sign == "camera" ? @image-url("icons/camera.svg") : w.sign == "show" ? @image-url("icons/show.svg")
+                        : w.sign == "up" ? @image-url("icons/up.svg") : w.sign == "files" ? @image-url("icons/files.svg")
+                        : w.sign == "text" ? @image-url("icons/text.svg") : w.sign == "web" ? @image-url("icons/web.svg")
+                        : w.sign == "lock" ? @image-url("icons/lock.svg") : w.sign == "sleep" ? @image-url("icons/sleep.svg")
+                        : w.sign == "off" ? @image-url("icons/off.svg") : w.sign == "light" ? @image-url("icons/light.svg")
+                        : w.sign == "devices" ? @image-url("icons/devices.svg") : w.sign == "settings" ? @image-url("icons/settings.svg")
+                        : w.sign == "now" ? @image-url("icons/now.svg") : @image-url("icons/app.svg");
+                }
+            }
+        }
+        Txt { text: w.title; font-weight: 600; horizontal-stretch: 1; min-width: 0px; }
+        if w.asks: Txt { text: "Press again"; color: Theme.danger; font-weight: 600; horizontal-stretch: 0; }
+    }
+}
+
+// "Just type": a few letters, and Enter.
+component WishSheet inherits Rectangle {
+    in property <float> t;
+    property <int> at;
+    property <bool> writes: Api.wish-to != "";
+    background: Theme.shade.with-alpha(0.55 * t);
+    // Not while it leaves.
+    function done() { if (Api.wishing) { Api.wishing = false; Api.wish-typed(""); } }
+    function it(i: int) { if (Api.wishing && i < Api.wishes.length) { at = i; Api.wish-for(i); } }
+    changed writes => { if (writes) { field.clear(); field.take-focus(); } }
+    TouchArea { clicked => { root.done(); } }
+    FocusScope {
+        capture-key-pressed(e) => {
+            if (e.text == Key.Escape) { root.done(); return accept; }
+            if (root.writes) { return reject; }
+            if (e.text == Key.DownArrow) { root.at = min(root.at + 1, max(0, Api.wishes.length - 1)); return accept; }
+            if (e.text == Key.UpArrow) { root.at = max(root.at - 1, 0); return accept; }
+            reject
+        }
+        Rectangle {
+            width: Room.sheet(560px);
+            height: min(root.height - 2 * self.y, sheet.preferred-height);
+            y: (Room.narrow ? 16px : 72px) - 16px * (1 - root.t);
+            opacity: root.t;
+            border-radius: 28px;
+            clip: true;
+            background: Theme.surface;
+            TouchArea { }
+            Flickable {
+                content-height: sheet.preferred-height;
+                sheet := VerticalLayout {
+                    width: parent.width;
+                    padding: 14px;
+                    spacing: 2px;
+                    if root.writes: VerticalLayout { padding: 8px; Txt { text: "Text " + Api.wish-to; font-weight: 700; } }
+                    field := Field {
+                        placeholder: root.writes ? "Message" : "What would you like to do?";
+                        init => { self.begin(Api.wish-begins); }
+                        edited(t) => { if (!root.writes) { root.at = 0; Api.wish-typed(t); } }
+                        accepted(t) => {
+                            if (!root.writes) { root.it(root.at); }
+                            else if (t != "" && Api.wishing) { Api.wish-text(t); root.done(); }
+                        }
+                    }
+                    Rectangle { height: 6px; }
+                    if !root.writes: VerticalLayout {
+                        for w[i] in Api.wishes: WishItem {
+                            w: w;
+                            chosen: i == root.at;
+                            accessible-action-default => { root.it(i); }
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                moved => { root.at = i; }
+                                clicked => { root.it(i); }
+                            }
+                        }
+                    }
+                    // Not in a layout of its own, which would leave out the last line.
+                    if !root.writes && Api.wishes.length == 0: Rectangle {
+                        height: hint.preferred-height + 16px;
+                        hint := Txt { x: 8px; width: parent.width - 16px; text: "Nothing fits. Try the name of a device or a person, or what you want to do, such as “ring”."; color: Theme.muted; wrap: word-wrap; }
+                    }
+                    if root.writes: HorizontalLayout {
+                        alignment: end;
+                        spacing: 8px;
+                        Btn { text: "Cancel"; clicked => { root.done(); } }
+                        Btn { text: "Send"; fill: Theme.here; ink: Theme.on-here; enabled: field.text != ""; clicked => { field.accepted(field.text); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
 component SettingsPage inherits Rectangle {
     ScrollView {
         VerticalLayout {
@@ -2784,14 +2945,25 @@ export component MainWindow inherits Window {
     background: @linear-gradient(90deg, left 0%, right 100%);
     default-font-family: Theme.font;
     property <Page> page: Api.page;
-    changed page => { if (page == Page.files) { Api.look-at-photos(); } }
-    init => { fit(); }
+    changed page => { if (page == Page.files) { Api.look-at-photos(); } if (page == Page.now) { typed.focus(); } }
+    init => { fit(); typed.focus(); }
     changed width => { fit(); }
     changed height => { fit(); }
     function fit() {
         Room.width = self.width;
         Room.height = self.height;
         Api.art-size = max(96px, min(300px, self.height * (Room.wide ? 0.26 : 0.2)));
+    }
+
+    // Whatever is typed while no field has the keys is a wish.
+    typed := FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        key-pressed(e) => {
+            if (e.modifiers.control || e.modifiers.alt || e.modifiers.meta || !Api.begins(e.text)) { return reject; }
+            Api.wish(e.text);
+            accept
+        }
     }
 
     // As on a phone.
@@ -2849,7 +3021,7 @@ export component MainWindow inherits Window {
                 NavItem { tall: Room.slim; icon: @image-url("icons/message.svg"); text: "Messages"; page: Page.messages; badge: Api.unread; }
                 NavItem { tall: Room.slim; icon: @image-url("icons/call.svg"); text: "Calls"; page: Page.calls; }
                 NavItem { tall: Room.slim; icon: @image-url("icons/files.svg"); text: "Files"; page: Page.files; badge: Api.active-transfers; }
-                Rectangle { vertical-stretch: 1; }
+                Rectangle { vertical-stretch: 1; min-height: 60px; if Api.has-device: WishBtn { y: 8px; small: Room.slim; } }
                 NavItem { tall: Room.slim; icon: @image-url("icons/devices.svg"); text: "Devices"; page: Page.devices; }
                 NavItem { tall: Room.slim; icon: @image-url("icons/settings.svg"); text: "Settings"; page: Page.settings; }
             }
@@ -2881,12 +3053,13 @@ export component MainWindow inherits Window {
     }
 
     property <float> sends: Api.sending ? 1 : 0;
+    property <float> wishes: Api.wishing ? 1 : 0;
     property <float> asks: Api.screen-asked != "" ? 1 : 0;
     property <float> picks: Api.picks-programs ? 1 : 0;
     property <float> puts: Api.puts ? 1 : 0;
     property <bool> gets-display: Api.display-state != "" && Api.display-state != "shows";
     property <float> displays: gets-display ? 1 : 0;
-    animate sends, asks, picks, puts, displays { duration: Theme.calm; easing: ease-out; }
+    animate sends, wishes, asks, picks, puts, displays { duration: Theme.calm; easing: ease-out; }
     // Still to be read while it leaves.
     property <string> asked: Api.screen-asked;
     property <string> display-was;
@@ -2894,6 +3067,7 @@ export component MainWindow inherits Window {
     changed display-now => { if (root.gets-display) { root.display-was = root.display-now; } }
     property <string> who;
     changed asked => { if (asked != "") { who = asked; } }
+    if wishes > 0: WishSheet { t: root.wishes; }
     if picks > 0: ProgramSheet { t: root.picks; }
     if puts > 0: PutSheet { t: root.puts; }
     if displays > 0: DisplaySheet { t: root.displays; state: root.gets-display ? Api.display-state : root.display-was; }

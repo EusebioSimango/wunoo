@@ -110,6 +110,18 @@ fn card_colours(tint: u32) -> Vec<u32> {
     vec![card, low]
 }
 
+/// See [`crate::wishes::wishes`].
+#[uniffi::export]
+fn wishes(typed: String, around: crate::wishes::Around) -> Vec<crate::wishes::Wish> {
+    crate::wishes::wishes(&typed, &around)
+}
+
+/// See [`crate::wishes::name_in`].
+#[uniffi::export]
+fn name_in(typed: String) -> Option<String> {
+    crate::wishes::name_in(&typed)
+}
+
 #[uniffi::export]
 fn link_at_position(item: Handoff) -> String {
     handoff::link_at_position(&item)

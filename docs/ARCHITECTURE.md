@@ -24,6 +24,8 @@ worth sharing, is shared.
 | `pipe` | Makes anything that carries bytes pass for a network, such as Bluetooth. |
 | `pictures` | Lets each cover, face or sign of a program go over once, however often it is part of a message. |
 | `transfer` | A stream per file, checked with BLAKE3, resumed from what is on disk. The sender keeps its queue in `sending.json` and the receiver notes what arrived under `arriving/`, so either may restart. Files handed over as open descriptors (Android) cannot be opened again and are not kept. |
+| `colours` | Counts all colours of an app out of two covers, for light and dark, so that words can be read on each of them. |
+| `wishes` | Says what a few typed letters may mean, with all that is around. |
 | `handoff` | Turns "this player, this title" into a link others can open at a position. |
 
 ## One group
@@ -75,6 +77,31 @@ everything else. The app waits a moment for it, which is enough on Wi-Fi. If it 
 app hears the news without it, and once more when it is there. The same goes for the pictures in
 notifications, of callers and contacts, and for the latest photos. Nothing of this is written to
 disk: up to 12 MB are kept while Wunoo runs, those that were needed last.
+
+## What it looks like
+
+Every colour comes from `colours` in the core, so that all apps look the same with the same covers. It
+counts in Oklch, where equal numbers look equally light: two cards beside each other have the same
+lightness and nearly the same strength, whatever is on the covers, and only the hue is that of the cover.
+The tests go through every pair of hues, light and dark, and want a contrast of 4.5 for words and 3 for
+what one only has to see, as WCAG 2 does.
+
+The window of a computer goes by its width: below 680 the pages are named at the foot and cards stand
+below each other, below 960 the names are under their signs, and from 1440 the news has a column of its
+own. A tablet has the pages at the side.
+
+`wunoo gallery DIR`, in a build for trying out, takes pictures of every page in four sizes, light and dark,
+with made-up devices. `scripts/android-pictures.sh` does it on Android, for a phone, a small phone with
+large letters and a tablet. GitHub's machines take them all with each change, on Linux, Windows and Android.
+
+## Just type
+
+`wishes` gets what was typed and what there is: devices and what they can do, what plays, conversations,
+people. It makes a sentence of everything that could be done, such as "Continue Slow tide on Desk", and
+sorts them by how well the words fit: whole words, beginnings, or with one letter wrong. So one reads what
+will happen before it does. A text, a link or a number that was typed goes along. Turning a computer off,
+or calling somebody whose name was typed without "call", takes another press. The names come from the
+phone, which is asked for them while one types. There is no model and no server in this.
 
 ## A call when the network drops
 The sound of a moved call travels by Bluetooth, everything else over the network. If a phone

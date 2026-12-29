@@ -29,6 +29,9 @@ EOF
 mkdir "$root/debian" && touch "$root/debian/control"
 needs=$(cd "$root" && dpkg-shlibdeps -O deb/usr/bin/wunoo 2>/dev/null | sed 's/^shlibs:Depends=//')
 
+# These are only looked for once a window opens, so nothing in the program names them.
+window="libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libegl1, libgl1"
+
 mkdir "$root/deb/DEBIAN"
 cat > "$root/deb/DEBIAN/control" <<EOF
 Package: wunoo
@@ -38,7 +41,7 @@ Maintainer: Tnsor Labs, Lda
 Section: net
 Priority: optional
 Installed-Size: $(du -sk "$root/deb" | cut -f1)
-Depends: $needs
+Depends: $needs, $window
 Recommends: pipewire, libspa-0.2-bluetooth, bluez, fuse3, pkexec | policykit-1, network-manager
 Suggests: v4l2loopback-dkms
 Homepage: https://github.com/Tnsor-Labs/wunoo
