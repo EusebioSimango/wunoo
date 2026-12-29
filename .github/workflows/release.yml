@@ -1,0 +1,25 @@
+# A tag such as v0.2.0 puts what was built and tried of that commit on one page. It stays a draft until a
+# person publishes it. The commit has to be built first, so the tag comes after the push.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  draft:
+    name: Draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: scripts/release.py "$GITHUB_REF_NAME"
+        env:
+          GH_TOKEN: ${{ github.token }}

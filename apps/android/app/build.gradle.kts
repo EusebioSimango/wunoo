@@ -19,13 +19,22 @@ android {
         // JNA brings more, but the core is only built for these.
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
+    // Made by scripts/android-key.sh, and in nobody's hands but those of whoever releases Wunoo.
+    System.getenv("WUNOO_ANDROID_KEY_FILE").takeUnless { it.isNullOrEmpty() }?.let { key ->
+        signingConfigs.create("lasting") {
+            storeFile = file(key)
+            storePassword = System.getenv("WUNOO_ANDROID_KEY_PASSWORD")
+            keyAlias = "wunoo"
+            keyPassword = storePassword
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Replace with a real key before distributing.
-            signingConfig = signingConfigs.getByName("debug")
+            // Without the lasting one it can be tried out, but no other version can be put over it.
+            signingConfig = signingConfigs.getByName(if (System.getenv("WUNOO_ANDROID_KEY_FILE").isNullOrEmpty()) "debug" else "lasting")
         }
     }
     compileOptions {

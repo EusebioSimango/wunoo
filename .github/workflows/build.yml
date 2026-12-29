@@ -238,14 +238,27 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - run: rustup toolchain install "$RUST" --profile minimal --target aarch64-linux-android,x86_64-linux-android && rustup default "$RUST"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: ./gradlew --no-daemon :app:assembleRelease
+      # Once there is a lasting key (scripts/android-key.sh), one version can be put over the other. Whoever
+      # changes something in a copy of this repository does not get to it.
+      - name: The app
+        run: |
+          if [ -n "$KEY" ]; then
+              export WUNOO_ANDROID_KEY_FILE="$RUNNER_TEMP/wunoo.p12"
+              (umask 077; printf %s "$KEY" | base64 -d > "$WUNOO_ANDROID_KEY_FILE")
+          fi
+          done=0; ./gradlew --no-daemon :app:assembleRelease || done=$?
+          rm -f "$RUNNER_TEMP/wunoo.p12"
+          exit $done
         working-directory: apps/android
+        env:
+          KEY: ${{ secrets.WUNOO_ANDROID_KEY }}
+          WUNOO_ANDROID_KEY_PASSWORD: ${{ secrets.WUNOO_ANDROID_KEY_PASSWORD }}
       # The one for trying out, which has pages with made-up devices.
       - run: ./gradlew --no-daemon :app:assembleDebug -Pabi=x86_64 -Pcore=release
         working-directory: apps/android
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: wunoo-android-try, path: apps/android/app/build/outputs/apk/debug/*.apk, retention-days: 3, if-no-files-found: error }
-      # Signed with a key that is new each time: to try it out, not to update another one.
+      # Without a lasting key it is signed with one that is new each time: to try it out, not to update another one.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: wunoo-android-apk, path: apps/android/app/build/outputs/apk/release/*.apk, retention-days: 14, if-no-files-found: error }
 
