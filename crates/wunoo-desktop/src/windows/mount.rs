@@ -1359,11 +1359,11 @@ mod tests {
             let here = fs::read(at.join("DCIM/film.mp4")).unwrap();
             panic!("the copy: {}; what is here: {}", differ(&copy, &film), differ(&here, &film));
         }
-        // Several at once, and each ends elsewhere.
+        // Several at once, and each ends elsewhere. Wait-Process loses count when some end at the same moment.
         let film_there = |i: usize| &film[i * 1000..i * 1000 + 5_000_003 + i * 70_001];
         let from = q("films");
         other(&format!(
-            "$all = 0..7 | %{{ Start-Process -PassThru -WindowStyle Hidden cmd -ArgumentList ('/c copy /b \"' + {from} + '\\' + $_ + '.mp4\" \"{0}\\' + $_ + '.mp4\"') }}; $all | Wait-Process",
+            "$all = 0..7 | %{{ Start-Process -PassThru -WindowStyle Hidden cmd -ArgumentList ('/c copy /b \"' + {from} + '\\' + $_ + '.mp4\" \"{0}\\' + $_ + '.mp4\"') }}; $all | %{{ $_.WaitForExit() }}",
             t.display()
         ));
         let wrong: Vec<_> = (0..8)

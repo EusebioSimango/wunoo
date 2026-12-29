@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 dir=$1; mkdir -p "$dir"
 cargo build --locked -p wunoo-core --example friend
-runtime=$(xcrun simctl list -j runtimes | python3 -c "import json,sys;print([r['identifier'] for r in json.load(sys.stdin)['runtimes'] if r['isAvailable'] and r['platform']=='iOS'][-1])")
+runtime=$(scripts/ios-runtime.sh)
 id=$(xcrun simctl create "wunoo try" "iPhone 16 Pro" "$runtime")
 xcrun simctl bootstatus "$id" -b > /dev/null
 xcrun simctl install "$id" target/ios/Wunoo.app
