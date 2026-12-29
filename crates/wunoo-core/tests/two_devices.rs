@@ -1139,6 +1139,57 @@ fn a_file_over_there_is_read_as_if_it_were_here() {
     assert!(matches!(a.node.runtime().block_on(none.read(0, 1)), Err(Unread::No(..))));
 }
 
+/// Windows asks for many parts of a file at once, large and small, and not one after the other.
+#[test]
+fn many_read_the_same_file_at_once() {
+    let (a, b) = paired();
+    shares(&b, 1000);
+    let dir = b.dir.path().join("shared");
+    b.node.share(dir.clone(), Arc::new(Keeps::default()), true);
+    let film: Vec<u8> = (0..20_000_003u64).map(|i| (i.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 56) as u8).collect();
+    fs::write(dir.join("Trip/large.mp4"), &film).unwrap();
+    let (on, wait) = (b.node.id(), a.node.runtime());
+    let film = Arc::new(film);
+    for round in 0..4 {
+        let f = Arc::new(a.node.open_there(&on, "Trip/large.mp4"));
+        // Others are busy meanwhile.
+        let busy: Vec<_> = (0..200)
+            .map(|i| {
+                let (n, on) = (a.node.clone(), on.clone());
+                wait.spawn(async move { n.make_there(&on, &format!("one {round} {i}"), false, WAIT).await.unwrap() })
+            })
+            .collect();
+        let parts: Vec<_> = (0..80u64)
+            .map(|i| {
+                let (f, film) = (f.clone(), film.clone());
+                wait.spawn(async move {
+                    // Each a little out of its place, some of them small, some of them twice.
+                    let i = i / 4 * 4 + [2, 0, 3, 1][(i % 4) as usize];
+                    let (from, much) = if i % 5 == 0 { (i / 5 * 1_048_576 + 12_288, 4096) } else { (i / 4 * 1_048_576, 1_048_576) };
+                    tokio::time::sleep(Duration::from_millis(i / 4 * 3)).await;
+                    let (mut b, end) = (vec![], (from + much).min(film.len() as u64));
+                    while from + (b.len() as u64) < end {
+                        let more = f.read_within(from + b.len() as u64, (end - from) as usize - b.len(), WAIT).await.unwrap();
+                        assert!(!more.is_empty(), "nothing at {from}");
+                        b.extend(more);
+                    }
+                    let right = &film[from as usize..end as usize];
+                    let wrong = b.iter().zip(right).position(|(a, b)| a != b);
+                    assert_eq!(wrong, None, "of {much} from {from}");
+                })
+            })
+            .collect();
+        wait.block_on(async {
+            for t in parts {
+                t.await.unwrap();
+            }
+            for t in busy {
+                t.await.unwrap();
+            }
+        });
+    }
+}
+
 #[test]
 fn a_device_copies_its_own_files() {
     let (a, b) = paired();

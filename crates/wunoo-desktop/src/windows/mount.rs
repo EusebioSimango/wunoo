@@ -1107,6 +1107,8 @@ impl Shelf {
                 }
                 true
             }
+            // The folder it is in has not yet got there.
+            Err(Unread::No(Why::Gone, _)) if !known => false,
             Err(e) => {
                 tracing::warn!("something cannot go over, and stays here: {e}");
                 // There is another one of that name. Nobody has said that it may go.
@@ -1317,6 +1319,10 @@ mod tests {
             fs::create_dir_all(shared.join("many")).unwrap();
             fs::write(shared.join(format!("many/IMG_{i:04}.jpg")), format!("{i}")).unwrap();
         }
+        fs::create_dir(shared.join("films")).unwrap();
+        for i in 0..8 {
+            fs::write(shared.join(format!("films/{i}.mp4")), &film[i * 1000..i * 1000 + 5_000_003 + i * 70_001]).unwrap();
+        }
         let (a, b) = two(&t, false);
         let within = t.join("home/Wunoo");
         let m = Mount::new(a.clone(), phone(&b, false), &within, || {}).unwrap();
@@ -1324,7 +1330,7 @@ mod tests {
         assert_eq!(at, within.join("Ana's phone"));
         let q = |p: &str| format!("'{}'", at.join(p).display().to_string().replace('\'', "''"));
         let names = |p: &str| other(&format!("(Get-ChildItem -LiteralPath {} | Sort-Object Name).Name", q(p)));
-        assert_eq!(names(""), "DCIM\nmany");
+        assert_eq!(names(""), "DCIM\nfilms\nmany");
         assert_eq!(names("DCIM"), "film.mp4\nnote.txt");
         let start = Instant::now();
         assert_eq!(names("many").lines().count(), 1000);
@@ -1341,7 +1347,31 @@ mod tests {
         let start = Instant::now();
         other(&format!("Copy-Item -LiteralPath {} -Destination '{}'", q("DCIM/film.mp4"), t.join("copy.mp4").display()));
         println!("20 MB after {:?}", start.elapsed());
-        assert!(fs::read(t.join("copy.mp4")).unwrap() == film);
+        let differ = |copy: &[u8], film: &[u8]| {
+            let wrong: Vec<_> = copy.iter().zip(film).enumerate().filter(|(_, (a, b))| a != b).map(|(i, (a, _))| (i, *a)).collect();
+            format!("{} of {} bytes are there, wrong from {:?} to {:?}, {} in all, {} of them 0", copy.len(), film.len(), wrong.first(), wrong.last(), wrong.len(), wrong.iter().filter(|w| w.1 == 0).count())
+        };
+        let copy = fs::read(t.join("copy.mp4")).unwrap();
+        if copy != film {
+            // Whether it came so, or was copied so.
+            let here = fs::read(at.join("DCIM/film.mp4")).unwrap();
+            panic!("the copy: {}; what is here: {}", differ(&copy, &film), differ(&here, &film));
+        }
+        // Several at once, and each ends elsewhere.
+        let film_there = |i: usize| &film[i * 1000..i * 1000 + 5_000_003 + i * 70_001];
+        let from = q("films");
+        other(&format!(
+            "$all = 0..7 | %{{ Start-Process -PassThru -WindowStyle Hidden cmd -ArgumentList ('/c copy /b \"' + {from} + '\\' + $_ + '.mp4\" \"{0}\\' + $_ + '.mp4\"') }}; $all | Wait-Process",
+            t.display()
+        ));
+        let wrong: Vec<_> = (0..8)
+            .filter_map(|i| {
+                let copy = fs::read(t.join(format!("{i}.mp4"))).unwrap_or_default();
+                let here = || fs::read(at.join(format!("films/{i}.mp4"))).unwrap_or_default();
+                (copy != film_there(i)).then(|| format!("{i}: the copy: {}; what is here: {}", differ(&copy, film_there(i)), differ(&here(), film_there(i))))
+            })
+            .collect();
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 
         // What is new there is seen here, and what is gone is not.
         fs::write(shared.join("DCIM/new.txt"), "new").unwrap();
