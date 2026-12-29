@@ -35,7 +35,7 @@ use windows::{
         },
         UI::{Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW}, WindowsAndMessaging::SW_HIDE},
     },
-    core::{HSTRING, PCWSTR, w},
+    core::{HSTRING, PCWSTR, Ref, implement, w},
 };
 use wunoo_core::{Viewer, say};
 
@@ -166,9 +166,84 @@ fn pipe(first: bool) -> Result<OwnedHandle> {
     }
 }
 
+/// Windows tells which programs have a camera running. It keeps one running itself for a while after the
+/// last program has gone, and a phone is not to go on for that.
+struct Programs {
+    monitor: IMFSensorActivityMonitor,
+    now: Arc<Mutex<Using>>,
+}
+
+/// The numbers of those that use this camera. None as long as Windows has not named any.
+#[derive(Default)]
+struct Using(Option<Vec<u32>>);
+
+#[implement(IMFSensorActivitiesReportCallback)]
+struct Tells {
+    now: Arc<Mutex<Using>>,
+    to: std::sync::mpsc::Sender<()>,
+}
+
+impl IMFSensorActivitiesReportCallback_Impl for Tells_Impl {
+    fn OnActivitiesReport(&self, all: Ref<IMFSensorActivitiesReport>) -> windows::core::Result<()> {
+        let all = all.ok()?;
+        let mut use_it = vec![];
+        // SAFETY: what is given lives until the end of this, and there is so much room.
+        unsafe {
+            for i in 0..all.GetCount()? {
+                let r = all.GetActivityReport(i)?;
+                let (mut name, mut n) = ([0u16; 256], 0);
+                r.GetFriendlyName(&mut name, &mut n)?;
+                // Windows adds to the name that no camera is behind it.
+                if !String::from_utf16_lossy(&name[..(n as usize).min(name.len())]).starts_with(NAME) {
+                    continue;
+                }
+                for i in 0..r.GetProcessCount()? {
+                    let p = r.GetProcessActivity(i)?;
+                    if p.GetStreamingState()?.as_bool() {
+                        use_it.push(p.GetProcessId()?);
+                    }
+                }
+            }
+        }
+        tracing::debug!(programs = use_it.len(), "Windows tells who uses the camera");
+        let mut now = self.now.lock();
+        if now.0.is_some() || !use_it.is_empty() {
+            now.0 = Some(use_it);
+            let _ = self.to.send(());
+        }
+        Ok(())
+    }
+}
+
+impl Programs {
+    fn new(to: std::sync::mpsc::Sender<()>) -> Result<Self> {
+        let now = Arc::new(Mutex::new(Using::default()));
+        let tells: IMFSensorActivitiesReportCallback = Tells { now: now.clone(), to }.into();
+        // SAFETY: plain calls.
+        unsafe {
+            let monitor = MFCreateSensorActivityMonitor(&tells)?;
+            monitor.Start()?;
+            Ok(Self { monitor, now })
+        }
+    }
+
+    /// Whether somebody does, if Windows says so at all.
+    fn any(&self) -> Option<bool> {
+        self.now.lock().0.as_ref().map(|n| !n.is_empty())
+    }
+}
+
+impl Drop for Programs {
+    fn drop(&mut self) {
+        // SAFETY: a plain call.
+        let _ = unsafe { self.monitor.Stop() };
+    }
+}
+
 /// Waits for whoever wants to look, until it is over.
 fn serve(l: &Arc<Line>, stage: &Arc<Stage>, mut next: OwnedHandle, news: impl Fn(Option<String>)) {
     let (tx, rx) = std::sync::mpsc::channel();
+    let programs = Programs::new(tx.clone()).inspect_err(|e| tracing::debug!("Windows does not tell who uses the camera: {e:#}")).ok();
     // It waits for the next one, while the other looks after those who are there.
     let me = l.clone();
     let waits = thread::Builder::new().name("webcam door".into()).spawn(move || {
@@ -211,7 +286,12 @@ fn serve(l: &Arc<Line>, stage: &Arc<Stage>, mut next: OwnedHandle, news: impl Fn
         } else if rx.recv_timeout(Duration::from_secs(1)).is_err() {
             continue;
         }
-        let before = std::mem::replace(&mut seen, l.looks.load(Relaxed) > 0);
+        // Windows names them a little after the first picture. Until then, whoever takes any counts.
+        let takes = l.looks.load(Relaxed) > 0;
+        if let Some(p) = programs.as_ref().filter(|_| !takes) {
+            p.now.lock().0 = None;
+        }
+        let before = std::mem::replace(&mut seen, takes && programs.as_ref().and_then(Programs::any).unwrap_or(true));
         stage.tick(seen);
         if seen != before {
             let who = seen.then(who);

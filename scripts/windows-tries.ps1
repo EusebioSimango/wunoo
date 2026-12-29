@@ -48,7 +48,7 @@ try {
         [IO.File]::WriteAllText("$top/$who-has/Photos/note.txt", "from $who")
         @{ name = $who; download_dir = "$top/$who-gets"; shared_folder = "$top/$who-has"; shared_changes = $true } | ConvertTo-Json | Set-Content -Encoding utf8NoBOM "$top/$who/settings.json"
         $env:WUNOO_HOME = "$top/$who"
-        $env:WUNOO_LOG = 'info,wunoo=debug'
+        $env:WUNOO_LOG = 'info,wunoo=debug,wunoo::windows::mount=trace'
         $all[$who] = Start-Process $Exe -PassThru -RedirectStandardError "$PWD/seen/$who.log" -RedirectStandardOutput "$PWD/seen/$who.out"
         Until "$who is there" { State $who }
     }

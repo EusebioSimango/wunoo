@@ -975,6 +975,7 @@ impl Shelf {
             // Somebody already waits for it.
             return;
         }
+        tracing::debug!("something is new in there, or other than it was");
         let me = self.clone();
         self.spawn(async move {
             for _ in 0..TRIES {
@@ -992,8 +993,10 @@ impl Shelf {
                     continue;
                 }
                 // Somebody still has it.
+                tracing::debug!("it is too early for that");
                 tokio::time::sleep(SOON * 3).await;
             }
+            tracing::warn!("nobody could look at what is new in there");
             me.looks.lock().remove(&place);
         });
     }
@@ -1024,7 +1027,10 @@ impl Shelf {
                 f => Some((m, i, f.and_then(Result::ok))),
             }
         });
-        let Some((m, i, file)) = found.await.ok().flatten() else { return true };
+        let Some((m, i, file)) = found.await.ok().flatten() else {
+            tracing::debug!("it is gone again");
+            return true;
+        };
         if !(i.placeholder && i.same) && known {
             tracing::debug!(placeholder = i.placeholder, "something has changed here");
         }
@@ -1196,7 +1202,9 @@ fn watch(shelf: Arc<Shelf>) -> Result<(isize, JoinHandle<()>)> {
                     // What was told to Windows is not new. If it is written into, its end is told, but not
                     // if somebody put another file in its place, as many programs do to save one.
                     let same = |p: &str| is(&shelf.path(p)).map_or(true, |i| i.placeholder && i.same);
-                    if shelf.known(&place).is_none() || [FILE_ACTION_MODIFIED, FILE_ACTION_RENAMED_NEW_NAME].contains(&i.Action) && !same(&place) {
+                    let known = shelf.known(&place).is_some();
+                    tracing::trace!(action = i.Action.0, known, "something happens in there");
+                    if !known || [FILE_ACTION_MODIFIED, FILE_ACTION_RENAMED_NEW_NAME].contains(&i.Action) && !same(&place) {
                         shelf.look_at(place);
                     }
                 }
@@ -1328,6 +1336,9 @@ mod tests {
 
         other(&format!("[IO.File]::WriteAllText({}, 'new one')", q("new.txt")));
         until("a new file is there", || has("new.txt", "new one"));
+        // The same right after somebody has looked into that folder.
+        other(&format!("Get-ChildItem {}; Set-Content -NoNewline -LiteralPath {} 'new too'", q("DCIM"), q("DCIM/new.txt")));
+        until("a new file in a folder is there", || has("DCIM/new.txt", "new too"));
         other(&format!("[IO.File]::WriteAllText({}, 'hello to you')", q("DCIM/note.txt")));
         until("a changed file is there", || has("DCIM/note.txt", "hello to you"));
         other(&format!("$null = New-Item -ItemType Directory {0}; [IO.File]::WriteAllText({1}, 'in it')", q("Trip"), q("Trip/a.txt")));
