@@ -173,12 +173,12 @@ impl Hand {
     }
 
     pub fn write(&self, text: String) {
-        (self.0.send)(Msg::ScreenType { id: self.0.id.clone(), text });
+        self.0.stroke(Msg::ScreenType { id: self.0.id.clone(), text });
     }
 
     /// One stroke of a key, see [`Msg::ScreenKey`].
     pub fn press(&self, key: u32, with: u8) {
-        (self.0.send)(Msg::ScreenKey { id: self.0.id.clone(), key, with });
+        self.0.stroke(Msg::ScreenKey { id: self.0.id.clone(), key, with });
     }
 }
 
@@ -219,6 +219,15 @@ impl Inner {
         let (vx, vy) = if down { (0.0, 0.0) } else { speed.unwrap_or_else(|| now.speed()) };
         now.n = now.n.wrapping_add(1);
         (self.send)(Msg::ScreenTouch { id: self.id.clone(), n: now.n, x: at.0, y: at.1, button, down, vx, vy, with: now.with });
+    }
+
+    /// A key does not overtake what the mouse did before it.
+    fn stroke(self: &Arc<Self>, key: Msg) {
+        let mut now = self.now.lock();
+        if now.due {
+            self.say(&mut now);
+        }
+        (self.send)(key);
     }
 
     /// Remembers what happened, and says it as soon as it is worth it.
@@ -396,6 +405,20 @@ mod tests {
         let sum = |w: u8| told.iter().filter(|t| t.0.abs() < 10.0 && t.1 == w).map(|t| t.0).sum::<f32>();
         assert_eq!((sum(0), sum(2)), (2.0, 2.0), "{told:?}");
         assert_eq!(told[told.len() - 2..], [(10.0, 2), (-10.0, 0)]);
+    }
+
+    #[tokio::test]
+    async fn a_key_does_not_overtake_the_wheel() {
+        let (h, said) = hand(false);
+        h.turn(0.1, 0.5, 0.0, 1.0);
+        // This one waits a moment, unless a key is pressed.
+        h.turn(0.1, 0.5, 0.0, 2.0);
+        h.press(99, 0);
+        h.turn(0.1, 0.5, 0.0, 3.0);
+        h.write("a".into());
+        let all = after(50, &said).await;
+        use Msg::{ScreenKey as Key, ScreenType as Type, ScreenWheel as Wheel};
+        assert!(matches!(all[..], [Wheel { dy: 1.0, .. }, Wheel { dy: 2.0, .. }, Key { .. }, Wheel { dy: 3.0, .. }, Type { .. }]), "{all:?}");
     }
 
     #[tokio::test]
