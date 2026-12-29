@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.wunoo.R
+import uniffi.wunoo.colours
 
 /**
  * Colour says where things are. Cobalt is this phone, marigold is the computer;
@@ -55,31 +56,71 @@ import app.wunoo.R
  */
 @Immutable
 data class Palette(
+    /** At the side of this phone, and at that of the others. */
     val ground: Color,
+    val groundThere: Color,
     val surface: Color,
     val raised: Color,
     val ink: Color,
     val muted: Color,
     val line: Color,
+    val edge: Color,
+    val danger: Color,
     val here: Color,
     val onHere: Color,
+    val hereLow: Color,
+    val hereWords: Color,
     val there: Color,
     val onThere: Color,
-    val danger: Color,
+    val thereLow: Color,
+    val thereWords: Color,
+    val mark: Color,
+    val onMark: Color,
+    val idle: Color,
+    val onIdle: Color,
+    val toHere: Color,
+    val onToHere: Color,
+    val toThere: Color,
+    val onToThere: Color,
 )
 
-private val Light = Palette(
-    ground = Color(0xFFE8EBF4), surface = Color.White, raised = Color(0xFFF3F5FB), ink = Color(0xFF171B33),
-    muted = Color(0xFF565C7B), line = Color(0xFFD3D8E8), here = Color(0xFF2B47D9), onHere = Color.White,
-    there = Color(0xFFFFB524), onThere = Color(0xFF2A1C00), danger = Color(0xFFB8243F),
-)
-private val Dark = Palette(
-    ground = Color(0xFF12152A), surface = Color(0xFF1C2040), raised = Color(0xFF272C54), ink = Color(0xFFEDEFFA),
-    muted = Color(0xFFA3AACC), line = Color(0xFF2F3560), here = Color(0xFF4A64F0), onHere = Color.White,
-    there = Color(0xFFFFBE45), onThere = Color(0xFF2A1C00), danger = Color(0xFFFF7D90),
-)
+/**
+ * All colours of the app. They are counted in the core, see colours.rs there, so that every app has the
+ * same ones and all of them can be read. [here] and [there]: what the covers lend, as 0xRRGGBB.
+ */
+fun paletteOf(here: UInt?, there: UInt?, dark: Boolean): Palette {
+    val c = colours(here, there, dark)
+    fun of(rgb: UInt) = Color(0xFF000000 or rgb.toLong())
+    return Palette(
+        ground = of(c.groundHere),
+        groundThere = of(c.groundThere),
+        surface = of(c.surface),
+        raised = of(c.raised),
+        ink = of(c.ink),
+        muted = of(c.muted),
+        line = of(c.line),
+        edge = of(c.edge),
+        danger = of(c.danger),
+        here = of(c.here),
+        onHere = of(c.onHere),
+        hereLow = of(c.hereLow),
+        hereWords = of(c.hereWords),
+        there = of(c.there),
+        onThere = of(c.onThere),
+        thereLow = of(c.thereLow),
+        thereWords = of(c.thereWords),
+        mark = of(c.mark),
+        onMark = of(c.onMark),
+        idle = of(c.idle),
+        onIdle = of(c.onIdle),
+        toHere = of(c.toHere),
+        onToHere = of(c.onToHere),
+        toThere = of(c.toThere),
+        onToThere = of(c.onToThere),
+    )
+}
 
-val LocalPalette = compositionLocalOf { Light }
+val LocalPalette = compositionLocalOf<Palette> { error("no theme around this") }
 val palette @Composable get() = LocalPalette.current
 
 private val Familjen = FontFamily(
@@ -99,7 +140,8 @@ object Type {
 
 @Composable
 fun WunooTheme(content: @Composable () -> Unit) {
-    val p = if (isSystemInDarkTheme()) Dark else Light
+    val dark = isSystemInDarkTheme()
+    val p = remember(dark) { paletteOf(null, null, dark) }
     val scheme = (if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()).copy(
         primary = p.here, onPrimary = p.onHere, background = p.ground, surface = p.surface, onSurface = p.ink,
         surfaceVariant = p.raised, outline = p.line, error = p.danger,

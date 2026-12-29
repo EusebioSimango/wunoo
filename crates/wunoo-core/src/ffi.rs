@@ -97,6 +97,19 @@ fn tint_of_cover(rgb: Vec<u8>) -> Option<u32> {
     crate::tint::of_cover(&rgb)
 }
 
+/// See [`crate::colours::all`].
+#[uniffi::export]
+fn colours(here: Option<u32>, there: Option<u32>, dark: bool) -> crate::colours::Colours {
+    crate::colours::all(here, there, dark)
+}
+
+/// What a cover makes of a card, and that at its foot.
+#[uniffi::export]
+fn card_colours(tint: u32) -> Vec<u32> {
+    let (card, low) = crate::colours::card(tint);
+    vec![card, low]
+}
+
 #[uniffi::export]
 fn link_at_position(item: Handoff) -> String {
     handoff::link_at_position(&item)

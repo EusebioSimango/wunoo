@@ -28,6 +28,8 @@ use crate::{
 };
 
 mod flights;
+#[cfg(debug_assertions)]
+pub mod gallery;
 mod keys;
 mod programs;
 mod tray;
@@ -66,6 +68,8 @@ struct Screen {
     skipped: Option<(Instant, u64)>,
     images: HashMap<u64, Image>,
     tints: HashMap<u64, Option<u32>>,
+    /// What the covers here and elsewhere lend to the app.
+    lends: (Option<u32>, Option<u32>),
     open_chat: String,
     /// Kept across updates, so that a ticking clock does not rebuild what is under
     /// the pointer.
@@ -170,6 +174,7 @@ impl Handle {
                 Ok(w) => w,
                 Err(e) => return tracing::warn!("no window for a screen: {e}"),
             };
+            dress(&win.global::<Theme>(), (None, None));
             win.global::<Theme>().set_moves(w.global::<Theme>().get_moves());
             let (whose, keep, answer) = (s.device.clone(), tx.clone(), tx.clone());
             win.set_device(s.device.into());
@@ -612,6 +617,7 @@ fn show_shown(who: Option<String>, tx: &UnboundedSender<Input>) {
             return;
         }
         let Ok(w) = ShownWindow::new() else { return };
+        dress(&w.global::<Theme>(), (None, None));
         w.set_who(who.into());
         let (tx, weak) = (tx.clone(), w.as_weak());
         w.on_stop(move || drop(tx.send(Input::Ui(Action::StopShowing))));
@@ -642,6 +648,7 @@ impl Window {
         slint::BackendSelector::new().with_winit_window_attributes_hook(tray::attributes).select()?;
         let _ = slint::set_xdg_app_id("wunoo");
         let win = MainWindow::new()?;
+        dress(&win.global::<Theme>(), (None, None));
         color_emoji();
         wire(&win, tx.clone());
         SCREEN.with_borrow_mut(|s| {
@@ -749,6 +756,47 @@ fn snapshots(win: &MainWindow, dir: PathBuf) {
         }
     });
     std::mem::forget(t);
+}
+
+fn colour(rgb: u32) -> slint::Color {
+    slint::Color::from_argb_encoded(0xff00_0000 | rgb)
+}
+
+/// Every window has a theme of its own, and needs this once before it is seen.
+fn dress(theme: &Theme, (here, there): (Option<u32>, Option<u32>)) {
+    let all = |dark| {
+        let c = wunoo_core::colours::all(here, there, dark);
+        Colours {
+            ground_here: colour(c.ground_here),
+            ground_there: colour(c.ground_there),
+            surface: colour(c.surface),
+            raised: colour(c.raised),
+            ink: colour(c.ink),
+            muted: colour(c.muted),
+            line: colour(c.line),
+            edge: colour(c.edge),
+            danger: colour(c.danger),
+            here: colour(c.here),
+            on_here: colour(c.on_here),
+            here_low: colour(c.here_low),
+            here_words: colour(c.here_words),
+            there: colour(c.there),
+            on_there: colour(c.on_there),
+            there_low: colour(c.there_low),
+            there_words: colour(c.there_words),
+            mark: colour(c.mark),
+            on_mark: colour(c.on_mark),
+            idle: colour(c.idle),
+            on_idle: colour(c.on_idle),
+            to_here: colour(c.to_here),
+            on_to_here: colour(c.on_to_here),
+            to_there: colour(c.to_there),
+            on_to_there: colour(c.on_to_there),
+        }
+    };
+    theme.set_day(all(false));
+    theme.set_night(all(true));
+    theme.set_tinted(here.or(there).is_some());
 }
 
 fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
@@ -1225,16 +1273,21 @@ impl Screen {
     }
 
     /// The colour of a picture.
-    fn tint(&mut self, bytes: Option<&std::sync::Arc<Vec<u8>>>) -> Option<slint::Color> {
+    fn tint(&mut self, bytes: Option<&std::sync::Arc<Vec<u8>>>) -> Option<u32> {
         let bytes = bytes?;
         if self.tints.len() > 200 {
             self.tints.clear();
         }
-        let tint = *self.tints.entry(key(bytes)).or_insert_with(|| {
+        *self.tints.entry(key(bytes)).or_insert_with(|| {
             let small = image::load_from_memory(bytes).ok()?.thumbnail_exact(32, 32).to_rgb8();
             wunoo_core::tint::of_cover(&small)
-        });
-        tint.map(|c| slint::Color::from_argb_encoded(0xff00_0000 | c))
+        })
+    }
+
+    /// What the cover of what plays there lends to the app, if anything.
+    fn lent(&mut self, on: &str, m: &view::Media) -> Option<u32> {
+        let cover = self.cover(on, m).filter(|_| self.view.settings.cover_colors);
+        self.tint(cover.as_ref())
     }
 
     /// The cover of something new takes a moment. Until then the last one stays, so that they
@@ -1254,6 +1307,7 @@ impl Screen {
         let art = self.image(cover.as_ref());
         // Only if the cards are to take it.
         let tint = self.tint(cover.as_ref().filter(|_| self.view.settings.cover_colors));
+        let (card, low) = tint.map(wunoo_core::colours::card).unwrap_or_default();
         Media {
             id: (&m.id).into(),
             app: (&m.app).into(),
@@ -1267,7 +1321,8 @@ impl Screen {
             has_art: art.is_some(),
             art: art.unwrap_or_default(),
             has_tint: tint.is_some(),
-            tint: tint.unwrap_or_default(),
+            tint: colour(card),
+            low: colour(low),
         }
     }
 
@@ -1313,14 +1368,19 @@ impl Screen {
         }
     }
 
+    /// Gives the app the colours that go with these.
+    fn dress(&mut self, theme: &Theme, lends: (Option<u32>, Option<u32>)) {
+        if self.lends != lends {
+            self.lends = lends;
+            dress(theme, lends);
+        }
+    }
+
     fn apply_here(&mut self, api: &Api, theme: &Theme, m: &view::Media) {
         api.set_here_clock(self.clock(m));
-        let m = self.media("", m);
-        theme.set_has_here_tint(m.has_tint);
-        if m.has_tint {
-            theme.set_here_tint(m.tint);
-        }
-        api.set_here(m);
+        let lent = self.lent("", m);
+        self.dress(theme, (lent, self.lends.1));
+        api.set_here(self.media("", m));
     }
 
     fn device(&mut self, d: &view::Device) -> Device {
@@ -1382,12 +1442,17 @@ impl Screen {
         }
         api.set_device(rows.first().cloned().unwrap_or_default());
         // The first that plays, or else is paused, lends its colour to the window.
-        let tinted = |r: &&Device| r.online && r.has_media && r.media.has_tint;
-        let there = rows.iter().filter(tinted).find(|r| r.media.playing).or(rows.iter().find(tinted));
-        theme.set_has_there_tint(there.is_some());
-        if let Some(r) = there {
-            theme.set_there_tint(r.media.tint);
+        let mut there = None;
+        for d in list.iter().filter(|d| d.online) {
+            let Some(m) = &d.media else { continue };
+            let lent = self.lent(&d.id, m);
+            if m.playing && lent.is_some() {
+                there = lent;
+                break;
+            }
+            there = there.or(lent);
         }
+        self.dress(theme, (self.lends.0, there));
         let same = self.devices.row_count() == rows.len()
             && self.devices.iter().zip(&rows).all(|(a, b)| a.id == b.id);
         if !same {
@@ -1486,7 +1551,7 @@ impl Screen {
             Some(m) => self.apply_here(&api, &theme, m),
             None => {
                 self.covers.remove("");
-                theme.set_has_here_tint(false);
+                self.dress(&theme, (None, self.lends.1));
             }
         }
 
@@ -1675,7 +1740,7 @@ impl Screen {
             api.set_caller_photo(photo.unwrap_or_default());
             let tint = self.tint(c.photo.as_ref());
             api.set_has_caller_tint(tint.is_some());
-            api.set_caller_tint(tint.unwrap_or_default());
+            api.set_caller_tint(colour(tint.unwrap_or_default()));
         }
 
         if v.pairing.link != old.pairing.link

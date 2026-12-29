@@ -90,17 +90,17 @@ fun TouchpadScreen(s: WunooState, modifier: Modifier = Modifier) {
         if (s.computers.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
             for (c in s.computers) {
                 val on = c.id == pc.id
-                Pill(c.name, fill = if (on) p.there else p.surface, ink = if (on) p.onThere else p.ink, enabled = c.isOnline) { Wunoo.select(c.id) }
+                Pill(c.name, fill = if (on) p.idle else p.surface, ink = if (on) p.onIdle else p.ink, enabled = c.isOnline) { Wunoo.select(c.id) }
             }
         }
         if (slides) return@Column Slides(name, online)
         Box(
-            Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(p.there)
+            Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(p.idle)
                 .pointerInput(online) { if (online) gestures(density, haptic::performHapticFeedback, ::click) },
         ) {
             Column(Modifier.align(Alignment.BottomStart).padding(20.dp)) {
-                Txt(if (online) "Move the pointer on $name" else "$name is out of reach", style = Type.title, color = p.onThere)
-                Txt("Tap to click, two fingers to right-click or scroll. Hold, then move, to drag.", color = p.onThere)
+                Txt(if (online) "Move the pointer on $name" else "$name is out of reach", style = Type.title, color = p.onIdle)
+                Txt("Tap to click, two fingers to right-click or scroll. Hold, then move, to drag.", color = p.onIdle)
             }
         }
         Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), Arrangement.spacedBy(8.dp)) {
@@ -142,13 +142,13 @@ private fun ColumnScope.Slides(name: String, online: Boolean) {
         }
     }
     Column(
-        Modifier.weight(3f).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(p.there)
+        Modifier.weight(3f).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(p.idle)
             .clickable(online, "Next slide", Role.Button) { turn(SpecialKey.RIGHT) }.padding(20.dp),
     ) {
-        Txt(time(seconds * 1000), style = Type.display, color = p.onThere)
+        Txt(time(seconds * 1000), style = Type.display, color = p.onIdle)
         Spacer(Modifier.weight(1f))
-        Txt(if (online) "Next slide" else "$name is out of reach", style = Type.title, color = p.onThere)
-        Txt("Tap anywhere here, or press volume down.", color = p.onThere)
+        Txt(if (online) "Next slide" else "$name is out of reach", style = Type.title, color = p.onIdle)
+        Txt("Tap anywhere here, or press volume down.", color = p.onIdle)
     }
     Column(
         Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(p.surface)

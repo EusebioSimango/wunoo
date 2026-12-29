@@ -28,6 +28,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -144,10 +149,12 @@ private enum class Tab(val label: String, val icon: Int) {
 }
 
 @OptIn(ExperimentalLayoutApi::class)
+/** [made] and [first]: something else than what there is, for pictures of the pages. */
 @Composable
-private fun App() {
-    val s by Wunoo.state.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableStateOf(Tab.Now) }
+internal fun App(made: WunooState? = null, first: Int = 0) {
+    val real by Wunoo.state.collectAsStateWithLifecycle()
+    val s = made ?: real
+    var tab by rememberSaveable { mutableStateOf(Tab.entries[first]) }
     var adding by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     var missing by remember { mutableIntStateOf(missingAbilities(context)) }
@@ -175,7 +182,12 @@ private fun App() {
     CompositionLocalProvider(LocalAir provides air) { Ambient(tintsOf(s)) {
         // Again, for what it changed.
         val p = palette
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+        BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+        // On a tablet, or a phone that lies on its side, the pages are named beside them.
+        val wide = maxWidth >= 600.dp
+        Row(Modifier.fillMaxSize()) {
+        if (wide && s.known && s.paired.isNotEmpty() && !adding && s.code == null) Tabs(tab, true) { tab = it }
+        Column(Modifier.weight(1f).fillMaxHeight()) {
             // Otherwise it would seem for a moment as if all devices were forgotten.
             if (!s.known) return@Column
             if (s.paired.isEmpty() || adding || s.code != null) {
@@ -196,6 +208,7 @@ private fun App() {
                 Tab.Now -> {
                     if (missing > 0) Row(
                         Modifier.fillMaxWidth().clickable { tab = Tab.Settings }.padding(horizontal = 20.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Txt("Messages, calls and more need your OK", Modifier.weight(1f), lines = 1)
@@ -209,30 +222,9 @@ private fun App() {
             }
             } }
             // While typing, the room goes to the page.
-            if (!WindowInsets.isImeVisible) {
-                val at by animateFloatAsState(tab.ordinal.toFloat(), tween(240), label = "tab")
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).drawBehind {
-                        // Under the page one is on. It goes along when that changes.
-                        val w = size.width / Tab.entries.size
-                        val x = if (layoutDirection == LayoutDirection.Rtl) size.width - w * (at + 1) else w * at
-                        drawRoundRect(p.surface, Offset(x, 0f), Size(w, size.height), CornerRadius(18.dp.toPx()))
-                    },
-                    Arrangement.SpaceBetween,
-                ) {
-                for (t in Tab.entries) {
-                    val on = t == tab
-                    Column(
-                        Modifier.weight(1f).clip(RoundedCornerShape(18.dp))
-                            .clickable(role = Role.Tab) { tab = t }.padding(vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Icon(painterResource(t.icon), null, Modifier.size(22.dp), if (on) p.ink else p.muted)
-                        Txt(t.label, style = Type.small, color = if (on) p.ink else p.muted, lines = 1)
-                    }
-                }
-                }
-            }
+            if (!wide && !WindowInsets.isImeVisible) Tabs(tab, false) { tab = it }
+        }
+        }
         }
         SendSheet(s)
         Flights(air)
@@ -249,4 +241,34 @@ private fun App() {
             )
         }
     } }
+}
+
+/** The pages: at the foot, where the thumb is, or at the side of a wide screen. */
+@Composable
+private fun Tabs(tab: Tab, side: Boolean, choose: (Tab) -> Unit) {
+    val p = palette
+    val at by animateFloatAsState(tab.ordinal.toFloat(), tween(240), label = "tab")
+
+    // Under the page one is on. It goes along when that changes.
+    val under = Modifier.drawBehind {
+        val n = Tab.entries.size
+        val part = if (side) Size(size.width, size.height / n) else Size(size.width / n, size.height)
+        val x = if (side) 0f else if (layoutDirection == LayoutDirection.Rtl) size.width - part.width * (at + 1) else part.width * at
+        drawRoundRect(p.surface, Offset(x, if (side) part.height * at else 0f), part, CornerRadius(18.dp.toPx()))
+    }
+
+    @Composable
+    fun One(t: Tab, modifier: Modifier) = Column(
+        modifier.clip(RoundedCornerShape(18.dp)).selectable(t == tab, role = Role.Tab) { choose(t) }.padding(vertical = 8.dp),
+        Arrangement.Center, Alignment.CenterHorizontally,
+    ) {
+        val ink = if (t == tab) p.ink else p.muted
+        Icon(painterResource(t.icon), null, Modifier.size(22.dp), ink)
+        Txt(t.label, style = Type.small, color = ink, lines = 1)
+    }
+    if (side) Column(Modifier.fillMaxHeight().padding(start = 12.dp), Arrangement.Center) {
+        Column(under.width(84.dp)) { for (t in Tab.entries) One(t, Modifier.fillMaxWidth().height(68.dp)) }
+    } else Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).then(under)) {
+        for (t in Tab.entries) One(t, Modifier.weight(1f))
+    }
 }

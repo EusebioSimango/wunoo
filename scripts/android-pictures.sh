@@ -1,0 +1,44 @@
+#!/bin/sh
+# Pictures of the pages with made-up devices, on the emulator that runs, into the folder $2. $1 is the
+# APK for trying out (assembleDebug), as only that one has them. $3: only those whose names contain it.
+set -eu
+apk=$1 to=$2 only=${3:-}
+mkdir -p "$to"
+adb install -r -g "$apk" >/dev/null
+adb shell settings put secure immersive_mode_confirmations confirmed
+# Or the first ones are of a screen that is off.
+adb shell svc power stayon true
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+
+# One of them: how it is called, what is there, the page, and whether it is dark.
+take() {
+    case "$1" in *"$only"*) ;; *) return 0 ;; esac
+    adb shell cmd uimode night "$4" >/dev/null
+    adb shell am start -W -S -n app.wunoo/.GalleryActivity --es what "$2" --ei tab "$3" >/dev/null
+    # A black one is a few kilobytes: nothing has been drawn yet.
+    for i in 1 2 3 4 5 6; do
+        sleep 2
+        adb exec-out screencap -p > "$to/$1.png"
+        [ "$(wc -c < "$to/$1.png")" -gt 25000 ] && break
+    done
+    if ! adb shell pidof app.wunoo >/dev/null; then adb logcat -d -b crash | tail -n 40; echo "$1: it is gone" >&2; exit 1; fi
+}
+
+# A phone of today, a small one with large letters, a tablet on its side.
+for size in "phone 1080x2400 420 1.0" "small 720x1280 320 1.3" "tablet 2000x1200 240 1.0"; do
+    set -- $size
+    adb shell wm size "$2"; adb shell wm density "$3"; adb shell settings put system font_scale "$4"
+    sleep 2
+    take "$1-now" several 0 no
+    take "$1-now-dark" several 0 yes
+    take "$1-one" one 0 no
+    take "$1-plain" plain 0 no
+    take "$1-first" first 0 no
+    take "$1-send" send 0 no
+    take "$1-touchpad" several 1 no
+    take "$1-files" several 2 no
+    take "$1-settings" several 3 no
+done
+adb shell wm size reset; adb shell wm density reset; adb shell settings put system font_scale 1.0; adb shell cmd uimode night no >/dev/null
+ls "$to"

@@ -80,21 +80,21 @@ fun FilesScreen(s: WunooState, modifier: Modifier = Modifier) {
 
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         item {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(p.there).padding(20.dp)) {
-                Txt(if (only != null) "Send to ${only.name}" else "Send to any device", style = Type.title, color = p.onThere)
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(p.idle).padding(20.dp)) {
+                Txt(if (only != null) "Send to ${only.name}" else "Send to any device", style = Type.title, color = p.onIdle)
                 Txt(
                     when {
                         only != null && !only.isOnline -> "It waits until ${only.name} is back."
                         else -> "Or use Share, then Wunoo, in any app."
                     },
-                    color = p.onThere,
+                    color = p.onIdle,
                 )
                 Spacer(Modifier.height(18.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("Photos", Modifier.weight(1f), p.onThere, p.there) {
+                    Pill("Photos", Modifier.weight(1f), p.onIdle, p.idle) {
                         photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                     }
-                    Pill("Files", Modifier.weight(1f), p.onThere.copy(alpha = .12f), p.onThere) { files.launch(arrayOf("*/*")) }
+                    Pill("Files", Modifier.weight(1f), p.onIdle.copy(alpha = .12f), p.onIdle) { files.launch(arrayOf("*/*")) }
                 }
             }
         }
@@ -205,9 +205,9 @@ private fun Browser(f: WunooState.Folder, away: Boolean, changes: Boolean?, modi
                         .clickable(onClickLabel = if (e.folder || lends) "Open" else "Get it", role = Role.Button) { Wunoo.browseInto(e) }.padding(8.dp),
                     Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(if (e.folder) p.there else p.surface), Alignment.Center) {
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(if (e.folder) p.idle else p.surface), Alignment.Center) {
                         if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                        else Icon(painterResource(if (e.folder) R.drawable.ic_files else R.drawable.ic_file), null, Modifier.size(20.dp), if (e.folder) p.onThere else p.muted)
+                        else Icon(painterResource(if (e.folder) R.drawable.ic_files else R.drawable.ic_file), null, Modifier.size(20.dp), if (e.folder) p.onIdle else p.muted)
                     }
                     val size = if (e.folder) "" else Formatter.formatShortFileSize(context, e.size.toLong())
                     Column(Modifier.weight(1f)) {
@@ -302,7 +302,7 @@ private fun Transfer(t: TransferUpdate) {
             if (!t.finished) {
                 Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(p.line)) {
                     val f = if (t.totalBytes == 0uL) 0f else t.doneBytes.toFloat() / t.totalBytes.toFloat()
-                    Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(fill))
+                    Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(if (t.outgoing) p.thereWords else p.hereWords))
                 }
             }
             Txt(

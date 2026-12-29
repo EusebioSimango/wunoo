@@ -1,0 +1,84 @@
+package app.wunoo
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import app.wunoo.device.Media
+import app.wunoo.ui.WunooTheme
+import uniffi.wunoo.DeviceKind
+import uniffi.wunoo.Direction
+import uniffi.wunoo.Peer
+import uniffi.wunoo.PeerStatus
+import uniffi.wunoo.Player
+import uniffi.wunoo.Signal
+import uniffi.wunoo.TransferState
+import uniffi.wunoo.TransferUpdate
+import java.io.ByteArrayOutputStream
+
+/**
+ * The app with made-up devices, for pictures of its pages: `am start -n app.wunoo/.GalleryActivity
+ * --es what several --ei tab 0`. See scripts/android-pictures.sh.
+ */
+class GalleryActivity : ComponentActivity() {
+    override fun onCreate(state: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(state)
+        val made = day(intent.getStringExtra("what").orEmpty())
+        setContent { WunooTheme { App(made, intent.getIntExtra("tab", 0)) } }
+    }
+
+    private fun day(what: String): WunooState {
+        val desk = peer("d", "Desk", DeviceKind.LAPTOP, 64)
+        val tablet = peer("t", "Living room tablet", DeviceKind.TABLET, 35)
+        val phone = peer("p", "Ana's phone", DeviceKind.PHONE, 82).copy(signal = Signal(3u, "5G"))
+        val away = peer("w", "Work laptop", DeviceKind.LAPTOP, null).copy(status = PeerStatus.OFFLINE)
+        val song = player("s", "Spotify", "Slow tide", "Marta and the Harbour", cover(300, 300, 0xFF601846.toInt(), 0xFFDC783C.toInt()))
+        val film = player("v", "YouTube", "How a lighthouse lens is made", "Workshop films", cover(480, 270, 0xFF185A6E.toInt(), 0xFFE6BE78.toInt()))
+        val at = Media.clock()
+        val s = WunooState(name = "This phone", known = true, coverColors = what != "plain", peers = listOf(desk))
+        return when (what) {
+            "first" -> s.copy(peers = emptyList())
+            "quiet", "plain" -> s
+            "one" -> s.copy(there = mapOf("d" to WunooState.Remote(listOf(film), at)))
+            "send" -> s.copy(peers = listOf(desk, tablet, phone, away), sending = Parcel.Screen)
+            else -> s.copy(
+                peers = listOf(desk, tablet, phone, away), here = listOf(song), volumes = mapOf("d" to 60),
+                there = mapOf("d" to WunooState.Remote(listOf(film), at)),
+                transfers = listOf(
+                    transfer("a", "holiday.mp4", Direction.OUTGOING, TransferState.ACTIVE),
+                    transfer("b", "Report.pdf", Direction.INCOMING, TransferState.DONE),
+                ),
+            )
+        }
+    }
+
+    private fun peer(id: String, name: String, kind: DeviceKind, battery: Int?) = Peer(
+        id = id, name = name, kind = kind, os = "", status = PeerStatus.CONNECTED, battery = battery?.toUByte(),
+        charging = false, signal = null, camera = true, microphone = true, bluetooth = false,
+    )
+
+    private fun player(id: String, app: String, title: String, artist: String, art: ByteArray) = Player(
+        id = id, app = app, title = title, artist = artist, album = "", playing = true, positionMs = 83_000u, durationMs = 254_000u,
+        canSeek = true, canNext = true, canPrevious = true, url = null, art = art,
+    )
+
+    private fun transfer(id: String, title: String, way: Direction, state: TransferState) = TransferUpdate(
+        id = id, peer = "d", direction = way, state = state, title = title, fileCount = 1u, totalBytes = 90_000_000u,
+        doneBytes = 38_000_000u, bytesPerSecond = 18_000_000u, saved = emptyList(), error = null, photos = false,
+    )
+
+    private fun cover(w: Int, h: Int, from: Int, to: Int): ByteArray {
+        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        c.drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), from, to, Shader.TileMode.CLAMP) })
+        val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 14f; color = 0x18FFFFFF }
+        for (r in 1..12) c.drawCircle(w * .7f, h * .4f, r * 28f, ring)
+        return ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    }
+}

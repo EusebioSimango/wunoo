@@ -7,6 +7,7 @@
 //! Start at [`node::Node`].
 
 mod change;
+pub mod colours;
 mod copied;
 pub mod discovery;
 mod far;

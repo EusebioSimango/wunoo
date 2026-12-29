@@ -4,43 +4,75 @@ import "../../../assets/fonts/FamiljenGrotesk-Medium.ttf";
 import "../../../assets/fonts/FamiljenGrotesk-SemiBold.ttf";
 import "../../../assets/fonts/FamiljenGrotesk-Bold.ttf";
 
+// All the colours of the app. They are counted in the core, see colours.rs there, so that every app has
+// the same ones and all of them can be read.
+export struct Colours {
+    ground-here: color,
+    ground-there: color,
+    surface: color,
+    raised: color,
+    ink: color,
+    muted: color,
+    line: color,
+    edge: color,
+    danger: color,
+    here: color,
+    on-here: color,
+    here-low: color,
+    here-words: color,
+    there: color,
+    on-there: color,
+    there-low: color,
+    there-words: color,
+    mark: color,
+    on-mark: color,
+    idle: color,
+    on-idle: color,
+    to-here: color,
+    on-to-here: color,
+    to-there: color,
+    on-to-there: color,
+}
+
 // Colour says where things are. Cobalt is this device, marigold is the other one;
 // neither is ever used as decoration.
 export global Theme {
     in-out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
-    out property <color> ground: dark ? #12152a : #e8ebf4;
-    out property <color> surface: blend(dark ? #1c2040 : #ffffff, dark ? 0.8 : 0.97);
+    in property <Colours> day;
+    in property <Colours> night;
+    // The covers lend their colours.
+    in property <bool> tinted;
+    property <Colours> now: dark ? night : day;
+    out property <color> ground-here: now.ground-here;
+    out property <color> ground-there: now.ground-there;
+    out property <color> surface: now.surface;
+    out property <color> raised: now.raised;
+    out property <color> ink: now.ink;
+    out property <color> muted: now.muted;
+    out property <color> line: now.line;
+    out property <color> edge: now.edge;
+    out property <color> danger: now.danger;
+    out property <color> here: now.here;
+    out property <color> on-here: now.on-here;
+    out property <color> here-low: now.here-low;
+    out property <color> here-words: now.here-words;
+    out property <color> there: now.there;
+    out property <color> on-there: now.on-there;
+    out property <color> there-low: now.there-low;
+    out property <color> there-words: now.there-words;
+    out property <color> mark: now.mark;
+    out property <color> on-mark: now.on-mark;
+    out property <color> idle: now.idle;
+    out property <color> on-idle: now.on-idle;
+    out property <color> to-here: now.to-here;
+    out property <color> on-to-here: now.on-to-here;
+    out property <color> to-there: now.to-there;
+    out property <color> on-to-there: now.on-to-there;
     // The page one is on, in the menu.
-    out property <color> lifted: has-here-tint || has-there-tint ? #ffffff.with-alpha(dark ? 0.13 : 0.75) : surface;
-    out property <color> raised: blend(dark ? #272c54 : #f3f5fb, dark ? 0.72 : 0.9);
-    out property <color> ink: dark ? #edeffa : #171b33;
-    // With the colours of the covers, the ground takes a little of them, and what is
-    // written on it stands out more in return.
-    in property <bool> has-here-tint;
-    in property <color> here-tint;
-    in property <bool> has-there-tint;
-    in property <color> there-tint;
-    property <float> plain: dark ? 0.66 : 0.78;
-    // What lies on the ground takes a little too, or it would look cut out of another app.
-    pure function blend(c: color, keep: float) -> color {
-        return has-here-tint ? c.mix(here-tint, keep) : has-there-tint ? c.mix(there-tint, keep) : c;
-    }
-    out property <color> ground-here: has-here-tint ? ground.mix(here-tint, plain) : ground;
-    out property <color> ground-there: has-there-tint ? ground.mix(there-tint, plain) : ground;
-    out property <color> muted: has-here-tint || has-there-tint ? (dark ? #c3c8e2 : #41465f) : dark ? #a3aacc : #565c7b;
-    out property <color> line: blend(dark ? #3a4172 : #d3d8e8, dark ? 0.7 : 0.8);
-    out property <color> here: dark ? #4a64f0 : #2b47d9;
-    // On a card with the colour of a cover, which is dark.
-    out property <color> here-bright: #4a64f0;
-    out property <color> on-here: #ffffff;
-    out property <color> here-text: !has-here-tint ? (dark ? #94a6ff : #2b47d9) : dark ? here-tint.mix(#ffffff, 0.45) : here-tint;
-    out property <color> there: dark ? #ffbe45 : #ffb524;
-    out property <color> on-there: #2a1c00;
-    // The same two, or what the covers make of them, where they fill something.
-    out property <color> here-now: has-here-tint ? here-tint : here;
-    out property <color> there-now: has-there-tint ? there-tint : there;
-    out property <color> on-there-now: has-there-tint ? #ffffff : on-there;
-    out property <color> danger: dark ? #ff7d90 : #b8243f;
+    out property <color> lifted: dark ? #ffffff.with-alpha(0.13) : surface;
+    out property <color> ground: ground-here;
+    // Behind what asks something.
+    out property <color> shade: #0a0c1a;
 
     // How long things take to get where they go. Not at all, for those who turned that off.
     in property <bool> moves: true;
@@ -55,6 +87,23 @@ export global Theme {
     out property <length> title: 20px;
     out property <length> body: 15px;
     out property <length> small: 13px;
+}
+
+// How much room the window has. Every page follows it.
+export global Room {
+    in-out property <length> width: 1080px;
+    in-out property <length> height: 740px;
+    // As on a phone: one thing below the other, and the menu at the foot.
+    out property <bool> narrow: width < 680px;
+    // The menu is a slim one.
+    out property <bool> slim: width < 960px;
+    // Two cards beside each other, and no room for all their buttons beside the names.
+    out property <bool> tight: width < 800px && !narrow;
+    // Room for a third column.
+    out property <bool> wide: width >= 1440px;
+    out property <length> edge: narrow ? 12px : 20px;
+    // Of a sheet that would like to be so wide.
+    pure public function sheet(wants: length) -> length { return min(wants, width - 24px); }
 }
 
 export component Txt inherits Text {
@@ -126,7 +175,7 @@ export component Btn inherits Rectangle {
         width: parent.width + 6px; height: parent.height + 6px;
         border-radius: 15px;
         border-width: 2px;
-        border-color: Theme.here-text;
+        border-color: Theme.here-words;
     }
 }
 
@@ -142,7 +191,7 @@ export component Field inherits Rectangle {
     border-radius: 12px;
     background: Theme.surface;
     border-width: input.has-focus ? 2px : 1px;
-    border-color: input.has-focus ? Theme.here-text : Theme.line;
+    border-color: input.has-focus ? Theme.here-words : Theme.edge;
     // The edge of the box is part of it.
     TouchArea { mouse-cursor: MouseCursor.text; clicked => { input.focus(); } }
     // Not in a layout: the box would grow with what is typed.
@@ -158,7 +207,7 @@ export component Field inherits Rectangle {
             font-family: Theme.font;
             font-size: Theme.body;
             color: Theme.ink;
-            selection-background-color: Theme.here-now;
+            selection-background-color: Theme.here;
             selection-foreground-color: Theme.on-here;
             vertical-alignment: center;
             single-line: true;
@@ -198,7 +247,7 @@ export component Writer inherits Rectangle {
     border-radius: min(25px, self.height / 2);
     background: Theme.raised;
     border-width: input.has-focus ? 2px : 1px;
-    border-color: input.has-focus ? Theme.here-text : Theme.line;
+    border-color: input.has-focus ? Theme.here-words : Theme.edge;
     // The edge of the box is part of it.
     TouchArea { mouse-cursor: MouseCursor.text; clicked => { input.focus(); } }
     Rectangle {
@@ -217,7 +266,7 @@ export component Writer inherits Rectangle {
             font-family: Theme.font;
             font-size: Theme.body;
             color: Theme.ink;
-            selection-background-color: Theme.here-now;
+            selection-background-color: Theme.here;
             selection-foreground-color: Theme.on-here;
             single-line: false;
             edited => { root.edited(self.text); }
@@ -249,14 +298,14 @@ export component Switch inherits Rectangle {
     width: 46px;
     height: 28px;
     border-radius: 14px;
-    background: root.on ? Theme.here-now : Theme.line;
+    background: root.on ? Theme.here : Theme.edge;
     animate background { duration: Theme.quick; }
     Rectangle {
         x: root.on ? 21px : 3px;
         width: 22px;
         height: 22px;
         border-radius: 11px;
-        background: root.on ? #ffffff : Theme.dark ? Theme.muted : #ffffff;
+        background: #ffffff;
         animate x { duration: Theme.quick; easing: ease-out; }
     }
     if root.focused: Rectangle {
@@ -266,7 +315,7 @@ export component Switch inherits Rectangle {
         height: 34px;
         border-radius: 17px;
         border-width: 2px;
-        border-color: Theme.here-text;
+        border-color: Theme.here-words;
     }
 }
 
@@ -275,13 +324,14 @@ export component Toggle inherits Rectangle {
     in property <string> hint;
     in property <bool> on;
     callback toggled();
-    min-height: 62px;
+    // The hint may take more than one line.
+    min-height: max(62px, row.min-height);
     accessible-role: switch;
     accessible-label: label;
     accessible-checkable: true;
     accessible-checked: on;
     accessible-action-default => { toggled(); }
-    HorizontalLayout {
+    row := HorizontalLayout {
         spacing: 16px;
         VerticalLayout {
             alignment: center;

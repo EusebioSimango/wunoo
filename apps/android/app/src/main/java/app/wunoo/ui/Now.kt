@@ -40,6 +40,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
@@ -88,8 +89,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
@@ -131,6 +130,7 @@ import uniffi.wunoo.Msg
 import uniffi.wunoo.Peer
 import uniffi.wunoo.Player
 import uniffi.wunoo.Signal
+import uniffi.wunoo.cardColours
 import uniffi.wunoo.tintOfCover
 
 /**
@@ -145,7 +145,6 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
         Files.send(context, it, filesFor)
     }
     val others = s.paired
-    val tints = tintsOf(s)
     val heard by Microphones.lent.collectAsStateWithLifecycle()
     val several = others.size > 1
     val plays = others.filter { d -> d.isOnline && !s.there[d.id]?.players.isNullOrEmpty() }
@@ -175,11 +174,10 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
             canMove = d.isOnline,
             volume = s.volumes[d.id],
             can = s.abilities[d.id].orEmpty(),
-            compact = several && !(fills && alone),
+            compact = several && !(fills && alone) && !big,
             fills = fills,
             big = big,
             tinted = s.coverColors,
-            to = tints.here,
             onFiles = {
                 filesFor = d.id
                 pick.launch(arrayOf("*/*"))
@@ -207,12 +205,11 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
             "You can also share a link or a file to Wunoo from any app.",
         moveLabel = if (s.online.size > 1) "Continue on…" else "Continue on ${(s.online.firstOrNull() ?: others[0]).name}",
         canMove = s.online.isNotEmpty(),
-        compact = several && !(fills && alone),
+        compact = several && !(fills && alone) && !big,
         moving = s.moving != null,
         fills = fills,
         big = big,
         tinted = s.coverColors,
-        to = tints.there.takeIf { s.online.size == 1 },
         shown = s.shownTo != null,
         onScreen = if (s.online.isEmpty() && s.shownTo == null) null else ({
             if (s.shownTo != null) ScreenService.stop(context) else Wunoo.offer(Parcel.Screen)
@@ -229,7 +226,18 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
         val big = busy == 1 && maxHeight >= (560 + 82 * others.size).dp * LocalDensity.current.fontScale
         // At the bottom, where the thumb is, unless the screen is too low to give up a line.
         val stays = maxHeight >= 420.dp
-        Column(Modifier.fillMaxSize(), Arrangement.spacedBy(6.dp)) {
+        val tall = maxHeight
+        // Room for both beside each other, as they are on a computer.
+        if (maxWidth >= 560.dp) Column(Modifier.fillMaxSize().padding(bottom = 12.dp), Arrangement.spacedBy(6.dp)) {
+            Calls(s)
+            Row(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
+                val side = Modifier.weight(1f).clip(RoundedCornerShape(28.dp)).verticalScroll(rememberScrollState())
+                Column(side) { card(true, s.here.isNotEmpty() && tall >= 560.dp) }
+                Column(side, Arrangement.spacedBy(6.dp)) {
+                    for (d in others) key(d.id) { Other(d, d in plays || !several, plays.size == 1 && tall >= (560 + 82 * (others.size - 1)).dp) }
+                }
+            }
+        } else Column(Modifier.fillMaxSize(), Arrangement.spacedBy(6.dp)) {
             Calls(s)
             // Everything is as tall as what is in it, never more. What does not fit scrolls.
             Column(
@@ -334,8 +342,6 @@ private fun Slab(
     /** The only one that plays, with room for a picture. */
     big: Boolean,
     tinted: Boolean,
-    /** The colour of what plays where the button leads, if that is wanted. */
-    to: Color?,
     moving: Boolean = false,
     /** How loud it is there, if it says. */
     volume: Int? = null,
@@ -359,9 +365,9 @@ private fun Slab(
     val art = rememberArt(picture)
     // Unless the user would rather have the colour of the cover.
     val tint = remember(art, tinted) { if (tinted && online) tintOf(picture) else null }
-    val ink = if (tint != null) Color.White else if (!there) p.onHere else if (online) p.onThere else p.ink
-    val fill by animateColorAsState(tint ?: if (!there) p.here else if (online) p.there else p.surface, tween(300))
-    val end by animateColorAsState(tint?.let { lerp(it, Color.Black, .48f) } ?: fill, tween(300))
+    val ink = if (tint != null) Color.White else if (!there) p.onHere else if (online) p.onIdle else p.ink
+    val fill by animateColorAsState(tint?.card ?: if (!there) p.here else if (online) p.idle else p.surface, tween(300))
+    val end by animateColorAsState(tint?.low ?: fill, tween(300))
     val name = Air.name(on)
     val air = LocalAir.current
     DisposableEffect(name) { onDispose { air.forget(name) } }
@@ -546,8 +552,8 @@ private fun Slab(
                 if (slow) "Moving it over" else moveLabel,
                 Modifier.weight(1f),
                 // Painted in the colour of where it goes.
-                fill = to ?: if (!there) p.there else if (tint != null) Bright else p.here,
-                ink = if (to != null) Color.White else if (there) p.onHere else p.onThere,
+                fill = if (!there) p.toThere else if (tint != null) p.toHere else p.here,
+                ink = if (!there) p.onToThere else if (tint != null) p.onToHere else p.onHere,
                 enabled = canMove && !slow,
             ) { if (!moving) onMove(shows.player) }
         }
@@ -704,24 +710,33 @@ private fun Guest(art: ImageBitmap?, ink: Color) {
     })
 }
 
-/** The blue of this phone on a card with the colour of a cover, which is dark. */
-private val Bright = Color(0xFF4A64F0)
+/** What a cover lends, and what that makes of its card and of the foot of it. */
+class Tint(val lent: UInt) {
+    val card: Color
+    val low: Color
 
-private val tints = LruCache<Int, Color>(50)
+    init {
+        val (a, b) = cardColours(lent).map { Color(0xFF000000 or it.toLong()) }
+        card = a
+        low = b
+    }
+}
+
+private val tints = LruCache<Int, Tint>(50)
 
 /** The colour of the cover, if there is one. */
-private fun tintOf(art: ByteArray?): Color? {
+private fun tintOf(art: ByteArray?): Tint? {
     art ?: return null
     val key = art.contentHashCode()
     tints[key]?.let { return it }
     val b = BitmapFactory.decodeByteArray(art, 0, art.size) ?: return null
     val px = IntArray(32 * 32).also { Bitmap.createScaledBitmap(b, 32, 32, true).getPixels(it, 0, 32, 0, 0, 32, 32) }
     val rgb = ByteArray(px.size * 3) { (px[it / 3] shr (16 - it % 3 * 8)).toByte() }
-    return tintOfCover(rgb)?.let { Color(0xFF000000 or it.toLong()) }?.also { tints.put(key, it) }
+    return tintOfCover(rgb)?.let(::Tint)?.also { tints.put(key, it) }
 }
 
 /** What the covers lend to this phone and to what is elsewhere, when the user wants that. */
-data class Tints(val here: Color?, val there: Color?)
+class Tints(val here: Tint?, val there: Tint?)
 
 @Composable
 fun tintsOf(s: WunooState): Tints {
@@ -737,14 +752,11 @@ fun tintsOf(s: WunooState): Tints {
 /** Behind everything: a little of both, from the other devices at the top to this one below. */
 @Composable
 fun Ambient(t: Tints, content: @Composable BoxScope.() -> Unit) {
-    val p = palette
-    val dark = p.ground.luminance() < .5f
-    fun with(c: Color?) = if (c == null) p.ground else lerp(c, p.ground, if (dark) .66f else .78f)
-    val top by animateColorAsState(with(t.there), tween(400))
-    val end by animateColorAsState(with(t.here), tween(400))
-    // What is written on it stands out more in return.
-    val on = if (t.here == null && t.there == null) p else p.copy(muted = if (dark) Color(0xFFC3C8E2) else Color(0xFF41465F))
-    CompositionLocalProvider(LocalPalette provides on) {
+    val dark = isSystemInDarkTheme()
+    val p = remember(t.here?.lent, t.there?.lent, dark) { paletteOf(t.here?.lent, t.there?.lent, dark) }
+    val top by animateColorAsState(p.groundThere, tween(400))
+    val end by animateColorAsState(p.ground, tween(400))
+    CompositionLocalProvider(LocalPalette provides p) {
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(top, end))), content = content)
     }
 }

@@ -153,6 +153,10 @@ enum Cmd {
     /// Lay out the files of a system package below this folder
     #[command(hide = true)]
     Package { root: PathBuf },
+    /// Pictures of every page with made-up devices, for whoever works on Wunoo
+    #[cfg(debug_assertions)]
+    #[command(hide = true)]
+    Gallery { dir: PathBuf, #[arg(default_value = "")] only: String },
     /// Stop the running instance
     Quit,
     /// Used by the browser extension
@@ -197,6 +201,8 @@ fn main() -> Result<()> {
         #[cfg(windows)]
         Cmd::Uninstall => return system::install::uninstall(),
         Cmd::Package { root } => return system::install::package(&root),
+        #[cfg(debug_assertions)]
+        Cmd::Gallery { dir, only } => return ui::gallery::take(&dir, &only),
         Cmd::Status => Request::Status,
         Cmd::Send { paths, to } => {
             // The instance runs in another directory.

@@ -200,7 +200,7 @@ class CallActivity : ComponentActivity() {
                     } else if (call.rings) {
                         Does(R.drawable.ic_silence, "Silence", ink, fill) { tell(Msg.CallSilence) }
                     }
-                    Does(R.drawable.ic_hangup, if (call.rings) "Decline" else "Hang up", ink, Color.White, solid = END) { tell(Msg.CallEnd) }
+                    Does(R.drawable.ic_hangup, if (call.rings) "Decline" else "Hang up", ink, if (here) END else Color.White, solid = if (here) Color.White else END) { tell(Msg.CallEnd) }
                     if (talk == null && call.rings) Does(R.drawable.ic_call, "Answer there", ink, Color.White, solid = ANSWER) { tell(Msg.CallAnswer) }
                 }
                 if (talk != null) Pill("Talk on $name", Modifier.fillMaxWidth(), under.copy(alpha = .14f), under, R.drawable.ic_phone) { Talks.end() }
@@ -240,6 +240,7 @@ class CallActivity : ComponentActivity() {
     companion object {
         private const val PHONE = "phone"
         private const val TAKE = "take"
+        /** On blue it is the sign that has it, as red on blue can hardly be seen. */
         private val END = Color(0xFFB8243F)
         private val ANSWER = Color(0xFF0B6B3F)
 

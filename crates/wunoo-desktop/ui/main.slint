@@ -1,16 +1,16 @@
 import { ScrollView, ListView } from "std-widgets.slint";
-import { Theme, Txt, Icon, Btn, Field, Writer, Switch, Toggle, RoundBtn, PlayBtn, KindIcon } from "theme.slint";
+import { Theme, Colours, Room, Txt, Icon, Btn, Field, Writer, Switch, Toggle, RoundBtn, PlayBtn, KindIcon } from "theme.slint";
 import { ScreenWindow, ShownWindow } from "screen.slint";
 import { TrayWindow, Berth, Sign } from "tray.slint";
 import { Air, Flyer, Dock, Card, Row } from "air.slint";
-export { Theme, ScreenWindow, ShownWindow, TrayWindow, Berth, Sign, Air }
+export { Theme, Colours, ScreenWindow, ShownWindow, TrayWindow, Berth, Sign, Air }
 
 export struct Media {
     id: string, app: string, title: string, artist: string, playing: bool,
     total: string,
     can-seek: bool, can-next: bool, can-previous: bool, has-art: bool, art: image,
     // The colour of the cover, if the cards are to take it.
-    has-tint: bool, tint: color,
+    has-tint: bool, tint: color, low: color,
 }
 /* How far it is. Apart from the rest, so that a passing second does not touch everything. */
 export struct Clock { progress: float, elapsed: string }
@@ -334,15 +334,36 @@ component NavItem inherits Rectangle {
     in property <string> text;
     in property <Page> page;
     in property <int> badge;
+    // The name is below the sign.
+    in property <bool> tall;
     property <bool> current: Api.page == page;
-    height: 44px;
-    border-radius: 12px;
-    background: touch.has-hover && !current ? Theme.lifted.with-alpha(0.08) : transparent;
+    height: tall ? 56px : 44px;
+    min-width: 0px;
+    border-radius: tall ? 16px : 12px;
+    background: touch.has-hover && !current ? Theme.ink.with-alpha(0.06) : transparent;
     animate background { duration: Theme.quick; }
     accessible-role: tab;
-    accessible-label: text;
+    accessible-label: badge > 0 ? text + ", " + badge : text;
     accessible-action-default => { Api.go(root.page); }
-    HorizontalLayout {
+    if root.tall: VerticalLayout {
+        alignment: center;
+        spacing: 3px;
+        Rectangle {
+            height: 22px;
+            Icon { source: root.icon; tint: root.current ? Theme.ink : Theme.muted; width: 22px; height: 22px; }
+            if root.badge > 0: Rectangle {
+                x: parent.width / 2 + 5px;
+                y: -4px;
+                height: 17px;
+                width: max(17px, count.preferred-width + 9px);
+                border-radius: 8.5px;
+                background: Theme.mark;
+                count := Txt { width: 100%; height: 100%; text: root.badge > 99 ? "99+" : root.badge; color: Theme.on-mark; font-size: 11px; font-weight: 700; horizontal-alignment: center; }
+            }
+        }
+        Txt { text: root.text; color: root.current ? Theme.ink : Theme.muted; font-size: 12px; font-weight: root.current ? 600 : 500; horizontal-alignment: center; }
+    }
+    if !root.tall: HorizontalLayout {
         padding-left: 14px;
         padding-right: 12px;
         spacing: 12px;
@@ -354,10 +375,10 @@ component NavItem inherits Rectangle {
                 height: 22px;
                 min-width: 22px;
                 border-radius: 11px;
-                background: Theme.there;
+                background: Theme.mark;
                 HorizontalLayout {
                     padding-left: 7px; padding-right: 7px;
-                    Txt { text: root.badge; color: Theme.on-there; font-size: Theme.small; font-weight: 700; horizontal-alignment: center; }
+                    Txt { text: root.badge; color: Theme.on-mark; font-size: Theme.small; font-weight: 700; horizontal-alignment: center; }
                 }
             }
         }
@@ -369,7 +390,7 @@ component NavItem inherits Rectangle {
         }
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { Api.go(root.page); } }
-    if keys.has-focus: Rectangle { border-radius: 12px; border-width: 2px; border-color: Theme.here-text; }
+    if keys.has-focus: Rectangle { border-radius: 12px; border-width: 2px; border-color: Theme.here-words; }
 }
 
 component MoreRow inherits Rectangle {
@@ -397,11 +418,12 @@ component MoreRow inherits Rectangle {
                     : root.sign == "sleep" ? @image-url("icons/sleep.svg") : root.sign == "off" ? @image-url("icons/off.svg")
                     : root.sign == "light" ? @image-url("icons/light.svg") : root.sign == "ring" ? @image-url("icons/bell.svg")
                     : root.sign == "camera" ? @image-url("icons/camera.svg") : root.sign == "mic" ? @image-url("icons/mic.svg") : root.sign == "pointer" ? @image-url("icons/pointer.svg")
+                    : root.sign == "see" ? @image-url("icons/see.svg") : root.sign == "up" ? @image-url("icons/up.svg")
                     : @image-url("icons/app.svg");
             }
         }
         Txt { text: root.text; font-weight: 600; horizontal-stretch: 1; }
-        if root.on: VerticalLayout { alignment: center; Rectangle { width: 10px; height: 10px; border-radius: 5px; background: Theme.there; } }
+        if root.on: VerticalLayout { alignment: center; Rectangle { width: 10px; height: 10px; border-radius: 5px; background: Theme.mark; } }
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
@@ -409,6 +431,8 @@ component MoreRow inherits Rectangle {
 // All else that can be done with a device. It says itself what there is.
 component MoreBtn inherits RoundBtn {
     in property <Device> d;
+    // Also what otherwise has a button of its own beside it.
+    in property <bool> all;
     icon: @image-url("icons/more.svg");
     label: "More for " + d.name;
     clicked => { list.show(); }
@@ -440,6 +464,8 @@ component MoreBtn inherits RoundBtn {
                 content-height: rows.preferred-height;
                 rows := VerticalLayout {
                     padding: 8px;
+                    if root.all: MoreRow { sign: "see"; text: "See its screen"; clicked => { Api.see-screen(d.id); list.close(); } }
+                    if root.all: MoreRow { sign: "up"; text: "Send files"; clicked => { Api.pick-files(d.id); list.close(); } }
                     if d.camera: MoreRow { sign: "camera"; text: "See its camera"; clicked => { Api.see-camera(d.id); list.close(); } }
                     if d.microphone: MoreRow { sign: "mic"; text: "Use its microphone"; on: d.hears; clicked => { Api.use-microphone(d.id, !d.hears); list.close(); } }
                     if Api.can-reach: MoreRow { sign: "pointer"; text: "Share mouse"; on: d.side != "" && (Api.may == "" || Api.may == "asking"); clicked => { Api.put = d; Api.puts = true; list.close(); } }
@@ -582,9 +608,9 @@ component Tile inherits Card {
     animate there { duration: Theme.grand; easing: ease-out; }
     vertical-stretch: there;
     property <bool> tinted: root.filled && d.media.has-tint;
-    property <color> ink: tinted ? white : d.online ? Theme.on-there : Theme.muted;
-    property <color> fill: tinted ? d.media.tint : d.online ? Theme.there : Theme.surface;
-    property <color> low: tinted ? d.media.tint.darker(90%) : d.online ? Theme.there : Theme.surface;
+    property <color> ink: tinted ? white : d.online ? Theme.on-idle : Theme.muted;
+    property <color> fill: tinted ? d.media.tint : d.online ? Theme.idle : Theme.surface;
+    property <color> low: tinted ? d.media.low : d.online ? Theme.idle : Theme.surface;
     animate fill, low { duration: Theme.grand; }
     // What the button does that one points at.
     property <string> hint;
@@ -611,9 +637,9 @@ component Tile inherits Card {
             }
             // Below, the name would have to make room for it first.
             if d.status == "" && d.bars < 0 && !d.bluetooth && root.word != "": Txt { text: root.word; color: root.ink; font-size: Theme.small; font-weight: 500; horizontal-stretch: 0; }
-            if d.online: RoundBtn { icon: @image-url("icons/see.svg"); label: "See the screen of " + d.name; ink: root.ink; changed meant => { root.hint = self.meant ? "See its screen" : ""; } clicked => { Api.see-screen(d.id); } }
-            RoundBtn { icon: @image-url("icons/up.svg"); label: "Send files to " + d.name; ink: root.ink; changed meant => { root.hint = self.meant ? "Send files" : ""; } clicked => { Api.pick-files(d.id); } }
-            if d.online: MoreBtn { d: d; ink: root.ink; changed meant => { root.hint = self.meant ? "More" : ""; } }
+            if d.online && !Room.tight: RoundBtn { icon: @image-url("icons/see.svg"); label: "See the screen of " + d.name; ink: root.ink; changed meant => { root.hint = self.meant ? "See its screen" : ""; } clicked => { Api.see-screen(d.id); } }
+            if !(Room.tight && d.online): RoundBtn { icon: @image-url("icons/up.svg"); label: "Send files to " + d.name; ink: root.ink; changed meant => { root.hint = self.meant ? "Send files" : ""; } clicked => { Api.pick-files(d.id); } }
+            if d.online: MoreBtn { d: d; all: Room.tight; ink: root.ink; changed meant => { root.hint = self.meant ? "More" : ""; } }
         }
         // It makes itself room as it comes, and gives it back as it goes.
         if root.has > 0: body := Rectangle {
@@ -622,28 +648,40 @@ component Tile inherits Card {
             vertical-stretch: 1;
             min-height: 116px * here;
             max-height: max(116px, root.room) * here;
-            HorizontalLayout {
-                y: parent.height - 104px;
-                height: 52px;
-                spacing: 14px;
+            // With enough room the whole cover is to be seen, above what it is called.
+            property <float> shape: d.media.has-art && d.media.art.width > d.media.art.height * 1.3 ? 16 / 9 : 1;
+            property <length> tall: min(self.height - 126px, self.width / shape);
+            property <float> k: tall > 130px ? 1 : 0;
+            animate k { duration: Theme.grand; easing: ease-in-out; }
+            Rectangle {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height - 52px;
                 place := Rectangle {
-                    width: 52px;
+                    x: 0;
+                    y: (parent.height - 52px) * (1 - body.k) + (parent.height - 66px - body.tall) * body.k;
+                    width: 52px + (body.tall * body.shape - 52px) * body.k;
+                    height: 52px + (body.tall - 52px) * body.k;
                     property <bool> left: root.left;
                     changed left => { if (left) { root.leave({ x: self.absolute-position.x, y: self.absolute-position.y, width: self.width, height: self.height }); } }
                     Cover {
                         x: root.far != 0 ? (dock.absolute-position.x - place.absolute-position.x) * root.far : 0px;
                         y: root.far != 0 ? (dock.absolute-position.y - place.absolute-position.y) * root.far : 0px;
-                        width: 52px + (dock.width - 52px) * root.far;
-                        height: self.width;
+                        width: place.width + (dock.width - place.width) * root.far;
+                        height: place.height + (dock.height - place.height) * root.far;
                         opacity: root.back * root.has * root.dim;
-                        radius: 12px - 6px * root.far;
+                        radius: 12px + 6px * body.k - (6px + 6px * body.k) * root.far;
                         media: d.media;
                         ink: root.ink;
                     }
                 }
                 VerticalLayout {
+                    x: 66px * (1 - body.k);
+                    y: parent.height - 52px;
+                    width: parent.width - self.x;
+                    height: 52px;
                     alignment: center;
-                    horizontal-stretch: 1;
                     opacity: root.has * min(1, 1 - root.far) * root.dim;
                     Txt { text: d.media.title; color: root.ink; font-weight: 700; }
                     Txt { text: d.media.artist == "" ? d.media.app : d.media.app + ", " + d.media.artist; color: root.ink; font-size: Theme.small; }
@@ -655,10 +693,11 @@ component Tile inherits Card {
                 height: 40px;
                 opacity: body.here * root.dim;
                 PlayBtn { playing: d.media.playing; place: " on " + d.name; ink: root.ink; on-ink: root.fill; clicked => { Api.media(d.id, d.media.id, "play_pause"); } }
-                if d.volume >= 0: Loudness { d: d; ink: root.ink; }
+                if d.volume >= 0 && !Room.tight: Loudness { d: d; ink: root.ink; }
                 Rectangle { horizontal-stretch: 1; min-width: 0px; }
-                if Api.online > 1: Btn { border-radius: 20px; text: "Send to…"; fill: root.ink.with-alpha(0.12); ink: root.ink; clicked => { Api.pass(d.id, d.media.id); } }
-                Btn { border-radius: 20px; text: "Continue here"; fill: Theme.has-here-tint ? Theme.here-tint : root.tinted ? Theme.here-bright : Theme.here; ink: Theme.on-here; clicked => { Api.continue-here(d.id, d.media.id); } }
+                if Api.online > 1 && Room.width < 1110px: RoundBtn { icon: @image-url("icons/send.svg"); label: "Send it on to another device"; ink: root.ink; filled: true; clicked => { Api.pass(d.id, d.media.id); } }
+                if Api.online > 1 && Room.width >= 1110px: Btn { border-radius: 20px; text: "Send to…"; fill: root.ink.with-alpha(0.12); ink: root.ink; clicked => { Api.pass(d.id, d.media.id); } }
+                Btn { border-radius: 20px; text: "Continue here"; fill: root.tinted ? Theme.to-here : Theme.here; ink: root.tinted ? Theme.on-to-here : Theme.on-here; clicked => { Api.continue-here(d.id, d.media.id); } }
             }
         }
     }
@@ -685,12 +724,12 @@ component Others inherits Rectangle {
 // "Send to". The devices look the way they do everywhere else.
 component SendSheet inherits Rectangle {
     in property <float> t;
-    background: #12152a.with-alpha(0.55 * t);
+    background: Theme.shade.with-alpha(0.55 * t);
     init => { keys.focus(); }
     TouchArea { clicked => { if (Api.sending) { Api.keep-it(); } } }
     keys := FocusScope { key-pressed(e) => { if (e.text == Key.Escape) { Api.keep-it(); return accept; } reject } }
     Rectangle {
-        width: 440px;
+        width: Room.sheet(440px);
         height: min(root.height - 48px, sheet.preferred-height);
         y: (parent.height - self.height) / 2 + 28px * (1 - root.t);
         opacity: root.t;
@@ -728,7 +767,7 @@ component SendSheet inherits Rectangle {
                     }
                 }
                 touch := TouchArea { mouse-cursor: pointer; clicked => { pick.it(); } }
-                if pick.has-focus: Rectangle { border-radius: 20px; border-width: 3px; border-color: Theme.here-text; }
+                if pick.has-focus: Rectangle { border-radius: 20px; border-width: 3px; border-color: Theme.here-words; }
             }
             Rectangle { height: 6px; }
             HorizontalLayout { alignment: end; Btn { text: "Cancel"; clicked => { Api.keep-it(); } } }
@@ -752,7 +791,7 @@ component LensChoice inherits Rectangle {
         padding-left: 14px; padding-right: 12px;
         spacing: 10px;
         Txt { text: lens.name; font-weight: lens.used ? 600 : 400; horizontal-stretch: 1; min-width: 0px; }
-        if lens.used: VerticalLayout { alignment: center; Icon { source: @image-url("icons/check.svg"); tint: Theme.here-text; width: 20px; height: 20px; } }
+        if lens.used: VerticalLayout { alignment: center; Icon { source: @image-url("icons/check.svg"); tint: Theme.here-words; width: 20px; height: 20px; } }
     }
 }
 
@@ -762,13 +801,13 @@ component DisplaySheet inherits Rectangle {
     in property <float> t;
     in property <string> state;
     property <bool> theirs: state == "asks" || state == "links";
-    background: #12152a.with-alpha(0.55 * t);
+    background: Theme.shade.with-alpha(0.55 * t);
     function no() { if (Api.display-state == "asks") { Api.answer-display(false); } else { Api.no-display(); } }
     init => { keys.focus(); }
     TouchArea { }
     keys := FocusScope { key-pressed(e) => { if (e.text == Key.Escape) { root.no(); return accept; } reject } }
     Rectangle {
-        width: 480px;
+        width: Room.sheet(480px);
         height: sheet.preferred-height;
         y: (parent.height - self.height) / 2 + 28px * (1 - root.t);
         opacity: root.t;
@@ -824,12 +863,12 @@ component DisplaySheet inherits Rectangle {
 component AskSheet inherits Rectangle {
     in property <float> t;
     in property <string> who;
-    background: #12152a.with-alpha(0.55 * t);
+    background: Theme.shade.with-alpha(0.55 * t);
     init => { keys.focus(); }
     TouchArea { }
     keys := FocusScope { key-pressed(e) => { if (e.text == Key.Escape) { Api.answer-screen(Api.asks-id, false); return accept; } reject } }
     Rectangle {
-        width: 440px;
+        width: Room.sheet(440px);
         height: sheet.preferred-height;
         y: (parent.height - self.height) / 2 + 28px * (1 - root.t);
         opacity: root.t;
@@ -888,15 +927,16 @@ component Slab inherits Card {
     callback move();
     runs: media.playing;
     property <bool> tinted: root.filled && media.has-tint;
-    out property <color> ink: tinted ? white : !remote ? Theme.on-here : online ? Theme.on-there : Theme.ink;
-    property <color> fill: tinted ? media.tint : !remote ? Theme.here : online ? Theme.there : Theme.surface;
-    property <color> low: tinted ? media.tint.darker(90%) : !remote ? Theme.here : online ? Theme.there : Theme.surface;
+    out property <color> ink: tinted ? white : !remote ? Theme.on-here : online ? Theme.on-idle : Theme.ink;
+    property <color> fill: tinted ? media.tint : !remote ? Theme.here : online ? Theme.idle : Theme.surface;
+    property <color> low: tinted ? media.low : !remote ? Theme.here-low : online ? Theme.idle : Theme.surface;
     animate fill, low { duration: Theme.grand; }
     // Videos have wide pictures, and the sides of those matter.
     property <bool> wide: media.has-art && media.art.width > media.art.height * 1.3;
     property <length> art-size: Api.art-size;
-    // Room for the whole picture, with the title under it.
-    property <bool> big: wide && self.height > 426px + (self.width - 52px) * 9 / 16;
+    // Room for the whole picture, with the title under it. A square one may be a little smaller than the card.
+    property <length> whole: wide ? self.width - 52px : min(self.width - 52px, self.height - 426px);
+    property <bool> big: wide ? self.height > 426px + (self.width - 52px) * 9 / 16 : whole > 1.5 * art-size;
     // A single video has no next one, but there is always something to hear again.
     property <bool> skips: !media.can-previous && !media.can-next && media.can-seek;
 
@@ -924,9 +964,9 @@ component Slab inherits Card {
             }
             // Below, the name would have to make room for it first.
             if root.status == "" && root.bars < 0 && !root.bluetooth && root.word != "": Txt { text: root.word; color: root.ink; font-weight: 500; horizontal-stretch: 0; }
-            if root.remote && root.online: RoundBtn { icon: @image-url("icons/see.svg"); label: "See the screen of " + root.device; ink: root.ink; changed meant => { root.hint = self.meant ? "See its screen" : ""; } clicked => { Api.see-screen(root.id); } }
-            if root.remote: RoundBtn { icon: @image-url("icons/up.svg"); label: "Send files to " + root.device; ink: root.ink; changed meant => { root.hint = self.meant ? "Send files" : ""; } clicked => { Api.pick-files(root.id); } }
-            if root.remote && root.online: MoreBtn { d: Api.device; ink: root.ink; changed meant => { root.hint = self.meant ? "More" : ""; } }
+            if root.remote && root.online && !Room.tight: RoundBtn { icon: @image-url("icons/see.svg"); label: "See the screen of " + root.device; ink: root.ink; changed meant => { root.hint = self.meant ? "See its screen" : ""; } clicked => { Api.see-screen(root.id); } }
+            if root.remote && !(Room.tight && root.online): RoundBtn { icon: @image-url("icons/up.svg"); label: "Send files to " + root.device; ink: root.ink; changed meant => { root.hint = self.meant ? "Send files" : ""; } clicked => { Api.pick-files(root.id); } }
+            if root.remote && root.online: MoreBtn { d: Api.device; all: Room.tight; ink: root.ink; changed meant => { root.hint = self.meant ? "More" : ""; } }
             if !root.remote && (Api.online > 0 || Api.screen-shown): RoundBtn {
                 icon: Api.screen-shown ? @image-url("icons/close.svg") : @image-url("icons/show.svg");
                 label: Api.screen-shown ? "Stop showing this screen" : Api.online > 1 ? "Show this screen on another device" : "Show this screen on " + Api.device.name;
@@ -954,12 +994,13 @@ component Slab inherits Card {
                 property <length> small-width: square + (video - square) * w;
                 property <length> small-height: square + (video * 9 / 16 - square) * w;
                 property <length> beside: max(small-height, credits.preferred-height);
-                height: beside + (self.width * 9 / 16 + 14px + credits.preferred-height - beside) * k;
+                property <length> whole-height: root.whole * (1 - w * 7 / 16);
+                height: beside + (whole-height + 14px + credits.preferred-height - beside) * k;
                 place := Rectangle {
                     x: 0;
                     y: (both.beside - both.small-height) / 2 * (1 - both.k);
-                    width: both.small-width + (both.width - both.small-width) * both.k;
-                    height: both.small-height + (both.width * 9 / 16 - both.small-height) * both.k;
+                    width: both.small-width + (root.whole - both.small-width) * both.k;
+                    height: both.small-height + (both.whole-height - both.small-height) * both.k;
                     property <bool> left: root.left;
                     changed left => { if (left) { root.leave({ x: self.absolute-position.x, y: self.absolute-position.y, width: self.width, height: self.height }); } }
                 }
@@ -1020,10 +1061,8 @@ component Slab inherits Card {
                 opacity: now.here * (root.can-move ? 1 : 0.45);
                 text: root.move-label;
                 // Painted in the colour of where it goes.
-                // Or of what plays there, if the cards have that.
-                fill: root.remote ? (Theme.has-here-tint ? Theme.here-tint : root.tinted ? Theme.here-bright : Theme.here)
-                    : Theme.has-there-tint && Api.online == 1 ? Theme.there-tint : Theme.there;
-                ink: root.remote ? Theme.on-here : Theme.has-there-tint && Api.online == 1 ? white : Theme.on-there;
+                fill: !root.remote ? Theme.to-there : root.tinted ? Theme.to-here : Theme.here;
+                ink: !root.remote ? Theme.on-to-there : root.tinted ? Theme.on-to-here : Theme.on-here;
                 enabled: root.can-move;
                 clicked => { root.move(); }
             }
@@ -1135,7 +1174,7 @@ component TransferItem inherits Row {
                 height: 6px;
                 border-radius: 3px;
                 background: Theme.line;
-                Rectangle { x: 0; height: 6px; border-radius: 3px; width: parent.width * t.progress; background: t.outgoing ? Theme.there : Theme.here; animate width { duration: Theme.calm; } }
+                Rectangle { x: 0; height: 6px; border-radius: 3px; width: parent.width * t.progress; background: t.outgoing ? Theme.there-words : Theme.here-words; animate width { duration: Theme.calm; } }
             }
             Txt { text: t.detail; font-size: Theme.small; color: t.state == "failed" ? Theme.danger : Theme.muted; }
         }
@@ -1239,31 +1278,113 @@ component MicrophoneItem inherits LentItem {
     turn(on) => { Api.turn-microphone(on); }
 }
 
+// This computer, and what it plays.
+component HereSlab inherits Slab {
+    kind: Api.kind;
+    device: Api.name;
+    filled: Api.has-here;
+    media: Api.here;
+    clock: Api.here-clock;
+    empty-title: "Nothing playing here";
+    empty-hint: "Start a video or a song and it can move to " + (Api.several ? "any of your devices." : Api.device.name + ".");
+    move-label: Api.online > 1 ? "Continue on…" : "Continue on " + Api.device.name;
+    can-move: Api.online > 0;
+    move => { Api.continue-there(); }
+}
+
+// The only other device.
+component ThereSlab inherits Slab {
+    remote: true;
+    online: Api.device.online;
+    id: Api.device.id;
+    kind: Api.device.kind;
+    device: Api.device.name;
+    status: Api.device.status;
+    bars: Api.device.bars;
+    network: Api.device.network;
+    bluetooth: Api.device.bluetooth;
+    filled: Api.device.online && Api.device.has-media;
+    media: Api.device.media;
+    clock: Api.device-clock;
+    empty-title: Api.device.online ? "Drop files here" : "Waiting for " + Api.device.name;
+    empty-hint: Api.device.online ? "They land on " + Api.device.name + " straight away." : "It connects by itself when both devices are on the same network, or near each other and paired by Bluetooth.";
+    move-label: "Continue here";
+    can-move: Api.device.online;
+    drop-target: true;
+    move => { Api.continue-here(Api.device.id, Api.device.media.id); }
+}
+
+// All of them take what is dropped, once one is chosen.
+component DropAny inherits Rectangle {
+    border-radius: 28px;
+    background: Theme.there;
+    border-width: 4px;
+    border-color: Theme.on-there;
+    VerticalLayout {
+        alignment: center;
+        spacing: 10px;
+        HorizontalLayout { alignment: center; Icon { source: @image-url("icons/down.svg"); tint: Theme.on-there; width: 44px; height: 44px; } }
+        Txt { text: "Drop, then choose where"; color: Theme.on-there; font-size: Theme.title; font-weight: 700; horizontal-alignment: center; }
+    }
+}
+
+// What goes on between the devices.
+component Goings inherits VerticalLayout {
+    vertical-stretch: 0;
+    CameraItem { }
+    LensItem { }
+    MicrophoneItem { }
+    for t[i] in Api.transfers: Rectangle {
+        property <float> shown: i < 2 && !t.leaves && (t.state == "active" || t.state == "paused" || t.state == "waiting") ? 1 : 0;
+        property <float> came: t.fresh ? 0 : 1;
+        init => { came = 1; }
+        animate shown, came { duration: Theme.calm; easing: ease-out; }
+        height: 68px * shown * came;
+        opacity: shown * came;
+        clip: true;
+        // The cards make room for it, so it does not do that itself.
+        if shown > 0: TransferItem { y: 0; width: 100%; t: t; fresh: false; leaves: false; }
+    }
+}
+
 component NowPage inherits Rectangle {
     property <bool> had-alerts;
     property <bool> has-alerts: Api.alerts.length > 0;
     init => { had-alerts = has-alerts; }
     changed has-alerts => { if (!has-alerts) { had-alerts = false; } }
-    VerticalLayout {
-        spacing: 14px;
-        // The seam between the slabs is the subject of the page.
-        Rectangle {
-            vertical-stretch: 3;
-            min-height: 392px;
-                Slab {
+
+    // One below the other, and all of it moves.
+    if Room.narrow: Flickable {
+        content-height: max(self.height, all.preferred-height);
+        all := VerticalLayout {
+            spacing: 14px;
+            alignment: start;
+            VerticalLayout {
+                spacing: 6px;
+                HereSlab { height: Api.has-here ? 292px + Api.art-size : 190px; }
+                if Api.several && !Api.dragging: VerticalLayout { spacing: 6px; for d in Api.devices: Tile { d: d; room: 116px; } }
+                if Api.several && Api.dragging: DropAny { height: 240px; }
+                if !Api.several: ThereSlab { height: self.filled ? 292px + Api.art-size : 190px; }
+            }
+            Goings { }
+            Txt { text: Api.alerts.length == 0 ? "No notifications" : "Notifications"; color: Api.alerts.length == 0 ? Theme.muted : Theme.ink; font-size: Api.alerts.length == 0 ? Theme.body : Theme.title; font-weight: Api.alerts.length == 0 ? 400 : 700; }
+            VerticalLayout { for a in Api.alerts: AlertItem { a: a; } }
+        }
+    }
+
+    if !Room.narrow: HorizontalLayout {
+        spacing: 24px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 14px;
+            // The seam between the slabs is the subject of the page.
+            Rectangle {
+                vertical-stretch: 3;
+                min-height: 292px + Api.art-size;
+                HereSlab {
                     x: 0;
                     width: (parent.width - 6px) / 2;
                     height: parent.height;
-                    kind: Api.kind;
-                    device: Api.name;
-                    filled: Api.has-here;
-                    media: Api.here;
-                    clock: Api.here-clock;
-                    empty-title: "Nothing playing here";
-                    empty-hint: "Start a video or a song and it can move to " + (Api.several ? "any of your devices." : Api.device.name + ".");
-                    move-label: Api.online > 1 ? "Continue on…" : "Continue on " + Api.device.name;
-                    can-move: Api.online > 0;
-                    move => { Api.continue-there(); }
                 }
                 if Api.several: Others {
                     visible: !Api.dragging;
@@ -1271,73 +1392,39 @@ component NowPage inherits Rectangle {
                     width: (parent.width - 6px) / 2;
                     height: parent.height;
                 }
-                if Api.several && Api.dragging: Rectangle {
+                if Api.several && Api.dragging: DropAny {
                     x: (parent.width + 6px) / 2;
                     width: (parent.width - 6px) / 2;
                     height: parent.height;
-                    border-radius: 28px;
-                    background: Theme.there;
-                    border-width: 4px;
-                    border-color: Theme.on-there;
-                    VerticalLayout {
-                        alignment: center;
-                        spacing: 10px;
-                        HorizontalLayout { alignment: center; Icon { source: @image-url("icons/down.svg"); tint: Theme.on-there; width: 44px; height: 44px; } }
-                        Txt { text: "Drop, then choose where"; color: Theme.on-there; font-size: Theme.title; font-weight: 700; horizontal-alignment: center; }
-                    }
                 }
-                if !Api.several: Slab {
-                    remote: true;
-                    online: Api.device.online;
-                    id: Api.device.id;
-                    kind: Api.device.kind;
+                if !Api.several: ThereSlab {
                     x: (parent.width + 6px) / 2;
                     width: (parent.width - 6px) / 2;
                     height: parent.height;
-                    device: Api.device.name;
-                    status: Api.device.status;
-                    bars: Api.device.bars;
-                    network: Api.device.network;
-                    bluetooth: Api.device.bluetooth;
-                    filled: Api.device.online && Api.device.has-media;
-                    media: Api.device.media;
-                    clock: Api.device-clock;
-                    empty-title: Api.device.online ? "Drop files here" : "Waiting for " + Api.device.name;
-                    empty-hint: Api.device.online ? "They land on " + Api.device.name + " straight away." : "It connects by itself when both devices are on the same network, or near each other and paired by Bluetooth.";
-                    move-label: "Continue here";
-                    can-move: Api.device.online;
-                    drop-target: true;
-                    move => { Api.continue-here(Api.device.id, Api.device.media.id); }
                 }
-        }
-        // In a layout of their own, or each hidden row would still take its spacing.
-        VerticalLayout {
-            vertical-stretch: 0;
-            CameraItem { }
-            LensItem { }
-            MicrophoneItem { }
-            for t[i] in Api.transfers: Rectangle {
-                property <float> shown: i < 2 && !t.leaves && (t.state == "active" || t.state == "paused" || t.state == "waiting") ? 1 : 0;
-                property <float> came: t.fresh ? 0 : 1;
-                init => { came = 1; }
-                animate shown, came { duration: Theme.calm; easing: ease-out; }
-                height: 68px * shown * came;
-                opacity: shown * came;
-                clip: true;
-                // The cards make room for it, so it does not do that itself.
-                if shown > 0: TransferItem { y: 0; width: 100%; t: t; fresh: false; leaves: false; }
+            }
+            // In a layout of their own, or each hidden row would still take its spacing.
+            Goings { }
+            if !Room.wide && Api.alerts.length == 0: Txt { text: "No notifications"; color: Theme.muted; height: 24px; }
+            // The cards above make room for the first one, and take it back after the last.
+            if !Room.wide && Api.alerts.length > 0: VerticalLayout {
+                property <float> t: root.had-alerts ? 1 : 0;
+                init => { t = 1; root.had-alerts = true; }
+                animate t { duration: Theme.grand; easing: ease-out; }
+                vertical-stretch: 2 * t;
+                min-height: 24px + 96px * t;
+                Txt { text: "Notifications"; font-size: Theme.title; font-weight: 700; vertical-stretch: 0; }
+                ListView { for a in Api.alerts: AlertItem { width: parent.visible-width; a: a; } }
             }
         }
-        if Api.alerts.length == 0: Txt { text: "No notifications"; color: Theme.muted; height: 24px; }
-        // The cards above make room for the first one, and take it back after the last.
-        if Api.alerts.length > 0: VerticalLayout {
-            property <float> t: root.had-alerts ? 1 : 0;
-            init => { t = 1; root.had-alerts = true; }
-            animate t { duration: Theme.grand; easing: ease-out; }
-            vertical-stretch: 2 * t;
-            min-height: 24px + 96px * t;
-            Txt { text: "Notifications"; font-size: Theme.title; font-weight: 700; vertical-stretch: 0; }
-            ListView { for a in Api.alerts: AlertItem { width: parent.visible-width; a: a; } }
+        // On a large screen they have a column of their own, and the cards all the height.
+        if Room.wide: VerticalLayout {
+            width: 360px;
+            spacing: 6px;
+            Txt { text: "Notifications"; font-size: Theme.title; font-weight: 700; height: 40px; vertical-stretch: 0; }
+            if Api.alerts.length == 0: Txt { text: "Nothing new. What comes in on your phones shows up here."; color: Theme.muted; wrap: word-wrap; overflow: clip; vertical-stretch: 0; }
+            if Api.alerts.length == 0: Rectangle { vertical-stretch: 1; }
+            if Api.alerts.length > 0: ListView { for a in Api.alerts: AlertItem { width: parent.visible-width; a: a; } }
         }
     }
 }
@@ -1367,7 +1454,7 @@ component Bubble inherits Rectangle {
         border-bottom-left-radius: !line.mine ? 6px : 20px;
         border-top-right-radius: line.mine && !line.first ? 6px : 20px;
         border-bottom-right-radius: line.mine ? 6px : 20px;
-        background: line.huge ? transparent : line.mine ? Theme.here-now : Theme.raised;
+        background: line.huge ? transparent : line.mine ? Theme.here : Theme.raised;
         layout := VerticalLayout {
             padding-top: line.huge ? 0px : 9px;
             padding-bottom: line.huge ? 0px : 10px;
@@ -1399,9 +1486,10 @@ component MessagesPage inherits Rectangle {
         hint: "Messages from any app on your phones show up here as they arrive, and you can answer them from this keyboard.";
     }
     if Api.chats.length > 0: HorizontalLayout {
-        spacing: 18px;
-        ListView {
-            width: 270px;
+        spacing: Room.narrow ? 0px : 18px;
+        // In a narrow window either the list or one of them is to be seen.
+        if !Room.narrow || !Api.chat-open: ListView {
+            width: Room.narrow ? root.width : Room.slim ? 220px : 270px;
             for c in Api.chats: Rectangle {
                 height: 74px;
                 border-radius: 20px;
@@ -1421,14 +1509,14 @@ component MessagesPage inherits Rectangle {
                         HorizontalLayout {
                             spacing: 8px;
                             Txt { text: c.preview; color: c.unread ? Theme.ink : Theme.muted; horizontal-stretch: 1; }
-                            if c.unread: VerticalLayout { alignment: center; Rectangle { width: 10px; height: 10px; border-radius: 5px; background: Theme.there-now; } }
+                            if c.unread: VerticalLayout { alignment: center; Rectangle { width: 10px; height: 10px; border-radius: 5px; background: Theme.mark; } }
                         }
                     }
                 }
                 row := TouchArea { mouse-cursor: pointer; clicked => { Api.select-chat(c.id); } }
             }
         }
-        Rectangle {
+        if !Room.narrow || Api.chat-open: Rectangle {
             horizontal-stretch: 1;
             border-radius: 24px;
             background: Theme.surface;
@@ -1443,9 +1531,9 @@ component MessagesPage inherits Rectangle {
                     content-width: self.visible-width;
                     content-height: max(self.visible-height, total);
                     col := VerticalLayout {
-                        x: 20px;
+                        x: (scroll.visible-width - self.width) / 2;
                         y: scroll.content-height - self.height - foot.height - 36px;
-                        width: scroll.visible-width - 40px;
+                        width: min(scroll.visible-width - 40px, 860px);
                         height: self.preferred-height;
                         for l in Api.lines: Bubble { line: l; }
                     }
@@ -1473,6 +1561,7 @@ component MessagesPage inherits Rectangle {
                         Txt { text: Api.chat.device == "" ? Api.chat.app : Api.chat.app + " on " + Api.chat.device; font-size: Theme.small; color: Theme.muted; }
                     }
                 }
+                if Room.narrow: RoundBtn { x: 12px; y: 12px; icon: @image-url("icons/back.svg"); label: "All conversations"; ink: Theme.ink; filled: true; clicked => { Api.select-chat(""); } }
                 if Api.chat.on-web: RoundBtn {
                     x: parent.width - self.width - 16px;
                     y: 16px;
@@ -1488,9 +1577,9 @@ component MessagesPage inherits Rectangle {
                     background: @linear-gradient(0deg, Theme.surface 0%, Theme.surface.with-alpha(0.92) 70%, Theme.surface.with-alpha(0) 100%);
                 }
                 foot := Rectangle {
-                    x: 16px;
+                    x: (parent.width - self.width) / 2;
                     y: parent.height - self.height - 16px;
-                    width: parent.width - 32px;
+                    width: min(parent.width - 32px, 868px);
                     height: Api.chat.can-reply ? field.preferred-height : 50px;
                     // Who the text in the box is for. It must never follow to another conversation.
                     property <string> to;
@@ -1522,7 +1611,7 @@ component MessagesPage inherits Rectangle {
                         solid: true;
                         icon: @image-url("icons/arrow_up.svg");
                         label: "Send";
-                        ink: Theme.here-now;
+                        ink: Theme.here;
                         on-ink: white;
                         clicked => { foot.send(); field.take-focus(); }
                     }
@@ -1713,7 +1802,7 @@ component Browser inherits Rectangle {
                         Txt { text: e.title; font-weight: 500; }
                         if e.within != "": Txt { text: "In " + e.within; color: Theme.muted; font-size: Theme.small; }
                     }
-                    Txt { text: touch.has-hover && !e.folder ? "Open here" : e.detail; color: touch.has-hover && !e.folder ? Theme.here-text : Theme.muted; font-size: Theme.small; horizontal-stretch: 0; }
+                    Txt { text: touch.has-hover && !e.folder ? "Open here" : e.detail; color: touch.has-hover && !e.folder ? Theme.here-words : Theme.muted; font-size: Theme.small; horizontal-stretch: 0; }
                 }
                 keys := FocusScope {
                     key-pressed(ev) => {
@@ -1774,32 +1863,53 @@ component FilesPage inherits Rectangle {
         Rectangle {
             height: 170px;
             border-radius: 28px;
-            background: Theme.there;
+            background: Theme.idle;
             border-width: Api.dragging ? 4px : 0px;
-            border-color: Theme.on-there;
+            border-color: Theme.on-idle;
+            if Room.narrow: HorizontalLayout {
+                y: parent.height - self.height;
+                height: 64px;
+                padding: 20px;
+                padding-top: 0px;
+                spacing: 8px;
+                Btn { height: 44px; border-radius: 22px; horizontal-stretch: 1; text: "Choose files"; fill: Theme.on-idle; ink: Theme.idle; clicked => { Api.pick-files(""); } }
+                Btn { height: 44px; border-radius: 22px; horizontal-stretch: 1; text: "Choose folder"; fill: Theme.on-idle.with-alpha(0.12); ink: Theme.on-idle; clicked => { Api.pick-folder(); } }
+            }
             HorizontalLayout {
-                padding: 28px;
+                y: 0;
+                height: parent.height - (Room.narrow ? 64px : 0px);
+                padding: Room.narrow ? 20px : 28px;
+                padding-top: Room.narrow ? 14px : 28px;
+                padding-bottom: Room.narrow ? 6px : 28px;
                 spacing: 12px;
                 VerticalLayout {
                     alignment: center;
                     horizontal-stretch: 1;
                     spacing: 6px;
-                    Txt { text: Api.dragging ? "Drop to send" : "Drop files or folders here"; color: Theme.on-there; font-size: 22px; font-weight: 700; }
-                    Txt { text: Api.several ? "Then choose which device gets them." : Api.device.online ? "They go straight to " + Api.device.name + "." : "They wait until " + Api.device.name + " is back."; color: Theme.on-there; wrap: word-wrap; overflow: clip; }
+                    Txt { text: Api.dragging ? "Drop to send" : "Drop files or folders here"; color: Theme.on-idle; font-size: 22px; font-weight: 700; }
+                    Txt { text: Api.several ? "Then choose which device gets them." : Api.device.online ? "They go straight to " + Api.device.name + "." : "They wait until " + Api.device.name + " is back."; color: Theme.on-idle; wrap: word-wrap; overflow: clip; }
                 }
-                VerticalLayout { alignment: center; Btn { height: 48px; border-radius: 24px; text: "Choose files"; fill: Theme.on-there; ink: Theme.there; clicked => { Api.pick-files(""); } } }
-                VerticalLayout { alignment: center; Btn { height: 48px; border-radius: 24px; text: "Choose folder"; fill: Theme.on-there.with-alpha(0.12); ink: Theme.on-there; clicked => { Api.pick-folder(); } } }
+                if !Room.narrow: VerticalLayout { alignment: center; Btn { height: 48px; border-radius: 24px; text: "Choose files"; fill: Theme.on-idle; ink: Theme.idle; clicked => { Api.pick-files(""); } } }
+                if !Room.narrow: VerticalLayout { alignment: center; Btn { height: 48px; border-radius: 24px; text: "Choose folder"; fill: Theme.on-idle.with-alpha(0.12); ink: Theme.on-idle; clicked => { Api.pick-folder(); } } }
             }
         }
-        if Api.online > 0: HorizontalLayout {
-            spacing: 8px;
-            alignment: start;
-            VerticalLayout { alignment: center; Txt { text: "Look through"; color: Theme.muted; } }
-            for d in Api.devices: Rectangle {
-                width: d.online ? b.preferred-width : 0px;
-                height: d.online ? b.preferred-height : 0px;
-                visible: d.online;
-                b := Btn { text: d.name; clicked => { Api.browse(d.id); } }
+        // There may be more of them than fit.
+        if Api.online > 0: Flickable {
+            height: 40px;
+            content-width: max(self.width, those.preferred-width);
+            content-height: self.height;
+            those := HorizontalLayout {
+                y: 0;
+                height: 40px;
+                spacing: 8px;
+                alignment: start;
+                VerticalLayout { alignment: center; Txt { text: "Look through"; color: Theme.muted; } }
+                for d in Api.devices: Rectangle {
+                    width: d.online ? b.preferred-width : 0px;
+                    height: d.online ? 40px : 0px;
+                    visible: d.online;
+                    b := Btn { text: d.name; clicked => { Api.browse(d.id); } }
+                }
             }
         }
         if Api.photos.length > 0 || Api.keeps.length > 0: VerticalLayout {
@@ -1808,8 +1918,9 @@ component FilesPage inherits Rectangle {
             HorizontalLayout {
                 spacing: 18px;
                 Txt { text: "Latest photos"; font-size: Theme.title; font-weight: 700; horizontal-stretch: 1; }
-                for k in Api.keeps: KeepNew { k: k; several: Api.keeps.length > 1; }
+                for k in Api.keeps: KeepNew { visible: !Room.narrow; width: Room.narrow ? 0px : self.preferred-width; k: k; several: Api.keeps.length > 1; }
             }
+            if Room.narrow: VerticalLayout { spacing: 8px; for k in Api.keeps: HorizontalLayout { alignment: start; KeepNew { k: k; several: Api.keeps.length > 1; } } }
             if Api.photos.length > 0: Flickable {
                 height: 116px;
                 content-width: strip.preferred-width;
@@ -1884,10 +1995,17 @@ component PairPanel inherits Rectangle {
             Btn { height: 48px; border-radius: 24px; text: "They don't"; clicked => { Api.confirm-code(false); } }
         }
     }
-    if Api.code == "": HorizontalLayout {
-        padding: 32px;
-        spacing: 32px;
-        VerticalLayout {
+    // Beside each other, or one below the other where that does not fit.
+    if Api.code == "": Flickable {
+        content-height: max(self.height, Room.slim ? code.height + words.preferred-height : 0px);
+        code := VerticalLayout {
+            x: Room.slim ? (parent.width - self.width) / 2 : 0px;
+            y: 0;
+            width: 328px;
+            height: Room.slim ? 316px : parent.height;
+            padding-left: 32px;
+            padding-right: 32px;
+            padding-top: Room.slim ? 26px : 0px;
             alignment: center;
             Rectangle {
                 width: 264px; height: 264px;
@@ -1898,8 +2016,14 @@ component PairPanel inherits Rectangle {
                 Image { width: 232px; height: 232px; source: Api.qr; image-rendering: pixelated; }
             }
         }
-        VerticalLayout {
-            horizontal-stretch: 1;
+        words := VerticalLayout {
+            x: Room.slim ? 0px : code.width;
+            y: Room.slim ? code.height : 0px;
+            width: parent.width - self.x;
+            height: Room.slim ? self.preferred-height : parent.height;
+            padding-left: Room.slim ? 24px : 0px;
+            padding-right: Room.slim ? 24px : 32px;
+            padding-bottom: Room.slim ? 24px : 0px;
             alignment: center;
             spacing: 12px;
             Txt { text: "Scan with your phone"; font-size: 26px; font-weight: 700; wrap: word-wrap; overflow: clip; }
@@ -1916,10 +2040,29 @@ component PairPanel inherits Rectangle {
                 target := Field { placeholder: "192.168.1.20 or wunoo://…"; accepted(t) => { Api.pair-text(t); } }
                 VerticalLayout { alignment: center; Btn { height: 44px; text: "Connect"; enabled: target.text != ""; clicked => { Api.pair-text(target.text); } } }
             }
-            HorizontalLayout { alignment: start; spacing: 8px; Btn { text: "Copy this computer's link"; clicked => { Api.copy-link(); } } BeDisplay { } }
+            HorizontalLayout { alignment: start; spacing: 8px; Btn { text: "Copy this computer's link"; clicked => { Api.copy-link(); } } if !Room.narrow: BeDisplay { } }
+            if Room.narrow: HorizontalLayout { alignment: start; BeDisplay { } }
             if Api.pair-error != "": Txt { text: Api.pair-error; color: Theme.danger; wrap: word-wrap; overflow: clip; }
         }
     }
+}
+
+// What can be done with a device in the list of all.
+component DeviceDoes inherits HorizontalLayout {
+    in property <Device> d;
+    property <bool> sure;
+    spacing: 8px;
+    alignment: start;
+    if Api.can-reach: VerticalLayout {
+        alignment: center;
+        Btn {
+            text: d.side == "" ? "Share mouse" : Api.may == "no" ? "Allow the mouse" : d.side == "left" ? "Mouse to the left" : d.side == "right" ? "Mouse to the right" : d.side == "above" ? "Mouse upwards" : "Mouse downwards";
+            icon: @image-url("icons/pointer.svg");
+            clicked => { Api.put = d; Api.puts = true; }
+        }
+    }
+    VerticalLayout { alignment: center; Btn { text: "Ring"; icon: @image-url("icons/bell.svg"); enabled: d.online; clicked => { Api.ring(d.id); } } }
+    VerticalLayout { alignment: center; Btn { text: root.sure ? "From all your devices?" : "Remove"; ink: Theme.danger; clicked => { if (root.sure) { Api.unpair(d.id); } else { root.sure = true; } } } }
 }
 
 component DevicesPage inherits Rectangle {
@@ -1931,33 +2074,30 @@ component DevicesPage inherits Rectangle {
     if !Api.pairing && Api.code == "": VerticalLayout {
         spacing: 10px;
         for d in Api.devices: Rectangle {
-            height: 84px;
+            height: Room.narrow ? 128px : 84px;
             border-radius: 20px;
             background: Theme.surface;
             HorizontalLayout {
+                y: 0;
+                height: 84px;
                 padding: 20px;
                 spacing: 12px;
-                VerticalLayout { alignment: center; Rectangle { width: 44px; height: 44px; border-radius: 14px; background: d.online ? Theme.there : Theme.raised; KindIcon { kind: d.kind; tint: d.online ? Theme.on-there : Theme.muted; width: 24px; height: 24px; } } }
+                VerticalLayout { alignment: center; Rectangle { width: 44px; height: 44px; border-radius: 14px; background: d.online ? Theme.idle : Theme.raised; KindIcon { kind: d.kind; tint: d.online ? Theme.on-idle : Theme.muted; width: 24px; height: 24px; } } }
                 VerticalLayout {
                     alignment: center;
                     horizontal-stretch: 1;
                     Txt { text: d.name; font-weight: 700; font-size: 17px; }
                     Doing { status: d.status == "" ? "Connected" : d.status; bars: d.bars; network: d.network; bluetooth: d.bluetooth; ink: Theme.muted; }
                 }
-                if Api.can-reach: VerticalLayout {
-                    alignment: center;
-                    Btn {
-                        text: d.side == "" ? "Share mouse" : Api.may == "no" ? "Allow the mouse" : d.side == "left" ? "Mouse to the left" : d.side == "right" ? "Mouse to the right" : d.side == "above" ? "Mouse upwards" : "Mouse downwards";
-                        icon: @image-url("icons/pointer.svg");
-                        clicked => { Api.put = d; Api.puts = true; }
-                    }
-                }
-                VerticalLayout { alignment: center; Btn { text: "Ring"; icon: @image-url("icons/bell.svg"); enabled: d.online; clicked => { Api.ring(d.id); } } }
-                VerticalLayout {
-                    property <bool> sure;
-                    alignment: center;
-                    Btn { text: sure ? "From all your devices?" : "Remove"; ink: Theme.danger; clicked => { if (sure) { Api.unpair(d.id); } else { sure = true; } } }
-                }
+                if !Room.narrow: DeviceDoes { d: d; }
+            }
+            if Room.narrow: Flickable {
+                x: 12px;
+                y: 72px;
+                width: parent.width - 24px;
+                height: 44px;
+                content-width: max(self.width, does.preferred-width);
+                does := DeviceDoes { d: d; }
             }
         }
         HorizontalLayout {
@@ -2023,7 +2163,7 @@ component PutSheet inherits Rectangle {
     property <string> side: Api.put.side;
     function done() { Api.puts = false; }
     function choose(s: string) { root.side = s; Api.put-beside(root.d.id, s); }
-    background: #12152a.with-alpha(0.55 * t);
+    background: Theme.shade.with-alpha(0.55 * t);
     TouchArea { clicked => { root.done(); } }
     FocusScope {
         init => { self.focus(); }
@@ -2037,7 +2177,7 @@ component PutSheet inherits Rectangle {
         }
         Rectangle {
             property <bool> notes: root.side != "" && Api.may != "";
-            width: 520px;
+            width: Room.sheet(520px);
             height: min(root.height - 32px, notes ? 660px : 590px);
             y: (parent.height - self.height) / 2 + 28px * (1 - root.t);
             opacity: root.t;
@@ -2173,13 +2313,13 @@ component ProgramSheet inherits Rectangle {
     // It is not in the menu, but something the user types.
     property <bool> own;
     function done() { Api.picks-programs = false; }
-    background: #12152a.with-alpha(0.55 * t);
+    background: Theme.shade.with-alpha(0.55 * t);
     init => { Api.look-for-programs(); }
     TouchArea { clicked => { root.done(); } }
     FocusScope {
         key-pressed(e) => { if (e.text == Key.Escape) { root.done(); return accept; } reject }
         Rectangle {
-            width: 460px;
+            width: Room.sheet(460px);
             height: min(root.height - 48px, 620px);
             y: (parent.height - self.height) / 2 + 28px * (1 - root.t);
             opacity: root.t;
@@ -2215,7 +2355,7 @@ component ProgramSheet inherits Rectangle {
                                 spacing: 14px;
                                 VerticalLayout { alignment: center; Picture { of: p; } }
                                 Txt { text: p.title; font-weight: 600; horizontal-stretch: 1; }
-                                if p.on: VerticalLayout { alignment: center; Icon { source: @image-url("icons/check.svg"); tint: Theme.here-text; width: 24px; height: 24px; } }
+                                if p.on: VerticalLayout { alignment: center; Icon { source: @image-url("icons/check.svg"); tint: Theme.here-words; width: 24px; height: 24px; } }
                             }
                             touch := TouchArea {
                                 mouse-cursor: pointer;
@@ -2399,14 +2539,51 @@ component CallSide inherits Rectangle {
     if keys.has-focus: Rectangle { border-radius: 14px; border-width: 2px; border-color: root.ink; }
 }
 
+// Where a call can be: on its phone, on another device through this computer, or here.
+component PhoneSide inherits CallSide {
+    kind: "phone";
+    name: Api.caller-device;
+    hint: Api.call-at != "" ? (Api.call-mine ? "Give it back" : "You are talking on " + Api.call-at) : !Api.call-here ? (Api.call-moving ? "It is on its way" : "You are talking here") : Api.call-moving ? "Moving it over" : "Move the call here";
+    on: !Api.call-here && Api.call-at == "";
+    fill: self.on ? Theme.on-there : Theme.to-there;
+    ink: self.on ? Theme.there : Theme.on-to-there;
+    clicked => { if ((Api.call-here || Api.call-mine) && !Api.call-moving) { Api.talk(false); } }
+}
+
+component OtherSide inherits CallSide {
+    in property <CallPlace> o;
+    kind: o.kind;
+    name: o.name;
+    hint: o.on ? "You are talking there" : "Move the call there";
+    on: o.on;
+    fill: self.on ? Theme.on-there : Theme.to-there;
+    ink: self.on ? Theme.there : Theme.on-to-there;
+    clicked => { if (!o.on && !Api.call-moving) { Api.offer-call(o.id); } }
+}
+
+component ComputerSide inherits CallSide {
+    in property <bool> phone-first;
+    in property <bool> can-talk-here;
+    kind: Api.kind;
+    name: "This computer";
+    hint: Api.call-here ? (Api.call-moving ? "Moving to the phone" : Api.call-muted ? "They cannot hear you" : "You are talking here") : Api.call-moving ? "Moving it over" : root.phone-first ? "Turn on Bluetooth there first" : root.can-talk-here ? "Move the call here" : "Set it up to talk here";
+    on: Api.call-here;
+    fill: self.on ? Theme.on-here : Theme.here;
+    ink: self.on ? Theme.here : Theme.on-here;
+    clicked => {
+        if (Api.call-here || Api.call-moving) { return; }
+        if (root.can-talk-here) { Api.talk(true); } else { Api.call-settings(); }
+    }
+}
+
 // What a call looks like, small or large: a card in the colour of where you talk, like
 // those on the first page.
 // The colours of a call: those of the device one talks on.
 component CallInk inherits Rectangle {
-    out property <bool> tinted: Api.call-here ? Theme.has-here-tint : Theme.has-there-tint;
-    property <color> fill: Api.call-here ? Theme.here-now : Theme.there-now;
+    out property <bool> tinted: Theme.tinted;
+    property <color> fill: Api.call-here ? Theme.here : Theme.there;
     out property <color> card-fill: fill;
-    out property <color> ink: Api.call-here ? Theme.on-here : Theme.on-there-now;
+    out property <color> ink: Api.call-here ? Theme.on-here : Theme.on-there;
     // Red would be lost on a red card.
     out property <color> end: tinted ? white : #b01c38;
     out property <color> on-end: tinted ? #b01c38 : white;
@@ -2451,52 +2628,28 @@ component CallStage inherits CallInk {
         }
         Rectangle { vertical-stretch: 1; min-height: 12px; }
         if !Api.ringing: Rectangle {
-            height: 72px;
+            // In a narrow window one below the other.
+            property <int> many: 2 + Api.call-others.length;
+            property <bool> beside: self.width >= 170px * many;
+            height: beside ? 72px : 58px * many;
             Rectangle {
                 x: (parent.width - self.width) / 2;
-                width: min(560px + 200px * Api.call-others.length, parent.width);
-                height: 72px;
+                width: min(parent.beside ? 560px + 200px * Api.call-others.length : 460px, parent.width);
+                height: parent.height;
                 border-radius: 24px;
                 clip: true;
                 // Where you talk stands out from the card; the other side has its own colour.
-                HorizontalLayout {
+                if parent.beside: HorizontalLayout {
                     spacing: 4px;
-                    CallSide {
-                        horizontal-stretch: 1;
-                        preferred-width: 0;
-                        kind: "phone";
-                        name: Api.caller-device;
-                        hint: Api.call-at != "" ? (Api.call-mine ? "Give it back" : "You are talking on " + Api.call-at) : !Api.call-here ? (Api.call-moving ? "It is on its way" : "You are talking here") : Api.call-moving ? "Moving it over" : "Move the call here";
-                        on: !Api.call-here && Api.call-at == "";
-                        fill: self.on ? root.ink : Theme.there-now;
-                        ink: self.on ? root.card-fill : Theme.on-there-now;
-                        clicked => { if ((Api.call-here || Api.call-mine) && !Api.call-moving) { Api.talk(false); } }
-                    }
-                    for o in Api.call-others: CallSide {
-                        horizontal-stretch: 1;
-                        preferred-width: 0;
-                        kind: o.kind;
-                        name: o.name;
-                        hint: o.on ? "You are talking there" : "Move the call there";
-                        on: o.on;
-                        fill: self.on ? root.ink : Theme.there-now;
-                        ink: self.on ? root.card-fill : Theme.on-there-now;
-                        clicked => { if (!o.on && !Api.call-moving) { Api.offer-call(o.id); } }
-                    }
-                    CallSide {
-                        horizontal-stretch: 1;
-                        preferred-width: 0;
-                        kind: Api.kind;
-                        name: "This computer";
-                        hint: Api.call-here ? (Api.call-moving ? "Moving to the phone" : Api.call-muted ? "They cannot hear you" : "You are talking here") : Api.call-moving ? "Moving it over" : root.phone-first ? "Turn on Bluetooth there first" : root.can-talk-here ? "Move the call here" : "Set it up to talk here";
-                        on: Api.call-here;
-                        fill: self.on ? root.ink : Theme.here-now;
-                        ink: self.on ? root.card-fill : Theme.on-here;
-                        clicked => {
-                            if (Api.call-here || Api.call-moving) { return; }
-                            if (root.can-talk-here) { Api.talk(true); } else { Api.call-settings(); }
-                        }
-                    }
+                    PhoneSide { horizontal-stretch: 1; preferred-width: 0; }
+                    for o in Api.call-others: OtherSide { o: o; horizontal-stretch: 1; preferred-width: 0; }
+                    ComputerSide { phone-first: root.phone-first; can-talk-here: root.can-talk-here; horizontal-stretch: 1; preferred-width: 0; }
+                }
+                if !parent.beside: VerticalLayout {
+                    spacing: 3px;
+                    PhoneSide { vertical-stretch: 1; }
+                    for o in Api.call-others: OtherSide { o: o; vertical-stretch: 1; }
+                    ComputerSide { phone-first: root.phone-first; can-talk-here: root.can-talk-here; vertical-stretch: 1; }
                 }
             }
         }
@@ -2508,7 +2661,7 @@ component CallStage inherits CallInk {
             if Api.ringing: CallBtn { icon: @image-url("icons/hangup.svg"); label: "Decline"; label-ink: root.ink; fill: root.end; ink: root.on-end; clicked => { Api.hangup(); } }
             if Api.ringing: CallBtn { icon: @image-url("icons/silence.svg"); label: "Silence"; label-ink: root.ink; fill: root.ink.with-alpha(0.16); ink: root.ink; clicked => { Api.silence(); } }
             if Api.ringing: CallBtn { icon: @image-url("icons/call.svg"); label: "Answer on phone"; label-ink: root.ink; fill: #0b6b3f; clicked => { Api.answer(); } }
-            if Api.ringing && root.can-talk-here: CallBtn { icon: @image-url("icons/laptop.svg"); label: Api.call-moving || Api.call-here ? "Answering" : "Answer here"; label-ink: root.ink; fill: Theme.here-now; clicked => { Api.talk(true); } }
+            if Api.ringing && root.can-talk-here: CallBtn { icon: @image-url("icons/laptop.svg"); label: Api.call-moving || Api.call-here ? "Answering" : "Answer here"; label-ink: root.ink; fill: Theme.here; clicked => { Api.talk(true); } }
             if !Api.ringing && Api.call-here: CallBtn {
                 icon: Api.call-muted ? @image-url("icons/muted.svg") : @image-url("icons/mic.svg");
                 label: Api.call-muted ? "Unmute" : "Mute";
@@ -2547,8 +2700,8 @@ component CallBanner inherits CallInk {
             Txt { text: Api.caller; color: root.ink; font-size: Theme.title; font-weight: 700; }
             Txt { text: Api.ringing ? Api.calling : (Api.call-time == "" ? "" : Api.call-time + "   ") + (Api.call-muted ? "They cannot hear you" : Api.call-here ? "You are talking on this computer" : "On " + (Api.call-at != "" ? Api.call-at : Api.caller-device)); color: root.ink; }
         }
-        VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/expand.svg"); label: "Make it large"; ink: root.ink; clicked => { Api.call-big = true; } } }
-        if Api.ringing: VerticalLayout { alignment: center; RoundBtn { large: true; icon: @image-url("icons/silence.svg"); label: "Silence"; ink: root.ink; clicked => { Api.silence(); } } }
+        if !Room.narrow: VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/expand.svg"); label: "Make it large"; ink: root.ink; clicked => { Api.call-big = true; } } }
+        if Api.ringing && !Room.narrow: VerticalLayout { alignment: center; RoundBtn { large: true; icon: @image-url("icons/silence.svg"); label: "Silence"; ink: root.ink; clicked => { Api.silence(); } } }
         if !Api.ringing && Api.call-here: VerticalLayout { alignment: center; RoundBtn { large: true; solid: Api.call-muted; on-ink: root.card-fill; icon: Api.call-muted ? @image-url("icons/muted.svg") : @image-url("icons/mic.svg"); label: Api.call-muted ? "Unmute" : "Mute"; ink: root.ink; clicked => { Api.mute(); } } }
         if !Api.ringing && Api.call-app != "": VerticalLayout {
             alignment: center;
@@ -2562,16 +2715,16 @@ component CallBanner inherits CallInk {
                 clicked => { if (Api.screen-shown) { Api.stop-showing(); } else { Api.show-in-call(); } }
             }
         }
-        if Api.ringing: VerticalLayout { alignment: center; Btn { height: 52px; border-radius: 26px; text: "Answer on phone"; icon: @image-url("icons/call.svg"); fill: #0b6b3f; ink: white; clicked => { Api.answer(); } } }
-        VerticalLayout {
+        if Api.ringing && !Room.slim: VerticalLayout { alignment: center; Btn { height: 52px; border-radius: 26px; text: "Answer on phone"; icon: @image-url("icons/call.svg"); fill: #0b6b3f; ink: white; clicked => { Api.answer(); } } }
+        if !Room.narrow || Api.ringing: VerticalLayout {
             alignment: center;
             Btn {
                 height: 52px;
                 border-radius: 26px;
                 enabled: !Api.call-moving && !(Api.ringing && Api.call-here);
                 text: Api.ringing && (Api.call-moving || Api.call-here) ? "Answering" : Api.call-moving ? "Moving it over" : Api.call-here ? "Talk on " + Api.caller-device : Api.ringing ? "Answer here" : "Talk here";
-                fill: Api.call-here ? Theme.there-now : Theme.here-now;
-                ink: Api.call-here ? Theme.on-there-now : Theme.on-here;
+                fill: Api.call-here ? Theme.there : Theme.here;
+                ink: Api.call-here ? Theme.on-there : Theme.on-here;
                 clicked => { Api.talk(!Api.call-here); }
             }
         }
@@ -2586,7 +2739,7 @@ component CallCard inherits CallInk {
     height: 76px + (room - 76px) * grown;
     border-radius: 38px - 10px * grown;
     clip: true;
-    background: self.tinted ? @linear-gradient(180deg, self.card-fill 0%, self.card-fill.darker(90%) 100%) : self.card-fill;
+    background: self.tinted ? @linear-gradient(180deg, self.card-fill 0%, (Api.call-here ? Theme.here-low : Theme.there-low) 100%) : self.card-fill;
     CallBanner { y: 0; height: 76px; visible: root.grown < 0.5; opacity: max(0, 1 - 2.5 * root.grown); }
     stage := CallStage { y: 0; height: root.room; visible: root.grown > 0; there: root.grown == 1; opacity: max(0, (root.grown - 0.3) / 0.7); }
     Avatar {
@@ -2623,8 +2776,8 @@ export component MainWindow inherits Window {
     icon: @image-url("../../../assets/wunoo.svg");
     preferred-width: 1080px;
     preferred-height: 740px;
-    min-width: 960px;
-    min-height: 600px;
+    min-width: 360px;
+    min-height: 480px;
     property <color> left: Theme.ground-here;
     property <color> right: Theme.ground-there;
     animate left, right { duration: Theme.grand; }
@@ -2632,34 +2785,73 @@ export component MainWindow inherits Window {
     default-font-family: Theme.font;
     property <Page> page: Api.page;
     changed page => { if (page == Page.files) { Api.look-at-photos(); } }
-    changed height => { Api.art-size = max(96px, min(176px, self.height * 0.2)); }
+    init => { fit(); }
+    changed width => { fit(); }
+    changed height => { fit(); }
+    function fit() {
+        Room.width = self.width;
+        Room.height = self.height;
+        Api.art-size = max(96px, min(300px, self.height * (Room.wide ? 0.26 : 0.2)));
+    }
 
+    // As on a phone.
+    if Room.narrow: Rectangle {
+        y: parent.height - self.height;
+        height: 64px;
+        HorizontalLayout {
+            padding: 4px;
+            padding-left: 6px;
+            padding-right: 6px;
+            for i in [
+                { icon: @image-url("icons/now.svg"), text: "Now", page: Page.now, badge: 0 },
+                { icon: @image-url("icons/message.svg"), text: "Messages", page: Page.messages, badge: Api.unread },
+                { icon: @image-url("icons/call.svg"), text: "Calls", page: Page.calls, badge: 0 },
+                { icon: @image-url("icons/files.svg"), text: "Files", page: Page.files, badge: Api.active-transfers },
+                { icon: @image-url("icons/devices.svg"), text: "Devices", page: Page.devices, badge: 0 },
+                { icon: @image-url("icons/settings.svg"), text: "Settings", page: Page.settings, badge: 0 },
+            ]: Rectangle {
+                horizontal-stretch: 1;
+                preferred-width: 0px;
+                border-radius: 16px;
+                background: Api.page == i.page ? Theme.lifted : transparent;
+                animate background { duration: Theme.quick; }
+                NavItem { width: 100%; height: 100%; tall: true; icon: i.icon; text: i.text; page: i.page; badge: i.badge; }
+            }
+        }
+    }
     HorizontalLayout {
-        padding: 20px;
-        spacing: 22px;
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height - (Room.narrow ? 64px : 0px);
+        padding: Room.edge;
+        padding-bottom: Room.narrow ? 0px : Room.edge;
+        spacing: Room.narrow ? 0px : Room.slim ? 14px : 22px;
         menu := Rectangle {
-            width: 190px;
+            property <length> step: Room.slim ? 60px : 48px;
+            visible: !Room.narrow;
+            width: Room.narrow ? 0px : Room.slim ? 76px : 190px;
             // The page one is on. It goes along when that changes.
             Rectangle {
                 property <float> at: Api.place(Api.page);
                 animate at { duration: Theme.calm; easing: ease-out; }
                 // Four at the top, two at the bottom, and a gap between them.
-                property <length> low: menu.height - 92px;
+                property <length> low: menu.height - 2 * menu.step + 4px;
                 x: 0;
-                y: at <= 3 ? at * 48px : at <= 4 ? 144px + (at - 3) * (low - 144px) : low + (at - 4) * 48px;
-                height: 44px;
-                border-radius: 12px;
+                y: at <= 3 ? at * menu.step : at <= 4 ? 3 * menu.step + (at - 3) * (low - 3 * menu.step) : low + (at - 4) * menu.step;
+                height: menu.step - 4px;
+                border-radius: Room.slim ? 16px : 12px;
                 background: Theme.lifted;
             }
             VerticalLayout {
                 spacing: 4px;
-                NavItem { icon: @image-url("icons/now.svg"); text: "Now"; page: Page.now; }
-                NavItem { icon: @image-url("icons/message.svg"); text: "Messages"; page: Page.messages; badge: Api.unread; }
-                NavItem { icon: @image-url("icons/call.svg"); text: "Calls"; page: Page.calls; }
-                NavItem { icon: @image-url("icons/files.svg"); text: "Files"; page: Page.files; badge: Api.active-transfers; }
+                NavItem { tall: Room.slim; icon: @image-url("icons/now.svg"); text: "Now"; page: Page.now; }
+                NavItem { tall: Room.slim; icon: @image-url("icons/message.svg"); text: "Messages"; page: Page.messages; badge: Api.unread; }
+                NavItem { tall: Room.slim; icon: @image-url("icons/call.svg"); text: "Calls"; page: Page.calls; }
+                NavItem { tall: Room.slim; icon: @image-url("icons/files.svg"); text: "Files"; page: Page.files; badge: Api.active-transfers; }
                 Rectangle { vertical-stretch: 1; }
-                NavItem { icon: @image-url("icons/devices.svg"); text: "Devices"; page: Page.devices; }
-                NavItem { icon: @image-url("icons/settings.svg"); text: "Settings"; page: Page.settings; }
+                NavItem { tall: Room.slim; icon: @image-url("icons/devices.svg"); text: "Devices"; page: Page.devices; }
+                NavItem { tall: Room.slim; icon: @image-url("icons/settings.svg"); text: "Settings"; page: Page.settings; }
             }
         }
         area := Rectangle {

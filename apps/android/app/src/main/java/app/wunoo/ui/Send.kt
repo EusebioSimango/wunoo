@@ -105,10 +105,10 @@ fun SendSheet(s: WunooState) {
         ) {
             Txt(question(parcel), Modifier.padding(8.dp, 8.dp, 8.dp, 10.dp), Type.title, lines = 2)
             for (d in s.targets(parcel)) {
-                val ink = if (d.isOnline) p.onThere else p.ink
+                val ink = if (d.isOnline) p.onIdle else p.ink
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-                        .background(if (d.isOnline) p.there else p.surface)
+                        .background(if (d.isOnline) p.idle else p.surface)
                         .clickable(open, role = Role.Button) { Wunoo.chosen(d.id) }
                         .heightIn(min = 64.dp).padding(horizontal = 20.dp, vertical = 12.dp),
                     Arrangement.spacedBy(14.dp),

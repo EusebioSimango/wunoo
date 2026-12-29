@@ -14,7 +14,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -400,8 +400,8 @@ private fun Choice(title: String, what: String, on: Boolean, set: (Boolean) -> U
             // With something in it, it is as large as when it is on.
             thumbContent = {},
             colors = SwitchDefaults.colors(
-                checkedTrackColor = p.here, checkedThumbColor = p.onHere, uncheckedTrackColor = p.line, uncheckedBorderColor = p.line,
-                uncheckedThumbColor = if (isSystemInDarkTheme()) p.muted else p.surface,
+                checkedTrackColor = p.here, checkedThumbColor = p.onHere, uncheckedTrackColor = p.edge, uncheckedBorderColor = p.edge,
+                uncheckedThumbColor = Color.White,
             ),
         )
     }

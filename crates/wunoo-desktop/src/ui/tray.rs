@@ -133,7 +133,10 @@ impl Tray {
                     let w = TrayWindow::new();
                     MAKES.set(false);
                     match w {
-                        Ok(w) => v.insert(w),
+                        Ok(w) => {
+                            dress(&w.global::<Theme>(), (None, None));
+                            v.insert(w)
+                        }
                         Err(e) => return tracing::warn!("the devices cannot be shown: {e}"),
                     }
                 }
