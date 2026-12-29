@@ -1,5 +1,5 @@
 import { ScrollView, ListView } from "std-widgets.slint";
-import { Theme, Colours, Room, Seen, Follow, Txt, Icon, Btn, Field, Writer, Switch, Toggle, RoundBtn, PlayBtn, KindIcon } from "theme.slint";
+import { Theme, Colours, Room, Seen, Follow, Reach, Txt, Icon, Btn, Field, Writer, Switch, Toggle, RoundBtn, PlayBtn, KindIcon } from "theme.slint";
 import { ScreenWindow, ShownWindow } from "screen.slint";
 import { TrayWindow, Berth, Sign } from "tray.slint";
 import { Air, Flyer, Dock, Card, Row } from "air.slint";
@@ -464,6 +464,8 @@ component MoreRow inherits Rectangle {
         Txt { text: root.text; font-weight: 600; horizontal-stretch: 1; }
         if root.on: VerticalLayout { alignment: center; Rectangle { width: 10px; height: 10px; border-radius: 5px; background: Theme.mark; } }
     }
+    callback came();
+    Reach { corner: 14px; does => { root.clicked(); } came => { root.came(); } }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
@@ -497,19 +499,20 @@ component MoreBtn inherits RoundBtn {
             drop-shadow-blur: 20px;
             drop-shadow-offset-y: 4px;
             drop-shadow-color: #000000.with-alpha(0.3);
-            keys := FocusScope { key-pressed(e) => { if (e.text == Key.Escape) { list.close(); return accept; } reject } }
+            keys := FocusScope {
+            key-pressed(e) => { if (e.text == Key.Escape) { list.close(); return accept; } reject }
             // With many programs there is more than fits.
-            Flickable {
+            all := Flickable {
                 content-height: rows.preferred-height;
                 rows := VerticalLayout {
                     padding: 8px;
-                    if root.all: MoreRow { sign: "see"; text: @tr("See its screen"); clicked => { Api.see-screen(d.id); list.close(); } }
-                    if root.all: MoreRow { sign: "up"; text: @tr("Send files"); clicked => { Api.pick-files(d.id); list.close(); } }
-                    if d.camera: MoreRow { sign: "camera"; text: @tr("See its camera"); clicked => { Api.see-camera(d.id); list.close(); } }
-                    if d.microphone: MoreRow { sign: "mic"; text: @tr("Use its microphone"); on: d.hears; clicked => { Api.use-microphone(d.id, !d.hears); list.close(); } }
-                    if Api.can-reach: MoreRow { sign: "pointer"; text: @tr("Share mouse"); on: d.side != "" && (Api.may == "" || Api.may == "asking"); clicked => { Api.put = d; Api.puts = true; list.close(); } }
-                    if Api.adds-monitors: MoreRow { sign: "monitor"; text: @tr("Use as second monitor"); on: d.monitor; clicked => { Api.add-monitor(d.id); list.close(); } }
-                    for a in d.abilities: MoreRow {
+                    if root.all: MoreRow { came => { all.content-y = Seen.into(all.content-y, self.absolute-position.y, self.height, all.absolute-position.y, all.height, all.content-height); } sign: "see"; text: @tr("See its screen"); clicked => { Api.see-screen(d.id); list.close(); } }
+                    if root.all: MoreRow { came => { all.content-y = Seen.into(all.content-y, self.absolute-position.y, self.height, all.absolute-position.y, all.height, all.content-height); } sign: "up"; text: @tr("Send files"); clicked => { Api.pick-files(d.id); list.close(); } }
+                    if d.camera: MoreRow { came => { all.content-y = Seen.into(all.content-y, self.absolute-position.y, self.height, all.absolute-position.y, all.height, all.content-height); } sign: "camera"; text: @tr("See its camera"); clicked => { Api.see-camera(d.id); list.close(); } }
+                    if d.microphone: MoreRow { came => { all.content-y = Seen.into(all.content-y, self.absolute-position.y, self.height, all.absolute-position.y, all.height, all.content-height); } sign: "mic"; text: @tr("Use its microphone"); on: d.hears; clicked => { Api.use-microphone(d.id, !d.hears); list.close(); } }
+                    if Api.can-reach: MoreRow { came => { all.content-y = Seen.into(all.content-y, self.absolute-position.y, self.height, all.absolute-position.y, all.height, all.content-height); } sign: "pointer"; text: @tr("Share mouse"); on: d.side != "" && (Api.may == "" || Api.may == "asking"); clicked => { Api.put = d; Api.puts = true; list.close(); } }
+                    if Api.adds-monitors: MoreRow { came => { all.content-y = Seen.into(all.content-y, self.absolute-position.y, self.height, all.absolute-position.y, all.height, all.content-height); } sign: "monitor"; text: @tr("Use as second monitor"); on: d.monitor; clicked => { Api.add-monitor(d.id); list.close(); } }
+                    for a in d.abilities: MoreRow { came => { all.content-y = Seen.into(all.content-y, self.absolute-position.y, self.height, all.absolute-position.y, all.height, all.content-height); }
                         property <bool> asks;
                         sign: a.sign;
                         picture: a.picture;
@@ -521,8 +524,9 @@ component MoreBtn inherits RoundBtn {
                             list.close();
                         }
                     }
-                    MoreRow { sign: "ring"; text: @tr("Ring"); clicked => { Api.ring(d.id); list.close(); } }
+                    MoreRow { came => { all.content-y = Seen.into(all.content-y, self.absolute-position.y, self.height, all.absolute-position.y, all.height, all.content-height); } sign: "ring"; text: @tr("Ring"); clicked => { Api.ring(d.id); list.close(); } }
                 }
+            }
             }
         }
     }
@@ -1225,6 +1229,7 @@ component Avatar inherits Rectangle {
 
 component AlertItem inherits Row {
     in property <AlertRow> a;
+    callback came();
     tall: a.actions.length > 0 ? 106px : 66px;
     fresh: a.fresh;
     leaves: a.leaves;
@@ -1245,19 +1250,20 @@ component AlertItem inherits Row {
                 }
                 Txt { text: a.text; color: Theme.muted; }
             }
-            VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/close.svg"); label: @tr("Dismiss"); ink: Theme.muted; clicked => { Api.dismiss(a.key); } } }
+            VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/close.svg"); label: @tr("Dismiss"); ink: Theme.muted; clicked => { Api.dismiss(a.key); } came => { root.came(); } } }
         }
         if a.actions.length > 0: HorizontalLayout {
             padding-left: 54px;
             spacing: 8px;
             alignment: start;
-            for act in a.actions: Btn { height: 32px; border-radius: 10px; text: act.title; clicked => { Api.act(a.key, act.id); } }
+            for act in a.actions: Btn { height: 32px; border-radius: 10px; text: act.title; clicked => { Api.act(a.key, act.id); } came => { root.came(); } }
         }
     }
 }
 
 component TransferItem inherits Row {
     in property <TransferRow> t;
+    callback came();
     property <bool> busy: t.state == "active" || t.state == "paused" || t.state == "waiting";
     tall: 68px;
     fresh: t.fresh;
@@ -1289,8 +1295,8 @@ component TransferItem inherits Row {
         }
         VerticalLayout {
             alignment: center;
-            if root.busy: Btn { text: @tr("Cancel"); clicked => { Api.cancel-transfer(t.id); } }
-            if t.state == "done" && !t.outgoing: Btn { text: @tr("Open"); clicked => { Api.open-transfer(t.id); } }
+            if root.busy: Btn { text: @tr("Cancel"); clicked => { Api.cancel-transfer(t.id); } came => { root.came(); } }
+            if t.state == "done" && !t.outgoing: Btn { text: @tr("Open"); clicked => { Api.open-transfer(t.id); } came => { root.came(); } }
         }
     }
 }
@@ -1551,7 +1557,7 @@ component NowPage inherits Rectangle {
                 vertical-stretch: 2 * t;
                 min-height: 24px + 96px * t;
                 Txt { text: @tr("Notifications"); font-size: Theme.title; font-weight: 700; vertical-stretch: 0; }
-                ListView { for a in Api.alerts: AlertItem { width: parent.visible-width; a: a; } }
+                below := ListView { for a in Api.alerts: AlertItem { width: parent.visible-width; a: a; came => { below.content-y = Seen.into(below.content-y, self.absolute-position.y, self.height, below.absolute-position.y, below.height, below.content-height); } } }
             }
         }
         // On a large screen they have a column of their own, and the cards all the height.
@@ -1561,7 +1567,7 @@ component NowPage inherits Rectangle {
             Txt { text: @tr("Notifications"); font-size: Theme.title; font-weight: 700; height: 40px; vertical-stretch: 0; }
             if Api.alerts.length == 0: Txt { text: @tr("Nothing new. What comes in on your phones shows up here."); color: Theme.muted; wrap: word-wrap; overflow: clip; vertical-stretch: 0; }
             if Api.alerts.length == 0: Rectangle { vertical-stretch: 1; }
-            if Api.alerts.length > 0: ListView { for a in Api.alerts: AlertItem { width: parent.visible-width; a: a; } }
+            if Api.alerts.length > 0: beside := ListView { for a in Api.alerts: AlertItem { width: parent.visible-width; a: a; came => { beside.content-y = Seen.into(beside.content-y, self.absolute-position.y, self.height, beside.absolute-position.y, beside.height, beside.content-height); } } }
         }
     }
 }
@@ -1625,7 +1631,7 @@ component MessagesPage inherits Rectangle {
     if Api.chats.length > 0: HorizontalLayout {
         spacing: Room.narrow ? 0px : 18px;
         // In a narrow window either the list or one of them is to be seen.
-        if !Room.narrow || !Api.chat-open: ListView {
+        if !Room.narrow || !Api.chat-open: chats := ListView {
             width: Room.narrow ? root.width : Room.slim ? 220px : 270px;
             for c in Api.chats: Rectangle {
                 height: 74px;
@@ -1650,6 +1656,10 @@ component MessagesPage inherits Rectangle {
                         }
                     }
                 }
+                accessible-role: button;
+                accessible-label: c.title;
+                accessible-action-default => { Api.select-chat(c.id); }
+                Reach { does => { Api.select-chat(c.id); } came => { chats.content-y = Seen.into(chats.content-y, self.absolute-position.y, self.height, chats.absolute-position.y, chats.height, chats.content-height); } }
                 row := TouchArea { mouse-cursor: pointer; clicked => { Api.select-chat(c.id); } }
             }
         }
@@ -1819,7 +1829,7 @@ component CallsPage inherits Rectangle {
                 }
             }
         }
-        if Api.contacts.length > 0: ListView {
+        if Api.contacts.length > 0: people := ListView {
             vertical-stretch: 1;
             for c in Api.contacts: Rectangle {
                 height: 60px;
@@ -1832,8 +1842,8 @@ component CallsPage inherits Rectangle {
                         Txt { text: c.name; font-weight: 600; }
                         Txt { text: c.label == "" ? c.number : c.number + "  " + c.label; font-size: Theme.small; color: Theme.muted; }
                     }
-                    VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/message.svg"); label: @tr("Text {}", c.name); ink: Theme.ink; filled: true; clicked => { root.texting = c.number; root.texting-name = c.name; } } }
-                    VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/call.svg"); label: @tr("Call {}", c.name); ink: Theme.ink; filled: true; clicked => { Api.dial(c.number); } } }
+                    VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/message.svg"); label: @tr("Text {}", c.name); came => { people.content-y = Seen.into(people.content-y, self.absolute-position.y, self.height, people.absolute-position.y, people.height, people.content-height); } ink: Theme.ink; filled: true; clicked => { root.texting = c.number; root.texting-name = c.name; } } }
+                    VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/call.svg"); label: @tr("Call {}", c.name); came => { people.content-y = Seen.into(people.content-y, self.absolute-position.y, self.height, people.absolute-position.y, people.height, people.content-height); } ink: Theme.ink; filled: true; clicked => { Api.dial(c.number); } } }
                 }
             }
         }
@@ -1915,7 +1925,7 @@ component Browser inherits Rectangle {
             hint: Api.folder-find != "" ? @tr("No file or folder has “{}” in its name.", Api.folder-find) : @tr("Drop files on the Files page to send some.");
         }
         if Api.folder-loading: Empty { vertical-stretch: 1; title: Api.folder-find != "" ? @tr("Looking") : @tr("Opening"); hint: Api.folder-everywhere ? @tr("Each of your devices goes through its folders.") : Api.folder-find != "" ? @tr("Going through the folders on {}.", Api.folder-on) : @tr("Asking {} what is in it.", Api.folder-on); }
-        if Api.folder.length > 0: ListView {
+        if Api.folder.length > 0: rows := ListView {
             vertical-stretch: 1;
             for e in Api.folder: Rectangle {
                 height: 52px;
@@ -1953,6 +1963,7 @@ component Browser inherits Rectangle {
                     Txt { text: touch.has-hover && !e.folder ? @tr("Open here") : e.detail; color: touch.has-hover && !e.folder ? Theme.here-words : Theme.muted; font-size: Theme.small; horizontal-stretch: 0; }
                 }
                 keys := FocusScope {
+                    changed has-focus => { if (self.has-focus) { rows.content-y = Seen.into(rows.content-y, self.absolute-position.y, self.height, rows.absolute-position.y, rows.height, rows.content-height); } }
                     key-pressed(ev) => {
                         if (ev.text == Key.Return || ev.text == Key.Space) { Api.browse-into(e.name); return accept; }
                         if (ev.text == Key.Backspace) { Api.browse-up(); return accept; }
@@ -2042,7 +2053,7 @@ component FilesPage inherits Rectangle {
             }
         }
         // There may be more of them than fit.
-        if Api.online > 0: Flickable {
+        if Api.online > 0: chips := Flickable {
             height: 40px;
             content-width: max(self.width, those.preferred-width);
             content-height: self.height;
@@ -2051,13 +2062,13 @@ component FilesPage inherits Rectangle {
                 height: 40px;
                 spacing: 8px;
                 alignment: start;
-                Btn { icon: @image-url("icons/search.svg"); text: @tr("Find on all devices"); fill: Theme.here; ink: Theme.on-here; clicked => { Api.browse(""); } }
+                Btn { icon: @image-url("icons/search.svg"); text: @tr("Find on all devices"); fill: Theme.here; ink: Theme.on-here; clicked => { Api.browse(""); } came => { chips.content-x = Seen.into(chips.content-x, self.absolute-position.x, self.width, chips.absolute-position.x, chips.width, chips.content-width); } }
                 VerticalLayout { alignment: center; padding-left: 8px; Txt { text: @tr("Look through"); color: Theme.muted; } }
                 for d in Api.devices: Rectangle {
                     width: d.online ? b.preferred-width : 0px;
                     height: d.online ? 40px : 0px;
                     visible: d.online;
-                    b := Btn { text: d.name; clicked => { Api.browse(d.id); } }
+                    b := Btn { text: d.name; clicked => { Api.browse(d.id); } came => { chips.content-x = Seen.into(chips.content-x, self.absolute-position.x, self.width, chips.absolute-position.x, chips.width, chips.content-width); } }
                 }
             }
         }
@@ -2070,7 +2081,7 @@ component FilesPage inherits Rectangle {
                 for k in Api.keeps: KeepNew { visible: !Room.narrow; width: Room.narrow ? 0px : self.preferred-width; k: k; several: Api.keeps.length > 1; }
             }
             if Room.narrow: VerticalLayout { spacing: 8px; for k in Api.keeps: HorizontalLayout { alignment: start; KeepNew { k: k; several: Api.keeps.length > 1; } } }
-            if Api.photos.length > 0: Flickable {
+            if Api.photos.length > 0: photos := Flickable {
                 height: 116px;
                 content-width: strip.preferred-width;
                 strip := HorizontalLayout {
@@ -2085,6 +2096,7 @@ component FilesPage inherits Rectangle {
                         accessible-action-default => { Api.fetch-photo(p.on, p.id); }
                         Image { width: 100%; height: 100%; source: p.thumb; image-fit: cover; }
                         keys := FocusScope {
+                            changed has-focus => { if (self.has-focus) { photos.content-x = Seen.into(photos.content-x, self.absolute-position.x, self.width, photos.absolute-position.x, photos.width, photos.content-width); } }
                             key-pressed(e) => {
                                 if (e.text == Key.Return || e.text == Key.Space) { Api.fetch-photo(p.on, p.id); return accept; }
                                 reject
@@ -2107,9 +2119,9 @@ component FilesPage inherits Rectangle {
             Txt { text: @tr("Transfers"); font-size: Theme.title; font-weight: 700; horizontal-stretch: 1; }
             Btn { text: @tr("Clear finished"); clicked => { Api.clear-transfers(); } }
         }
-        if Api.transfers.length > 0: ListView {
+        if Api.transfers.length > 0: list := ListView {
             vertical-stretch: 1;
-            for t in Api.transfers: TransferItem { width: parent.visible-width; t: t; }
+            for t in Api.transfers: TransferItem { width: parent.visible-width; t: t; came => { list.content-y = Seen.into(list.content-y, self.absolute-position.y, self.height, list.absolute-position.y, list.height, list.content-height); } }
         }
         if Api.transfers.length == 0: Empty { vertical-stretch: 1; title: @tr("Nothing sent yet"); hint: @tr("Received files are saved in {}", Api.download-dir); }
     }
@@ -2201,6 +2213,7 @@ component PairPanel inherits Rectangle {
 component DeviceDoes inherits HorizontalLayout {
     in property <Device> d;
     property <bool> sure;
+    callback came(length, length);
     spacing: 8px;
     alignment: start;
     if Api.can-reach: VerticalLayout {
@@ -2209,10 +2222,11 @@ component DeviceDoes inherits HorizontalLayout {
             text: d.side == "" ? @tr("Share mouse") : Api.may == "no" ? @tr("Allow the mouse") : d.side == "left" ? @tr("Mouse to the left") : d.side == "right" ? @tr("Mouse to the right") : d.side == "above" ? @tr("Mouse upwards") : @tr("Mouse downwards");
             icon: @image-url("icons/pointer.svg");
             clicked => { Api.put = d; Api.puts = true; }
+            came => { root.came(self.absolute-position.x, self.width); }
         }
     }
-    VerticalLayout { alignment: center; Btn { text: @tr("Ring"); icon: @image-url("icons/bell.svg"); enabled: d.online; clicked => { Api.ring(d.id); } } }
-    VerticalLayout { alignment: center; Btn { text: root.sure ? @tr("From all your devices?") : @tr("Remove"); ink: Theme.danger; clicked => { if (root.sure) { Api.unpair(d.id); } else { root.sure = true; } } } }
+    VerticalLayout { alignment: center; Btn { text: @tr("Ring"); icon: @image-url("icons/bell.svg"); enabled: d.online; clicked => { Api.ring(d.id); } came => { root.came(self.absolute-position.x, self.width); } } }
+    VerticalLayout { alignment: center; Btn { text: root.sure ? @tr("From all your devices?") : @tr("Remove"); ink: Theme.danger; clicked => { if (root.sure) { Api.unpair(d.id); } else { root.sure = true; } } came => { root.came(self.absolute-position.x, self.width); } } }
 }
 
 component DevicesPage inherits Rectangle {
@@ -2223,7 +2237,10 @@ component DevicesPage inherits Rectangle {
         PairPanel { vertical-stretch: 1; }
         HorizontalLayout { alignment: end; Btn { text: @tr("Cancel"); clicked => { Api.stop-pairing(); } } }
     }
-    if !Api.pairing && Api.code == "": VerticalLayout {
+    if !Api.pairing && Api.code == "": flick := Flickable {
+        content-height: max(self.height, all.preferred-height);
+        Follow { pane: flick.absolute-position; wide: flick.width; tall: flick.height; content: flick.content-height; moves <=> flick.content-y; }
+        all := VerticalLayout {
         spacing: 10px;
         for d in Api.devices: Rectangle {
             height: root.low ? 128px : 84px;
@@ -2243,13 +2260,13 @@ component DevicesPage inherits Rectangle {
                 }
                 if !root.low: DeviceDoes { d: d; }
             }
-            if root.low: Flickable {
+            if root.low: does-row := Flickable {
                 x: 12px;
                 y: 72px;
                 width: parent.width - 24px;
                 height: 44px;
                 content-width: max(self.width, does.preferred-width);
-                does := DeviceDoes { d: d; }
+                does := DeviceDoes { d: d; came(x, w) => { does-row.content-x = Seen.into(does-row.content-x, x, w, does-row.absolute-position.x, does-row.width, does-row.content-width); } }
             }
         }
         HorizontalLayout {
@@ -2263,6 +2280,7 @@ component DevicesPage inherits Rectangle {
             BeDisplay { height: 48px; border-radius: 24px; }
         }
         Rectangle { vertical-stretch: 1; }
+        }
     }
 }
 
@@ -2494,7 +2512,7 @@ component ProgramSheet inherits Rectangle {
                         color: Theme.muted;
                         wrap: word-wrap;
                     }
-                    ListView {
+                    list := ListView {
                         vertical-stretch: 1;
                         for p in Api.programs: Rectangle {
                             height: 48px;
@@ -2513,6 +2531,7 @@ component ProgramSheet inherits Rectangle {
                                 Txt { text: p.title; font-weight: 600; horizontal-stretch: 1; }
                                 if p.on: VerticalLayout { alignment: center; Icon { source: @image-url("icons/check.svg"); tint: Theme.here-words; width: 24px; height: 24px; } }
                             }
+                            Reach { corner: 14px; does => { touch.it(); } came => { list.content-y = Seen.into(list.content-y, self.absolute-position.y, self.height, list.absolute-position.y, list.height, list.content-height); } }
                             touch := TouchArea {
                                 mouse-cursor: pointer;
                                 function it() { if (p.on) { Api.no-longer-start(p.id); } else { Api.let-start(p.id, p.title); } }

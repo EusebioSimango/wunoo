@@ -115,6 +115,27 @@ export global Seen {
     out property <length> high;
     out property <int> times;
     public function show(where: Point, tall: length) { at = where; high = tall; times += 1; }
+    // Where something that scrolls has to be, now at `is`, for all of this to be seen, and a bit of what comes next.
+    pure public function into(is: length, from: length, long: length, pane: length, room: length, all: length) -> length {
+        return from < pane + 12px ? min(0px, is + pane + 12px - from)
+            : from + long > pane + room - 12px ? min(0px, max(room - all, is - (from + long - pane - room + 12px))) : is;
+    }
+}
+
+// What can be clicked can be reached with the keys, too. It fills what it belongs to, and says so.
+export component Reach inherits FocusScope {
+    in property <length> corner: 20px;
+    in property <color> ring: Theme.here-words;
+    callback does();
+    // The keys are here now: a list goes there.
+    callback came();
+    focus-on-click: false;
+    changed has-focus => { if (self.has-focus) { Seen.show(root.absolute-position, root.height); root.came(); } }
+    key-pressed(e) => {
+        if (e.text == Key.Return || e.text == Key.Space) { root.does(); return accept; }
+        reject
+    }
+    if root.has-focus: Rectangle { border-radius: root.corner; border-width: 2px; border-color: root.ring; }
 }
 
 // Belongs to what scrolls: it goes along with whoever uses the keys, so that they see where they are.
@@ -130,10 +151,7 @@ export component Follow inherits Rectangle {
     changed seen => {
         // There may be more than one side by side.
         if (Seen.at.x >= root.pane.x && Seen.at.x < root.pane.x + root.wide) {
-            if (Seen.at.y < root.pane.y) { root.moves = min(0px, root.moves + root.pane.y - Seen.at.y + 12px); }
-            else if (Seen.at.y + Seen.high > root.pane.y + root.tall) {
-                root.moves = min(0px, max(root.tall - root.content, root.moves - (Seen.at.y + Seen.high - root.pane.y - root.tall + 12px)));
-            }
+            root.moves = Seen.into(root.moves, Seen.at.y, Seen.high, root.pane.y, root.tall, root.content);
         }
     }
 }
@@ -160,6 +178,8 @@ export component Btn inherits Rectangle {
     in property <color> ink: Theme.ink;
     in property <bool> enabled: true;
     callback clicked();
+    // The keys are here now: a list goes there.
+    callback came();
     height: 40px;
     min-width: 40px;
     horizontal-stretch: 0;
@@ -191,7 +211,7 @@ export component Btn inherits Rectangle {
     }
     focus := FocusScope {
         enabled: root.enabled;
-        changed has-focus => { if (self.has-focus) { Seen.show(root.absolute-position, root.height); } }
+        changed has-focus => { if (self.has-focus) { Seen.show(root.absolute-position, root.height); root.came(); } }
         key-pressed(e) => {
             if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; }
             reject
@@ -405,6 +425,8 @@ export component RoundBtn inherits Rectangle {
     // Somebody is about to press it, and may want to know what it does.
     out property <bool> meant: touch.has-hover || keys.has-focus;
     callback clicked();
+    // The keys are here now: a list goes there.
+    callback came();
     width: large ? 52px : 40px;
     height: self.width;
     border-radius: self.width / 2;
@@ -419,7 +441,7 @@ export component RoundBtn inherits Rectangle {
     Icon { source: root.icon; tint: root.solid ? root.on-ink : root.ink; width: root.large ? 24px : 20px; height: self.width; }
     keys := FocusScope {
         enabled: root.enabled;
-        changed has-focus => { if (self.has-focus) { Seen.show(root.absolute-position, root.height); } }
+        changed has-focus => { if (self.has-focus) { Seen.show(root.absolute-position, root.height); root.came(); } }
         key-pressed(e) => {
             if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; }
             reject

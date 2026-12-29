@@ -59,6 +59,18 @@ const SCENES: &[(&str, Page, bool, Fill)] = &[
         v.screen_asked = Some("Ana's phone".into());
         v.asked_for = ("screen", String::new());
     }),
+    // Whoever only has keys has to get to the end of what scrolls, and see where they are, see [`keys`].
+    ("keys-chats", Page::Messages, false, |v| {
+        v.chats = (0..30).map(|i| Chat { id: format!("c{i}"), title: format!("Someone {i}"), ..v.chats[1].clone() }).collect();
+    }),
+    ("keys-devices", Page::Devices, false, |v| {
+        v.devices = (0..12).map(|i| device(&format!("d{i}"), &format!("Tablet {i}"), "tablet")).collect();
+    }),
+    ("keys-photos", Page::Files, false, |_| ()),
+    ("keys-folder", Page::Files, false, |v| {
+        let one = |i| FolderEntry { name: format!("Letter {i}.txt"), detail: "2 kB".into(), ..Default::default() };
+        v.folder = Some(Folder { on: "p".into(), entries: Some((0..40).map(one).collect()), ..Default::default() });
+    }),
     ("send", Page::Now, false, |v| {
         v.sending = Some(Sending { title: "Send holiday.jpg to".into(), to: v.devices.iter().map(|d| d.id.clone()).collect() });
     }),
@@ -104,6 +116,11 @@ fn call() -> Call {
 }
 
 /// A day with three devices.
+/// How often Tab is pressed in a scene before its picture is taken.
+fn keys(scene: &str) -> u32 {
+    if scene.starts_with("keys-") { 24 } else { 0 }
+}
+
 fn day() -> View {
     let mut phone = device("p", "Ana's phone", "phone");
     phone.battery = Some(82);
@@ -216,8 +233,15 @@ pub fn take(dir: &Path, only: &str) -> Result<()> {
                     api.invoke_select_chat("c1".into());
                 }
             }
+            // One at a time, as a list only has what is in sight.
+            _ if step > 8 && step <= 8 + keys(scene.0) => {
+                let text = slint::SharedString::from(slint::platform::Key::Tab);
+                w.window().dispatch_event(slint::platform::WindowEvent::WindowActiveChanged(true));
+                w.window().dispatch_event(slint::platform::WindowEvent::KeyPressed { text: text.clone() });
+                w.window().dispatch_event(slint::platform::WindowEvent::KeyReleased { text });
+            }
             // Until then it has laid itself out for the size.
-            8 => {
+            _ if step == 10 + keys(scene.0) => {
                 let taken = w.window().take_snapshot().context("no picture").and_then(|b| {
                     Ok(image::save_buffer(dir.join(format!("{name}.png")), b.as_bytes(), b.width(), b.height(), image::ColorType::Rgba8)?)
                 });
