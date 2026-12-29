@@ -469,6 +469,9 @@ impl Work {
 
 /// The pointer does not go along with the mouse from now on.
 fn stay(at: CGPoint) {
+    // Or the Mac hears nothing of the mouse for a quarter of a second after that.
+    #[allow(deprecated, reason = "the new way is only for what a program sends itself")]
+    let _ = objc2_core_graphics::CGSetLocalEventsSuppressionInterval(0.0);
     CGWarpMouseCursorPosition(at);
     CGAssociateMouseAndMouseCursorPosition(false);
 }
