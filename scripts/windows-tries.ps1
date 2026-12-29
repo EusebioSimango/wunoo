@@ -98,6 +98,7 @@ try {
     Get-ChildItem -Recurse "$top/Ben-has", $folders | Out-Host
     Until 'the folders of Ben are here' { (Get-Content -Raw "$folders/Photos/note.txt") -eq 'from Ben' }
     Set-Content -NoNewline "$folders/Photos/new.txt" 'from Anna'
+    Get-ChildItem "$folders/Photos" -Force | Format-Table Name, Attributes, Length | Out-Host
     Until 'what is new in there is with Ben' { (Get-Content -Raw "$top/Ben-has/Photos/new.txt") -eq 'from Anna' }
     Start-Process explorer.exe (Resolve-Path "$folders/Photos").Path
     Start-Sleep 6

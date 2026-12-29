@@ -517,7 +517,8 @@ mod tests {
                 println!("there is a camera called {name}");
                 // Windows says after it what it is, in its own language.
                 if name.starts_with(NAME) {
-                    let source = d.ActivateObject().unwrap();
+                    // It may be going away at this moment.
+                    let source = d.ActivateObject().inspect_err(|e| println!("but it is not to be had: {e}")).ok()?;
                     return Some((d, source));
                 }
             }

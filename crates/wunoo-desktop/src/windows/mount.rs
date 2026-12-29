@@ -678,7 +678,12 @@ impl Shelf {
                 }
                 if i == 0 {
                     let (own, at) = (me.clone(), place.clone());
-                    let _ = tokio::task::spawn_blocking(move || own.ask_again(&at)).await;
+                    let _ = tokio::task::spawn_blocking(move || {
+                        // Before that, or Windows would ask what is in there, and all this began anew.
+                        own.missed(&at);
+                        own.ask_again(&at);
+                    })
+                    .await;
                 }
                 match me.news(&place).await {
                     Ok(Some(n)) => me.clone().here_too(place.clone(), n).await,
@@ -687,6 +692,26 @@ impl Shelf {
                 }
             }
         });
+    }
+
+    /// Whether it is as it was told to Windows, or gone.
+    fn same(&self, place: &str) -> bool {
+        is(&self.path(place)).map_or(true, |i| i.placeholder && i.same)
+    }
+
+    /// Looks at what is in that folder which nobody has told of.
+    fn missed(self: &Arc<Self>, place: &str) {
+        if !self.changes {
+            return;
+        }
+        let names = fs::read_dir(self.path(place)).into_iter().flatten().filter_map(|e| e.ok()?.file_name().into_string().ok());
+        for p in names.map(|n| join(place, &n)).filter(|p| !self.same(p) && !self.looks.lock().contains_key(p)) {
+            // A folder that is no longer the same has only got something new in it, which is told by itself.
+            if self.known(&p).is_none_or(|e| !e.folder) {
+                tracing::debug!("something is there that nobody has told of");
+                self.look_at(p);
+            }
+        }
     }
 
     /// The next one who looks into that folder makes Windows ask what is in it.
@@ -1182,16 +1207,38 @@ fn watch(shelf: Arc<Shelf>) -> Result<(isize, JoinHandle<()>)> {
     let thread = thread::Builder::new().name("folders".into()).spawn(move || {
         let what = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE;
         let mut b = vec![0u64; 8192];
+        let all_missed = || {
+            let known: Vec<_> = shelf.folders.lock().keys().cloned().collect();
+            for f in known {
+                shelf.missed(&f);
+                // Windows takes it now that all is known which is in there.
+                shelf.ask_again(&f);
+            }
+        };
+        let mut wrong = 0;
         while !shelf.over.load(Relaxed) {
             let mut n = 0;
             // SAFETY: there is so much room, at an even place.
             let r = unsafe { ReadDirectoryChangesW(HANDLE(dir.as_raw_handle()), b.as_mut_ptr().cast(), (b.len() * 8) as u32, true, what, Some(&mut n), None, None) };
-            if r.is_err() {
+            if shelf.over.load(Relaxed) {
                 break;
             }
-            let mut at = 0;
             // Nothing at all: it was more than there is room for.
-            while n > 0 {
+            if r.is_err() || n == 0 {
+                tracing::debug!("Windows did not tell what has changed: {r:?}");
+                wrong = if r.is_err() { wrong + 1 } else { 0 };
+                if wrong > 30 {
+                    tracing::warn!("nobody tells any more what is new in there");
+                    break;
+                }
+                // It may go on for a while.
+                thread::sleep(Duration::from_secs(1));
+                all_missed();
+                continue;
+            }
+            wrong = 0;
+            let mut at = 0;
+            loop {
                 // SAFETY: Windows has put them there one after the other, each with the way to the next.
                 let (i, name) = unsafe {
                     let i = &*b.as_ptr().cast::<u8>().add(at).cast::<FILE_NOTIFY_INFORMATION>();
@@ -1201,10 +1248,9 @@ fn watch(shelf: Arc<Shelf>) -> Result<(isize, JoinHandle<()>)> {
                     let place = place.replace('\\', "/");
                     // What was told to Windows is not new. If it is written into, its end is told, but not
                     // if somebody put another file in its place, as many programs do to save one.
-                    let same = |p: &str| is(&shelf.path(p)).map_or(true, |i| i.placeholder && i.same);
                     let known = shelf.known(&place).is_some();
                     tracing::trace!(action = i.Action.0, known, "something happens in there");
-                    if !known || [FILE_ACTION_MODIFIED, FILE_ACTION_RENAMED_NEW_NAME].contains(&i.Action) && !same(&place) {
+                    if !known || [FILE_ACTION_MODIFIED, FILE_ACTION_RENAMED_NEW_NAME].contains(&i.Action) && !shelf.same(&place) {
                         shelf.look_at(place);
                     }
                 }
@@ -1336,6 +1382,9 @@ mod tests {
 
         other(&format!("[IO.File]::WriteAllText({}, 'new one')", q("new.txt")));
         until("a new file is there", || has("new.txt", "new one"));
+        // So many at once that Windows does not tell of all of them.
+        other(&format!("$null = New-Item -ItemType Directory {0}; 1..1500 | %{{ [IO.File]::WriteAllText({0} + '/a file with a rather long name ' + $_ + '.txt', 'one of them') }}", q("Many")));
+        until("many new ones are there", || fs::read_dir(shared.join("Many")).is_ok_and(|d| d.count() == 1500));
         // The same right after somebody has looked into that folder.
         other(&format!("Get-ChildItem {}; Set-Content -NoNewline -LiteralPath {} 'new too'", q("DCIM"), q("DCIM/new.txt")));
         until("a new file in a folder is there", || has("DCIM/new.txt", "new too"));
