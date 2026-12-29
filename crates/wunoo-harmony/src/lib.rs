@@ -2,7 +2,7 @@
 //! that is in them anyway, and so nothing has to be written twice when there is a new one. Pictures are
 //! text in it, as in `data:` addresses.
 
-use std::{io, sync::Arc};
+use std::{io, ops::Deref, sync::Arc};
 
 use anyhow::{Context, Result};
 use data_encoding::BASE64;
@@ -14,8 +14,13 @@ use wunoo_core::{
     Handoff,
 };
 
+#[cfg_attr(not(target_env = "ohos"), path = "no_media.rs")]
+pub mod media;
 #[cfg(target_env = "ohos")]
 mod napi;
+mod sight;
+
+use sight::{Act, Sights};
 
 /// Bytes as text, and not as a list of numbers, which would be four times as long.
 struct Short;
@@ -80,9 +85,12 @@ fn told(e: &Event) -> Result<String> {
     })
 }
 
-struct Sink<F>(F);
+/// Hears of all that happens, in JSON and from threads of the core.
+type Tell = Arc<dyn Fn(String) + Send + Sync>;
 
-impl<F: Fn(String) + Send + Sync> EventSink for Sink<F> {
+struct Sink(Tell);
+
+impl EventSink for Sink {
     fn on_event(&self, event: Event) {
         if let Ok(s) = told(&event) {
             (self.0)(s);
@@ -101,14 +109,37 @@ struct Config {
     port: u16,
 }
 
+/// The core, and what is looked at from here.
+pub struct Core {
+    node: Arc<Node>,
+    tell: Tell,
+    sights: Sights,
+}
+
+impl Deref for Core {
+    type Target = Node;
+
+    fn deref(&self) -> &Node {
+        &self.node
+    }
+}
+
+impl Core {
+    pub fn end(&self) {
+        self.sights.close_all(&self.node);
+        self.node.shutdown();
+    }
+}
+
 /// Starts the core. `on` hears of all that happens, from threads of the core.
-pub fn start(config: &str, on: impl Fn(String) + Send + Sync + 'static) -> Result<Arc<Node>> {
+pub fn start(config: &str, on: impl Fn(String) + Send + Sync + 'static) -> Result<Core> {
     let c: Config = serde_json::from_str(config).context("this is no configuration")?;
     let cfg = NodeConfig {
         data_dir: c.data_dir, download_dir: c.download_dir, name: c.name, kind: c.kind, os: c.os, port: c.port,
         discovery: true, on_battery: true, camera: false, microphone: false,
     };
-    Ok(Node::start(cfg, Arc::new(Sink(on)))?)
+    let tell: Tell = Arc::new(on);
+    Ok(Core { node: Node::start(cfg, Arc::new(Sink(tell.clone())))?, tell, sights: Sights::default() })
 }
 
 #[derive(Deserialize)]
@@ -140,10 +171,21 @@ enum Ask {
     Open { item: Handoff },
     /// Another network, or the app is in front again.
     Awake,
+    /// The screen of that device, or what its camera sees. `width` and `height` are the dots of this
+    /// display. Answers whether it could be asked. What comes of it is told as `sight`.
+    Look { peer: String, id: String, camera: bool, width: u32, height: u32 },
+    /// Where to show it, by the number that HarmonyOS has for it. Nowhere for now if there is none.
+    Surface { id: String, surface: Option<String> },
+    /// Whether that device lets itself be used.
+    Hands { id: String, on: bool },
+    Act { id: String, act: Act },
+    Hear { id: String, on: bool },
+    Close { id: String },
 }
 
 /// Does it, and answers in JSON: `null` where there is nothing to say.
-pub fn ask(node: &Node, what: &str) -> Result<String> {
+pub fn ask(core: &Core, what: &str) -> Result<String> {
+    let node = &core.node;
     let answer = match serde_json::from_str(what).context("nobody understands this")? {
         Ask::Id => json!(node.id()),
         Ask::Link => json!(node.create_pair_link()),
@@ -165,6 +207,15 @@ pub fn ask(node: &Node, what: &str) -> Result<String> {
             node.network_changed();
             json!(node.reconnect())
         }
+        Ask::Look { peer, id, camera, width, height } => json!(core.sights.watch(node, &core.tell, peer, id, camera, (width, height))),
+        Ask::Surface { id, surface } => {
+            let surface = surface.map(|s| s.parse()).transpose().context("this is no surface")?;
+            json!(core.sights.surface(node, &id, surface))
+        }
+        Ask::Hands { id, on } => json!(core.sights.hands(node, &id, on)),
+        Ask::Act { id, act } => json!(core.sights.act(&id, act)),
+        Ask::Hear { id, on } => json!(core.sights.hear(node, &id, on)?),
+        Ask::Close { id } => json!(core.sights.close(node, &id)),
     };
     Ok(answer.to_string())
 }

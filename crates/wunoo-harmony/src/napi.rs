@@ -7,9 +7,9 @@ use napi_ohos::{
     Error, Result, Status,
     threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode},
 };
-use wunoo_core::Node;
+use crate::Core;
 
-static NODE: Mutex<Option<Arc<Node>>> = Mutex::new(None);
+static CORE: Mutex<Option<Arc<Core>>> = Mutex::new(None);
 
 fn wrong(e: anyhow::Error) -> Error {
     Error::new(Status::GenericFailure, format!("{e:#}"))
@@ -19,24 +19,24 @@ fn wrong(e: anyhow::Error) -> Error {
 #[napi]
 pub fn start(config: String, on: ThreadsafeFunction<String, (), String, Status, false>) -> Result<()> {
     stop();
-    let node = crate::start(&config, move |said| {
+    let core = crate::start(&config, move |said| {
         on.call(said, ThreadsafeFunctionCallMode::NonBlocking);
     });
-    *NODE.lock().unwrap_or_else(PoisonError::into_inner) = Some(node.map_err(wrong)?);
+    *CORE.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(core.map_err(wrong)?));
     Ok(())
 }
 
 #[napi]
 pub fn ask(what: String) -> Result<String> {
-    let node = NODE.lock().unwrap_or_else(PoisonError::into_inner).clone();
-    let node = node.ok_or_else(|| Error::new(Status::GenericFailure, "it has not started".to_owned()))?;
-    crate::ask(&node, &what).map_err(wrong)
+    let core = CORE.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let core = core.ok_or_else(|| Error::new(Status::GenericFailure, "it has not started".to_owned()))?;
+    crate::ask(&core, &what).map_err(wrong)
 }
 
 #[napi]
 pub fn stop() {
-    let node = NODE.lock().unwrap_or_else(PoisonError::into_inner).take();
-    if let Some(n) = node {
-        n.shutdown();
+    let core = CORE.lock().unwrap_or_else(PoisonError::into_inner).take();
+    if let Some(c) = core {
+        c.end();
     }
 }

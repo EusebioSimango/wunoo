@@ -2,13 +2,16 @@ import { common, wantAgent } from '@kit.AbilityKit';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { batteryInfo, deviceInfo, pasteboard } from '@kit.BasicServicesKit';
 import { fileIo as fs, picker } from '@kit.CoreFileKit';
+import { display } from '@kit.ArkUI';
 import { connection } from '@kit.NetworkKit';
 import { notificationManager } from '@kit.NotificationKit';
 import { preferences } from '@kit.ArkData';
+import { util } from '@kit.ArkTS';
 import core from 'libwunoo_harmony.so';
 import { Call, callOf, Chats } from './News';
 import { Ringer } from './Ringer';
 import { say } from './Say';
+import { Sight, World } from './Sight';
 import { Ask, Config, Entry, Handoff, Msg, OneFile, Peer, Player, Told } from './Told';
 
 /** A question whether the same number is shown on both devices. */
@@ -83,6 +86,11 @@ export class Wunoo {
   /** What others copy can be pasted here. */
   @Trace pastes: boolean = true;
   @Trace calls: Call[] = [];
+  /** What is looked at. */
+  @Trace sight: Sight | null = null;
+  /** Another device would like to show its screen here: that device, and the number of it. */
+  @Trace offered: Msg | null = null;
+  @Trace offeredBy: string = '';
   @Trace folder: Folder | null = null;
   /** Small pictures of what is in it, by place. */
   @Trace previews: Map<string, string> = new Map();
@@ -414,6 +422,39 @@ export class Wunoo {
     }
   }
 
+  // Seeing its screen
+
+  /** The screen of that device, or what its camera sees. `offer`: it wants to show it. */
+  look(peer: string, camera: boolean, offer: string = ''): void {
+    this.sight?.close();
+    const world: World = {
+      ask: what => this.ask(what),
+      send: (to, msg) => this.send(to, msg),
+      tell: text => this.tell(text),
+      nameOf: id => this.nameOf(id),
+      gone: () => {
+        this.sight = null;
+      }
+    };
+    const s = new Sight(world, offer !== '' ? offer : util.generateRandomUUID(), peer, camera, offer !== '');
+    const d = display.getDefaultDisplaySync();
+    this.sight = s;
+    if (!s.begin(d.width, d.height)) {
+      s.close();
+      this.tell(say("{} is not reachable right now", this.nameOf(peer)));
+    }
+  }
+
+  answerOffer(yes: boolean): void {
+    const id = this.offered?.id ?? '';
+    this.offered = null;
+    if (yes) {
+      this.look(this.offeredBy, false, id);
+    } else {
+      this.send(this.offeredBy, { t: 'screen_end', id: id, reason: '' });
+    }
+  }
+
   // Looking through another device
 
   browse(on: string, path: string, find: string): void {
@@ -498,9 +539,17 @@ export class Wunoo {
         this.plays.delete(peer);
         this.calls = this.calls.filter(c => c.peer !== peer);
         this.chats.disconnected(peer);
+        if (this.offeredBy === peer) {
+          this.offered = null;
+        }
         if (this.rings === peer) {
           this.rings = '';
           this.ringer.stop();
+        }
+        break;
+      case 'sight':
+        if (this.sight?.id === t.id) {
+          this.sight?.told(t);
         }
         break;
       case 'joined':
@@ -623,6 +672,32 @@ export class Wunoo {
         break;
       case 'camera_ask':
         this.send(peer, { t: 'screen_end', id: m.id, reason: say("{} cannot lend its camera yet", this.name) });
+        break;
+      case 'screen_offer':
+        this.offered = m;
+        this.offeredBy = peer;
+        this.notify(say("{} shows you its screen", this.nameOf(peer)), '');
+        break;
+      case 'screen_hands':
+        if (this.sight?.id === m.id) {
+          this.sight?.hands(m.on === true);
+        }
+        break;
+      case 'screen_sound':
+        if (this.sight?.id === m.id) {
+          this.sight?.sound(m.may === true, m.on === true);
+        }
+        break;
+      case 'screen_end':
+        if (this.offered?.id === m.id) {
+          this.offered = null;
+        }
+        if (this.sight?.id === m.id && this.sight?.peer === peer) {
+          this.sight?.close();
+          if (m.reason !== undefined && m.reason !== '') {
+            this.tell(m.reason);
+          }
+        }
         break;
       case 'problem':
         this.tell(m.text ?? '');

@@ -9,6 +9,8 @@ export interface Peer {
   status: string;
   battery: number | null;
   charging: boolean;
+  /** It may be seen through its camera. */
+  camera: boolean;
 }
 
 export interface Player {
@@ -94,6 +96,8 @@ export interface Msg {
   error?: string | null;
   /** A picture, as text */
   image?: string;
+  may?: boolean;
+  monitor?: boolean;
 }
 
 /** Anything that happens. */
@@ -115,6 +119,36 @@ export interface Told {
   done?: number;
   saved?: string[];
   error?: string | null;
+  // What is seen of another device
+  width?: number;
+  height?: number;
+  problem?: string;
+  /** Where its pointer is, in parts of the width and height */
+  pointer?: number[];
+  shape?: number;
+  hot?: number[];
+  size?: number[];
+  png?: string;
+  quiet?: boolean;
+  over?: boolean;
+}
+
+/** What is done on another device. `a` says what. */
+export interface Act {
+  a: string;
+  x?: number;
+  y?: number;
+  x2?: number;
+  y2?: number;
+  dx?: number;
+  dy?: number;
+  vx?: number;
+  vy?: number;
+  button?: string;
+  down?: boolean;
+  text?: string;
+  key?: number;
+  with?: number;
 }
 
 export interface OneFile {
@@ -134,7 +168,12 @@ export interface Ask {
   id?: string;
   name?: string;
   item?: Handoff;
-  dark?: boolean;
+  camera?: boolean;
+  width?: number;
+  height?: number;
+  surface?: string;
+  on?: boolean;
+  act?: Act;
 }
 
 export interface Config {

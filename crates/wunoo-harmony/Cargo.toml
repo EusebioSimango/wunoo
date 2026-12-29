@@ -16,6 +16,7 @@ anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 data-encoding = "2"
+serde_bytes = "0.11"
 
 # Only there is what it calls.
 [target.'cfg(target_env = "ohos")'.dependencies]

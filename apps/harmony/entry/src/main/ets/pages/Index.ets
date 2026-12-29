@@ -3,6 +3,7 @@ import { deviceInfo, pasteboard } from '@kit.BasicServicesKit';
 import { FONT, Pill, Round } from '../parts/Look';
 import { Call, Chat, Chats } from '../parts/News';
 import { say } from '../parts/Say';
+import { SightView } from '../parts/SightView';
 import { Entry, Line, Peer, Player, Told } from '../parts/Told';
 import { amount, Folder, isOver, placeOf, wunoo, Wunoo } from '../parts/Wunoo';
 
@@ -56,6 +57,7 @@ function about(d: Peer): string {
 struct DeviceCard {
   @Param @Require device: Peer;
   @Local w: Wunoo = wunoo;
+  @Local more: boolean = false;
 
   @Computed
   get here(): boolean {
@@ -125,7 +127,11 @@ struct DeviceCard {
         .layoutWeight(1)
 
         if (this.here) {
-          Round({ icon: $r('app.media.bell'), label: say("Ring {}", this.device.name), ink: this.ink, does: () => this.w.ring(this.device.id) })
+          // The rest of what can be done with it.
+          Round({ icon: this.more ? $r('app.media.collapse') : $r('app.media.expand'), label: say("More for {}", this.device.name), ink: this.ink, does: () => {
+            this.more = !this.more;
+          } })
+          Round({ icon: $r('app.media.see'), label: say("See the screen of {}", this.device.name), ink: this.ink, does: () => this.w.look(this.device.id, false) })
         }
         // What is sent to one that is not here goes once it is.
         Round({ icon: $r('app.media.up'), label: say("Send files to {}", this.device.name), ink: this.ink, does: () => {
@@ -134,6 +140,16 @@ struct DeviceCard {
       }
       .width('100%')
 
+      if (this.more && this.here) {
+        Row({ space: 8 }) {
+          if (this.device.camera) {
+            Round({ icon: $r('app.media.camera'), label: say("See through the camera of {}", this.device.name), ink: this.ink, does: () => this.w.look(this.device.id, true) })
+          }
+          Round({ icon: $r('app.media.bell'), label: say("Ring {}", this.device.name), ink: this.ink, does: () => this.w.ring(this.device.id) })
+        }
+        .justifyContent(FlexAlign.Start)
+        .width('100%')
+      }
       if (this.player !== undefined) {
         this.playing(this.player)
       }
@@ -816,7 +832,9 @@ struct Index {
   sheet(title: string, text: string, yes: string, no: string, onYes: () => void, onNo: () => void) {
     Column({ space: 16 }) {
       Text(title).fontFamily(FONT).fontSize(24).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink')).textAlign(TextAlign.Center)
-      Text(text).plain().textAlign(TextAlign.Center)
+      if (text !== '') {
+        Text(text).plain().textAlign(TextAlign.Center)
+      }
       Pill({ text: yes, fill: $r('app.color.here'), ink: $r('app.color.on_here'), wide: true, does: () => onYes() })
       if (no !== '') {
         Pill({ text: no, wide: true, does: () => onNo() })
@@ -863,7 +881,10 @@ struct Index {
           })
           .transition(TransitionEffect.OPACITY.animation({ duration: 200 }))
       }
-      if (this.w.code !== null || this.w.arrival !== null || this.w.rings !== '') {
+      if (this.w.sight !== null) {
+        SightView({ sight: this.w.sight })
+      }
+      if (this.w.code !== null || this.w.arrival !== null || this.w.rings !== '' || this.w.offered !== null) {
         Column() {
           if (this.w.rings !== '') {
             this.sheet(say("Here I am"), say("{} is looking for this device", this.w.nameOf(this.w.rings)), say("Found it"), '', () => this.w.found(), () => {
@@ -871,6 +892,9 @@ struct Index {
           } else if (this.w.code !== null) {
             this.sheet(this.w.code.code, say("Does {} show the same number?", this.w.code.name), say("They match"), say("They don't"),
               () => this.w.confirm(true), () => this.w.confirm(false))
+          } else if (this.w.offered !== null) {
+            this.sheet(this.w.offered.monitor === true ? say("Second monitor of {}", this.w.nameOf(this.w.offeredBy)) : say("{} shows you its screen", this.w.nameOf(this.w.offeredBy)),
+              '', say("Show it here"), say("Not now"), () => this.w.answerOffer(true), () => this.w.answerOffer(false))
           } else if (this.w.arrival !== null) {
             this.sheet(this.w.arrival.item.title === '' ? say("Open the link") : this.w.arrival.item.title, say("From {}", this.w.nameOf(this.w.arrival.from)),
               say("Continue here"), say("Not now"), () => {

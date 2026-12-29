@@ -7325,6 +7325,7 @@ dependencies = [
  "napi-derive-ohos",
  "napi-ohos",
  "serde",
+ "serde_bytes",
  "serde_json",
  "tempfile",
  "wunoo-core",
