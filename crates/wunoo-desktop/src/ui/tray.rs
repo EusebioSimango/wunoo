@@ -2,17 +2,12 @@
 //! and take what is let go over them. What is dragged is noticed in `linux/drag.rs`, and how it
 //! looks is in `tray.slint`.
 
-use slint::{
-    PhysicalPosition,
-    winit_030::winit::{
-        platform::x11::{WindowAttributesExtX11, WindowType},
-        window::WindowAttributes,
-    },
-};
+use slint::{PhysicalPosition, winit_030::winit::window::WindowAttributes};
 
 use super::*;
+use crate::goods::Goods;
 use crate::system::{
-    drag::{Drags, Goods, News, Place},
+    drag::{Drags, News, Place},
     screen::Area,
 };
 
@@ -47,7 +42,7 @@ thread_local! {
 
 /// How these windows are different: the desktop leaves them alone, and they never get the focus.
 pub(super) fn attributes(a: WindowAttributes) -> WindowAttributes {
-    if MAKES.get() { a.with_override_redirect(true).with_x11_window_type(vec![WindowType::Dnd]) } else { a }
+    if MAKES.get() { crate::system::drag::apart(a) } else { a }
 }
 
 #[derive(Default)]
@@ -294,7 +289,7 @@ impl Tray {
         later(RESTS, |t| {
             t.windows.clear();
             // What is free inside of the heap otherwise stays with this program.
-            #[cfg(target_env = "gnu")]
+            #[cfg(all(target_os = "linux", target_env = "gnu"))]
             // SAFETY: this always works.
             Timer::single_shot(LEAVES, || _ = unsafe { libc::malloc_trim(0) });
         });

@@ -21,6 +21,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
+use slint::winit_030::winit::{platform::x11::{WindowAttributesExtX11, WindowType}, window::WindowAttributes};
 use x11rb::{
     CURRENT_TIME, NONE,
     connection::Connection,
@@ -38,6 +39,7 @@ use x11rb::{
 };
 
 use super::{programs, screen::Area};
+use crate::goods::{Goods, Made};
 
 /// As often it is looked where the pointer is, as long as something is dragged.
 const LOOK: Duration = Duration::from_millis(16);
@@ -81,32 +83,6 @@ x11rb::atom_manager! {
     }
 }
 
-/// What is dragged.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Goods {
-    Files(Vec<PathBuf>),
-    Page { url: String, title: String },
-    Text(String),
-    /// Something that becomes a file only when it is let go, such as a picture out of a page or
-    /// what came with a mail.
-    Promise,
-    /// Then this is it.
-    Made(Made),
-}
-
-/// A file that has no name on the disk, so nothing of it is left once it was sent.
-#[derive(Debug, Clone)]
-pub struct Made {
-    pub name: String,
-    pub file: Arc<File>,
-}
-
-impl PartialEq for Made {
-    fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.file, &other.file)
-    }
-}
-
 pub enum News {
     /// Somebody drags something that another device could take, and the pointer is there. The
     /// monitors are without what the desktop has at their edges.
@@ -117,6 +93,11 @@ pub enum News {
     Dropped(Place, Goods),
     /// It is over, however it ended.
     Over,
+}
+
+/// Makes a window that the desktop leaves alone, and that never gets the focus.
+pub fn apart(a: WindowAttributes) -> WindowAttributes {
+    a.with_override_redirect(true).with_x11_window_type(vec![WindowType::Dnd])
 }
 
 /// A name for a place, for whoever makes them.

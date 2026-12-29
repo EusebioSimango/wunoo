@@ -32,6 +32,8 @@ const TRIES: usize = 3;
 
 /// Of a Bluetooth device, in the order the radio wants.
 pub type Address = [u8; 6];
+/// What there is between the two.
+pub type Stream = UnixStream;
 
 /// One that is paired with this computer by Bluetooth.
 #[derive(Debug, Clone, PartialEq)]

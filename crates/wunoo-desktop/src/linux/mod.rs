@@ -12,6 +12,7 @@ pub mod glow;
 pub mod handsfree;
 pub mod hurry;
 pub mod input;
+pub mod install;
 pub mod keyboard;
 pub mod lan;
 pub mod letters;

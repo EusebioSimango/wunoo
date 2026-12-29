@@ -48,3 +48,8 @@ pub async fn watch(tx: UnboundedSender<Input>) -> Result<()> {
         more.context("UPower is gone")?;
     }
 }
+
+pub fn has_battery() -> bool {
+    std::fs::read_dir("/sys/class/power_supply")
+        .is_ok_and(|d| d.flatten().any(|e| e.file_name().to_string_lossy().starts_with("BAT")))
+}

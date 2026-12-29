@@ -146,6 +146,8 @@ pub struct State {
 /// How long a desktop may take to do as it is told.
 const PATIENCE: Duration = Duration::from_secs(3);
 
+pub type System = Connection;
+
 /// Where one asks about it. A second instance for development must not lock or suspend the
 /// computer it is tried on, nor change its network, so it needs a bus of its own for this.
 pub async fn system() -> Result<Connection> {

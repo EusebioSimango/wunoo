@@ -7,13 +7,13 @@ use std::{fs, path::Path};
 use anyhow::{Context, Result};
 use serde_json::json;
 
-use crate::system::display::link;
+use super::display::link;
 
 const HOST: &str = "app.wunoo.host";
 /// Derived from the public key in the extension's manifest.
-const CHROME_ID: &str = include_str!("../../../apps/browser-extension/chrome-id.txt");
+const CHROME_ID: &str = include_str!("../../../../apps/browser-extension/chrome-id.txt");
 const FIREFOX_ID: &str = "wunoo@wunoo.app";
-const ICON: &str = include_str!("../../../assets/wunoo.svg");
+const ICON: &str = include_str!("../../../../assets/wunoo.svg");
 
 fn write(path: &Path, text: &str, exec: bool) -> Result<()> {
     fs::create_dir_all(path.parent().unwrap())?;

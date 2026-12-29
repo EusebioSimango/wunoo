@@ -73,7 +73,7 @@ export global Api {
     in property <string> microphone-state;
     in property <string> microphone-app;
     in property <string> microphone-of;
-    // This computer as a wireless display: "starts", "password", "visible", "asks", "links", "shows" or nothing.
+    // This computer as a wireless display: "starts", "password", "taken", "visible", "asks", "links", "shows" or nothing.
     in property <string> display-state;
     in property <string> display-name;
     // All programs can choose it, once that is set up.
@@ -194,6 +194,8 @@ export global Api {
     callback see-camera(/* device */ string);
     callback be-display();
     callback no-display();
+    // Those of Windows about its own.
+    callback display-settings();
     callback answer-display(bool);
     callback set-up-camera(/* off */ bool);
     callback turn-camera(/* on */ bool);
@@ -778,14 +780,14 @@ component DisplaySheet inherits Rectangle {
             }
             Rectangle { height: 4px; }
             Txt {
-                text: root.state == "password" ? "Your password is needed once" : root.state == "visible" ? "Now choose Wunoo on the phone" : root.state == "asks" ? "Show " + Api.display-name + " here?" : root.state == "links" ? "Connecting to " + Api.display-name : "One moment";
+                text: root.state == "password" ? "Your password is needed once" : root.state == "taken" ? "Windows is a wireless display itself" : root.state == "visible" ? "Now choose Wunoo on the phone" : root.state == "asks" ? "Show " + Api.display-name + " here?" : root.state == "links" ? "Connecting to " + Api.display-name : "One moment";
                 font-size: 22px;
                 font-weight: 700;
                 wrap: word-wrap;
                 overflow: clip;
             }
             if root.state != "visible": Txt {
-                text: root.state == "password" ? "Being a display takes a change to the Wi-Fi of this computer, and that needs an administrator. After that it works whenever you want it." : root.state == "asks" ? "It wants to use this computer as its display, with sound, mouse and keyboard, until you close its window." : root.state == "links" ? "This can take a minute. The computer stays in its own Wi-Fi." : "The Wi-Fi of this computer gets ready.";
+                text: root.state == "password" ? "Being a display takes a change to the Wi-Fi of this computer, and that needs an administrator. After that it works whenever you want it." : root.state == "taken" ? "Only one of the two can be it at a time. In the settings of Windows, set the first choice under Projecting to this PC to Always off. Wunoo goes on by itself then." : root.state == "asks" ? "It wants to use this computer as its display, with sound, mouse and keyboard, until you close its window." : root.state == "links" ? "This can take a minute. The computer stays in its own Wi-Fi." : "The Wi-Fi of this computer gets ready.";
                 color: Theme.muted;
                 wrap: word-wrap;
                 overflow: clip;
@@ -800,6 +802,7 @@ component DisplaySheet inherits Rectangle {
             HorizontalLayout {
                 spacing: 10px;
                 Btn { height: 48px; border-radius: 24px; horizontal-stretch: 1; text: root.state == "asks" ? "Not now" : "Cancel"; clicked => { root.no(); } }
+                if root.state == "taken": Btn { height: 48px; border-radius: 24px; horizontal-stretch: 1; text: "Open settings"; fill: Theme.here; ink: Theme.on-here; clicked => { Api.display-settings(); } }
                 // Where the other button was a moment ago, in case somebody clicks twice.
                 if root.state == "links": Rectangle { horizontal-stretch: 1; }
                 if root.state == "asks": Btn { height: 48px; border-radius: 24px; horizontal-stretch: 1; text: "Show it here"; fill: Theme.there; ink: Theme.on-there; clicked => { Api.answer-display(true); } }

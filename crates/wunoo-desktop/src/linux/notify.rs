@@ -8,7 +8,7 @@ use parking_lot::Mutex;
 use tokio::sync::mpsc::UnboundedSender;
 use zbus::{Connection, proxy, zvariant::Value};
 
-use crate::app::Input;
+use crate::{app::Input, popup::Popup};
 
 #[proxy(
     interface = "org.freedesktop.Notifications",
@@ -33,18 +33,6 @@ trait Notifications {
     fn action_invoked(&self, id: u32, action_key: String) -> zbus::Result<()>;
     #[zbus(signal)]
     fn notification_closed(&self, id: u32, reason: u32) -> zbus::Result<()>;
-}
-
-#[derive(Default, Clone)]
-pub struct Popup {
-    /// Showing a popup with the same tag replaces the previous one.
-    pub tag: String,
-    pub title: String,
-    pub body: String,
-    /// (id, label); "default" is a click on the popup itself.
-    pub actions: Vec<(String, String)>,
-    pub icon: Option<Vec<u8>>,
-    pub urgent: bool,
 }
 
 pub struct Notifier {

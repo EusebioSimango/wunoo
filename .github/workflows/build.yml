@@ -1,12 +1,12 @@
 # Builds and tests what there is for each system, and keeps what can be installed for two weeks.
 #
-# Linux and Android have apps. Windows, macOS, iOS and HarmonyOS do not yet: there, only the core
+# Linux, Windows and Android have apps. macOS, iOS and HarmonyOS do not yet: there, only the core
 # that all apps share is built, and tested where that is possible, so that it stays ready for them.
 name: Build
 
 on:
   push:
-    branches: [main, all-devices, dex]
+    branches: [main, all-devices, dex, windows]
   pull_request:
   workflow_dispatch:
 
@@ -68,6 +68,51 @@ jobs:
       - run: apt-get update && apt-get install -y --no-install-recommends ./wunoo_*.deb
       - run: wunoo --version && test "$(/usr/lib/wunoo/wunoo-display --version)" = 1
       - run: apt-get remove -y wunoo && test ! -e /usr/bin/wunoo
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      AWS_LC_SYS_PREBUILT_NASM: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: rustup toolchain install ${{ env.RUST }} --profile minimal && rustup default ${{ env.RUST }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --release --locked -p wunoo-desktop --bin wunoo
+      - run: scripts/windows-tries.ps1 target/release/wunoo.exe
+        shell: pwsh
+        timeout-minutes: 8
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: wunoo-windows-seen, path: seen, retention-days: 7 }
+      - name: Installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y | Out-Null }
+          $version = (Select-String '^version = "(.*)"' Cargo.toml | Select-Object -First 1).Matches.Groups[1].Value
+          & $iscc /Qp "/DVersion=$version" packaging/windows/wunoo.iss
+          exit $LASTEXITCODE
+      - run: scripts/windows-installs.ps1 (Get-Item target/installer/*.exe).FullName
+        shell: pwsh
+        timeout-minutes: 8
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: wunoo-windows-setup, path: target/installer/*.exe, retention-days: 14, if-no-files-found: error }
+
+  windows-tests:
+    name: Windows, tests
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      AWS_LC_SYS_PREBUILT_NASM: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: rustup toolchain install ${{ env.RUST }} --profile minimal && rustup default ${{ env.RUST }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo test --locked --no-fail-fast -p wunoo-desktop --bin wunoo -- --nocapture
 
   android:
     name: Android

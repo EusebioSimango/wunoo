@@ -28,6 +28,7 @@ tracing-subscriber.workspace = true
 clap = { version = "4", features = ["derive"] }
 dirs = "6"
 hostname = "0.4"
+libc = "0.2"
 parking_lot = "0.12"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
 open = "5"
@@ -45,11 +46,57 @@ arboard = { version = "3", default-features = false, features = ["image-data", "
 glow = "0.18"
 futures-util = { version = "0.3", default-features = false }
 ksni = { version = "0.3", features = ["tokio"] }
-libc = "0.2"
 libloading = "0.8"
 reis = { version = "0.7", features = ["tokio"] }
 x11rb = { version = "0.13", features = ["damage", "dri3", "randr", "screensaver", "shm", "sync", "xfixes", "xinput", "xtest"] }
 zbus = { version = "5", default-features = false, features = ["tokio"] }
+
+[target.'cfg(windows)'.dependencies]
+arboard = { version = "3", default-features = false, features = ["image-data"] }
+windows-future = "0.3.2"
+windows-numerics = "0.3.1"
+windows = { version = "0.62.2", features = [
+    "ApplicationModel_Core",
+    "Data_Xml_Dom",
+    "Foundation_Collections",
+    "Foundation_Numerics",
+    "Graphics",
+    "Media_Control",
+    "Media_Core",
+    "Media_Miracast",
+    "Media_Playback",
+    "Storage_Streams",
+    "System",
+    "UI_Composition_Desktop",
+    "UI_Notifications",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Console",
+    "Win32_System_DataExchange",
+    "Win32_System_IO",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Shutdown",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_System_WinRT_Composition",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
 
 [build-dependencies]
 slint-build = "1.17"

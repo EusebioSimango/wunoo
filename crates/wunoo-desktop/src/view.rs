@@ -5,7 +5,7 @@ use std::{path::PathBuf, sync::Arc, time::Instant};
 
 use serde::Serialize;
 
-use crate::system::reach::{May, Side};
+use crate::{side::Side, system::reach::May};
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct View {
@@ -69,7 +69,8 @@ pub struct View {
 /// This computer as a wireless display for a phone.
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct DisplayView {
-    /// "starts", "password", "visible", "asks", "links", "shows" or nothing.
+    /// "starts", "password", "taken" (Windows itself is a display), "visible", "asks", "links",
+    /// "shows" or nothing.
     pub state: String,
     pub name: String,
 }

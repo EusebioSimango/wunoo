@@ -1,21 +1,21 @@
 //! Local socket used by the command line and the browser extension. It lives in the
-//! user's private runtime directory, so only this user can reach it.
+//! user's private runtime directory, so only this user can reach it. On Windows it is a pipe,
+//! which only takes something from the user who made it.
 //!
 //! One JSON value per line. `{"browser": true}` turns a connection into the
 //! browser's two-way channel; anything else is one [`Request`] and one response.
 
-use std::{os::unix::fs::PermissionsExt, path::PathBuf};
+use std::{path::PathBuf, time::Duration};
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-    net::{UnixListener, UnixStream},
+    io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader},
     sync::{mpsc, oneshot},
 };
 
-use crate::{app::Input, system::reach::Side, settings::socket_path};
+use crate::{app::Input, side::Side};
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
@@ -61,20 +61,97 @@ pub enum Request {
 
 pub type Reply = oneshot::Sender<Result<Value, String>>;
 
+/// Who comes in, and how to get there.
+#[cfg(unix)]
+mod way {
+    use std::{io, os::unix::fs::PermissionsExt};
+
+    use anyhow::{Context, Result};
+    use tokio::net::{UnixListener, UnixStream};
+
+    use crate::settings::socket_path;
+
+    pub struct Door(UnixListener);
+
+    impl Door {
+        pub fn open() -> Result<Self> {
+            let path = socket_path();
+            let _ = std::fs::remove_file(&path);
+            if let Some(d) = path.parent() {
+                std::fs::create_dir_all(d)?;
+            }
+            let l = UnixListener::bind(&path).with_context(|| format!("cannot listen on {}", path.display()))?;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+            Ok(Self(l))
+        }
+
+        pub async fn next(&mut self) -> io::Result<UnixStream> {
+            Ok(self.0.accept().await?.0)
+        }
+    }
+
+    pub async fn connect() -> io::Result<UnixStream> {
+        UnixStream::connect(socket_path()).await
+    }
+}
+
+#[cfg(windows)]
+mod way {
+    use std::{io, time::Duration};
+
+    use anyhow::{Context, Result};
+    use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient, NamedPipeServer, ServerOptions};
+
+    use crate::settings::socket_path;
+
+    /// All ends of the pipe have somebody by now.
+    const BUSY: i32 = 231;
+
+    /// The end for whoever comes next.
+    pub struct Door(NamedPipeServer);
+
+    impl Door {
+        pub fn open() -> Result<Self> {
+            // Nobody else may have made it before, to hear what is meant for this one.
+            Ok(Self(ServerOptions::new().first_pipe_instance(true).create(socket_path()).context("cannot listen")?))
+        }
+
+        pub async fn next(&mut self) -> io::Result<NamedPipeServer> {
+            let came = self.0.connect().await;
+            // Also if somebody has left before that: this end is used up.
+            let s = std::mem::replace(&mut self.0, ServerOptions::new().create(socket_path())?);
+            came.map(|()| s)
+        }
+    }
+
+    pub async fn connect() -> io::Result<NamedPipeClient> {
+        crate::system::driver::let_others_to_the_front();
+        for _ in 0..50 {
+            match ClientOptions::new().open(socket_path()) {
+                Err(e) if e.raw_os_error() == Some(BUSY) => tokio::time::sleep(Duration::from_millis(20)).await,
+                r => return r,
+            }
+        }
+        Err(io::ErrorKind::TimedOut.into())
+    }
+}
+
 /// Fails if another instance is running.
 pub async fn serve(tx: mpsc::UnboundedSender<Input>) -> Result<()> {
-    let path = socket_path();
-    if UnixStream::connect(&path).await.is_ok() {
+    if way::connect().await.is_ok() {
         bail!("Wunoo is already running");
     }
-    let _ = std::fs::remove_file(&path);
-    if let Some(d) = path.parent() {
-        std::fs::create_dir_all(d)?;
-    }
-    let listener = UnixListener::bind(&path).with_context(|| format!("cannot listen on {}", path.display()))?;
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+    let mut door = way::Door::open()?;
     tokio::spawn(async move {
-        while let Ok((s, _)) = listener.accept().await {
+        loop {
+            let s = match door.next().await {
+                Ok(s) => s,
+                Err(e) => {
+                    tracing::warn!("somebody could not come in: {e}");
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    continue;
+                }
+            };
             let tx = tx.clone();
             tokio::spawn(async move {
                 if let Err(e) = client(s, tx).await {
@@ -86,8 +163,8 @@ pub async fn serve(tx: mpsc::UnboundedSender<Input>) -> Result<()> {
     Ok(())
 }
 
-async fn client(s: UnixStream, tx: mpsc::UnboundedSender<Input>) -> Result<()> {
-    let (r, mut w) = s.into_split();
+async fn client(s: impl AsyncRead + AsyncWrite + Send + 'static, tx: mpsc::UnboundedSender<Input>) -> Result<()> {
+    let (r, mut w) = tokio::io::split(s);
     let mut lines = BufReader::new(r).lines();
     let Some(first) = lines.next_line().await? else { return Ok(()) };
     let first: Value = serde_json::from_str(&first)?;
@@ -127,11 +204,15 @@ async fn client(s: UnixStream, tx: mpsc::UnboundedSender<Input>) -> Result<()> {
         Err(e) => json!({ "error": e }),
     };
     w.write_all(format!("{v}\n").as_bytes()).await?;
+    // A pipe of Windows forgets what was not read yet once this end is gone.
+    if cfg!(windows) {
+        let _ = tokio::time::timeout(Duration::from_secs(5), lines.next_line()).await;
+    }
     Ok(())
 }
 
 pub async fn request(q: &Request) -> Result<Value> {
-    let mut s = UnixStream::connect(socket_path()).await.context("Wunoo is not running")?;
+    let mut s = way::connect().await.context("Wunoo is not running")?;
     s.write_all(format!("{}\n", serde_json::to_string(q)?).as_bytes()).await?;
     let mut line = String::new();
     BufReader::new(s).read_line(&mut line).await?;
@@ -151,9 +232,9 @@ pub async fn request(q: &Request) -> Result<Value> {
 pub async fn native_host() -> Result<()> {
     let mut stdin = tokio::io::stdin();
     let mut stdout = tokio::io::stdout();
-    let mut s = UnixStream::connect(socket_path()).await.context("Wunoo is not running")?;
+    let mut s = way::connect().await.context("Wunoo is not running")?;
     s.write_all(b"{\"browser\":true}\n").await?;
-    let (r, mut w) = s.into_split();
+    let (r, mut w) = tokio::io::split(s);
     let mut lines = BufReader::new(r).lines();
     let up = async {
         loop {

@@ -126,6 +126,13 @@ async fn touched(bus: &Connection, locked: &AtomicBool) -> bool {
     !locked.load(Relaxed) && untouched(bus).await.is_none_or(|t| t < LOOK * 2)
 }
 
+/// Who knows about it.
+pub type Desk = Connection;
+
+pub async fn desk() -> Option<Desk> {
+    Connection::session().await.ok()
+}
+
 /// For how long, if this desktop says so.
 pub async fn untouched(bus: &Connection) -> Option<Duration> {
     let gnome = "org.gnome.Mutter.IdleMonitor";

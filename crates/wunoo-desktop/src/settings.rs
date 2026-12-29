@@ -5,7 +5,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::system::reach::Side;
+use crate::side::Side;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -100,15 +100,25 @@ impl Default for Settings {
 pub fn data_dir() -> PathBuf {
     match std::env::var_os("WUNOO_HOME") {
         Some(d) => d.into(),
-        None => dirs::data_dir().unwrap_or_else(|| ".".into()).join("wunoo"),
+        // On Windows the other one goes along to other computers, and this belongs to one.
+        None => dirs::data_local_dir().unwrap_or_else(|| ".".into()).join("wunoo"),
     }
 }
 
+#[cfg(unix)]
 pub fn socket_path() -> PathBuf {
     match std::env::var_os("WUNOO_HOME") {
         Some(d) => PathBuf::from(d).join("wunoo.sock"),
         None => dirs::runtime_dir().unwrap_or_else(data_dir).join("wunoo.sock"),
     }
+}
+
+/// All pipes of a computer are in one place, so its name says whose it is.
+#[cfg(windows)]
+pub fn socket_path() -> PathBuf {
+    let mut h = std::hash::DefaultHasher::new();
+    std::hash::Hash::hash(&std::path::absolute(data_dir()).unwrap_or_else(|_| data_dir()), &mut h);
+    format!(r"\\.\pipe\wunoo-{:016x}", std::hash::Hasher::finish(&h)).into()
 }
 
 pub fn pictures_dir() -> PathBuf {

@@ -11,7 +11,7 @@ use x11rb::{
     rust_connection::RustConnection,
 };
 
-use super::reach::Side;
+use crate::side::Side;
 
 /// In millimetres: how far it reaches into the screen, and how long it is.
 const DEEP: f32 = 2.2;

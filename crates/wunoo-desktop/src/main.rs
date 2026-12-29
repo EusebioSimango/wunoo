@@ -1,17 +1,23 @@
+// Or Windows would open a terminal with it.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 #[cfg(not(any(target_os = "linux", windows)))]
 compile_error!("Only Linux and Windows have what it takes so far. See docs/ROADMAP.md for macOS.");
 
 mod app;
 mod browser;
 mod copies;
-mod install;
+mod goods;
 mod ipc;
 mod kept;
 #[cfg(target_os = "linux")]
 mod linux;
 mod log;
+mod popup;
 mod recent;
 mod settings;
+mod side;
+mod status;
 mod ui;
 mod view;
 #[cfg(windows)]
@@ -116,7 +122,7 @@ enum Cmd {
     Display { #[arg(long)] stop: bool },
     /// Say on which side of this screen a device lies. Push the pointer over that edge, and mouse
     /// and keyboard go on working there. Without a side, no longer
-    Beside { #[arg(long)] device: Option<String>, side: Option<system::reach::Side> },
+    Beside { #[arg(long)] device: Option<String>, side: Option<side::Side> },
     /// Open the folders of another device in the file manager. They stay there while it is near,
     /// and every program can open what is in them
     Folders { device: Option<String>, /// No longer
@@ -138,6 +144,9 @@ enum Cmd {
         #[arg(long)] stop: bool },
     /// Add Wunoo to the application menu, the file manager and browsers
     Install,
+    /// Undo that. Your devices and settings stay
+    #[cfg(windows)]
+    Uninstall,
     /// Lay out the files of a system package below this folder
     #[command(hide = true)]
     Package { root: PathBuf },
@@ -159,13 +168,15 @@ fn main() -> Result<()> {
             .build()?
             .block_on(ipc::native_host());
     }
+    #[cfg(windows)]
+    system::driver::use_terminal();
     let cli = Cli::parse();
     let log = tracing_subscriber::fmt().with_env_filter(
         tracing_subscriber::EnvFilter::try_from_env("WUNOO_LOG")
             .unwrap_or_else(|_| "warn,wunoo=info,wunoo_core=info,mdns_sd=off".into()),
     );
     let Some(cmd) = cli.cmd else {
-        let lines = log::Log::to(std::io::stderr());
+        let lines = log::Log::to(said_to());
         let _last = lines.last();
         log.with_writer(move || lines.clone()).init();
         system::driver::keep_pictures_whole();
@@ -179,8 +190,10 @@ fn main() -> Result<()> {
     }
     let q = match cmd {
         Cmd::NativeHost => unreachable!("handled above"),
-        Cmd::Install => return install::install(),
-        Cmd::Package { root } => return install::package(&root),
+        Cmd::Install => return system::install::install(),
+        #[cfg(windows)]
+        Cmd::Uninstall => return system::install::uninstall(),
+        Cmd::Package { root } => return system::install::package(&root),
         Cmd::Status => Request::Status,
         Cmd::Send { paths, to } => {
             // The instance runs in another directory.
@@ -233,6 +246,17 @@ fn main() -> Result<()> {
         _ => println!("{}", serde_json::to_string_pretty(&v)?),
     }
     Ok(())
+}
+
+/// Where Wunoo says what it does.
+fn said_to() -> Box<dyn std::io::Write + Send> {
+    #[cfg(windows)]
+    if !system::driver::has_terminal() {
+        let dir = settings::data_dir();
+        let file = std::fs::create_dir_all(&dir).and_then(|()| std::fs::File::create(dir.join("wunoo.log")));
+        return file.map_or_else(|_| Box::new(std::io::sink()) as _, |f| Box::new(f) as _);
+    }
+    Box::new(std::io::stderr())
 }
 
 fn terminal_qr(text: &str) -> Result<String> {

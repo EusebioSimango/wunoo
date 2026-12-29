@@ -149,6 +149,11 @@ async fn read(conn: &Connection, bus: &str) -> Result<Option<LocalPlayer>> {
     }))
 }
 
+/// One that this keeps itself. Here players say where theirs is.
+pub fn cover(_: &str) -> Option<Vec<u8>> {
+    None
+}
+
 pub async fn command(bus: String, action: MediaAction) -> Result<()> {
     let conn = Connection::session().await?;
     let call = |m: &'static str| conn.call_method(Some(bus.as_str()), PATH, Some(IFACE), m, &());

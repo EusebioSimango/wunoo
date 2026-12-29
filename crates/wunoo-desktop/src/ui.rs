@@ -22,7 +22,8 @@ use tokio::sync::mpsc::UnboundedSender;
 use wunoo_core::{Hand, MediaAction, MouseButton, Viewer, screen::hand};
 
 use crate::{
-    app::{Action, Input}, kept::Still, system::{display::Way, notify::Popup, pinch, portal, reach::{self, May, Side}, screen::{Eyes, Glass, Shot}}, settings::Start,
+    app::{Action, Input}, kept::Still, popup::Popup, settings::Start, side::Side,
+    system::{display::Way, pinch, portal, reach::{self, May}, screen::{Eyes, Glass, Shot}},
     view::{self, Needs, View},
 };
 
@@ -646,7 +647,7 @@ impl Window {
         SCREEN.with_borrow_mut(|s| {
             s.tx = Some(tx.clone());
             let api = win.global::<Api>();
-            api.set_can_take(!portal::is_needed());
+            api.set_can_take(cfg!(unix) && !portal::is_needed());
             api.set_is_gnome(portal::is_gnome());
             if let Ok(((_, _, w, h), _)) = reach::desk() {
                 api.set_can_reach(true);
@@ -871,6 +872,7 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_see_screen, |id| Action::SeeScreen { on: id.into() });
     on!(on_be_display, || Action::BeDisplay);
     on!(on_no_display, || Action::NoDisplay);
+    on!(on_display_settings, || Action::DisplaySettings);
     on!(on_answer_display, |yes| Action::AnswerDisplay { yes });
     on!(on_see_camera, |id| Action::SeeCamera { on: id.into() });
     on!(on_set_up_camera, |off| Action::SetUpCamera { off });
@@ -1146,7 +1148,12 @@ pub fn moment(between: &str, within: &str) -> String {
 fn local(ms: u64) -> libc::tm {
     let mut tm = unsafe { std::mem::zeroed::<libc::tm>() };
     // SAFETY: both pointers are valid for the duration of the call.
-    unsafe { libc::localtime_r(&((ms / 1000) as libc::time_t), &mut tm) };
+    unsafe {
+        #[cfg(unix)]
+        libc::localtime_r(&((ms / 1000) as libc::time_t), &mut tm);
+        #[cfg(windows)]
+        libc::localtime_s(&mut tm, &((ms / 1000) as libc::time_t));
+    }
     tm
 }
 

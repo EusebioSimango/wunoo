@@ -39,9 +39,10 @@ use super::{
     glow::Glow,
     keyboard::{self, Keyboard},
     portal::{self, Edges, First, Told},
-    reach::{ARRIVES, Do, Edge, May, News, Push, Room, Side, Trip, USUAL, Visit, rooms},
+    reach::{ARRIVES, Do, Edge, May, News, Push, Room, Trip, USUAL, Visit, rooms},
     session::Busy,
 };
+use crate::side::Side;
 
 /// Whoever has thrown the pointer at the edge rests by now, and may be about to click there.
 const RESTS: Duration = Duration::from_millis(32);

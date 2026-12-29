@@ -2,7 +2,7 @@
 //! wanted, by the Bluetooth of the phone: Wi-Fi reaches through the whole house.
 
 use super::*;
-use crate::system::{handsfree, news::untouched, session};
+use crate::system::{handsfree, news::{Desk, desk, untouched}, session};
 
 /// Nobody has touched anything here for that long.
 const STILL: Duration = Duration::from_secs(35);
@@ -52,7 +52,7 @@ fn tag(phone: &str) -> String {
 }
 
 /// Whether nobody touches anything while they are told what is about to happen.
-async fn nobody_stays(bus: &zbus::Connection) -> bool {
+async fn nobody_stays(bus: &Desk) -> bool {
     let said = Instant::now();
     while said.elapsed() < WARN {
         tokio::time::sleep(Duration::from_millis(500)).await;
@@ -64,7 +64,7 @@ async fn nobody_stays(bus: &zbus::Connection) -> bool {
 }
 
 async fn watch(node: Arc<Node>, id: String, name: String, tx: UnboundedSender<Input>) {
-    let Ok(bus) = zbus::Connection::session().await else { return };
+    let Some(bus) = desk().await else { return };
     let tell = |what| drop(tx.send(Input::Leaves(id.clone(), what)));
     // When it was last here, and whether that was by Bluetooth. If not, the network has to do.
     let (mut seen, mut near) = (None::<Instant>, false);

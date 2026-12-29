@@ -2,11 +2,9 @@
 //! Samsung with DeX. The user begins it here, says yes to the phone here, and sees it in a window.
 
 use super::*;
-use crate::{
-    system::{display::{Showing, Told, Way, link::{self, Link}}, hurry::Hurry, sound},
-    view::DisplayView,
-};
-use wunoo_core::Ear;
+use crate::{system::{display::link::{self, Link}, hurry::Hurry}, view::DisplayView};
+#[cfg(unix)]
+use crate::system::{display::{Showing, Told, Way}, sound};
 
 pub enum News {
     /// The helper is there now, or something was in the way.
@@ -15,8 +13,10 @@ pub enum News {
     SetsUp,
     Link(link::News),
     /// Mouse and keyboard work on the phone.
+    #[cfg(unix)]
     Hands,
     /// The phone shows nothing any more, and why if something went wrong.
+    #[cfg(unix)]
     Over(Option<String>),
 }
 
@@ -35,10 +35,15 @@ struct Now {
     seen: Option<Seen>,
 }
 
+/// The phone is seen here. On Windows, the link has the window, with the sound and the mouse.
 struct Seen {
+    #[cfg(unix)]
     id: String,
-    ear: Arc<Ear>,
+    #[cfg(unix)]
+    ear: Arc<wunoo_core::Ear>,
+    #[cfg(unix)]
     sound: Option<sound::Going>,
+    #[cfg(unix)]
     _showing: Showing,
     _first: Hurry,
 }
@@ -50,8 +55,13 @@ impl App {
             bail!("Wunoo runs without a window");
         }
         if let Some(n) = &self.display.now {
-            match (&self.ui, &n.seen) {
-                (Some(ui), Some(s)) => ui.raise_screen(&s.id),
+            match (&n.link, &n.seen) {
+                #[cfg(windows)]
+                (Some(l), Some(_)) => l.raise(),
+                #[cfg(unix)]
+                (_, Some(s)) => if let Some(ui) = &self.ui {
+                    ui.raise_screen(&s.id);
+                },
                 _ => self.show(),
             }
             return Ok(());
@@ -100,12 +110,25 @@ impl App {
                 });
                 self.show();
             }
+            // It goes on by itself once somebody has changed that.
+            #[cfg(windows)]
+            News::Link(link::News::Taken) => now.state = "taken",
+            #[cfg(windows)]
+            News::Link(link::News::Linked) => {
+                now.state = "shows";
+                now.seen = Some(Seen { _first: Hurry::begin() });
+            }
+            #[cfg(windows)]
+            News::Link(link::News::Over(why)) => self.end_display(why),
+            #[cfg(unix)]
             News::Link(link::News::Linked { phone, own }) => {
                 if let Err(e) = self.show_display(phone, own) {
                     self.end_display(Some(format!("{e:#}")));
                 }
             }
+            #[cfg(unix)]
             News::Link(link::News::Over(why)) | News::Over(why) => self.end_display(why),
+            #[cfg(unix)]
             News::Hands => {
                 if let (Some(ui), Some(s)) = (&self.ui, &now.seen) {
                     ui.set_usable(&s.id, true);
@@ -114,6 +137,7 @@ impl App {
         }
     }
 
+    #[cfg(unix)]
     fn show_display(&mut self, phone: std::net::Ipv4Addr, own: std::net::Ipv4Addr) -> Result<()> {
         let tell = self.tell_display();
         let (Some(ui), Some(now)) = (&self.ui, &mut self.display.now) else { return Ok(()) };
@@ -123,14 +147,25 @@ impl App {
         let viewer = ui.open_screen(sight, hand, self.tx.clone())?;
         let (hands, over) = (tell.clone(), tell);
         let told = Told { hands: Box::new(move || hands(News::Hands)), over: Box::new(move |why| over(News::Over(why))) };
-        let ear = Ear::plain();
+        let ear = wunoo_core::Ear::plain();
         now.state = "shows";
         now.seen = Some(Seen { id: id.clone(), ear: ear.clone(), sound: None, _showing: Showing::begin(phone, own, way, viewer, ear, told), _first: Hurry::begin() });
         self.hear_display(&id, true);
         Ok(())
     }
 
+    #[cfg(windows)]
+    pub(super) fn hear_display(&mut self, _: &str, _: bool) -> bool {
+        false
+    }
+
+    #[cfg(windows)]
+    pub(super) fn close_display(&mut self, _: &str) -> bool {
+        false
+    }
+
     /// False if it is not about this.
+    #[cfg(unix)]
     pub(super) fn hear_display(&mut self, id: &str, on: bool) -> bool {
         let Some(n) = &mut self.display.now else { return false };
         let Some(s) = n.seen.as_mut().filter(|s| s.id == id) else { return false };
@@ -143,6 +178,7 @@ impl App {
     }
 
     /// The window was closed. False if it is not about this.
+    #[cfg(unix)]
     pub(super) fn close_display(&mut self, id: &str) -> bool {
         let this = self.display.now.as_ref().and_then(|n| n.seen.as_ref()).is_some_and(|s| s.id == id);
         if this {
@@ -166,6 +202,9 @@ impl App {
     pub(super) fn end_display(&mut self, why: Option<String>) {
         let Some(now) = self.display.now.take() else { return };
         self.close_popup("display".into());
+        #[cfg(windows)]
+        drop(now);
+        #[cfg(unix)]
         if let Some(s) = now.seen {
             if let Some(ui) = &self.ui {
                 ui.close_screen(&s.id);

@@ -127,6 +127,7 @@ impl Progress {
 enum Source {
     Path(PathBuf),
     /// Cannot be opened again, so it does not outlive a restart.
+    #[cfg_attr(windows, allow(dead_code, reason = "only given away as a number, which Windows does not have"))]
     Open(File),
 }
 

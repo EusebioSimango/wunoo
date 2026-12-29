@@ -3,7 +3,6 @@
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
-    os::fd::IntoRawFd,
     path::{Path, PathBuf},
     sync::{
         Arc, OnceLock,
@@ -24,14 +23,18 @@ use wunoo_core::{
 use crate::{
     browser::{FromBrowser, ID_PREFIX},
     copies,
+    goods::Goods,
     ipc::{self, Reply, Request},
     kept::Still,
     system::{
-        clipboard::{self, Clipboard}, drag::Goods, elsewhere::Elsewhere, handsfree, input::{self, Hands}, lan, media, motion, news, notify::{Notifier, Popup}, paste::{Pasted, There}, power, programs, reach::Side, screen::{Found, Lens, has_camera, watch_cameras}, session, thumbs, tray,
+        clipboard::{self, Clipboard}, elsewhere::Elsewhere, handsfree, input::{self, Hands}, lan, media, motion, news, notify::Notifier, paste::{Pasted, There}, power, programs, screen::{Found, Lens, has_camera, watch_cameras}, session, thumbs, tray,
         volume,
     },
+    popup::Popup,
     recent::Recent,
     settings::{self, Settings, Start, data_dir},
+    side::Side,
+    status,
     ui::{self, Crossing, What},
     view::{self, *},
 };
@@ -84,6 +87,8 @@ pub enum Action {
     /// This computer is a wireless display for any phone near it, no longer, or for the one that asks.
     BeDisplay,
     NoDisplay,
+    /// Those of Windows about its own wireless display.
+    DisplaySettings,
     AnswerDisplay { yes: bool },
     OpenChatOnWeb { chat: String },
     /// Which phone makes the calls, when there are several.
@@ -234,6 +239,7 @@ pub enum Input {
     /// How loud this computer is now.
     Volume(u8),
     /// What the programs here tell while nobody is here.
+    #[cfg_attr(windows, allow(dead_code, reason = "Windows tells nobody yet"))]
     News(news::News),
     /// How full its battery is, and whether it is plugged in.
     Battery((u8, bool)),
@@ -469,8 +475,8 @@ struct App {
     lender: Arc<OnceLock<clipboard::Lender>>,
     hands: Hands,
     notifier: Option<Arc<Notifier>>,
-    tray: Option<ksni::Handle<tray::Icon>>,
-    in_tray: Vec<tray::Playing>,
+    tray: Option<tray::Handle>,
+    in_tray: Vec<status::Playing>,
     shown_in_tray: (Vec<String>, Vec<String>),
     ui: Option<ui::Handle>,
     last_view: View,
@@ -513,7 +519,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
             download_dir: settings.download_dir.display().to_string(),
             name: settings.name.clone(),
             kind: own_kind(),
-            os: "Linux".into(),
+            os: if cfg!(windows) { "Windows" } else { "Linux" }.into(),
             port: std::env::var("WUNOO_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(0),
             discovery: std::env::var_os("WUNOO_NO_DISCOVERY").is_none(),
             on_battery: false,
@@ -624,18 +630,13 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
     Ok(())
 }
 
-fn has_battery() -> bool {
-    std::fs::read_dir("/sys/class/power_supply")
-        .is_ok_and(|d| d.flatten().any(|e| e.file_name().to_string_lossy().starts_with("BAT")))
-}
-
 fn own_kind() -> DeviceKind {
     static KIND: std::sync::LazyLock<DeviceKind> = std::sync::LazyLock::new(|| {
         // For development: how the others see this one.
         match std::env::var("WUNOO_KIND").as_deref() {
             Ok("phone") => DeviceKind::Phone,
             Ok("tablet") => DeviceKind::Tablet,
-            _ if has_battery() => DeviceKind::Laptop,
+            _ if power::has_battery() => DeviceKind::Laptop,
             _ => DeviceKind::Desktop,
         }
     });
@@ -825,7 +826,7 @@ impl App {
             .iter()
             .filter_map(|(id, name, p)| {
                 let p = &p.filter(|p| !p.player.title.is_empty())?.player;
-                Some(tray::Playing {
+                Some(status::Playing {
                     on: id.to_string(),
                     name: name.to_string(),
                     player: p.id.clone(),
@@ -1830,7 +1831,7 @@ impl App {
             self.art.insert(url.clone(), None);
             let tx = self.tx.clone();
             tokio::task::spawn_blocking(move || {
-                let bytes = wunoo_core::handoff::fetch_art(&url).and_then(|b| shrink(&b)).map(Arc::new);
+                let bytes = media::cover(&url).or_else(|| handoff::fetch_art(&url)).and_then(|b| shrink(&b)).map(Arc::new);
                 if bytes.is_some() {
                     let _ = tx.send(Input::Art { url, bytes });
                 }
@@ -2579,8 +2580,11 @@ impl App {
                 Goods::Files(paths) => self.deliver(Parcel::Files { paths }, to)?,
                 Goods::Page { url, title } => self.deliver(Parcel::Page { url, title }, to)?,
                 Goods::Text(text) => self.send(&to, Msg::Clipboard { text })?,
+                #[cfg(windows)]
+                Goods::Made(_) => {}
+                #[cfg(unix)]
                 Goods::Made(m) => {
-                    let (size, fd) = (m.file.metadata()?.len(), m.file.try_clone()?.into_raw_fd());
+                    let (size, fd) = (m.file.metadata()?.len(), std::os::fd::IntoRawFd::into_raw_fd(m.file.try_clone()?));
                     self.send_sources(to, vec![FileSource { name: m.name, size, path: None, fd: Some(fd) }])?;
                 }
                 Goods::Promise => {}
@@ -2960,6 +2964,7 @@ impl App {
             Action::BeDisplay => self.be_display()?,
             Action::AnswerDisplay { yes } => self.answer_display(yes),
             Action::NoDisplay => self.end_display(None),
+            Action::DisplaySettings => programs::open("ms-settings:project")?,
             Action::AskHands { id } => self.ask_hands(id)?,
             Action::HearScreen { id, on } if self.hear_display(&id, on) => {}
             Action::HearScreen { id, on } => {

@@ -2,9 +2,8 @@
 
 use std::collections::HashMap;
 
-use tokio::{net::UnixStream, sync::{Mutex, watch}, task::JoinHandle};
+use tokio::{sync::{Mutex, watch}, task::JoinHandle};
 use wunoo_core::store::InBluetooth;
-use zbus::Connection;
 
 use super::*;
 use crate::system::{near, session};
@@ -63,7 +62,7 @@ pub(super) async fn look_for(node: Arc<Node>, mut away: watch::Receiver<Vec<Away
     }
 }
 
-async fn look_for_one(node: Arc<Node>, bus: Connection, turn: Arc<Mutex<()>>, who: Away) {
+async fn look_for_one(node: Arc<Node>, bus: session::System, turn: Arc<Mutex<()>>, who: Away) {
     let mut wait = FIRST;
     loop {
         tokio::time::sleep(wait).await;
@@ -99,7 +98,7 @@ async fn look_for_one(node: Arc<Node>, bus: Connection, turn: Arc<Mutex<()>>, wh
     }
 }
 
-async fn through(node: Arc<Node>, by: UnixStream, to: Option<String>) {
+async fn through(node: Arc<Node>, by: near::Stream, to: Option<String>) {
     let (since, out) = (Instant::now(), to.is_some());
     let end = node.through(by, to).await.map_or_else(|e| format!("{e:#}"), |()| "as it should".into());
     tracing::debug!(out, "a link by Bluetooth ended after {:?}: {end}", since.elapsed());

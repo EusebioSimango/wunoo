@@ -1,0 +1,59 @@
+//! Integration with a Windows session.
+//!
+//! What Wunoo cannot do here yet is in `later.rs`, all in one place. It says so to whoever asks for
+//! it, and nothing else in Wunoo has to know.
+
+pub mod clipboard;
+pub mod display;
+pub mod driver;
+pub mod hurry;
+pub mod input;
+pub mod install;
+pub mod lan;
+mod later;
+pub mod media;
+pub mod motion;
+pub mod news;
+pub mod notify;
+mod post;
+pub mod power;
+pub mod programs;
+pub mod screen;
+pub mod session;
+pub mod thumbs;
+pub mod tray;
+pub mod volume;
+
+pub use later::{bin, drag, elsewhere, handsfree, microphone, mount, near, paste, pinch, portal, radio, reach, sound, webcam};
+
+use std::{
+    thread,
+    time::{Duration, Instant},
+};
+
+use anyhow::{Context, Result, bail};
+use windows::core::{HSTRING, RuntimeType};
+use windows_future::{AsyncStatus, IAsyncOperation};
+
+/// Windows does some things only for programs with a name, and shows it with their messages.
+pub const ID: &str = "app.wunoo";
+
+/// What Windows does in its own time. It may never come back, so nobody waits for longer than so
+/// many seconds.
+fn soon<T: RuntimeType + 'static>(what: &str, does: windows::core::Result<IAsyncOperation<T>>, most: u64) -> Result<T> {
+    let does = does.with_context(|| format!("Windows does not do this: {what}"))?;
+    let begun = Instant::now();
+    while does.Status()? == AsyncStatus::Started {
+        if begun.elapsed() > Duration::from_secs(most) {
+            let _ = does.Cancel();
+            bail!("Windows does not answer: {what}");
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    does.GetResults().with_context(|| format!("Windows could not do this: {what}"))
+}
+
+/// Text as Windows takes it.
+fn wide(s: impl AsRef<std::ffi::OsStr>) -> HSTRING {
+    HSTRING::from(s.as_ref())
+}
