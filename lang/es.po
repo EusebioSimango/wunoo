@@ -2025,6 +2025,10 @@ msgstr "{}, en pausa en {}"
 msgid "Quit"
 msgstr "Salir"
 
+#: crates/wunoo-desktop/src/ui/gallery.rs
+msgid "{} can see and use this computer"
+msgstr "{} puede ver y usar este ordenador"
+
 #: crates/wunoo-desktop/src/ui/tray.rs
 msgid "Send it"
 msgstr "Enviar"
@@ -2059,9 +2063,6 @@ msgstr "{} puede ver este ordenador"
 
 msgid "{} can see and hear this computer"
 msgstr "{} puede ver y oír este ordenador"
-
-msgid "{} can see and use this computer"
-msgstr "{} puede ver y usar este ordenador"
 
 msgid "{} can see, hear and use this computer"
 msgstr "{} puede ver, oír y usar este ordenador"
@@ -3223,3 +3224,51 @@ msgstr "Nada encaja. Prueba con el nombre de un dispositivo, o con lo que quiere
 
 msgid "Tap again"
 msgstr "Toca otra vez"
+
+#: apps/ios/Wunoo/App.swift
+msgid "Touchpad"
+msgstr "Panel táctil"
+
+#: apps/ios/Wunoo/FilesPage.swift
+msgid "Files you receive are in the app Files, under Wunoo."
+msgstr "Los archivos que recibas están en la app Archivos, en Wunoo."
+
+#: apps/ios/Wunoo/NowPage.swift
+msgid "Position"
+msgstr "Posición"
+
+msgid "Volume"
+msgstr "Volumen"
+
+msgid "Copy a link or a text in any app, and send it from here to another device."
+msgstr "Copia un enlace o un texto en cualquier app y envíalo desde aquí a otro dispositivo."
+
+#: apps/ios/Wunoo/PairPage.swift
+msgid "Allow the camera for Wunoo in the settings of this {}, or enter the link."
+msgstr "Permite la cámara para Wunoo en los ajustes de este {}, o escribe el enlace."
+
+#: apps/ios/Wunoo/SettingsPage.swift
+msgid "Look through the files of Wunoo on this {} from your other devices, and get them there."
+msgstr "Mira los archivos de Wunoo de este {} en tus otros dispositivos y tráelos allí."
+
+msgid "iOS stops this app soon after you leave it. It connects again as soon as you are back."
+msgstr "iOS detiene esta app poco después de que salgas de ella. Se vuelve a conectar en cuanto regresas."
+
+msgid "Remove {}?"
+msgstr "¿Quitar {}?"
+
+#: apps/ios/Wunoo/Wunoo.swift
+msgid "Open the link"
+msgstr "Abrir el enlace"
+
+msgid "Opening it on {}"
+msgstr "Abriéndolo en {}"
+
+msgid "To {}"
+msgstr "Para {}"
+
+msgid "{} cannot show its screen yet"
+msgstr "{} todavía no puede mostrar su pantalla"
+
+msgid "{} cannot lend its camera yet"
+msgstr "{} todavía no puede prestar su cámara"

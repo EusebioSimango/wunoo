@@ -34,7 +34,7 @@ fn kind_str(k: DeviceKind) -> &'static str {
     }
 }
 
-fn parse_kind(s: &str) -> DeviceKind {
+pub(crate) fn parse_kind(s: &str) -> DeviceKind {
     match s {
         "phone" => DeviceKind::Phone,
         "tablet" => DeviceKind::Tablet,

@@ -193,6 +193,30 @@ fn comparing_codes_pairs_only_if_both_agree() {
 }
 
 #[test]
+fn what_the_system_has_found_on_the_network_can_be_paired() {
+    let (a, b) = (Dev::new("a"), Dev::new("b"));
+    let near = |d: &Dev| d.node.peers().iter().filter(|p| p.status == PeerStatus::Nearby).map(|p| (p.name.clone(), p.kind)).collect::<Vec<_>>();
+    // Itself, what is no device, and one that is nowhere.
+    a.node.found(a.node.id(), "a".into(), "phone".into(), vec![a.addr()]);
+    a.node.found("nonsense".into(), "c".into(), "phone".into(), vec![b.addr()]);
+    a.node.found(b.node.id(), "b".into(), "phone".into(), vec!["nowhere".into()]);
+    assert!(near(&a).is_empty());
+    a.node.found(b.node.id(), "b".into(), "tablet".into(), vec!["nowhere".into(), b.addr()]);
+    assert_eq!(near(&a), [("b".to_string(), DeviceKind::Tablet)]);
+    a.node.lost(String::new());
+    assert_eq!(near(&a).len(), 1);
+    a.node.lost(b.node.id()[..20].to_string());
+    assert!(near(&a).is_empty());
+    a.node.found(b.node.id(), "b".into(), "tablet".into(), vec![b.addr()]);
+    a.node.pair(b.node.id());
+    for d in [&a, &b] {
+        let peer = d.wait("code", |e| if let Event::PairCode { peer, .. } = e { Some(peer) } else { None });
+        d.node.pair_confirm(peer, true);
+    }
+    assert!(finished(&a).0 && finished(&b).0);
+}
+
+#[test]
 fn strangers_cannot_send_messages() {
     let (a, b) = (Dev::new("a"), Dev::new("b"));
     a.node.pair_address(b.addr()).unwrap();

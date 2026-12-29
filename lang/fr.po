@@ -2025,6 +2025,10 @@ msgstr "{}, en pause sur {}"
 msgid "Quit"
 msgstr "Quitter"
 
+#: crates/wunoo-desktop/src/ui/gallery.rs
+msgid "{} can see and use this computer"
+msgstr "{} peut voir et utiliser cet ordinateur"
+
 #: crates/wunoo-desktop/src/ui/tray.rs
 msgid "Send it"
 msgstr "Envoyer"
@@ -2059,9 +2063,6 @@ msgstr "{} peut voir cet ordinateur"
 
 msgid "{} can see and hear this computer"
 msgstr "{} peut voir et entendre cet ordinateur"
-
-msgid "{} can see and use this computer"
-msgstr "{} peut voir et utiliser cet ordinateur"
 
 msgid "{} can see, hear and use this computer"
 msgstr "{} peut voir, entendre et utiliser cet ordinateur"
@@ -3223,3 +3224,51 @@ msgstr "Rien ne correspond. Essayez le nom d’un appareil, ou ce que vous voule
 
 msgid "Tap again"
 msgstr "Touchez encore"
+
+#: apps/ios/Wunoo/App.swift
+msgid "Touchpad"
+msgstr "Pavé tactile"
+
+#: apps/ios/Wunoo/FilesPage.swift
+msgid "Files you receive are in the app Files, under Wunoo."
+msgstr "Les fichiers reçus sont dans l'app Fichiers, sous Wunoo."
+
+#: apps/ios/Wunoo/NowPage.swift
+msgid "Position"
+msgstr "Position"
+
+msgid "Volume"
+msgstr "Volume"
+
+msgid "Copy a link or a text in any app, and send it from here to another device."
+msgstr "Copiez un lien ou un texte dans n'importe quelle app, et envoyez-le d'ici vers un autre appareil."
+
+#: apps/ios/Wunoo/PairPage.swift
+msgid "Allow the camera for Wunoo in the settings of this {}, or enter the link."
+msgstr "Autorisez l'appareil photo pour Wunoo dans les réglages de cet appareil ({}), ou saisissez le lien."
+
+#: apps/ios/Wunoo/SettingsPage.swift
+msgid "Look through the files of Wunoo on this {} from your other devices, and get them there."
+msgstr "Parcourez les fichiers de Wunoo de cet appareil ({}) depuis vos autres appareils, et récupérez-les là-bas."
+
+msgid "iOS stops this app soon after you leave it. It connects again as soon as you are back."
+msgstr "iOS arrête cette app peu après que vous la quittez. Elle se reconnecte dès que vous revenez."
+
+msgid "Remove {}?"
+msgstr "Retirer {} ?"
+
+#: apps/ios/Wunoo/Wunoo.swift
+msgid "Open the link"
+msgstr "Ouvrir le lien"
+
+msgid "Opening it on {}"
+msgstr "Ouverture sur {}"
+
+msgid "To {}"
+msgstr "Vers {}"
+
+msgid "{} cannot show its screen yet"
+msgstr "{} ne peut pas encore montrer son écran"
+
+msgid "{} cannot lend its camera yet"
+msgstr "{} ne peut pas encore prêter son appareil photo"

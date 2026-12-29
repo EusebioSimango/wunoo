@@ -9,13 +9,14 @@ import json, pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TEXT = r'"((?:[^"\\]|\\.)*)"'
-# Slint, Rust, the extension of the browser and Kotlin, each as it says that something is for people.
+# Slint, Rust, the extension of the browser, Kotlin and Swift, each as it says that something is for people.
 KINDS = [
     ("crates/wunoo-desktop/ui", "*.slint", rf"@tr\(\s*{TEXT}"),
     ("crates/wunoo-core/src", "*.rs", rf"\b(?:say|also)!\(\s*{TEXT}"),
     ("crates/wunoo-desktop/src", "*.rs", rf"\bsay!\(\s*{TEXT}"),
     ("apps/browser-extension", "*.js", rf"\bsay\(\s*{TEXT}"),
     ("apps/android/app/src/main/java", "*.kt", rf"\bsay\(\s*{TEXT}"),
+    ("apps/ios/Wunoo", "*.swift", rf"\bsay\(\s*{TEXT}"),
 ]
 
 

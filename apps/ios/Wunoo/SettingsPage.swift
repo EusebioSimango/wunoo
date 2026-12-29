@@ -1,0 +1,73 @@
+import SwiftUI
+import UserNotifications
+
+struct SettingsPage: View {
+    @EnvironmentObject private var w: Wunoo
+    @Environment(\.palette) private var p
+    @State private var name = ""
+    @State private var goes: Peer?
+    @State private var alerts = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(say("This {}'s name", mine)) {
+                    TextField(say("Name"), text: $name).submitLabel(.done).onSubmit { w.rename(name) }
+                }
+                .listRowBackground(p.surface)
+                Section(say("Devices")) {
+                    ForEach(w.paired) { d in
+                        HStack(spacing: 14) {
+                            Image(systemName: kindIcon(d.kind)).frame(width: 28)
+                            VStack(alignment: .leading) {
+                                Text(d.name).font(.strong)
+                                Text(d.isOnline ? say("Connected") : say("Out of reach")).font(.little).foregroundStyle(p.muted)
+                            }
+                            Spacer()
+                            Button(say("Remove"), role: .destructive) { goes = d }.foregroundStyle(p.danger).buttonStyle(.borderless)
+                        }
+                    }
+                    NavigationLink(say("Pair another device")) { Paper { PairPage(another: true) } }.font(.strong)
+                }
+                .listRowBackground(p.surface)
+                Section {
+                    Toggle(say("Paste what you copy elsewhere"), isOn: $w.takesClipboard)
+                    Toggle(isOn: $w.showsFiles) {
+                        VStack(alignment: .leading) {
+                            Text(say("Files"))
+                            Text(say("Look through the files of Wunoo on this {} from your other devices, and get them there.", mine)).font(.little).foregroundStyle(p.muted)
+                        }
+                    }
+                    Toggle(isOn: Binding(get: { alerts }, set: { $0 ? allow() : settings() })) {
+                        VStack(alignment: .leading) {
+                            Text(say("Show alerts"))
+                            Text(say("Tells you about arriving files and videos.")).font(.little).foregroundStyle(p.muted)
+                        }
+                    }
+                }
+                .listRowBackground(p.surface).tint(p.here)
+                Section {
+                    Text(say("iOS stops this app soon after you leave it. It connects again as soon as you are back.")).font(.little).foregroundStyle(p.muted)
+                }
+                .listRowBackground(Color.clear)
+            }
+            .scrollContentBackground(.hidden).background(p.ground).scrollDismissesKeyboard(.interactively)
+            .toolbar(.hidden, for: .navigationBar)
+        }
+        .onAppear { name = w.name }
+        .task { alerts = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .authorized }
+        .confirmationDialog(goes.map { say("Remove {}?", $0.name) } ?? "", isPresented: Binding(get: { goes != nil }, set: { if !$0 { goes = nil } }), titleVisibility: .visible, presenting: goes) { d in
+            Button(say("Remove"), role: .destructive) { w.remove(d) }
+        }
+    }
+
+    private func allow() {
+        Task {
+            alerts = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) == true
+            if !alerts { settings() }
+        }
+    }
+
+    /// Only there can it be changed once it was answered.
+    private func settings() { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
+}

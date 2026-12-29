@@ -27,7 +27,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     change::Done,
     copied::Copies,
-    discovery::{Discovery, Found},
+    discovery::{self, Discovery, Found},
     far::Shared,
     flow::Calm,
     identity::{DeviceId, Identity, validate_id},
@@ -567,6 +567,24 @@ impl Node {
         self.inner.say_where(None);
     }
 
+    /// For systems that look around on the network themselves and let no app do so, as iOS: that device
+    /// is there. All it takes is in what it says of itself at `_wunoo._udp`. Without
+    /// [`NodeConfig::discovery`].
+    pub fn found(&self, id: String, name: String, kind: String, addrs: Vec<String>) {
+        if id == self.inner.id || validate_id(&id).is_err() {
+            return;
+        }
+        let addrs: Vec<SocketAddr> = addrs.iter().filter_map(|a| a.parse().ok()).take(MAX_ADDRS).collect();
+        if !addrs.is_empty() {
+            self.inner.on_found(Found { id, name, kind: discovery::parse_kind(&kind), addrs });
+        }
+    }
+
+    /// It has said goodbye there. `label`: the beginning of its id, as it is called there.
+    pub fn lost(&self, label: String) {
+        self.inner.on_lost(&label);
+    }
+
     /// Try to reach every offline paired device now.
     pub fn reconnect(&self) {
         let mut s = self.inner.state.lock();
@@ -837,8 +855,7 @@ impl Inner {
             },
             move |label| {
                 if let Some(i) = b.upgrade() {
-                    i.state.lock().nearby.retain(|id, _| !id.starts_with(&label));
-                    i.emit_peers();
+                    i.on_lost(&label)
                 }
             },
         );
@@ -862,6 +879,13 @@ impl Inner {
         }
         self.wake.notify_one();
         self.emit_peers();
+    }
+
+    fn on_lost(&self, label: &str) {
+        if !label.is_empty() {
+            self.state.lock().nearby.retain(|id, _| !id.starts_with(label));
+            self.emit_peers();
+        }
     }
 
     // Connections

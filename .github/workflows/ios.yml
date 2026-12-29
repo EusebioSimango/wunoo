@@ -1,0 +1,48 @@
+# The app for iPhones and iPads.
+name: iOS
+
+on:
+  push:
+    branches: [main, windows, ios]
+    paths: ["apps/ios/**", "crates/wunoo-core/**", "lang/**", "scripts/*ios*", ".github/workflows/ios.yml", "Cargo.lock"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST: "1.93.0"
+
+jobs:
+  app:
+    name: ${{ matrix.name }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: In the simulator, how: try }
+          - { name: For real ones, how: "" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: rustup toolchain install ${{ env.RUST }} --profile minimal && rustup default ${{ env.RUST }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { cache-on-failure: true }
+      - run: scripts/ios-app.sh ${{ matrix.how }}
+      - if: matrix.how == 'try'
+        run: scripts/ios-pictures.sh seen
+        timeout-minutes: 20
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && matrix.how == 'try'
+        with: { name: wunoo-ios-pages, path: seen, retention-days: 7 }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.how == ''
+        with: { name: wunoo-ios, path: target/ios/Wunoo.ipa, retention-days: 14, if-no-files-found: error }

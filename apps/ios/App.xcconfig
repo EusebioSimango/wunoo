@@ -1,0 +1,20 @@
+// For your own phone: set DEVELOPMENT_TEAM, or choose it in Xcode.
+PRODUCT_NAME = Wunoo
+PRODUCT_BUNDLE_IDENTIFIER = app.wunoo
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+SWIFT_VERSION = 5.0
+TARGETED_DEVICE_FAMILY = 1,2
+SUPPORTS_MACCATALYST = NO
+INFOPLIST_FILE = Info.plist
+GENERATE_INFOPLIST_FILE = NO
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
+CODE_SIGN_STYLE = Automatic
+LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks
+
+// The core, see scripts/build-ios-core.sh
+CORE = $(SRCROOT)/../../target/ios
+SWIFT_INCLUDE_PATHS = $(CORE)/c
+LIBRARY_SEARCH_PATHS[sdk=iphoneos*] = $(CORE)/iphoneos
+LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*] = $(CORE)/iphonesimulator
+OTHER_LDFLAGS = $(inherited) -lwunoo_core -framework SystemConfiguration -framework Security -liconv
