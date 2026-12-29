@@ -23,7 +23,8 @@ one() {
     }
     words=(-AppleLanguages '(en)')
     shot first SIMCTL_CHILD_WUNOO_PRETEND=first
-    for page in now touchpad files settings; do shot $page SIMCTL_CHILD_WUNOO_PAGE=$page; done
+    for page in now messages touchpad files settings; do shot $page SIMCTL_CHILD_WUNOO_PAGE=$page; done
+    shot chat SIMCTL_CHILD_WUNOO_PAGE=messages SIMCTL_CHILD_WUNOO_CHAT=1
     xcrun simctl ui "$id" appearance dark
     shot now-dark SIMCTL_CHILD_WUNOO_PAGE=now
     xcrun simctl ui "$id" appearance light

@@ -3243,6 +3243,25 @@ msgstr "Panel táctil"
 msgid "Files you receive are in the app Files, under Wunoo."
 msgstr "Los archivos que recibas están en la app Archivos, en Wunoo."
 
+#: apps/ios/Wunoo/News.swift
+msgid "Messages of your other phones"
+msgstr "Mensajes de tus otros teléfonos"
+
+msgid "Read them here, and answer. They stay on that phone, and nothing of them is kept here."
+msgstr "Léelos aquí y responde. Se quedan en ese teléfono, y aquí no se guarda nada de ellos."
+
+msgid "No messages"
+msgstr "No hay mensajes"
+
+msgid "None of your devices is reachable right now."
+msgstr "Ninguno de tus dispositivos está al alcance ahora."
+
+msgid "What comes in on your other devices is shown here."
+msgstr "Lo que llega a tus otros dispositivos aparece aquí."
+
+msgid "New"
+msgstr "Nuevo"
+
 #: apps/ios/Wunoo/NowPage.swift
 msgid "Position"
 msgstr "Posición"

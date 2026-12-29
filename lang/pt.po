@@ -3243,6 +3243,25 @@ msgstr "Touchpad"
 msgid "Files you receive are in the app Files, under Wunoo."
 msgstr "Os ficheiros que receber estão na app Ficheiros, em Wunoo."
 
+#: apps/ios/Wunoo/News.swift
+msgid "Messages of your other phones"
+msgstr "Mensagens dos seus outros telemóveis"
+
+msgid "Read them here, and answer. They stay on that phone, and nothing of them is kept here."
+msgstr "Leia-as aqui e responda. Ficam nesse telemóvel, e nada delas é guardado aqui."
+
+msgid "No messages"
+msgstr "Sem mensagens"
+
+msgid "None of your devices is reachable right now."
+msgstr "Nenhum dos seus dispositivos está ao alcance agora."
+
+msgid "What comes in on your other devices is shown here."
+msgstr "O que chega aos seus outros dispositivos aparece aqui."
+
+msgid "New"
+msgstr "Nova"
+
 #: apps/ios/Wunoo/NowPage.swift
 msgid "Position"
 msgstr "Posição"

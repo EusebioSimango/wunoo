@@ -24,7 +24,10 @@ struct NowPage: View {
         }
     }
 
-    private var others: some View { ForEach(w.paired) { DeviceCard(device: $0) } }
+    @ViewBuilder private var others: some View {
+        ForEach(w.calls.sorted { $0.key < $1.key }, id: \.key) { CallCard(on: $0.key, call: $0.value) }
+        ForEach(w.paired) { DeviceCard(device: $0) }
+    }
 }
 
 private struct DeviceCard: View {

@@ -21,18 +21,21 @@ import SwiftUI
 }
 
 struct Root: View {
-    enum Page: String { case now, touchpad, files, settings }
+    enum Page: String { case now, messages, touchpad, files, settings }
 
     @EnvironmentObject private var w: Wunoo
     @Environment(\.palette) private var p
     /// The machine that takes the pictures of all pages says which one.
     @State private var page = Page(rawValue: ProcessInfo.processInfo.environment["WUNOO_PAGE"] ?? "") ?? .now
     @StateObject private var ways = Ways()
+    @ObservedObject private var news = Wunoo.shared.news
 
     var body: some View {
         TabView(selection: $page) {
             Paper { w.paired.isEmpty ? AnyView(PairPage()) : AnyView(NowPage()) }
                 .tabItem { Label(say("Now"), systemImage: "rectangle.on.rectangle") }.tag(Page.now)
+            Paper { MessagesPage() }.badge(news.new)
+                .tabItem { Label(say("Messages"), systemImage: "bubble.left.and.bubble.right") }.tag(Page.messages)
             Paper { TouchpadPage() }.tabItem { Label(say("Touchpad"), systemImage: "hand.point.up.left") }.tag(Page.touchpad)
             Paper { FilesPage() }.tabItem { Label(say("Files"), systemImage: "folder") }.tag(Page.files)
             Paper { SettingsPage() }.tabItem { Label(say("Settings"), systemImage: "slider.horizontal.3") }.tag(Page.settings)

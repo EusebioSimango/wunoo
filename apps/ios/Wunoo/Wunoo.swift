@@ -30,6 +30,13 @@ import UserNotifications
         let text: String
     }
 
+    /// On another phone.
+    struct Call: Equatable {
+        let who, app: String
+        let rings: Bool
+        let photo: Data?
+    }
+
     /// A folder of another device, as far as it has answered.
     struct Folder: Equatable {
         let on, path, find: String
@@ -47,6 +54,7 @@ import UserNotifications
     @Published private(set) var there: [String: Remote] = [:]
     @Published private(set) var volumes: [String: Int] = [:]
     @Published private(set) var abilities: [String: [Ability]] = [:]
+    @Published private(set) var calls: [String: Call] = [:]
     @Published private(set) var transfers: [TransferUpdate] = []
     @Published private(set) var folder: Folder?
     @Published private(set) var ringing: String?
@@ -64,6 +72,8 @@ import UserNotifications
     @AppStorage("clipboard") var takesClipboard = true
     @AppStorage("files") var showsFiles = false
     @AppStorage("computer") private var chosen = ""
+
+    let news = News()
 
     var paired: [Peer] { peers.filter { $0.status != .nearby } }
     var online: [Peer] { peers.filter { $0.status == .connected } }
@@ -373,13 +383,16 @@ import UserNotifications
     private func handle(_ e: Event) {
         switch e {
         case .peers(let all): withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { peers = all }
+            news.unpaired(paired)
         case .joined(_, let name, let through): say(toast: say("{} joined your devices, through {}", name, through))
         case .connected(let peer):
             tellBattery(to: peer)
             send(.media(players: []), peer)
+            news.connected(peer)
             if let f = folder, f.on == peer { send(.folderAsk(path: f.path, find: f.find), peer) }
         case .disconnected(let peer):
-            withAnimation { there[peer] = nil }
+            withAnimation { (there[peer], calls[peer]) = (nil, nil) }
+            news.disconnected(peer)
             (volumes[peer], abilities[peer]) = (nil, nil)
             if ringing == peer { stopRinging() }
             if offered?.peer == peer { offered = nil }
@@ -466,6 +479,13 @@ import UserNotifications
         // iOS lets no app show the screen of the whole phone without an extension, which is still to come.
         case .screenAsk(let id, _, _, _, _, _): send(.screenEnd(id: id, reason: say("{} cannot show its screen yet", name)), peer)
         case .cameraAsk(let id, _, _, _): send(.screenEnd(id: id, reason: say("{} cannot lend its camera yet", name)), peer)
+        case .notificationPosted(let n):
+            if news.posted(peer, n) && UIApplication.shared.applicationState != .active { tell(n.title, n.text) }
+        case .notificationRemoved(let key): news.removed(peer, key)
+        case .replyDone(let key, let text, let ok): news.answered(peer, key, text, ok)
+        case .call(let phase, let number, let name, let photo, _, let app):
+            let who = !name.isEmpty ? name : !number.isEmpty ? number : say("Unknown number")
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { calls[peer] = phase == .idle ? nil : Call(who: who, app: app, rings: phase == .ringing, photo: photo) }
         case .problem(let text): say(toast: text)
         default: break
         }
@@ -557,6 +577,7 @@ extension Wunoo {
             durationMs: 254_000, canSeek: true, canNext: true, canPrevious: true, url: nil, art: nil
         )], at: Date())
         volumes["b"] = 60
+        if ProcessInfo.processInfo.environment["WUNOO_PAGE"] == "messages" { news.pretend() }
         func moves(_ id: String, _ d: Direction, _ s: TransferState, _ t: String, _ done: UInt64) -> TransferUpdate {
             TransferUpdate(id: id, peer: "b", direction: d, state: s, title: t, fileCount: 1, totalBytes: 90_000_000, doneBytes: done, bytesPerSecond: 18_000_000, saved: [], error: nil, photos: false)
         }

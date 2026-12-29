@@ -3243,6 +3243,25 @@ msgstr "Pavé tactile"
 msgid "Files you receive are in the app Files, under Wunoo."
 msgstr "Les fichiers reçus sont dans l'app Fichiers, sous Wunoo."
 
+#: apps/ios/Wunoo/News.swift
+msgid "Messages of your other phones"
+msgstr "Messages de vos autres téléphones"
+
+msgid "Read them here, and answer. They stay on that phone, and nothing of them is kept here."
+msgstr "Lisez-les ici et répondez. Ils restent sur ce téléphone, et rien n'en est gardé ici."
+
+msgid "No messages"
+msgstr "Aucun message"
+
+msgid "None of your devices is reachable right now."
+msgstr "Aucun de vos appareils n'est joignable pour le moment."
+
+msgid "What comes in on your other devices is shown here."
+msgstr "Ce qui arrive sur vos autres appareils s'affiche ici."
+
+msgid "New"
+msgstr "Nouveau"
+
 #: apps/ios/Wunoo/NowPage.swift
 msgid "Position"
 msgstr "Position"
