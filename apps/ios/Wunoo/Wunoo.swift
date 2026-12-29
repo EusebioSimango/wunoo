@@ -135,6 +135,9 @@ import UserNotifications
             node = n
             peers = n.peers()
             look()
+            #if DEBUG
+            if let link = ProcessInfo.processInfo.environment["WUNOO_LINK"] { pair(with: link) }
+            #endif
             if let link = waiting { open(link) }
         }
     }
