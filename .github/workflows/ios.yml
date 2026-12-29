@@ -28,7 +28,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: In the simulator, how: try, os: macos-latest }
+          # Those with Intel are slow, but have a queue of their own: of the others, at times, none is free.
+          - { name: In the simulator, how: try, os: macos-15-intel }
           - { name: For real ones, how: "", os: macos-latest }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
