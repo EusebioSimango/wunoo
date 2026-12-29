@@ -129,7 +129,8 @@ fn sessions(all: &Manager) -> Vec<(String, Session)> {
 
 fn snapshot(all: &Manager, news: &UnboundedSender<()>) -> (Vec<LocalPlayer>, Vec<Heard>) {
     let (mut players, mut heard) = (vec![], vec![]);
-    for (id, s) in sessions(all) {
+    // What plays elsewhere stands among them as if it were a player of Wunoo, see `elsewhere.rs`.
+    for (id, s) in sessions(all).into_iter().filter(|(id, _)| id.split('#').next() != Some(super::ID)) {
         heard.extend(Heard::of(&s, news));
         match read(&id, &s) {
             Ok(p) => players.extend(p),

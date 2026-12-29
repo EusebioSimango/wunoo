@@ -8,6 +8,7 @@ pub mod clipboard;
 pub mod display;
 pub mod drag;
 pub mod driver;
+pub mod elsewhere;
 pub mod handsfree;
 pub mod hurry;
 pub mod input;
@@ -33,7 +34,7 @@ pub mod tray;
 pub mod volume;
 pub mod webcam;
 
-pub use crate::later::{elsewhere, microphone, near, pinch, portal, radio, relay};
+pub use crate::later::{microphone, near, pinch, portal, radio, relay};
 
 use std::{
     thread,
