@@ -92,6 +92,29 @@ Now a place that somebody waits for is not given away, however many there are. 2
 time and five times in a row, take 2.1 seconds instead of never ending. That is
 `many_places_of_a_file_are_read_at_once` in [two_devices.rs](../crates/wunoo-core/tests/two_devices.rs).
 
+## GNOME shows a program its screen, and sometimes leaves out what changed
+Under Wayland the desktop lends a program its pictures in a few pieces of memory that take turns. We kept the latest one
+until the next came, as there was nothing newer to show. But GNOME 46 takes the pieces strictly in turn, also for a
+pointer that has only moved. When it came to the one that we still had, it left out what it had just drawn, and did
+not make up for it: a menu that was closed stayed on the other device until something else changed. That was 26 of 273
+pictures. Now a piece goes back after 40 ms, and we keep a copy in the graphics chip. Then it was none of 1,485.
+
+A monitor that exists only for another device has more surprises, all in GNOME 46:
+
+- **The last picture is left out.** GNOME skips a picture that comes sooner after the last one than was agreed on, and
+  means to make up for it later. For such a monitor that often does not happen, so a menu that fades away stays half
+  there. But the monitor keeps the rate that it was made with. So we ask for 60 pictures a second, and once it is there, we
+  allow 1,000. It still shows 60, and none comes too soon. The code of GNOME 47 and 48 reads the same.
+- **In the memory of the graphics chip it is still late.** We have not found out why. In ordinary memory it is right, so
+  that is what we ask for there.
+- **It cannot be pointed at.** The desktop portal compares each place with the size of the monitor, knows none
+  for this one, and refuses all of them. The same portal hands out a line to the desktop (EI) that takes places on exactly
+  that monitor. Clicks and drags end on the very dot they were meant for.
+
+All of this was measured in a GNOME of its own without a real monitor
+([`cast.rs`](../crates/wunoo-desktop/src/linux/screen/cast.rs),
+[`straight.rs`](../crates/wunoo-desktop/src/linux/straight.rs)).
+
 ## What we do not know yet
 
 - How this does on 2.4 GHz with many others around, day after day, and not only on links that a program makes slow.

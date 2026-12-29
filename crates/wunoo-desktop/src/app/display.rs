@@ -145,7 +145,7 @@ impl App {
         let (Some(ui), Some(now)) = (&self.ui, &mut self.display.now) else { return Ok(()) };
         let (id, way) = (handoff::new_id(), Way::default());
         let hand = Arc::new(way.hand(tokio::runtime::Handle::current()));
-        let sight = ui::Sight { id: id.clone(), peer: String::new(), device: now.name.clone(), kind: "desktop", camera: false, way: Some(way.clone()) };
+        let sight = ui::Sight { id: id.clone(), peer: String::new(), device: now.name.clone(), kind: "desktop", camera: false, monitor: false, way: Some(way.clone()) };
         let viewer = ui.open_screen(sight, hand, self.tx.clone())?;
         let (hands, over) = (tell.clone(), tell);
         let told = Told { hands: Box::new(move || hands(News::Hands)), over: Box::new(move |why| over(News::Over(why))) };

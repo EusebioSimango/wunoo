@@ -190,6 +190,10 @@ pub mod portal {
             None
         }
 
+        pub async fn go_straight(&self) -> Result<()> {
+            Ok(())
+        }
+
         pub async fn pipe(&self) -> Result<()> {
             bail!("there is no such thing on {NAME}")
         }
@@ -216,6 +220,16 @@ pub mod portal {
 
     pub fn asks_for_screen() -> bool {
         false
+    }
+
+    pub fn adds() -> bool {
+        false
+    }
+
+    pub async fn look() {}
+
+    pub async fn added(_: bool) -> Result<Allowed> {
+        bail!("there is no such thing on {NAME}")
     }
 
     pub fn is_gnome() -> bool {

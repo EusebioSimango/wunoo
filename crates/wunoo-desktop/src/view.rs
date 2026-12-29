@@ -12,6 +12,8 @@ pub struct View {
     /// Everything paired, reachable ones first.
     pub devices: Vec<Device>,
     pub nearby: Vec<Device>,
+    /// They can be monitors of this computer.
+    pub adds: bool,
     /// Playing here, most relevant first.
     pub here: Vec<Media>,
     /// Id of the device used for calls, texts and contacts.
@@ -46,6 +48,8 @@ pub struct View {
     pub asked_id: String,
     /// Those that see it.
     pub screen_shown: Vec<String>,
+    /// That is not what is seen here, but one more monitor.
+    pub screen_added: bool,
     /// Those that see through the camera of this computer.
     pub camera_shown: Vec<String>,
     /// And hear through its microphone.
@@ -108,6 +112,8 @@ pub struct Device {
     pub abilities: Vec<Ability>,
     /// Where it lies beside this screen, if the pointer goes over to it.
     pub side: Option<Side>,
+    /// It is a monitor of this computer.
+    pub monitor: bool,
     /// Its folders can be among those of this computer, where they can also be changed if so. And
     /// where they are.
     pub lends: Option<bool>,

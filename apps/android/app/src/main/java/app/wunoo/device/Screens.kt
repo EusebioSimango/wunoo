@@ -3,8 +3,11 @@ package app.wunoo.device
 import app.wunoo.say
 import android.content.Context
 import android.content.Intent
+import android.graphics.Point
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.WindowManager
 import app.wunoo.HandsActivity
 import app.wunoo.MainActivity
 import app.wunoo.R
@@ -101,7 +104,7 @@ object Screens {
 
     /** Whether [r] can be asked for: the window for it is there. */
     fun ask(r: Request): Boolean {
-        val ask = if (r.camera) Msg.CameraAsk(r.id, Eyes.hevc, false, "") else Msg.ScreenAsk(r.id, Eyes.hevc, true, false)
+        val ask = if (r.camera) Msg.CameraAsk(r.id, Eyes.hevc, false, "") else size().let { (w, h) -> Msg.ScreenAsk(r.id, Eyes.hevc, true, false, w, h) }
         if (Wunoo.send(ask, r.peer)) return true
         Wunoo.toast(say("{} is not reachable right now", Wunoo.nameOf(r.peer)))
         return false
@@ -118,11 +121,20 @@ object Screens {
         why?.let(Wunoo::toast)
     }
 
-    /** Another device wants to be looked at. */
-    fun onOffer(c: Context, peer: String, id: String) {
+    /** All of this screen in dots, whichever way it is held now. */
+    private fun size(): Pair<UInt, UInt> {
+        val w = Wunoo.context.getSystemService(WindowManager::class.java)
+        val (x, y) = if (Build.VERSION.SDK_INT >= 30) w.maximumWindowMetrics.bounds.run { width() to height() }
+        else @Suppress("DEPRECATION") Point().also(w.defaultDisplay::getRealSize).run { x to y }
+        return x.toUInt() to y.toUInt()
+    }
+
+    /** Another device wants to be looked at. [monitor]: this one is to be one more monitor of it. */
+    fun onOffer(c: Context, peer: String, id: String, monitor: Boolean) {
         val r = Request(id, peer, true)
         if (mayOpen(c)) look(c, r) else Notices.screen(
-            c, say("{} shows you its screen", Wunoo.nameOf(peer)), say("Tap to see it"), ScreenActivity.intent(c, r),
+            c, if (monitor) say("Second monitor of {}", Wunoo.nameOf(peer)) else say("{} shows you its screen", Wunoo.nameOf(peer)),
+            if (monitor) say("Tap to begin") else say("Tap to see it"), ScreenActivity.intent(c, r),
         )
     }
 
@@ -312,7 +324,7 @@ object Screens {
         }
         if (r.offered) {
             offered = r
-            if (!Wunoo.send(Msg.ScreenOffer(r.id), r.peer)) {
+            if (!Wunoo.send(Msg.ScreenOffer(r.id, false), r.peer)) {
                 offered = null
                 return Wunoo.toast(say("{} is not reachable right now", Wunoo.nameOf(r.peer)))
             }

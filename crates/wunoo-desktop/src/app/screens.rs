@@ -4,7 +4,7 @@
 use wunoo_core::say;
 
 use super::*;
-use crate::{input::{self, Seat}, system::{hurry::Hurry, portal::{self, Allowed}, screen::{Cast, Eyes, Found, Lens, Looks, Next, Showing}, sound}};
+use crate::{input::{self, Seat}, system::{hurry::Hurry, portal::{self, Allowed}, reach, screen::{Cast, Eyes, Found, Lens, Looks, Next, Showing}, sound}};
 
 /// How long a question waits. Whoever asked waits a little longer.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -18,6 +18,8 @@ struct Asked {
     /// To be shown in a call there, and for no longer than that.
     call: bool,
     of: Of,
+    /// Not the screen that is here, but one more, of that size.
+    added: Option<(u32, u32)>,
 }
 
 /// What a device asks for.
@@ -37,10 +39,13 @@ pub(super) type Sight = (bool, bool);
 pub struct Given(Arc<Allowed>, Cast);
 
 impl Given {
-    async fn ask(pointer: bool) -> Result<Self> {
-        let a = Arc::new(portal::screen(pointer).await?);
+    async fn ask(pointer: bool, added: Option<(u32, u32)>) -> Result<Self> {
+        let a = Arc::new(if added.is_some() { portal::added(pointer).await? } else { portal::screen(pointer).await? });
         let (pipe, node) = (a.pipe().await?, a.monitor.context("no monitor was chosen")?.node);
-        let cast = tokio::task::spawn_blocking(move || Cast::new(pipe, node)).await??;
+        let cast = tokio::task::spawn_blocking(move || Cast::new(pipe, node, added)).await??;
+        if added.is_some() && let Err(e) = a.go_straight().await {
+            tracing::warn!("the new monitor can only be seen: {e:#}");
+        }
         Ok(Self(a, cast))
     }
 }
@@ -65,6 +70,8 @@ struct Shown {
     id: String,
     peer: String,
     call: bool,
+    /// It is a monitor that exists only there.
+    added: bool,
     /// It is what the camera sees, and not the screen.
     camera: bool,
     /// Which one.
@@ -145,13 +152,31 @@ impl Screens {
     }
 }
 
+/// How large a monitor for a screen with so many dots is. What programs draw has to be large enough there
+/// to be read, so smaller screens get fewer.
+fn for_it((w, h): (u32, u32), kind: DeviceKind) -> (u32, u32) {
+    let (w, h) = (w.max(h), w.min(h));
+    // It does not say, or that is several monitors beside each other.
+    if h < 200 || w * 2 > h * 5 {
+        return if kind == DeviceKind::Phone { (1280, 720) } else { (1920, 1080) };
+    }
+    let most = match kind {
+        DeviceKind::Phone => 1440,
+        DeviceKind::Tablet => 1600,
+        _ => 1920,
+    };
+    let to = |v: u32| if w > most { v * most / w } else { v };
+    (to(w) & !1, to(h) & !1)
+}
+
 /// Whoever holds a device is asked to let it be seen here.
 fn asking(id: &str, camera: bool) -> Msg {
     let (id, hevc) = (id.to_string(), Eyes::know_hevc());
     if camera {
         Msg::CameraAsk { id, hevc, halves: true, app: String::new() }
     } else {
-        Msg::ScreenAsk { id, hevc, pointer: true, halves: true }
+        let (width, height) = reach::desk().map_or((0, 0), |((_, _, w, h), _)| (w.into(), h.into()));
+        Msg::ScreenAsk { id, hevc, pointer: true, halves: true, width, height }
     }
 }
 
@@ -211,7 +236,7 @@ impl App {
         if self.is_open(&peer, false) {
             return Ok(());
         }
-        self.look(peer, handoff::new_id(), false)
+        self.look(peer, handoff::new_id(), false, false)
     }
 
     /// Whether it is seen here already. Then its window comes to the front, and nobody is asked again.
@@ -235,17 +260,18 @@ impl App {
         if self.is_open(&peer, true) {
             return Ok(());
         }
-        self.look(peer, handoff::new_id(), true)
+        self.look(peer, handoff::new_id(), true, false)
     }
 
-    fn look(&mut self, peer: String, id: String, camera: bool) -> Result<()> {
+    /// `monitor`: as one more for that device.
+    fn look(&mut self, peer: String, id: String, camera: bool, monitor: bool) -> Result<()> {
         let Some(ui) = self.ui.clone() else { bail!(say!("Wunoo runs without a window")) };
         // One window for each screen, and one for each camera.
         if let Some(old) = self.screens.seen.iter().find(|s| s.peer == peer && s.camera == camera).map(|s| s.id.clone()) {
             self.close_screen(&old);
         }
         let kind = self.peers.iter().find(|p| p.id == peer).map_or("desktop", |p| kind_name(p.kind));
-        let sight = ui::Sight { id: id.clone(), peer: peer.clone(), device: self.name_of(&peer), kind, camera, way: None };
+        let sight = ui::Sight { id: id.clone(), peer: peer.clone(), device: self.name_of(&peer), kind, camera, monitor, way: None };
         let viewer = ui.open_screen(sight, self.node.use_screen(peer.clone(), id.clone()), self.tx.clone())?;
         self.node.watch_screen(peer.clone(), id.clone(), viewer);
         self.screens.seen.push(Seen { id: id.clone(), peer: peer.clone(), camera, begun: false, again: None, hearable: false, wants: false, sound: None, _first: Hurry::begin() });
@@ -339,7 +365,7 @@ impl App {
             return;
         }
         let id = handoff::new_id();
-        self.screens.asked.push(Asked { id: id.clone(), peer: peer.into(), sight: (false, false), call: false, of });
+        self.screens.asked.push(Asked { id: id.clone(), peer: peer.into(), sight: (false, false), call: false, of, added: None });
         self.remind(id, PATIENCE);
     }
 
@@ -469,7 +495,7 @@ impl App {
         if online && s.again.is_some_and(|t| t.elapsed() < Duration::from_secs(10)) {
             // Its pictures had stopped by then, but nobody knew that they would not go on.
             let (peer, camera) = (s.peer.clone(), s.camera);
-            if let Err(e) = self.look(peer, handoff::new_id(), camera) {
+            if let Err(e) = self.look(peer, handoff::new_id(), camera, false) {
                 self.toast(format!("{e:#}"));
             }
             return;
@@ -501,18 +527,45 @@ impl App {
         self.screens.shown.retain(|s| !s.call || s.peer != peer);
     }
 
+    /// That device becomes one more monitor of this computer, or is none any more.
+    pub(super) fn add_monitor(&mut self, peer: String) -> Result<()> {
+        if self.is_monitor(&peer) {
+            self.screens.shown.retain(|s| !s.added || s.peer != peer);
+            self.nobody_hears();
+            return Ok(());
+        }
+        if !portal::adds() {
+            bail!(say!("The desktop of this computer cannot add a monitor"));
+        }
+        self.show_as(peer, false, Some((0, 0)))
+    }
+
+    /// Nobody sees what is here, only what was added.
+    pub(super) fn only_added(&self) -> bool {
+        let mut all = self.screens.shown.iter().filter(|s| !s.camera).peekable();
+        all.peek().is_some() && all.all(|s| s.added)
+    }
+
+    pub(super) fn is_monitor(&self, peer: &str) -> bool {
+        self.screens.shown.iter().any(|s| s.added && s.peer == peer)
+    }
+
     pub(super) fn show_screen(&mut self, peer: String, call: bool) -> Result<()> {
+        self.show_as(peer, call, None)
+    }
+
+    fn show_as(&mut self, peer: String, call: bool, added: Option<(u32, u32)>) -> Result<()> {
         let id = handoff::new_id();
-        self.send(&peer, Msg::ScreenOffer { id: id.clone() })?;
+        self.send(&peer, Msg::ScreenOffer { id: id.clone(), monitor: added.is_some() })?;
         self.toast(say!("Waiting for {} to open", self.name_of(&peer)));
-        self.screens.offered.push(Asked { id: id.clone(), peer, sight: (false, false), call, of: Of::Screen });
+        self.screens.offered.push(Asked { id: id.clone(), peer, sight: (false, false), call, of: Of::Screen, added });
         // Enough to find the other device and tap on it.
         self.remind(id, PATIENCE);
         Ok(())
     }
 
-    pub(super) fn on_screen_offer(&mut self, peer: String, id: String) {
-        if let Err(e) = self.look(peer.clone(), id.clone(), false) {
+    pub(super) fn on_screen_offer(&mut self, peer: String, id: String, monitor: bool) {
+        if let Err(e) = self.look(peer.clone(), id.clone(), false, monitor) {
             self.node.send(peer, Msg::ScreenEnd { id, reason: format!("{e:#}") });
         }
     }
@@ -589,11 +642,17 @@ impl App {
         self.on_ask(peer, id, (hevc, false), Of::Camera(app));
     }
 
-    pub(super) fn on_screen_ask(&mut self, peer: String, id: String, sight: Sight) {
+    /// `dots`: how large the screen there is.
+    pub(super) fn on_screen_ask(&mut self, peer: String, id: String, sight: Sight, dots: (u32, u32)) {
         if let Some(i) = self.screens.offered.iter().position(|o| o.id == id && o.peer == peer) {
             let o = self.screens.offered.remove(i);
             self.toast = None;
-            self.begin_showing(Asked { sight, ..o });
+            let added = o.added.map(|_| for_it(dots, self.peers.iter().find(|p| p.id == peer).map_or(DeviceKind::Desktop, |p| p.kind)));
+            // GNOME takes down where the pointer is right before each picture, and then finds that it is too early for
+            // the picture itself: with the pointer on a monitor that it has made, one sees what was there before.
+            // So it comes in the picture.
+            let sight = (sight.0, sight.1 && added.is_none());
+            self.begin_showing(Asked { sight, added, ..o });
             return;
         }
         self.on_ask(peer, id, sight, Of::Screen);
@@ -616,7 +675,7 @@ impl App {
         }
         // It only waits for the last one it asked for.
         self.screens.asked.retain(|a| a.peer != peer || matches!(a.of, Of::Microphone(_)));
-        self.screens.asked.push(Asked { id: id.clone(), peer, sight, call: false, of });
+        self.screens.asked.push(Asked { id: id.clone(), peer, sight, call: false, of, added: None });
         self.remind(id, PATIENCE);
     }
 
@@ -708,9 +767,9 @@ impl App {
         if !portal::is_needed() {
             return self.show_it(a, Shows::Screen(None));
         }
-        let (tx, id, pointer) = (self.tx.clone(), a.id.clone(), a.sight.1);
+        let (tx, id, pointer, added) = (self.tx.clone(), a.id.clone(), a.sight.1, a.added);
         let asks = tokio::spawn(async move {
-            let given = Given::ask(pointer).await;
+            let given = Given::ask(pointer, added).await;
             let _ = tx.send(Input::ScreenAllowed(id, given));
         });
         self.screens.waits.push((a, Until(asks.abort_handle())));
@@ -766,7 +825,8 @@ impl App {
         self.node.send(peer, Msg::ScreenEnd { id, reason: text });
     }
 
-    fn show_it(&mut self, Asked { id, peer, sight, call, .. }: Asked, from: Shows) {
+    fn show_it(&mut self, Asked { id, peer, sight, call, added, .. }: Asked, from: Shows) {
+        let added = added.is_some();
         let (tx, over) = (self.tx.clone(), id.clone());
         let tell = move |l| {
             let id = over.clone();
@@ -789,7 +849,7 @@ impl App {
             Ok(live) if camera => {
                 self.node.send(peer.clone(), Msg::ScreenSound { id: id.clone(), may: false, on: false });
                 self.screens.shown.push(Shown {
-                    id, peer, call, camera, lens, next, turns: None, away: false, used: false, heard: false, may_hear: false, sound: None, live, _seat: None,
+                    id, peer, call, added, camera, lens, next, turns: None, away: false, used: false, heard: false, may_hear: false, sound: None, live, _seat: None,
                     _first: Hurry::begin(), _allowed: None,
                 });
             }
@@ -807,7 +867,7 @@ impl App {
                     (a, Until(until.abort_handle()))
                 });
                 let used = allowed.as_ref().is_none_or(|(a, _)| a.hands);
-                self.screens.shown.push(Shown { id, peer, call, camera, lens, next, turns: None, away: false, used, heard: false, may_hear: true, sound: None, live, _seat: seat, _first: Hurry::begin(), _allowed: allowed });
+                self.screens.shown.push(Shown { id, peer, call, added, camera, lens, next, turns: None, away: false, used, heard: false, may_hear: true, sound: None, live, _seat: seat, _first: Hurry::begin(), _allowed: allowed });
             }
             Err(e) => self.cannot_show(peer, id, &e),
         }

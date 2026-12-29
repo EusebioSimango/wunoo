@@ -19,7 +19,7 @@ export struct Ability { id: string, title: string, sign: string, on: bool, sure:
 /* A program of this computer. `on` if other devices may start it. `detail` is the command, if it is one. */
 export struct ProgramRow { id: string, title: string, detail: string, picture: image, on: bool }
 /* `hears`: programs here use its microphone. `side`: where it lies beside this screen, "left", "right", "above" or "below", if the pointer goes over to it. */
-export struct Device { id: string, name: string, kind: string, online: bool, status: string, bars: int, network: string, has-media: bool, media: Media, volume: int, camera: bool, microphone: bool, hears: bool, bluetooth: bool, abilities: [Ability], side: string }
+export struct Device { id: string, name: string, kind: string, online: bool, status: string, bars: int, network: string, has-media: bool, media: Media, volume: int, camera: bool, microphone: bool, hears: bool, bluetooth: bool, abilities: [Ability], side: string, monitor: bool }
 /* `name` is for asking, with the folders above it. `on` if it was looked for on all devices, and `lends` if it can be opened there. */
 // A camera of this computer.
 export struct LensRow { id: string, name: string, used: bool }
@@ -228,6 +228,8 @@ export global Api {
     callback pass(/* device */ string, string);
     callback deliver(string);
     callback see-screen(/* device */ string);
+    // Or no longer.
+    callback add-monitor(/* device */ string);
     callback see-camera(/* device */ string);
     callback be-display();
     callback no-display();
@@ -331,6 +333,8 @@ export global Api {
     in-out property <bool> picks-programs;
     // The pointer can go over the edge of this screen, to the devices that lie there.
     in property <bool> can-reach;
+    // The desktop can make one monitor more, for a device that shows it.
+    in property <bool> adds-monitors;
     // Whether the desktop lets it: "" if so, or "no", "asking" while its question is there, "never".
     in property <string> may;
     in property <bool> is-gnome;
@@ -451,7 +455,7 @@ component MoreRow inherits Rectangle {
                     : root.sign == "sleep" ? @image-url("icons/sleep.svg") : root.sign == "off" ? @image-url("icons/off.svg")
                     : root.sign == "light" ? @image-url("icons/light.svg") : root.sign == "ring" ? @image-url("icons/bell.svg")
                     : root.sign == "camera" ? @image-url("icons/camera.svg") : root.sign == "mic" ? @image-url("icons/mic.svg") : root.sign == "pointer" ? @image-url("icons/pointer.svg")
-                    : root.sign == "see" ? @image-url("icons/see.svg") : root.sign == "up" ? @image-url("icons/up.svg")
+                    : root.sign == "see" ? @image-url("icons/see.svg") : root.sign == "up" ? @image-url("icons/up.svg") : root.sign == "monitor" ? @image-url("icons/monitor.svg")
                     : @image-url("icons/app.svg");
             }
         }
@@ -502,6 +506,7 @@ component MoreBtn inherits RoundBtn {
                     if d.camera: MoreRow { sign: "camera"; text: @tr("See its camera"); clicked => { Api.see-camera(d.id); list.close(); } }
                     if d.microphone: MoreRow { sign: "mic"; text: @tr("Use its microphone"); on: d.hears; clicked => { Api.use-microphone(d.id, !d.hears); list.close(); } }
                     if Api.can-reach: MoreRow { sign: "pointer"; text: @tr("Share mouse"); on: d.side != "" && (Api.may == "" || Api.may == "asking"); clicked => { Api.put = d; Api.puts = true; list.close(); } }
+                    if Api.adds-monitors: MoreRow { sign: "monitor"; text: @tr("Use as second monitor"); on: d.monitor; clicked => { Api.add-monitor(d.id); list.close(); } }
                     for a in d.abilities: MoreRow {
                         property <bool> asks;
                         sign: a.sign;
@@ -2567,7 +2572,7 @@ component WishItem inherits Rectangle {
                         : w.sign == "next" ? @image-url("icons/next.svg") : w.sign == "call" ? @image-url("icons/call.svg")
                         : w.sign == "hangup" ? @image-url("icons/hangup.svg") : w.sign == "message" ? @image-url("icons/message.svg")
                         : w.sign == "bell" ? @image-url("icons/bell.svg") : w.sign == "see" ? @image-url("icons/see.svg")
-                        : w.sign == "camera" ? @image-url("icons/camera.svg") : w.sign == "show" ? @image-url("icons/show.svg")
+                        : w.sign == "camera" ? @image-url("icons/camera.svg") : w.sign == "show" ? @image-url("icons/show.svg") : w.sign == "monitor" ? @image-url("icons/monitor.svg")
                         : w.sign == "up" ? @image-url("icons/up.svg") : w.sign == "files" ? @image-url("icons/files.svg")
                         : w.sign == "text" ? @image-url("icons/text.svg") : w.sign == "web" ? @image-url("icons/web.svg")
                         : w.sign == "lock" ? @image-url("icons/lock.svg") : w.sign == "sleep" ? @image-url("icons/sleep.svg")

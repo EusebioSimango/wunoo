@@ -67,6 +67,7 @@ fn around(v: &View) -> Around {
         chats: v.chats.iter().filter(|c| c.can_reply).map(|c| Talk { id: c.id.clone(), title: c.title.clone(), app: c.app.clone() }).collect(),
         phone: v.phone.clone().filter(|p| there().any(|d| d.id == *p)),
         in_call: v.call.is_some(),
+        adds_monitors: v.adds && !v.screen_added,
         pages: PAGES.iter().map(|(id, p)| Can { id: (*id).into(), name: called(*p), sign: (*id).into(), sure: false }).collect(),
     }
 }
@@ -115,6 +116,7 @@ fn does(w: &Wish) -> Vec<Action> {
         Does::SeeScreen => Action::SeeScreen { on },
         Does::SeeCamera => Action::SeeCamera { on },
         Does::ShowScreen => Action::ShowScreen { to: there },
+        Does::AddMonitor => Action::AddMonitor { on },
         Does::SendFiles => Action::PickFiles { to: there },
         Does::Browse => Action::Browse { on, path: String::new() },
         Does::Find => return vec![Action::Browse { on, path: String::new() }, Action::FindInFolder { text: what }],

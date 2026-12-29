@@ -74,7 +74,7 @@ private fun around(s: WunooState, pages: List<Can>): Around {
         },
         plays = s.online.mapNotNull { d -> s.best(d.id)?.let { plays(d.id, it) } } + s.here.take(1).map { plays("", it) },
         // A phone has those itself.
-        people = emptyList(), chats = emptyList(), phone = null, inCall = false,
+        people = emptyList(), chats = emptyList(), phone = null, inCall = false, addsMonitors = false,
         pages = pages,
     )
 }
@@ -163,8 +163,8 @@ fun WishSheet(s: WunooState, open: Boolean, pages: List<Can>, begins: String = "
             Does.COPY -> Wunoo.offer(Parcel.Text(w.what), on)
             Does.OPEN -> Wunoo.sendLink(w.what, "", null, on)
             Does.GO -> go(w.what)
-            // Only offered where there is a phone for it.
-            Does.CALL, Does.TEXT, Does.HANG_UP, Does.CHAT -> {}
+            // Only offered where there is a phone for it, or a desktop that adds monitors.
+            Does.ADD_MONITOR, Does.CALL, Does.TEXT, Does.HANG_UP, Does.CHAT -> {}
         }
     }
 

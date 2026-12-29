@@ -959,7 +959,7 @@ fn ms(said: u64, now: u64) -> u32 {
 }
 
 /// That clock, in microseconds.
-fn clock() -> u64 {
+pub(super) fn clock() -> u64 {
     let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut t) };
     t.tv_sec as u64 * 1_000_000 + t.tv_nsec as u64 / 1000

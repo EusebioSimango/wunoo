@@ -36,6 +36,8 @@ export component ScreenWindow inherits Window {
     // Its pointer, which is not in the picture: where it is, in parts of that, and what it
     // looks like, with the point in it that points.
     in property <bool> pointer-on;
+    // Or it is in the picture after all. Then a second one here would only follow it about.
+    in property <bool> drawn;
     in property <float> pointer-x;
     in property <float> pointer-y;
     in property <int> pointer-shape;
@@ -170,7 +172,7 @@ export component ScreenWindow inherits Window {
     }
     area := TouchArea {
         enabled: root.seen;
-        mouse-cursor: root.mine ? MouseCursor.none : root.bar || root.usable || !root.seen ? MouseCursor.default : MouseCursor.none;
+        mouse-cursor: root.mine || (root.drawn && root.seen && root.usable && !root.quiet && keys.has-focus) ? MouseCursor.none : root.bar || root.usable || !root.seen ? MouseCursor.default : MouseCursor.none;
         changed has-hover => { if (self.has-hover) { root.near(); } }
         double-clicked => { if (!root.usable) { root.full = !root.full; } }
         pointer-event(e) => {

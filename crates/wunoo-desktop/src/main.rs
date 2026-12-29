@@ -160,6 +160,8 @@ enum Cmd {
     Screen { #[arg(long)] to: Option<String>, /// Show it on the phone where you talk in an app, to be shared there
         #[arg(long)] call: bool, /// No longer show it
         #[arg(long)] stop: bool },
+    /// Use a device as one more monitor of this computer, or no longer
+    Monitor { device: Option<String> },
     /// Add Wunoo to the application menu, the file manager and browsers
     Install,
     /// Undo that. Your devices and settings stay
@@ -267,6 +269,7 @@ fn main() -> Result<()> {
         Cmd::Microphone { device, off } => Request::Microphone { device, off },
         Cmd::Display { stop } => Request::Display { stop },
         Cmd::Camera { off } => Request::Camera { off },
+        Cmd::Monitor { device } => Request::Monitor { device },
         Cmd::Screen { to, call, stop } => Request::Screen { to, call, stop },
         Cmd::Type => Request::Type,
         Cmd::Quit => Request::Quit,

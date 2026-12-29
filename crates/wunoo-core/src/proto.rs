@@ -662,6 +662,12 @@ pub enum Msg {
         /// It can do with [`crate::Picture::half`].
         #[serde(default)]
         halves: bool,
+        /// How many dots its own screen has, lying on its longer side. A monitor that is made only for it
+        /// gets that shape. 0 if it does not say.
+        #[serde(default)]
+        width: u32,
+        #[serde(default)]
+        height: u32,
     },
     /// "Let me see through your camera." Like `ScreenAsk` in everything else.
     CameraAsk {
@@ -685,6 +691,9 @@ pub enum Msg {
     /// "Look at my screen." Answered with `ScreenAsk`.
     ScreenOffer {
         id: String,
+        /// It is not what is seen there, but one more monitor, which that device is asked to be.
+        #[serde(default)]
+        monitor: bool,
     },
     /// Refused, or over. From either side.
     ScreenEnd {

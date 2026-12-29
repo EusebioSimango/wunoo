@@ -28,6 +28,9 @@ msgstr "Utiliser son micro"
 msgid "Share mouse"
 msgstr "Partager la souris"
 
+msgid "Use as second monitor"
+msgstr "Utiliser comme second écran"
+
 msgid "{} now?"
 msgstr "{} maintenant ?"
 
@@ -1176,6 +1179,12 @@ msgstr "voir caméra regarder webcam"
 msgid "show screen share mirror cast present project"
 msgstr "afficher montrer écran partager recopie caster présenter projeter"
 
+msgid "Use {} as second monitor"
+msgstr "Utiliser {} comme second écran"
+
+msgid "second monitor screen display extend add bigger"
+msgstr "second écran moniteur étendre ajouter agrandir"
+
 msgid "Look through the files on {}"
 msgstr "Parcourir les fichiers de {}"
 
@@ -1444,6 +1453,9 @@ msgstr "{} ne montre plus son écran"
 
 msgid "There is no call that could show it"
 msgstr "Aucun appel ne peut le montrer"
+
+msgid "The desktop of this computer cannot add a monitor"
+msgstr "Le bureau de cet ordinateur ne peut pas ajouter d'écran"
 
 msgid "Waiting for {} to open"
 msgstr "En attente de l’ouverture de {}"
@@ -2039,6 +2051,9 @@ msgid "Copied there"
 msgstr "Copié là-bas"
 
 #: crates/wunoo-desktop/src/ui.rs
+msgid "Second monitor on {}"
+msgstr "Second écran sur {}"
+
 msgid "{} can see this computer"
 msgstr "{} peut voir cet ordinateur"
 
@@ -2826,8 +2841,14 @@ msgid "No signal"
 msgstr "Pas de réseau"
 
 #: apps/android/app/src/main/java/app/wunoo/device/Screens.kt
+msgid "Second monitor of {}"
+msgstr "Second écran de {}"
+
 msgid "{} shows you its screen"
 msgstr "{} vous montre son écran"
+
+msgid "Tap to begin"
+msgstr "Touchez pour commencer"
 
 msgid "Tap to see it"
 msgstr "Touchez pour le voir"

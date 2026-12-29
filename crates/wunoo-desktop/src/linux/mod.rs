@@ -40,6 +40,7 @@ pub mod session;
 pub mod shortcut;
 pub mod relay;
 pub mod sound;
+mod straight;
 pub mod thumbs;
 pub mod tray;
 pub mod volume;

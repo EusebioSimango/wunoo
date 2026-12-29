@@ -57,6 +57,7 @@ pub enum Request {
     Camera { off: bool },
     Display { stop: bool },
     Screen { to: Option<String>, call: bool, stop: bool },
+    Monitor { device: Option<String> },
     Quit,
 }
 

@@ -129,7 +129,7 @@ impl Chip {
         self.surface(FORMAT_YUV420, size, &mut [SurfaceAttribute::number(SURFACE_PIXELS, NV12 as usize)])
     }
 
-    #[cfg(test)]
+    /// As it is, and done when this returns.
     pub fn copy(self: &Arc<Self>, from: &Surface, to: &Surface) -> Result<()> {
         let mut set = [Attribute { kind: ATTRIBUTE_FORMAT, value: FORMAT_RGB32 }];
         let w = self.work(PROFILE_NONE, ENTRY_CONVERT, &mut set, to.size, &mut [to.id])?;

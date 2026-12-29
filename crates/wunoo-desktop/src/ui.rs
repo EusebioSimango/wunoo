@@ -48,6 +48,9 @@ pub struct Sight {
     pub device: String,
     pub kind: &'static str,
     pub camera: bool,
+    /// This is a monitor more for that device: over all of this screen from the beginning, and with the pointer in
+    /// the picture.
+    pub monitor: bool,
     /// It is a phone that uses this computer as a wireless display, and hears the mouse and the
     /// keyboard this way.
     pub way: Option<Way>,
@@ -189,6 +192,8 @@ impl Handle {
             win.set_device(s.device.into());
             win.set_kind(s.kind.into());
             win.set_camera(s.camera);
+            win.set_full(s.monitor);
+            win.set_drawn(s.monitor);
             win.set_can_offer(!w.global::<Api>().get_camera_ready());
             let weak = win.as_weak();
             let wireless = s.way.is_some();
@@ -594,6 +599,7 @@ fn seen_by(v: &View) -> Option<String> {
     let (s, c) = (and(screen), and(camera));
     // What others can do with the screen, and then with the camera.
     let of_screen = || match (v.screen_heard, v.screen_used) {
+        _ if v.screen_added => say!("Second monitor on {}", s),
         (false, false) => say!("{} can see this computer", s),
         (true, false) => say!("{} can see and hear this computer", s),
         (false, true) => say!("{} can see and use this computer", s),
@@ -1000,6 +1006,7 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     });
     on!(on_toggle_phone_speaker, || Action::TogglePhoneSpeaker);
     on!(on_toggle_cover_colors, || Action::ToggleCoverColors);
+    on!(on_add_monitor, |id| Action::AddMonitor { on: id.into() });
     on!(on_see_screen, |id| Action::SeeScreen { on: id.into() });
     on!(on_be_display, || Action::BeDisplay);
     on!(on_no_display, || Action::NoDisplay);
@@ -1496,6 +1503,7 @@ impl Screen {
             bluetooth: d.bluetooth,
             abilities: self.abilities(d),
             side: d.side.map_or("", Side::name).into(),
+            monitor: d.monitor,
         }
     }
 
@@ -1596,6 +1604,7 @@ impl Screen {
         api.set_has_device(!v.devices.is_empty());
         api.set_several(v.devices.len() > 1);
         api.set_online(v.devices.iter().filter(|d| d.online).count() as i32);
+        api.set_adds_monitors(v.adds);
         if v.devices != old.devices {
             self.apply_devices(&api, &w.global::<Theme>());
         }

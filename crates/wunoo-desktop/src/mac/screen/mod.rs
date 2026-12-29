@@ -111,7 +111,7 @@ impl Showing {
 pub struct Cast;
 
 impl Cast {
-    pub fn new(_: (), _: u32) -> Result<Self> {
+    pub fn new(_: (), _: u32, _: Option<(u32, u32)>) -> Result<Self> {
         bail!("there is no such thing on a Mac")
     }
 }

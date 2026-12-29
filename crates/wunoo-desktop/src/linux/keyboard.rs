@@ -120,6 +120,11 @@ impl Keyboard {
         }
     }
 
+    #[cfg(test)]
+    pub fn of_layout(layout: &str) -> Result<Self> {
+        Self::of(["evdev", "pc105", layout, "", ""].map(|n| CString::new(n).unwrap()))
+    }
+
     fn of(names: [CString; 5]) -> Result<Self> {
         let n = Names(std::array::from_fn(|i| if names[i].is_empty() { null() } else { names[i].as_ptr() }));
         // SAFETY: the names are there until `make` is done with them.
@@ -235,7 +240,8 @@ impl Keyboard {
         })
     }
 
-    fn sym(&self, code: u32, held: u16, layout: u32) -> u32 {
+    /// What X11 calls it that `code` makes with those held.
+    pub fn sym(&self, code: u32, held: u16, layout: u32) -> u32 {
         // SAFETY: the state is there as long as this is.
         unsafe {
             (self.lib.xkb_state_update_mask)(self.state, u32::from(held & 0xff), 0, 0, layout, 0, 0);
@@ -319,9 +325,8 @@ mod tests {
     const CTRL: u16 = 4;
 
     fn keyboard(layout: &str) -> Option<Keyboard> {
-        let n = ["evdev", "pc105", layout, "", ""].map(|n| CString::new(n).unwrap());
         // Without the library, or without layouts, there is nothing to try.
-        Keyboard::of(n).ok()
+        Keyboard::of_layout(layout).ok()
     }
 
     #[test]

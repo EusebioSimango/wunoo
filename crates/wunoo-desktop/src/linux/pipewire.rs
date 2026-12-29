@@ -35,6 +35,7 @@ functions! {
         pw_stream_connect(*mut c_void, c_int, u32, c_int, *mut *const c_void, u32) -> c_int;
         pw_stream_get_node_id(*mut c_void) -> u32;
         pw_stream_update_params(*mut c_void, *mut *const c_void, u32) -> c_int;
+        pw_stream_set_active(*mut c_void, bool) -> c_int;
         pw_stream_dequeue_buffer(*mut c_void) -> *mut Buffer;
         pw_stream_queue_buffer(*mut c_void, *mut Buffer) -> c_int;
         pw_stream_destroy(*mut c_void) -> ();

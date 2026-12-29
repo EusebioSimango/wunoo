@@ -82,8 +82,8 @@ fn long(v: u64) -> [u32; 2] {
 }
 
 /// Which pictures can be used here: those that stay in the card, stored in one of these ways, or
-/// any in memory.
-fn format(modifiers: &[u64]) -> Vec<u64> {
+/// any in memory. A monitor that is only made for this gets the size that is wanted here.
+fn format(modifiers: &[u64], size: Option<(u32, u32)>, most: u32) -> Vec<u64> {
     let mut p = Pod::new(A_FORMAT, FORMATS).with(MEDIA, 0, &one(ID, &[VIDEO])).with(SUBTYPE, 0, &one(ID, &[RAW]));
     if modifiers.is_empty() {
         p = p.with(PIXELS, 0, &choice(ONE_OF, ID, &[&[BGRX], &[BGRX], &[BGRA], &[RGBX], &[RGBA]]));
@@ -93,9 +93,14 @@ fn format(modifiers: &[u64]) -> Vec<u64> {
         let all: Vec<&[u32]> = all.iter().map(|m| &m[..]).collect();
         p = p.with(MODIFIER, MANDATORY | LEFT_OPEN, &choice(ONE_OF, LONG, &all));
     }
-    p.with(SIZE, 0, &choice(RANGE, RECTANGLE, &[&[1920, 1080], &[1, 1], &[16384, 16384]]))
+    // Where both sides name a range, the desktop's own wish counts.
+    let (size, most) = match size {
+        Some((w, h)) => (one(RECTANGLE, &[w, h]), one(FRACTION, &[most, 1])),
+        None => (choice(RANGE, RECTANGLE, &[&[1920, 1080], &[1, 1], &[16384, 16384]]), choice(RANGE, FRACTION, &[&[most, 1], &[1, 1], &[1000, 1]])),
+    };
+    p.with(SIZE, 0, &size)
         .with(RATE, 0, &choice(RANGE, FRACTION, &[&[0, 1], &[0, 1], &[1000, 1]]))
-        .with(MOST_RATE, 0, &choice(RANGE, FRACTION, &[&[60, 1], &[1, 1], &[1000, 1]]))
+        .with(MOST_RATE, 0, &most)
         .done()
 }
 
@@ -149,8 +154,12 @@ struct Pointer {
 #[derive(Default)]
 struct State {
     agreed: Option<Agreed>,
+    /// How often that has changed.
+    times: u32,
     /// One that nobody has looked at yet.
     latest: Option<*mut Buffer>,
+    /// When the last one came.
+    came: Option<Instant>,
     /// The one that is looked at.
     held: Option<*mut Buffer>,
     /// They do not exist any more.
@@ -188,13 +197,18 @@ extern "C" fn on_param(d: *mut c_void, id: u32, p: *const c_void) {
     }
     // SAFETY: as above, and `p` is an object as long as this runs.
     let (me, Some(a)) = (unsafe { &*d.cast::<Shared>() }, unsafe { agreed(p) }) else { return };
-    me.state.lock().agreed = Some(a);
+    {
+        let mut s = me.state.lock();
+        s.agreed = Some(a);
+        s.times += 1;
+    }
     tracing::debug!(?a, "screen: agreed on pictures");
     let kinds = if a.modifier.is_some() { 1 << DMABUF } else { 1 << MEMORY | 1 << MEMORY_FD };
     let all = [
         Pod::new(0x40004, BUFFERS)
-            // One is looked at, one is the next, and one is drawn.
-            .with(1, 0, &choice(RANGE, INT, &[&[4], &[3], &[8]]))
+            // One is looked at, one is the next, and one is drawn. Each move of the pointer takes one, too, and GNOME
+            // leaves out what has changed for good if there is none for it at that moment.
+            .with(1, 0, &choice(RANGE, INT, &[&[8], &[3], &[16]]))
             .with(6, 0, &choice(FLAGS, INT, &[&[kinds]]))
             .done(),
         Pod::new(0x40005, META).with(1, 0, &one(ID, &[HEADER_META])).with(2, 0, &one(INT, &[32])).done(),
@@ -237,6 +251,10 @@ extern "C" fn on_process(d: *mut c_void) {
             (*(*b).is).is_picture()
         };
         let back = if whole { s.latest.replace(b) } else { Some(b) };
+        if whole {
+            s.came = Some(Instant::now());
+            tracing::trace!(b = ?b, "screen: a picture comes");
+        }
         news |= whole;
         if let Some(b) = back {
             unsafe { (me.lib.pw_stream_queue_buffer)(stream, b) };
@@ -325,29 +343,49 @@ pub struct Cast {
     copy: Vec<u8>,
     /// The size that everybody who works with them expects.
     size: (u32, u32),
+    wants: Option<(u32, u32)>,
     chip: Option<Arc<Chip>>,
     /// Those in the card, as the chip knows them. There are a few that take turns.
     known: HashMap<usize, Surface>,
+    /// The latest one, if the desktop has got it back already.
+    own: Option<Surface>,
+    /// And nobody has looked at it yet.
+    waits: bool,
 }
 // SAFETY: whatever it shares with the loop is only used while that stands still, or has a lock.
 unsafe impl Send for Cast {}
 unsafe impl Sync for Cast {}
 
+/// GNOME gives a picture away before it has told the chip to draw it, and nothing says when that is done. Whoever looks
+/// at once sees what was there before.
+const DRAWS: Duration = Duration::from_millis(3);
+/// So long a picture may stay here. After that the desktop has drawn, or shown the pointer elsewhere, two or three times.
+const LENT: Duration = Duration::from_millis(40);
+
+/// So many pictures a second at most.
+const EACH: u32 = 60;
+/// A monitor that the desktop makes for this shows as many as were agreed on first. GNOME leaves out those that come
+/// sooner after the last one than that, often the very last of a movement, and nobody sees it until something else
+/// changes. So more are allowed as soon as the monitor is there, and it still shows as many as before.
+const ANY: u32 = 1000;
+
 impl Cast {
     /// `fd` and `node` are what the desktop gave away. Waits for the first picture.
-    pub fn new(fd: OwnedFd, node: u32) -> Result<Self> {
+    /// `wants`: the size of a monitor that the desktop makes for this.
+    pub fn new(fd: OwnedFd, node: u32, wants: Option<(u32, u32)>) -> Result<Self> {
         // It says so itself if it is not there, and this is what it is needed for.
         let line = Line::new(c"screen", Some(fd)).with_context(|| say!("The screen cannot be shown under Wayland"))?;
         let shared = Arc::new(Shared { lib: line.lib, stream: Mutex::new(ptr::null_mut()), state: Mutex::default(), told: Condvar::new() });
         let mut me = Self {
             line, stream: ptr::null_mut(), shared, _hook: Box::default(), copy: vec![],
-            size: (0, 0), chip: None, known: HashMap::new(),
+            size: (0, 0), wants, chip: None, known: HashMap::new(), own: None, waits: false,
         };
         let still = me.line.still();
         let stream = me.line.stream("Wunoo", "media.type=Video media.category=Capture media.role=Screen")?;
         *me.shared.stream.lock() = stream;
         let hook: *const Hook = &*me._hook;
-        let all = [format(&STORED), format(&[])];
+        // Of a monitor that it makes for this, GNOME is late with the last picture in the card, and not with one in memory.
+        let all = if wants.is_some() { vec![format(&[], wants, EACH)] } else { vec![format(&STORED, wants, EACH), format(&[], wants, EACH)] };
         let mut at: Vec<*const c_void> = all.iter().map(|p| p.as_ptr().cast()).collect();
         // SAFETY: as its headers say, and what it is given stays until the stream is gone.
         let r = unsafe {
@@ -360,6 +398,14 @@ impl Cast {
             bail!(say!("PipeWire does not give away the screen ({})", r));
         }
         me.until(Duration::from_secs(5), |s| s.agreed.is_some() && s.latest.is_some())?;
+        if wants.is_some() {
+            let before = me.shared.state.lock().times;
+            me.go(false);
+            me.ask_for(&[format(&[], wants, ANY)]);
+            // It paints everything anew when it begins again, and nothing before that.
+            me.go(true);
+            me.until(Duration::from_secs(5), |s| s.times > before && s.latest.is_some())?;
+        }
         Ok(me)
     }
 
@@ -380,25 +426,95 @@ impl Cast {
         Ok(())
     }
 
+    fn go(&self, on: bool) {
+        let _still = self.line.still();
+        // SAFETY: the loop stands still.
+        unsafe { (self.line.lib.pw_stream_set_active)(self.stream, on) };
+    }
+
+    /// From now on they come in one of these ways.
+    fn ask_for(&self, formats: &[Vec<u64>]) {
+        let mut at: Vec<*const c_void> = formats.iter().map(|p| p.as_ptr().cast()).collect();
+        let _still = self.line.still();
+        // Whatever it is, it came the other way.
+        let old = self.shared.state.lock().latest.take();
+        // SAFETY: the loop stands still, and what it is given is copied before it returns.
+        unsafe {
+            if let Some(b) = old {
+                (self.line.lib.pw_stream_queue_buffer)(self.stream, b);
+            }
+            (self.line.lib.pw_stream_update_params)(self.stream, at.as_mut_ptr(), at.len() as u32);
+        }
+    }
+
     /// From now on they come through memory.
     fn through_memory(&mut self) -> Result<()> {
         self.known.clear();
-        let mut at: [*const c_void; 1] = [ptr::null()];
-        let memory = format(&[]);
-        at[0] = memory.as_ptr().cast();
-        {
-            let _still = self.line.still();
-            // Whatever it is, it is stored the other way.
-            let old = self.shared.state.lock().latest.take();
-            // SAFETY: the loop stands still.
-            unsafe {
-                if let Some(b) = old {
-                    (self.line.lib.pw_stream_queue_buffer)(self.stream, b);
+        self.own = None;
+        let memory = format(&[], self.wants, if self.wants.is_some() { ANY } else { EACH });
+        self.ask_for(&[memory]);
+        self.until(Duration::from_secs(5), |s| s.agreed.is_some_and(|a| a.modifier.is_none()) && s.latest.is_some())
+    }
+
+    /// Which picture is the next: the number of one in the card, or none for the copy in memory.
+    fn bring(&mut self) -> Result<Option<Option<usize>>> {
+        loop {
+            let (gone, got) = self.next()?;
+            for k in gone {
+                self.known.remove(&k);
+            }
+            let card = match got {
+                Got::Card(c) => c,
+                Got::Memory => return Ok(Some(None)),
+                Got::Other => return Ok(None),
+            };
+            if !self.known.contains_key(&card.key) {
+                let chip = self.chip.as_ref().context("nobody to take pictures for")?;
+                match chip.shared(self.size, card.fd, card.bytes, card.modifier, &card.planes) {
+                    Ok(s) => drop(self.known.insert(card.key, s)),
+                    Err(e) => {
+                        tracing::info!("pictures of the screen take the long way: {e:#}");
+                        self.through_memory()?;
+                        continue;
+                    }
                 }
-                (self.line.lib.pw_stream_update_params)(self.stream, at.as_mut_ptr(), 1);
+            }
+            return Ok(Some(Some(card.key)));
+        }
+    }
+
+    /// The desktop gets back what it has lent for long. It takes them in turn, also for the pointer alone, and
+    /// where it comes to one that is still held here it leaves out what it has just drawn: nobody sees that until
+    /// something else changes.
+    fn settle(&mut self) -> Result<()> {
+        let (waits, held) = {
+            let s = self.shared.state.lock();
+            if s.came.is_none_or(|t| t.elapsed() < LENT) || s.agreed.is_none_or(|a| a.size != self.size) {
+                return Ok(());
+            }
+            (s.latest.is_some(), s.held.is_some())
+        };
+        if !waits && !held {
+            return Ok(());
+        }
+        let Some(which) = self.bring()? else { return Ok(()) };
+        // Also one that was looked at already: it may have been too early, see `DRAWS`.
+        self.waits = true;
+        tracing::trace!(?which, waits, "screen: a picture goes back");
+        if let (Some(key), Some(chip)) = (which, &self.chip) {
+            let own = match self.own.take() {
+                Some(o) => o,
+                None => chip.canvas(self.size)?,
+            };
+            chip.copy(&self.known[&key], &own)?;
+            self.own = Some(own);
+            let _still = self.line.still();
+            if let Some(b) = self.shared.state.lock().held.take() {
+                // SAFETY: the loop stands still.
+                unsafe { (self.line.lib.pw_stream_queue_buffer)(self.stream, b) };
             }
         }
-        self.until(Duration::from_secs(5), |s| s.agreed.is_some_and(|a| a.modifier.is_none()) && s.latest.is_some())
+        Ok(())
     }
 
     /// The latest picture, which stays as it is until the next one is taken, and those that are
@@ -489,6 +605,7 @@ impl Source for Cast {
         let chip = film.chip();
         self.known.clear();
         self.copy.clear();
+        (self.own, self.waits) = (None, false);
         (self.chip, self.size) = (chip.cloned(), size);
         let in_card = self.shared.state.lock().agreed.is_some_and(|a| a.modifier.is_some());
         if chip.is_none() && in_card {
@@ -497,7 +614,15 @@ impl Source for Cast {
         Ok(())
     }
 
+    fn rest(&mut self) {
+        if let Err(e) = self.settle() {
+            tracing::debug!("the desktop does not get its picture back yet: {e:#}");
+            self.shared.state.lock().came = None;
+        }
+    }
+
     fn changed(&mut self, wait: Duration) -> Result<News> {
+        self.rest();
         let end = Instant::now() + wait;
         let mut s = self.shared.state.lock();
         loop {
@@ -505,7 +630,7 @@ impl Source for Cast {
             if s.agreed.is_none_or(|a| a.size != self.size) {
                 return Ok(News::Resized);
             }
-            if s.latest.is_some() {
+            if s.latest.is_some() || self.waits {
                 return Ok(News::Drawn);
             }
             // The pointer may have been what woke it.
@@ -516,29 +641,23 @@ impl Source for Cast {
     }
 
     fn take(&mut self) -> Result<Option<Taken<'_>>> {
-        loop {
-            let (gone, got) = self.next()?;
-            for k in gone {
-                self.known.remove(&k);
-            }
-            let card = match got {
-                Got::Card(c) => c,
-                Got::Memory => return Ok(Some(Taken::Memory(&self.copy))),
-                Got::Other => return Ok(None),
-            };
-            if !self.known.contains_key(&card.key) {
-                let chip = self.chip.as_ref().context("nobody to take pictures for")?;
-                match chip.shared(self.size, card.fd, card.bytes, card.modifier, &card.planes) {
-                    Ok(s) => drop(self.known.insert(card.key, s)),
-                    Err(e) => {
-                        tracing::info!("pictures of the screen take the long way: {e:#}");
-                        self.through_memory()?;
-                        continue;
-                    }
-                }
-            }
-            return Ok(Some(Taken::Card(&self.known[&card.key])));
+        self.waits = false;
+        let early = self.shared.state.lock().came.and_then(|t| DRAWS.checked_sub(t.elapsed()));
+        if let Some(t) = early {
+            std::thread::sleep(t);
         }
+        let given_back = {
+            let s = self.shared.state.lock();
+            s.check()?;
+            s.latest.is_none() && s.held.is_none() && s.agreed.is_some_and(|a| a.size == self.size)
+        };
+        if given_back && self.own.is_some() {
+            return Ok(self.own.as_ref().map(Taken::Card));
+        }
+        Ok(self.bring()?.map(|which| match which {
+            Some(key) => Taken::Card(&self.known[&key]),
+            None => Taken::Memory(&self.copy),
+        }))
     }
 }
 

@@ -170,6 +170,8 @@ pub trait Source: Sized {
     /// Whose pictures they are going to be, all of this size.
     fn work_for(&mut self, film: &Film, size: (u32, u32)) -> Result<()>;
     fn changed(&mut self, wait: Duration) -> Result<News>;
+    /// Nobody takes the next one for a while.
+    fn rest(&mut self) {}
     /// None if they have another size by now.
     fn take(&mut self) -> Result<Option<Taken<'_>>>;
     /// The last one is on its way.
@@ -222,6 +224,7 @@ impl Taking {
         while !self.over.load(Relaxed) {
             let pause = self.show.pause().max(CLOSEST.saturating_sub(last.elapsed()));
             if !pause.is_zero() {
+                from.rest();
                 thread::sleep(pause.min(GLANCE));
                 continue;
             }
@@ -257,7 +260,12 @@ impl Taking {
                 })?
             };
             // Nothing that could be seen.
-            let Some(data) = data else { continue };
+            let Some(data) = data else {
+                if news != News::Nothing {
+                    tracing::trace!("screen: nothing new in it");
+                }
+                continue;
+            };
             film.keep();
             if fresh {
                 grain.learn(&mut |qp: i32, part: Part| film.make(false, qp, part))?;

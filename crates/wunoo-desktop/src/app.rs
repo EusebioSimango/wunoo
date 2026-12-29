@@ -28,7 +28,7 @@ use crate::{
     ipc::{self, Reply, Request},
     kept::Still,
     system::{
-        clipboard::{self, Clipboard}, elsewhere::Elsewhere, handsfree, lan, media, motion, news, notify::Notifier, paste::{Pasted, There}, power, programs, screen::{Found, Lens, has_camera, watch_cameras}, session, thumbs, tray,
+        clipboard::{self, Clipboard}, elsewhere::Elsewhere, handsfree, lan, media, motion, news, notify::Notifier, paste::{Pasted, There}, power, portal, programs, screen::{Found, Lens, has_camera, watch_cameras}, session, thumbs, tray,
         volume,
     },
     popup::Popup,
@@ -228,6 +228,8 @@ pub enum Action {
     ToggleMicrophones,
     /// Shows this one there.
     ShowScreen { to: Option<String> },
+    /// Or it is none any more.
+    AddMonitor { on: String },
     /// Shows it to those one talks to in an app on the phone.
     ShowInCall,
     /// To the question with this id.
@@ -696,6 +698,7 @@ impl App {
         let tx = self.tx.clone();
         watch_cameras(move |found| drop(tx.send(Input::Lens(found))));
         self.look_at_radio();
+        portal::look().await;
         // Windows and the Mac keep there what programs have written for themselves.
         let own = [cfg!(windows).then_some("AppData"), cfg!(target_os = "macos").then_some("Library")];
         let own = own.into_iter().flatten().filter_map(|n| Some(dirs::home_dir()?.join(n)));
@@ -1915,9 +1918,9 @@ impl App {
                 self.cross_back(&peer, &to);
                 self.toast(text);
             }
-            Msg::ScreenAsk { id, hevc, pointer, .. } => self.on_screen_ask(peer, id, (hevc, pointer)),
+            Msg::ScreenAsk { id, hevc, pointer, width, height, .. } => self.on_screen_ask(peer, id, (hevc, pointer), (width, height)),
             Msg::CameraAsk { id, hevc, app, .. } => self.on_camera_ask(peer, id, hevc, app),
-            Msg::ScreenOffer { id } => self.on_screen_offer(peer, id),
+            Msg::ScreenOffer { id, monitor } => self.on_screen_offer(peer, id, monitor),
             Msg::ScreenEnd { id, reason } => self.on_screen_end(&peer, &id, reason),
             Msg::ScreenHands { id, on } => self.on_screen_hands(&peer, &id, on),
             Msg::ScreenSound { id, may, on } => self.on_screen_sound(&peer, &id, may, on),
@@ -3189,6 +3192,7 @@ impl App {
                 self.look_at_microphones();
             }
             Action::ShowScreen { to } => self.offer(Parcel::Screen, to)?,
+            Action::AddMonitor { on } => self.add_monitor(on)?,
             Action::ShowInCall => self.show_in_call()?,
             Action::AnswerScreen { id, yes } => self.answer_screen(&id, yes)?,
             Action::StopShowing => self.stop_showing(),
@@ -3354,6 +3358,7 @@ impl App {
                 Request::Beside { side, device } => Action::PutBeside { id: self.peer_named(device.as_deref())?, side },
                 Request::Display { stop: false } => Action::BeDisplay,
                 Request::Display { stop: true } => Action::NoDisplay,
+                Request::Monitor { device } => Action::AddMonitor { on: self.peer_named(device.as_deref())? },
                 Request::Screen { stop: true, .. } => Action::StopShowing,
                 Request::Screen { call: true, .. } => Action::ShowInCall,
                 Request::Screen { to, .. } => {
@@ -3436,6 +3441,7 @@ impl App {
             volume: self.volumes.get(&p.id).copied(),
             abilities: self.abilities.get(&p.id).cloned().unwrap_or_default(),
             side: self.settings.beside.get(&p.id).copied(),
+            monitor: self.is_monitor(&p.id),
             lends: self.lends(&p.id),
             folder: self.settings.shelves.contains(&p.id).then(|| self.shelf(&p.id)).flatten().map(Into::into),
             media: self
@@ -3460,6 +3466,7 @@ impl App {
         let source = |peer: &str| if several { self.name_of(peer) } else { String::new() };
         View {
             devices,
+            adds: portal::adds(),
             folder: self.folder.clone().filter(|f| f.on.is_empty() || self.paired().any(|p| p.id == f.on)).map(|mut f| {
                 if f.on.is_empty() {
                     // Nobody waits for one that has gone.
@@ -3534,6 +3541,7 @@ impl App {
             asked_for: self.asked_for(),
             asked_id: self.asked_id(),
             screen_shown: self.screen_shown(),
+            screen_added: self.only_added(),
             camera_shown: self.camera_shown(),
             camera_heard: self.camera_heard(),
             lenses: self.lenses(),

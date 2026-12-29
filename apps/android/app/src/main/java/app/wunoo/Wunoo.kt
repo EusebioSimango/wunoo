@@ -1172,7 +1172,7 @@ object Wunoo {
             is Msg.ScreenAsk -> Screens.onAsk(context, peer, msg.id, Sees(msg.hevc, msg.halves))
             is Msg.CameraAsk -> Cameras.onAsk(context, Cameras.Request(msg.id, peer, Sees(msg.hevc, msg.halves), msg.app))
             is Msg.MicAsk -> Microphones.onAsk(context, Microphones.Request(msg.id, peer, msg.app))
-            is Msg.ScreenOffer -> Screens.onOffer(context, peer, msg.id)
+            is Msg.ScreenOffer -> Screens.onOffer(context, peer, msg.id, msg.monitor)
             is Msg.ScreenEnd -> {
                 // About any of them.
                 Cameras.onEnd(context, peer, msg.id)

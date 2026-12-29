@@ -5,7 +5,7 @@ use std::{
     collections::HashMap,
     os::{fd::OwnedFd, unix::net::UnixStream},
     path::PathBuf,
-    sync::atomic::{AtomicU32, Ordering::Relaxed},
+    sync::{OnceLock, atomic::{AtomicBool, AtomicU32, Ordering::Relaxed}},
     time::Duration,
 };
 
@@ -20,6 +20,8 @@ use zbus::{
 };
 use wunoo_core::say;
 
+use super::straight::Straight;
+
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
 const AT: &str = "/org/freedesktop/portal/desktop";
 const REQUEST: &str = "org.freedesktop.portal.Request";
@@ -33,6 +35,8 @@ const MONITORS: &str = "org.gnome.Mutter.DisplayConfig";
 const KEYBOARD: u32 = 1;
 const POINTER: u32 = 2;
 const MONITOR: u32 = 1;
+/// One that exists only for whoever sees it.
+const NEW_MONITOR: u32 = 4;
 /// The picture without the pointer, which comes along as it is.
 const POINTER_APART: u32 = 4;
 const POINTER_IN_IT: u32 = 2;
@@ -71,6 +75,8 @@ pub struct Allowed {
     could: bool,
     /// Whoever has this need not ask the next time. It changes with each time.
     again: Option<String>,
+    /// Where that is needed, see [`Allowed::go_straight`].
+    straight: OnceLock<Straight>,
 }
 
 /// Whether only the desktop itself can do it.
@@ -83,6 +89,7 @@ pub fn is_needed() -> bool {
 #[serde(default)]
 struct Again {
     screen: Option<String>,
+    added: Option<String>,
     hands: Option<String>,
     edges: Option<String>,
 }
@@ -108,10 +115,32 @@ impl Again {
 /// A monitor, and if the desktop can do that and whoever is asked wants it, pointer and keyboard.
 /// `apart`: the pointer is not to be in the picture.
 pub async fn screen(apart: bool) -> Result<Allowed> {
-    let a = ask_for(Some(apart), Again::load().screen).await?;
+    let a = ask_for(Some((MONITOR, apart)), Again::load().screen).await?;
     // Seen but not used may have been an oversight. So it is asked the next time, too.
     Again { screen: a.again.clone().filter(|_| a.hands || !a.could), ..Again::load() }.save();
     Ok(a)
+}
+
+/// A monitor more than there are, which the desktop makes. It is as large as whoever takes its pictures
+/// wants to have it.
+pub async fn added(apart: bool) -> Result<Allowed> {
+    let a = ask_for(Some((NEW_MONITOR, apart)), Again::load().added).await?;
+    Again { added: a.again.clone().filter(|_| a.hands || !a.could), ..Again::load() }.save();
+    Ok(a)
+}
+
+static ADDS: AtomicBool = AtomicBool::new(false);
+
+/// Whether this desktop can add a monitor, as far as is known. See [`look`].
+pub fn adds() -> bool {
+    ADDS.load(Relaxed)
+}
+
+/// Asks the desktop what it can do.
+pub async fn look() {
+    if is_needed() && let Ok(bus) = Connection::session().await {
+        ADDS.store(number(&bus, SCREEN, "AvailableSourceTypes").await.unwrap_or(0) & NEW_MONITOR != 0, Relaxed);
+    }
 }
 
 /// Whether [`screen`] is going to ask somebody.
@@ -195,10 +224,10 @@ fn text(v: &OwnedValue) -> Option<String> {
     <&str>::try_from(&**v).ok().map(Into::into).or_else(|| zvariant::ObjectPath::try_from(&**v).ok().map(|p| p.to_string()))
 }
 
-/// Asks for a monitor (`screen`: whether the pointer should come apart from it), for pointer and
+/// Asks for a monitor (`screen`: which kind, and whether the pointer should come apart from it), for pointer and
 /// keyboard, or both. `again` is from the last time. This may take as long as somebody needs to
 /// find a button.
-async fn ask_for(screen: Option<bool>, again: Option<String>) -> Result<Allowed> {
+async fn ask_for(screen: Option<(u32, bool)>, again: Option<String>) -> Result<Allowed> {
     let bus = Connection::session().await?;
     // Not every desktop lets others use it.
     let hands = number(&bus, HANDS, "AvailableDeviceTypes").await.unwrap_or(0) & (KEYBOARD | POINTER);
@@ -206,8 +235,8 @@ async fn ask_for(screen: Option<bool>, again: Option<String>) -> Result<Allowed>
     if screen.is_none() && hands == 0 {
         bail!(say!("This desktop does not let other devices use it"));
     }
-    let monitors = number(&bus, SCREEN, "AvailableSourceTypes").await.unwrap_or(0) & MONITOR != 0;
-    if screen.is_some() && !monitors {
+    let kinds = number(&bus, SCREEN, "AvailableSourceTypes").await.unwrap_or(0);
+    if screen.is_some_and(|(kind, _)| kinds & kind == 0) {
         bail!(say!("This desktop does not let programs show the screen"));
     }
     let said = ask(&bus, through, "CreateSession", |mut more| {
@@ -216,7 +245,7 @@ async fn ask_for(screen: Option<bool>, again: Option<String>) -> Result<Allowed>
     }).await?;
     let path = said.get("session_handle").and_then(text).context("no session")?;
     let path = OwnedObjectPath::try_from(path)?;
-    let mut me = Allowed { bus, rt: Handle::current(), path: path.clone(), monitor: None, hands: false, could: hands != 0, again: None };
+    let mut me = Allowed { bus, rt: Handle::current(), path: path.clone(), monitor: None, hands: false, could: hands != 0, again: None, straight: OnceLock::new() };
     // It is one of the two that remembers, see the description of the portal.
     let version = number(&me.bus, through, "version").await.unwrap_or(0);
     let remember = |more: &mut More| {
@@ -234,10 +263,10 @@ async fn ask_for(screen: Option<bool>, again: Option<String>) -> Result<Allowed>
             (path.clone(), more)
         }).await?;
     }
-    if let Some(apart) = screen {
+    if let Some((kind, apart)) = screen {
         let can = number(&me.bus, SCREEN, "AvailableCursorModes").await.unwrap_or(0);
         ask(&me.bus, SCREEN, "SelectSources", |mut more| {
-            more.insert("types", MONITOR.into());
+            more.insert("types", kind.into());
             more.insert("multiple", false.into());
             let how = if apart { [POINTER_APART, POINTER_IN_IT] } else { [POINTER_IN_IT, POINTER_IN_IT] };
             if let Some(m) = how.into_iter().find(|m| can & m != 0) {
@@ -256,6 +285,7 @@ async fn ask_for(screen: Option<bool>, again: Option<String>) -> Result<Allowed>
         let all: Vec<(u32, Said)> = v.try_clone()?.try_into()?;
         me.monitor = all.into_iter().next().map(|(node, more)| {
             let size = more.get("size").and_then(|v| <(i32, i32)>::try_from(v.try_clone().ok()?).ok()).unwrap_or_default();
+            tracing::debug!(node, ?size, "a monitor is given away");
             Monitor { node, size }
         });
     }
@@ -308,12 +338,34 @@ impl Allowed {
         }
     }
 
+    /// Mouse and keyboard go straight to the desktop from here on. The portal compares each place on a monitor with the
+    /// size that it knows, and of one that was only made for this it knows none: it refuses them all. Only
+    /// once there are pictures of it.
+    pub async fn go_straight(&self) -> Result<()> {
+        if !self.hands || self.monitor.is_some_and(|m| m.size.0 > 0 && m.size.1 > 0) {
+            return Ok(());
+        }
+        let body = (&self.path, More::new());
+        let told = self.bus.call_method(Some(PORTAL), AT, Some(HANDS), "ConnectToEIS", &body);
+        let fd: zvariant::OwnedFd = tokio::time::timeout(PATIENCE, told).await.context("the desktop does not answer")??.body().deserialize()?;
+        let line = UnixStream::from(OwnedFd::from(fd));
+        line.set_nonblocking(true)?;
+        let _ = self.straight.set(Straight::open(line).await?);
+        Ok(())
+    }
+
     pub fn move_by(&self, dx: f64, dy: f64) -> Result<()> {
+        if let Some(s) = self.straight.get() {
+            return s.by(dx as f32, dy as f32);
+        }
         self.tell("NotifyPointerMotion", &(&self.path, More::new(), dx, dy))
     }
 
     /// To a place on the monitor, from 0 to 1. `dots`: how many of them its picture has.
     pub fn move_to(&self, dots: (u16, u16), x: f32, y: f32) -> Result<()> {
+        if let Some(s) = self.straight.get() {
+            return s.to(x, y);
+        }
         let m = self.monitor.context("no monitor")?;
         // GNOME wants dots of the picture, whatever the portal says about it.
         let (w, h) = if m.size.0 > 0 && m.size.1 > 0 && !is_gnome() { m.size } else { (dots.0.into(), dots.1.into()) };
@@ -323,21 +375,33 @@ impl Allowed {
 
     /// `button` as the kernel counts them.
     pub fn button(&self, button: i32, down: bool) -> Result<()> {
+        if let Some(s) = self.straight.get() {
+            return s.button(button as u32, down);
+        }
         self.tell("NotifyPointerButton", &(&self.path, More::new(), button, u32::from(down)))
     }
 
     /// `across`: to the right, and otherwise down.
     pub fn wheel(&self, across: bool, clicks: i32) -> Result<()> {
+        if let Some(s) = self.straight.get() {
+            return s.wheel(across, clicks);
+        }
         self.tell("NotifyPointerAxisDiscrete", &(&self.path, More::new(), u32::from(across), clicks))
     }
 
     /// As with fingers on a touchpad.
     pub fn scroll(&self, right: f64, down: f64) -> Result<()> {
+        if let Some(s) = self.straight.get() {
+            return s.scroll(right as f32, down as f32);
+        }
         self.tell("NotifyPointerAxis", &(&self.path, More::new(), right, down))
     }
 
     /// `sym`: the number that X11 has for it.
     pub fn key(&self, sym: u32, down: bool) -> Result<()> {
+        if let Some(s) = self.straight.get() {
+            return s.key(sym, down);
+        }
         self.tell("NotifyKeyboardKeysym", &(&self.path, More::new(), sym as i32, u32::from(down)))
     }
 }

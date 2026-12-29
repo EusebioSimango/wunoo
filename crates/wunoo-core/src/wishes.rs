@@ -24,6 +24,8 @@ pub struct Around {
     /// The device that makes calls and sends texts, if there is one.
     pub phone: Option<String>,
     pub in_call: bool,
+    /// The others can be monitors of this one.
+    pub adds_monitors: bool,
     /// The pages of the app itself.
     pub pages: Vec<Can>,
 }
@@ -93,6 +95,8 @@ pub enum Does {
     SeeScreen,
     SeeCamera,
     ShowScreen,
+    /// It becomes one more monitor.
+    AddMonitor,
     SendFiles,
     Browse,
     Find,
@@ -213,6 +217,9 @@ fn all(a: &Around) -> Vec<(Wish, u32, String)> {
             add(Does::SeeCamera, &d.id, "", say!("See through the camera of {}", n), "camera", 0, also!("see camera look webcam watch"));
         }
         add(Does::ShowScreen, &d.id, "", say!("Show this screen on {}", n), "show", 0, also!("show screen share mirror cast present project"));
+        if a.adds_monitors {
+            add(Does::AddMonitor, &d.id, "", say!("Use {} as second monitor", n), "monitor", 0, also!("second monitor screen display extend add bigger"));
+        }
         add(Does::Browse, &d.id, "", say!("Look through the files on {}", n), "files", 1, also!("look through files browse folder open photos documents"));
     }
     drop(add);
@@ -407,6 +414,7 @@ mod tests {
             chats: vec![Talk { id: "c".into(), title: "Rui".into(), app: "WhatsApp".into() }],
             phone: Some("p".into()),
             in_call: false,
+            adds_monitors: true,
             pages: vec![can("settings", "Settings", false)],
         }
     }
@@ -425,6 +433,7 @@ mod tests {
         is("ring", Does::Ring, "p", "");
         is("ring work", Does::Ring, "w", "");
         is("lock", Does::Do, "w", "lock");
+        is("second monitor", Does::AddMonitor, "p", "");
         is("lock the laptop", Does::Do, "w", "lock");
         is("bl", Does::Do, "w", "start:x");
         is("ines", Does::Call, "p", "+351 555 0102");
