@@ -57,8 +57,11 @@ as Anna status | python3 -c "
 import json,sys
 s=json.load(sys.stdin)
 print({k: v for k, v in s.items() if k in ('battery','volume','toast')})"
+# Nothing is to do for either any more.
+sleep 5
+sample "${pids[0]}" 2 -mayDie -file seen/Anna.sample.txt > /dev/null 2>&1 || true
 ps -o rss=,%cpu=,command= -p "${pids[0]}" -p "${pids[1]}"
 for who in Anna Ben; do as $who quit; done
-wait
+for p in "${pids[@]}"; do wait "$p" || { echo "it broke at its end"; exit 1; }; done
 pids=()
 echo "ok: both have ended"

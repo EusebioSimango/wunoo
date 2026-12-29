@@ -53,6 +53,11 @@ pub(super) fn attributes(a: WindowAttributes) -> WindowAttributes {
     a
 }
 
+/// Before the program ends.
+pub(super) fn end() {
+    HERE.take();
+}
+
 /// Follows whether it is wanted.
 pub(super) fn set(on: bool, main: &MainWindow, tx: &UnboundedSender<Input>) {
     let name = HERE.with_borrow_mut(|h| {

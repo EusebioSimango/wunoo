@@ -724,6 +724,10 @@ impl Window {
             snapshots(&self.win, path.into());
         }
         slint::run_event_loop_until_quit()?;
+        // The other windows go now. Later, as the thread ends, what they need may be gone before them.
+        anywhere::end();
+        tray::end();
+        drop((SCREEN.take(), OPEN.take(), SHOWN.take()));
         Ok(())
     }
 }

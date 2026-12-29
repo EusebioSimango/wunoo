@@ -86,6 +86,11 @@ impl Edge {
     }
 }
 
+/// Before the program ends.
+pub(super) fn end() {
+    TRAY.take();
+}
+
 /// Follows whether it is wanted.
 pub(super) fn set(on: bool, main: &MainWindow, tx: &UnboundedSender<Input>) {
     TRAY.with_borrow_mut(|t| {
