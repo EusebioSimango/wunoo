@@ -28,7 +28,7 @@ use std::{
 use anyhow::{Context, Result, bail};
 use parking_lot::Mutex;
 use tokio::task::AbortHandle;
-use wunoo_core::{Entry, FarFile, FarWriter, Node, Seen, Unread, Why, folders, mark};
+use wunoo_core::{COPIES, Entry, FarFile, FarWriter, Node, Seen, Unread, Why, folders, mark};
 
 use super::{
     fuse::{self, About, Asked, Channel, Helper, Said, TOP, What},
@@ -585,8 +585,43 @@ impl Shelf {
                 }
                 Ok(fuse::written(much))
             }
+            What::Copy { file, from, to, at, much } => self.copy((file, from), (to, at), much).await,
             _ => Err(libc::ENOSYS),
         }
+    }
+
+    /// The other device copies it by itself, and nothing goes there and back. If it cannot, the kernel does
+    /// it the long way.
+    async fn copy(&self, (file, from): (u64, u64), (to, at): (u64, u64), much: u64) -> Said<Vec<u8>> {
+        let held = |n: u64| match self.open.lock().get(&n) {
+            Some(Open::File(h)) => Ok(h.clone()),
+            Some(_) => Err(libc::EOPNOTSUPP),
+            None => Err(libc::EBADF),
+        };
+        let (a, b) = (held(file)?, held(to)?);
+        if b.writes.is_none() {
+            return Err(libc::EBADF);
+        }
+        self.settle(&a.place).await?;
+        self.settle(&b.place).await?;
+        let much = much.min(COPIES);
+        let (n, now) = match self.node.copy_part_there(&self.peer, &a.place, from, &b.place, at, much, PATIENCE).await {
+            Ok(done) => done,
+            // An older one does not know what that is. The kernel does not ask for it again then.
+            Err(Unread::No(Why::Other, e)) => {
+                tracing::debug!("nothing is copied over there: {e}");
+                return Err(libc::ENOSYS);
+            }
+            Err(e) => return Err(number(&e)),
+        };
+        if let Some(k) = self.tree.lock().nodes.get_mut(&b.node) {
+            if let Some(e) = &now {
+                (k.about.size, k.about.modified_ms) = (e.size, e.modified_ms);
+            }
+            k.written += 1;
+        }
+        self.note(&b.place, now).await;
+        Ok(fuse::written(n as usize))
     }
 
     /// Where something of that name is in that folder, or would be.
@@ -895,7 +930,7 @@ impl Shelf {
 mod tests {
     use std::{
         io::{Read, Seek, SeekFrom, Write},
-        os::unix::process::CommandExt,
+        os::{fd::AsRawFd, unix::process::CommandExt},
         process::Command,
         sync::mpsc,
     };
@@ -1062,6 +1097,21 @@ mod tests {
         let changed = |p: &Path| fs::metadata(p).unwrap().modified().unwrap();
         assert!(fs::read(shared.join("Trip/film.mp4")).unwrap() == film && changed(&shared.join("Trip/film.mp4")) == changed(&t.join("film")));
         assert_eq!(changed(&at.join("Trip/film.mp4")), changed(&t.join("film")));
+
+        // The other device copies its files by itself, as much at a time as it wants to.
+        let (from, to) = (File::open(at.join("Trip/film.mp4")).unwrap(), File::create_new(at.join("Trip/copy.mp4")).unwrap());
+        let mut parts = vec![];
+        loop {
+            // SAFETY: both are open, and each goes on where it was.
+            match unsafe { libc::copy_file_range(from.as_raw_fd(), std::ptr::null_mut(), to.as_raw_fd(), std::ptr::null_mut(), 1 << 30, 0) } {
+                0 => break,
+                n => parts.push(u64::try_from(n).expect("the kernel copies it")),
+            }
+        }
+        drop((from, to));
+        assert_eq!(parts, [COPIES, film.len() as u64 - COPIES], "it is copied over there");
+        assert!(fs::read(shared.join("Trip/copy.mp4")).unwrap() == film && fs::read(at.join("Trip/copy.mp4")).unwrap() == film);
+        run("cp Trip/film.mp4 Trip/again.mp4; cmp Trip/film.mp4 Trip/again.mp4; rm Trip/copy.mp4 Trip/again.mp4");
 
         // In the middle of it, while it gets another name, and its end cut off.
         let open = || File::options().read(true).write(true).open(at.join("Trip/film.mp4")).unwrap();

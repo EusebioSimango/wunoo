@@ -182,6 +182,11 @@ With that yes, any program here saves, moves and deletes there as anywhere else 
   takes in a moment is on its way. So whoever copies something sees how far it really is, and when the
   program closes the file, all of it is there. Apps on the phone often write in tiny pieces. Those are
   gathered for a third of a second at most.
+- Whoever copies a file within the folders of a device does not get it here first, to send it back: that
+  device copies it by itself (`Copy`), 16 MB at a time, so that a program sees how far it is. On Linux the
+  kernel asks for that when a program lets it copy, as `cp` and many file managers do, and on Android the
+  app Files does. Windows has no such question. A device with an older Wunoo does not know it either,
+  and all goes there and back as before.
 - If the link breaks in the middle of something, it goes on over the next one. Every change has a name,
   so none is made twice, and none is said to have failed although it was made.
 - Many programs write what they save into a hidden file, and then put that over the old one. The hidden one

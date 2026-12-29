@@ -48,7 +48,8 @@ The code in `crates/wunoo-core/src/proto.rs` is the reference.
 - **Changing files:** over the same streams. `Change` makes something `New`, gives it another place
   (`Move`, `over` what is there or not), says how long a file is and when it was changed (`Set`), puts it
   into the bin (`Bin`), takes it out again (`Back`), or does away with it (`Remove`, which leaves it in the
-  bin unless it was made from the other side a moment ago). Each comes with a `name` that nothing else
+  bin unless it was made from the other side a moment ago). `Copy` puts a part of a file into another one there,
+  so that it does not go there and back: at most 16 MB at a time, and `size` says how much it was. Each comes with a `name` that nothing else
   has. If the link breaks before the answer is there the same is asked again, and what was already done
   under that name gets the same answer. That also says how the file is now (`entry`), and if something
   went wrong, `why`. `Write` is followed by pieces of a file in any order, each after a frame that says

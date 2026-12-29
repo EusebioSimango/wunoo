@@ -821,6 +821,9 @@ object Wunoo {
     /** Gives it another place there. False if something is called so already. */
     fun move(peer: String, path: String, to: String, patience: UInt) = running().moveNow(peer, path, to, patience)
 
+    /** That device makes a copy of a file. False if something is called so there. */
+    fun copy(peer: String, path: String, to: String, modifiedMs: ULong?, patience: UInt) = running().copyNow(peer, path, to, modifiedMs, patience)
+
     /** Puts it into the bin of that device. */
     fun bin(peer: String, path: String, patience: UInt) = running().binNow(peer, path, patience)
 

@@ -1139,6 +1139,33 @@ fn a_file_over_there_is_read_as_if_it_were_here() {
     assert!(matches!(a.node.runtime().block_on(none.read(0, 1)), Err(Unread::No(..))));
 }
 
+#[test]
+fn a_device_copies_its_own_files() {
+    let (a, b) = paired();
+    shares(&b, 1000);
+    let dir = b.dir.path().join("shared");
+    let (on, n, wait) = (b.node.id(), &a.node, a.node.runtime());
+    let copy = |from: &str, to: &str| wait.block_on(n.copy_there(&on, from, to, Some(1_600_000_000_000), WAIT));
+    assert_eq!(copy("a.txt", "b.txt"), Err(Unread::Refused));
+    b.node.share(dir.clone(), Arc::new(Keeps::default()), true);
+    // More than is copied at a time.
+    let film: Vec<u8> = (0..wunoo_core::COPIES as usize + 1000).map(|i| (i / 7 % 251) as u8).collect();
+    fs::write(dir.join("Trip/film.mp4"), &film).unwrap();
+    let there = |p: &str| fs::read(dir.join(p)).unwrap();
+    let e = copy("Trip/film.mp4", "copy.mp4").unwrap().unwrap();
+    assert_eq!((e.name.as_str(), e.size, e.modified_ms), ("copy.mp4", film.len() as u64, 1_600_000_000_000));
+    assert!(there("copy.mp4") == film);
+    // Never over something, and nothing is left of what did not work.
+    assert_eq!(reason(copy("a.txt", "copy.mp4")), Some(Why::Exists));
+    assert_eq!(reason(copy("none.txt", "none.mp4")), Some(Why::Gone));
+    assert!(there("copy.mp4") == film && !dir.join("none.mp4").exists());
+    // A part may go to another place in the same file, but not over itself.
+    let part = |from, at| wait.block_on(n.copy_part_there(&on, "copy.mp4", from, "copy.mp4", at, 1000, WAIT));
+    assert!(part(0, 999).is_err());
+    assert_eq!(part(0, 5000).unwrap().0, 1000);
+    assert!(there("copy.mp4")[5000..6000] == film[..1000]);
+}
+
 /// Why it did not work.
 fn reason<T>(r: Result<T, Unread>) -> Option<Why> {
     match r {

@@ -74,7 +74,8 @@ The installer needs a certificate, or Windows warns everybody who opens it.
   carrier can forward a call, which may cost money, so it would have to be a clear choice.
 - The same through a computer with Windows. It gives nobody the sound of the call, so it would have to
   play it on a loudspeaker that does not exist, which takes a driver.
-- Copies within the folders of another device go through this one so far, there and back.
+- Copies within the folders of another device are made there, if a computer with Linux or a phone asks for them. From
+  the Explorer they go through this computer, there and back.
 - The folders of other devices in KDE's file manager, where nobody has tried them yet.
 - Wayland on desktops other than GNOME, where nobody has tried it yet: the clipboard while no window of
   Wunoo is in front, characters that the keyboard does not have, and the mouse that goes over from there.

@@ -35,6 +35,9 @@ use crate::{
 
 /// No piece is larger.
 const PIECE: usize = 1024 * 1024;
+/// A device copies so much of a file of its own at a time. Even a slow disk has done that before somebody
+/// takes it for lost, and whoever wants the copy sees that it goes on.
+pub const COPIES: u64 = 16 * 1024 * 1024;
 /// So much of a file may be on its way at least, and at most, whatever the link takes.
 const ON_WAY: (u64, u64) = (128 * 1024, 4 * 1024 * 1024);
 /// So many answers are kept in mind, and so much of what was made here lately or is in the bin.
@@ -59,6 +62,9 @@ pub(crate) enum Change {
     Back { bin: String },
     /// A file is so long, and was changed then.
     Set { size: Option<u64>, modified_ms: Option<u64> },
+    /// `much` of it, `from` there on, is in the file `to` as well, from `at` on. No more than
+    /// [`COPIES`], and `size` says how much it was. So nothing of it goes there and back.
+    Copy { to: String, from: u64, at: u64, much: u64 },
 }
 
 /// All of a file, whose bytes follow.
@@ -281,6 +287,19 @@ impl Shared {
                 }
                 Ok((vec![at], fine(String::new())))
             }
+            Change::Copy { to, from, at, much } => {
+                let (source, to) = (folders::file(root, place)?, folders::file(root, &to)?);
+                let much = much.min(COPIES);
+                if from.abs_diff(at) < much && same(&source, &to) {
+                    bail!("a part of a file cannot be copied over itself");
+                }
+                let (mut a, mut b) = (File::open(source)?, OpenOptions::new().write(true).open(&to)?);
+                a.seek(SeekFrom::Start(from))?;
+                b.seek(SeekFrom::Start(at))?;
+                // The disk may do that by itself, or only note that both have the same.
+                let size = std::io::copy(&mut a.take(much), &mut b)?;
+                Ok((vec![to], Found { size, ..fine(String::new()) }))
+            }
         }
     }
 
@@ -301,15 +320,20 @@ impl Shared {
             return write_frame(send, &Found::default()).await;
         }
         let done = self.done.clone();
+        // It does no harm twice, and nobody else has to wait for it.
+        let copies = matches!(c, Change::Copy { .. });
         let work = move || match self.change(&place, c) {
             Ok((all, f)) => {
                 let entry = all.last().and_then(|p| folders::entry(p));
-                self.tell_changed(all);
+                // More of it comes at once.
+                if !copies || f.size < COPIES {
+                    self.tell_changed(all);
+                }
                 Found { entry, ..f }
             }
             Err(e) => no(&e),
         };
-        let f = spawn_blocking(move || done.once(name, work)).await?;
+        let f = spawn_blocking(move || if copies { work() } else { done.once(name, work) }).await?;
         write_frame(send, &f).await
     }
 
@@ -546,6 +570,45 @@ impl Node {
         Ok(self.change_there(peer, place, Change::Set { size, modified_ms }, patience).await?.entry)
     }
 
+    /// That device copies a part of a file to another one that it has, `at` that place in it. Says how
+    /// much that was, which is less than [`COPIES`] and than `much` only at the end of the file. Older
+    /// ones cannot do that.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn copy_part_there(
+        &self,
+        peer: &str,
+        place: &str,
+        from: u64,
+        to: &str,
+        at: u64,
+        much: u64,
+        patience: Duration,
+    ) -> Result<(u64, Option<Entry>), Unread> {
+        let f = self.change_there(peer, place, Change::Copy { to: to.into(), from, at, much }, patience).await?;
+        Ok((f.size, f.entry))
+    }
+
+    /// That device makes a copy of a whole file, which was changed then as far as others know. There is
+    /// none if not all of it could be copied.
+    pub async fn copy_there(&self, peer: &str, place: &str, to: &str, modified_ms: Option<u64>, patience: Duration) -> Result<Option<Entry>, Unread> {
+        self.make_there(peer, to, false, patience).await?;
+        let mut done = 0;
+        loop {
+            match self.copy_part_there(peer, place, done, to, done, COPIES, patience).await {
+                Ok((n, entry)) => {
+                    done += n;
+                    if n < COPIES {
+                        return if modified_ms.is_some() { self.set_there(peer, to, None, modified_ms, patience).await } else { Ok(entry) };
+                    }
+                }
+                Err(e) => {
+                    let _ = self.remove_there(peer, to, false, patience).await;
+                    return Err(e);
+                }
+            }
+        }
+    }
+
     /// Makes this the file at `place` of that device, all at once: whoever looks there sees either
     /// what was there before, if it may be `over` that, or all of this.
     pub async fn put_there(
@@ -599,6 +662,11 @@ impl Node {
     /// See [`Node::move_there`]. False if something is called so there: nothing goes over it.
     pub fn move_now(&self, peer: String, place: String, to: String, patience: u32) -> Result<bool, WunooError> {
         now(self.inner(), async { unless_there(self.move_there(&peer, &place, &to, false, ms(patience)).await) })
+    }
+
+    /// See [`Node::copy_there`]. False if something is called so there.
+    pub fn copy_now(&self, peer: String, place: String, to: String, modified_ms: Option<u64>, patience: u32) -> Result<bool, WunooError> {
+        now(self.inner(), async { unless_there(self.copy_there(&peer, &place, &to, modified_ms, ms(patience)).await) })
     }
 
     /// See [`Node::bin_there`].

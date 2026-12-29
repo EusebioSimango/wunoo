@@ -78,6 +78,8 @@ pub enum What {
     /// may.
     Move { name: OsString, folder: u64, to: OsString, over: bool },
     Write { file: u64, at: u64, bytes: Vec<u8> },
+    /// A part of a file is to be in another one as well.
+    Copy { file: u64, from: u64, to: u64, at: u64, much: u64 },
     /// Whoever wrote into that file wants to know whether all of it is there.
     Settle(u64),
     /// Nobody waits any more for the answer to this one.
@@ -172,6 +174,10 @@ fn understood(b: &[u8]) -> Option<(u32, Asked)> {
             let (file, at, much, _) = (n.u64()?, n.u64()?, n.u32()?, n.u32()?);
             let _ = (n.u64()?, n.u64()?);
             What::Write { file, at, bytes: n.0.get(..much as usize)?.into() }
+        }
+        47 => {
+            let (file, from, _, to, at, much) = (n.u64()?, n.u64()?, n.u64()?, n.u64()?, n.u64()?, n.u64()?);
+            What::Copy { file, from, to, at, much }
         }
         20 | 25 => What::Settle(n.u64()?),
         35 => {
@@ -549,6 +555,8 @@ mod tests {
         let write = Out::default().u64(3).u64(4096).u32(5).u32(0).u64(0).u32(0).u32(0).0;
         assert_eq!(what(16, &[&write[..], b"Hello"].concat()), Some(What::Write { file: 3, at: 4096, bytes: b"Hello".into() }));
         assert_eq!(what(16, &write), None);
+        let copy = Out::default().u64(3).u64(4096).u64(7).u64(4).u64(0).u64(1 << 40).u64(0).0;
+        assert_eq!(what(47, &copy), Some(What::Copy { file: 3, from: 4096, to: 4, at: 0, much: 1 << 40 }));
         assert_eq!((what(25, &[3, 0, 0, 0, 0, 0, 0, 0]), what(20, &[3, 0, 0, 0, 0, 0, 0, 0])), (Some(What::Settle(3)), Some(What::Settle(3))));
         let set = |which: u32| what(4, &Out::default().u32(which).u32(0).u64(0).u64(77).u64(0).u64(0).u64(1_700_000_000).u64(0).u32(0).u32(123_000_000).u32(0).0);
         assert_eq!(set(1 << 3), Some(What::Set { size: Some(77), modified_ms: None }));

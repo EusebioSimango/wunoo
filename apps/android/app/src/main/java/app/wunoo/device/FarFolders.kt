@@ -138,7 +138,7 @@ class FarFolders : DocumentsProvider() {
         var can = if (!e.folder && !p.copied && hasPreview(p.name)) Document.FLAG_SUPPORTS_THUMBNAIL else 0
         if (changes(p)) {
             can = can or Document.FLAG_SUPPORTS_DELETE or Document.FLAG_SUPPORTS_RENAME or Document.FLAG_SUPPORTS_MOVE or
-                (if (e.folder) Document.FLAG_DIR_SUPPORTS_CREATE else Document.FLAG_SUPPORTS_WRITE)
+                (if (e.folder) Document.FLAG_DIR_SUPPORTS_CREATE else Document.FLAG_SUPPORTS_WRITE or Document.FLAG_SUPPORTS_COPY)
         }
         newRow().add(Document.COLUMN_DOCUMENT_ID, p.id)
             .add(Document.COLUMN_DISPLAY_NAME, p.name)
@@ -279,6 +279,14 @@ class FarFolders : DocumentsProvider() {
         val p = place(id)
         if (!target.startsWith("${p.on}/")) throw FileNotFoundException(say("It can only be copied to another device"))
         return put(place(target), p.name) { Wunoo.move(p.on, p.path, it.path, PATIENCE) }.also { changed(p.folder) }
+    }
+
+    /** That device does it by itself. If it cannot, whoever wants it reads the file and writes a new one. */
+    override fun copyDocument(id: String, target: String): String {
+        val p = place(id)
+        if (!target.startsWith("${p.on}/")) throw FileNotFoundException(say("It can only be copied to another device"))
+        val modified = entry(p).modifiedMs.takeIf { it > 0u }
+        return put(place(target), p.name) { Wunoo.copy(p.on, p.path, it.path, modified, PATIENCE) }
     }
 
     override fun deleteDocument(id: String) {

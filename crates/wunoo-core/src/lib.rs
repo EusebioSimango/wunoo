@@ -31,7 +31,7 @@ pub mod transfer;
 pub mod wishes;
 pub mod words;
 
-pub use change::FarWriter;
+pub use change::{COPIES, FarWriter};
 pub use copied::copied_place;
 pub use far::{FarFile, Keeper, Seen, Unread, Why, mark};
 pub use pictures::MOST_COPIED;
