@@ -96,6 +96,7 @@ mod tests {
         assert_eq!(a.to((0.5, 1.0)), (960, 1079));
         assert_eq!(a.to((0.5, 0.0)).1, -1079);
         // Slow moves are not lost.
+        let mut a = Aim::new((1920.0, 1080.0));
         let sum = (0..10).map(|_| a.by((0.3, 0.0)).0).sum::<i32>();
         assert_eq!(sum, 3);
     }

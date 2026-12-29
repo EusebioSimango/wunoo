@@ -419,30 +419,6 @@ pub mod reach {
     }
 }
 
-/// The sound of other devices here, and that of this computer there.
-pub mod sound {
-    use std::sync::Arc;
-
-    use wunoo_core::{Ear, Voice};
-
-    pub struct Going;
-    pub struct Said;
-
-    pub fn hear(_: Arc<Ear>, _: &str, failed: impl FnOnce(String) + Send + 'static) -> Going {
-        failed("Screens of other devices cannot be heard on Windows yet".into());
-        Going
-    }
-
-    pub fn say(_: Arc<Voice>, failed: impl FnOnce(String) + Send + 'static) -> Said {
-        failed("a computer with Windows cannot be heard yet".into());
-        Said
-    }
-
-    pub fn lend(v: Arc<Voice>, failed: impl FnOnce(String) + Send + 'static) -> Said {
-        say(v, failed)
-    }
-}
-
 /// The camera of a phone for the programs here.
 pub mod webcam {
     use std::{path::PathBuf, sync::Arc};

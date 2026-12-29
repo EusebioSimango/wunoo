@@ -47,10 +47,19 @@ as a screen instead, as in 2.
 5. Done: a computer as a wireless display for phones without Wunoo, for DeX above all. Tried with one Samsung
    and one computer. Still to come: other phones, and Fedora with its own firewall.
 
-6. Now: DeX on Windows, as the first thing that the app for Windows can do. Tried with one Samsung and one
-   Windows 11: Windows is the display and gives its picture and sound to a program like this one. Its mouse
-   and keyboard still have to get to the phone, which a small program in
-   [tools/wireless-display-windows](../tools/wireless-display-windows) finds out.
+6. Now: DeX on Windows. Windows is the display and gives its picture and sound to Wunoo, which gives mouse and
+   keyboard back to the phone. All of it was tried with one Samsung and one Windows 11 in the small program in
+   [tools/wireless-display-windows](../tools/wireless-display-windows), and is in the app now, where it is still
+   to be tried.
+
+## The app for Windows
+Its first version has what `README.md` says. What it does not have is in `src/windows/later.rs`. In this order:
+1. Showing the screen of the computer, and using it from another device.
+2. Copied files, dragging to the edge of the screen, what comes in on the computer for the phone.
+3. The folders of other devices in the Explorer, one mouse for several computers, the phone as camera and
+   microphone, talking on the computer in a call, and Bluetooth.
+
+The installer needs a certificate, or Windows warns everybody who opens it.
 
 ## Next
 - Phone to phone on two real phones.
@@ -65,8 +74,8 @@ as a screen instead, as in 2.
 - With Wayland, other windows can cover the one that says who sees this screen. The sign of the desktop
   itself stays, but ours should, too.
 - With Wayland, a phone or a tablet as a second monitor: the desktop can make one for whoever asks.
-- Windows and macOS: the core and window are portable; media, notifications, clipboard and
-  input each need a platform module next to `src/linux`.
+- macOS: the core and the window are portable; media, notifications, clipboard and input each need a part
+  next to `src/linux` and `src/windows`.
 - iOS app: Swift interface over the same core. Share sheet, files, clipboard, handoff.
 - The cover across the whole media card in the notification shade, as the home screen widget has
   it. Not possible as of 2026-12-25: the system draws that card, white and with a small picture on

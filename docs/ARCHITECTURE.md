@@ -467,6 +467,14 @@ through the core, as the phone is not one of the user's devices and knows nothin
 - **Not shown.** Films under copy protection want a display that is licensed for HDCP. This one says
   that it is not.
 
+On Windows it is Windows that is the display (`windows/display`), since no program may say over Wi-Fi
+Direct that it is one. `MiracastReceiver` makes the link and hands picture and sound to a `MediaPlayer`. It
+takes no settings from a program while "Projecting to this PC" is on, so Wunoo says where to switch that
+off. Whoever sits there is asked by Wunoo: the picture runs meanwhile, neither seen nor heard, as phones do
+not wait. For mouse and keyboard Windows has the way back to the phone, but describes it nowhere, so
+`plugged.rs` calls it by its place. If it is not there one day, DeX is still seen and heard. That way knows only
+devices that are plugged in, so the mouse is one, and the phone draws its pointer.
+
 ## Moving a call
 
 To a phone, a computer can be a Bluetooth hands-free unit, like a car. When one connects

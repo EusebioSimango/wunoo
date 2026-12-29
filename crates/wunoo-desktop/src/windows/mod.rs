@@ -20,11 +20,12 @@ pub mod power;
 pub mod programs;
 pub mod screen;
 pub mod session;
+pub mod sound;
 pub mod thumbs;
 pub mod tray;
 pub mod volume;
 
-pub use later::{bin, drag, elsewhere, handsfree, microphone, mount, near, paste, pinch, portal, radio, reach, sound, webcam};
+pub use later::{bin, drag, elsewhere, handsfree, microphone, mount, near, paste, pinch, portal, radio, reach, webcam};
 
 use std::{
     thread,
