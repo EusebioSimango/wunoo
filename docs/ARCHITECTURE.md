@@ -373,6 +373,13 @@ what is held remembered here, since Windows does not know of it. Nothing goes ov
 pulled, a menu is open or a game keeps the pointer. Windows shows nothing of what goes to a program of an
 administrator, so with one of those in front the pointer stays, or the keys would go there.
 
+A Mac is much the same (`mac/reach.rs`). It says of each movement how far the mouse went, also where the
+pointer can go no further, and that is the push. While the pointer is away it asks a tap of this program about
+all events, and none of them goes on to others. The pointer is parted from the mouse meanwhile. While
+somebody types a password the Mac shows keys to nobody, so nothing goes over then. Command does on other
+systems what Ctrl does there, and Ctrl of others is Command on a Mac (`here` in `input.rs`), but for Ctrl with
+Tab and with what moves by words. Command alone, let go of at once, leads home.
+
 To a computer with Wayland the pointer can come, once somebody there has allowed it. Its desktop takes
 movements from a program that sees no screen, but no places, and does not say where the pointer is. So it
 is pushed into the lower right corner first, from where the way is known (`known_place`): in the upper left

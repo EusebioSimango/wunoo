@@ -19,7 +19,13 @@ use crate::{
 
 pub const SHIFT: u32 = 0xffe1;
 /// Those that are held down while another one is pressed, see `Msg::ScreenKey`.
+#[cfg(not(target_os = "macos"))]
 const WITH: [(u8, u32); 4] = [(1, SHIFT), (2, 0xffe3), (4, 0xffe9), (8, 0xffeb)];
+/// What others do with Ctrl, a Mac does with Command.
+#[cfg(target_os = "macos")]
+const WITH: [(u8, u32); 4] = [(1, SHIFT), (2, 0xffeb), (4, 0xffe9), (8, 0xffe3)];
+/// Beside those of `Msg::ScreenKey`: they are held on a Mac, where 2 is Command and 8 is Control.
+pub const MAC: u8 = 16;
 /// Pixels of finger travel per wheel click.
 const SCROLL_STEP: f32 = 18.0;
 /// The same for a finger that pulls what it sees: about as far as programs move for a click, so
@@ -338,6 +344,23 @@ pub trait Fake: Send {
     }
 }
 
+/// What is held here for that, if somebody holds `with` there, see [`MAC`]. `key`: what is pressed with it.
+fn here(with: u8, key: u32, mac: bool) -> u8 {
+    let (from_mac, with) = (with & MAC != 0, with & 15);
+    match (from_mac, mac) {
+        // Control is Ctrl, too.
+        (true, false) if with & 8 != 0 => with & !8 | 2,
+        (false, true) if with & 2 != 0 => match key {
+            // From one page to the next.
+            0xff09 => with & !2 | 8,
+            // By whole words.
+            0xff08 | 0xff51 | 0xff53 | 0xffff => with & !2 | 4,
+            _ => with,
+        },
+        _ => with,
+    }
+}
+
 struct Remote {
     fake: Box<dyn Fake>,
     /// Buttons that are down.
@@ -366,6 +389,7 @@ impl Remote {
 
     /// Those keys are down from now on, and no others.
     fn hold(&mut self, with: u8) -> Result<()> {
+        let with = here(with, 0, cfg!(target_os = "macos"));
         let before = std::mem::replace(&mut self.with, with);
         for (bit, sym) in WITH {
             if (before ^ with) & bit != 0 {
@@ -416,6 +440,7 @@ impl Remote {
             }
             Msg::ScreenType { text, .. } => self.text(text)?,
             Msg::ScreenKey { key, with, .. } => {
+                let with = here(*with, *key, cfg!(target_os = "macos"));
                 let with: Vec<u32> = WITH.iter().filter(|(bit, _)| with & bit != 0).map(|(_, s)| *s).collect();
                 self.fake.stroke(*key, &with)?;
             }
@@ -479,5 +504,21 @@ pub fn keysym(c: char) -> u32 {
         '\t' => 0xff09,
         c if (' '..='~').contains(&c) || ('\u{a0}'..='\u{ff}').contains(&c) => c as u32,
         c => 0x0100_0000 | c as u32,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ctrl_and_command_do_the_same() {
+        let c = u32::from('c');
+        // From others to a Mac, from a Mac to others, and from one Mac to another one.
+        assert_eq!((here(2, c, true), here(2 | MAC, c, false), here(2 | MAC, c, true)), (2, 2, 2));
+        assert_eq!((here(8 | MAC, c, false), here(8 | MAC, c, true), here(8, c, false)), (2, 8, 8));
+        // Ctrl and Tab, and Ctrl and Left with Shift.
+        assert_eq!((here(2, 0xff09, true), here(3, 0xff51, true), here(3, 0xff51, false)), (8, 5, 3));
+        assert_eq!(here(2 | MAC, 0xff51, true), 2);
     }
 }

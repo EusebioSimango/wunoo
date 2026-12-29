@@ -97,7 +97,7 @@ impl App {
             return;
         }
         let there: Vec<&Peer> = self.online().filter(|p| self.settings.beside.contains_key(&p.id)).collect();
-        let whom = if let [p] = there[..] { p.name.clone() } else { "your other devices".into() };
+        let whom = if let [p] = there[..] { p.name.clone() } else { say!("your other devices") };
         self.popup(Popup {
             tag: "may".into(),
             title: say!("Share this mouse with {}?", whom),

@@ -73,6 +73,33 @@ fn american() -> Layout {
     all
 }
 
+/// The same as the Mac keeps it, for what a key makes. Empty until it has told.
+static KEPT: Mutex<Vec<u8>> = Mutex::new(vec![]);
+
+/// The letter or sign on an American keyboard.
+pub fn latin(key: u16) -> Option<char> {
+    PLAIN.get(usize::from(key)).map(|c| char::from(*c)).filter(|c| *c != ' ')
+}
+
+/// The number that devices tell each other for a key.
+pub fn number(key: u16) -> Option<u32> {
+    (0xff08..=0xffff).find(|s| named(*s) == Some(key))
+}
+
+/// What a key makes with these held, as the Mac counts them: 2 for Shift, 4 for Caps Lock, 8 for Option.
+/// `dead` is the accent that waits for its letter.
+pub fn makes(key: u16, held: u32, dead: &mut u32) -> Option<String> {
+    let bytes = KEPT.lock();
+    if bytes.is_empty() {
+        let (c, _) = american().into_iter().find(|(_, at)| *at == (key, u8::from(held & 2 != 0)))?;
+        return Some(if held & 4 != 0 { c.to_ascii_uppercase() } else { c }.into());
+    }
+    let (mut n, mut to) = (0, [0; 8]);
+    // SAFETY: the layout is held here meanwhile, and there is room for eight.
+    let e = unsafe { UCKeyTranslate(bytes.as_ptr().cast(), key, 0, held, LMGetKbdType().into(), 0, dead, to.len(), &mut n, to.as_mut_ptr()) };
+    (e == 0).then(|| String::from_utf16_lossy(&to[..n.min(to.len())]))
+}
+
 pub fn on_keyboard(c: char) -> Option<(u16, u8)> {
     LAYOUT.lock().get(&c).copied()
 }
@@ -115,6 +142,7 @@ pub fn learn() {
             }
             if all.len() > 40 {
                 *LAYOUT.lock() = all;
+                *KEPT.lock() = bytes;
             }
         }
     });

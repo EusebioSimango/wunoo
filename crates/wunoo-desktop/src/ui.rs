@@ -352,9 +352,9 @@ fn use_from(win: &ScreenWindow, by: &std::sync::Arc<Hand>) {
         h.touch(x, y, [MouseButton::Left, MouseButton::Right, MouseButton::Middle][button.clamp(0, 2) as usize], down)
     });
     on!(on_turn, |h, x, y, dx, dy| h.turn(x, y, dx, dy));
-    on!(on_hold, |h, with| h.hold(with as u8));
+    on!(on_hold, |h, with| h.hold(keys::held(with as u8)));
     on!(on_let_go, |h| h.let_go());
-    on!(on_key, |h, text, with| keys::press(&h, &text, with as u8));
+    on!(on_key, |h, text, with| keys::press(&h, &text, keys::held(with as u8)));
     on!(on_back, |h| h.press(hand::BACK, 0));
     on!(on_home, |h| h.press(hand::HOME, 0));
     on!(on_apps, |h| h.press(hand::APPS, 0));

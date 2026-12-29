@@ -37,7 +37,22 @@ pub fn given(_: Arc<Allowed>, _: Lend) -> Box<dyn Fake> {
     unreachable!("there is no such thing on a Mac")
 }
 
-fn all() -> Vec<CGDirectDisplayID> {
+/// Whether the user lets Wunoo use mouse and keyboard.
+pub(super) fn is_trusted() -> bool {
+    // SAFETY: only asks.
+    unsafe { AXIsProcessTrusted() != 0 }
+}
+
+/// The Mac shows where that can be allowed.
+pub(super) fn trust() {
+    // SAFETY: a name of the Mac, and one that says yes.
+    unsafe {
+        let yes: &NSObject = &NSNumber::new_bool(true);
+        AXIsProcessTrustedWithOptions(&*NSDictionary::from_slices(&[&*kAXTrustedCheckOptionPrompt], &[yes]));
+    }
+}
+
+pub(super) fn all() -> Vec<CGDirectDisplayID> {
     let (mut all, mut n) = ([0; 16], 0);
     // SAFETY: writes no more than there is room for.
     unsafe { CGGetActiveDisplayList(all.len() as u32, all.as_mut_ptr(), &mut n) };
@@ -61,13 +76,6 @@ pub(super) fn pointer() -> Option<CGPoint> {
 
 fn within(r: &CGRect, p: CGPoint) -> bool {
     p.x >= r.origin.x && p.y >= r.origin.y && p.x < r.origin.x + r.size.width && p.y < r.origin.y + r.size.height
-}
-
-/// The monitor with the pointer, and how large it is for those who use it.
-pub(super) fn desk() -> Result<(Area, (f32, f32))> {
-    let r = CGDisplayBounds(monitor()?);
-    let (w, h) = (r.size.width, r.size.height);
-    Ok(((r.origin.x as i16, r.origin.y as i16, w as u16, h as u16), (w as f32, h as f32)))
 }
 
 struct Hands {
@@ -104,18 +112,13 @@ fn character(sym: u32) -> Option<char> {
 impl Hands {
     /// Whether the user lets Wunoo do this. If not, the Mac asks them, and whoever tried hears of it.
     fn may(&mut self) -> bool {
-        // SAFETY: only asks.
-        if unsafe { AXIsProcessTrusted() } != 0 {
+        if is_trusted() {
             return true;
         }
         if self.told.is_none_or(|t| t.elapsed() > NOT_AGAIN) {
             self.told = Some(Instant::now());
             self.refused = Some(say!("That Mac has to allow it first: Wunoo in System Settings, Privacy & Security, Accessibility"));
-            // SAFETY: a name of the Mac, and one that says yes.
-            unsafe {
-                let yes: &NSObject = &NSNumber::new_bool(true);
-                AXIsProcessTrustedWithOptions(&*NSDictionary::from_slices(&[&*kAXTrustedCheckOptionPrompt], &[yes]));
-            }
+            trust();
         }
         false
     }
@@ -277,8 +280,9 @@ mod tests {
     /// Whether the machine that this runs on allows it is up to its user.
     #[test]
     fn the_pointer_goes_where_it_is_told() {
+        let _mouse = super::super::MOUSE.lock();
         let mut h = everybody().unwrap();
-        let (area, _) = desk().unwrap();
+        let (area, _) = super::super::reach::desk().unwrap();
         println!("the monitor is {area:?}");
         h.to(area, 0.5, 0.25).unwrap();
         h.done().unwrap();

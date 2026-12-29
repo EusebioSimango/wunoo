@@ -54,7 +54,7 @@ since December 2026 a first version for Windows. Other systems are where it is g
 | Computer to computer | Works between Linux machines |
 | Phone to phone | Works between two emulated phones; not tried on two real ones |
 | Browsers | Extension for Chrome, Edge, Brave and Firefox. Optional: gives exact links and positions |
-| macOS 13+ | A first one. GitHub builds it and opens it with every change, and nobody has used it on a Mac of their own yet. It is meant to do devices, files both ways, messages with answers, the clipboard, Music and Spotify, volume, and screens both ways with sound, mouse and keyboard. Not yet: calls, dragging, one mouse for several computers, and the phone as camera or microphone |
+| macOS 13+ | A first one. GitHub builds it and opens it with every change, and nobody has used it on a Mac of their own yet. It is meant to do devices, files both ways, messages with answers, the clipboard, Music and Spotify, volume, screens both ways with sound, mouse and keyboard, and one mouse for all devices, where Command does what Ctrl does elsewhere. Not yet: calls, dragging, and the phone as camera or microphone |
 | iOS, HarmonyOS | No app yet. The core that all apps share is built for both with every change. See [docs/ROADMAP.md](docs/ROADMAP.md) |
 
 ## Try it

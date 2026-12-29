@@ -2,11 +2,17 @@
 
 use wunoo_core::{Hand, screen::hand::BACK};
 
-use crate::input::keysym;
+use crate::input::{MAC, keysym};
 
 const SHIFT: u8 = 1;
 /// Those that make something else of a letter than text.
 const NOT_TEXT: u8 = 2 | 4 | 8;
+
+/// Slint counts Command as Ctrl on a Mac, and Control as the key with the logo. Whoever hears of it is to
+/// know that.
+pub fn held(with: u8) -> u8 {
+    if cfg!(target_os = "macos") { with | MAC } else { with }
+}
 
 /// A key was pressed in the window, with others held down, see `Msg::ScreenKey`.
 pub fn press(hand: &Hand, text: &str, with: u8) {

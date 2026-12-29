@@ -82,7 +82,7 @@ The installer needs a certificate, or Windows warns everybody who opens it.
   itself stays, but ours should, too.
 - With Wayland, a phone or a tablet as a second monitor: the desktop can make one for whoever asks.
 - macOS: a first app is there, and to be tried on real Macs. Then its video through the chip instead of
-  the processor, Macs with Intel, one mouse for several computers, dragging, pasting files of other
+  the processor, Macs with Intel, dragging, pasting files of other
   devices in the Finder, calls, and the phone as camera. It is not signed, which costs a yearly fee.
 - iOS app: Swift interface over the same core. Share sheet, files, clipboard, handoff.
 - The cover across the whole media card in the notification shade, as the home screen widget has

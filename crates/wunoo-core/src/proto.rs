@@ -801,7 +801,8 @@ pub enum Msg {
         text: String,
     },
     /// One stroke of a key that types nothing, or that is pressed with others: 1 for Shift, 2
-    /// for Ctrl, 4 for Alt and 8 for the one with the logo. `key` is the number that X11 has
+    /// for Ctrl, 4 for Alt and 8 for the one with the logo. With 16 they are those of a Mac, where 2
+    /// is Command and 8 is Control. `key` is the number that X11 has
     /// for it, also for those of phones.
     ScreenKey {
         id: String,

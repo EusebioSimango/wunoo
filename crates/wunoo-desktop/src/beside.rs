@@ -1,6 +1,6 @@
 //! What counts at the edge of the screen, on every kind of computer: when a push is meant, where the
 //! pointer is on the device that lies there, and when it wants to come home. How the computer is asked
-//! about its mouse is in `linux/reach.rs`, `linux/edges.rs` and `windows/reach.rs`.
+//! about its mouse is in `linux/reach.rs`, `linux/edges.rs`, `windows/reach.rs` and `mac/reach.rs`.
 
 use std::{sync::Arc, time::Duration};
 
@@ -146,6 +146,22 @@ impl Edge {
         let r = self.room;
         let part = if self.side.is_upright() { (y - r.y) as f32 / r.h as f32 } else { (x - r.x) as f32 / r.w as f32 };
         part.clamp(0.0, 1.0)
+    }
+
+    /// How many dots it would be beyond that edge, if it was in front of it.
+    #[cfg_attr(target_os = "linux", allow(dead_code, reason = "a desktop there tells it itself"))]
+    pub fn beyond(&self, from: (i32, i32), to: (i32, i32)) -> Option<i32> {
+        let r = self.room;
+        if !(r.x..r.x + r.w).contains(&from.0) || !(r.y..r.y + r.h).contains(&from.1) {
+            return None;
+        }
+        let (by, along) = match self.side {
+            Side::Left => (r.x - to.0, from.1),
+            Side::Right => (to.0 - (r.x + r.w - 1), from.1),
+            Side::Above => (r.y - to.1, from.0),
+            Side::Below => (to.1 - (r.y + r.h - 1), from.0),
+        };
+        (by > 0 && (self.from..self.to).contains(&along)).then_some(by)
     }
 
     /// The very last dots there.
@@ -435,6 +451,19 @@ mod tests {
     use super::*;
 
     const ONE: Room = Room { x: 0, y: 0, w: 1920, h: 1080, dots: 5.0 };
+
+    #[test]
+    fn a_push_is_what_would_be_beyond_the_edge() {
+        let r = Room { x: 0, y: 0, w: 1920, h: 1080, dots: 5.0 };
+        let e = |s| Edge::all(&[r], s)[0];
+        assert_eq!(e(Side::Right).beyond((1919, 500), (1930, 505)), Some(11));
+        assert_eq!(e(Side::Right).beyond((1800, 500), (1919, 505)), None);
+        assert_eq!(e(Side::Left).beyond((3, 500), (-9, 505)), Some(9));
+        assert_eq!(e(Side::Above).beyond((3, 5), (3, -1)), Some(1));
+        assert_eq!(e(Side::Below).beyond((3, 1079), (3, 1085)), Some(6));
+        // It is on another monitor.
+        assert_eq!(e(Side::Right).beyond((1925, 500), (1990, 505)), None);
+    }
 
     /// What is left at the edge of a throw that takes so many milliseconds and would go so many
     /// millimetres further: when, and how far, every `each` milliseconds. Hands move so that

@@ -230,21 +230,6 @@ fn is_busy(room: &Room) -> bool {
     }
 }
 
-/// How many dots it would be beyond that edge, if it was in front of it.
-fn beyond(e: &Edge, from: (i32, i32), to: (i32, i32)) -> Option<i32> {
-    let r = e.room;
-    if !(r.x..r.x + r.w).contains(&from.0) || !(r.y..r.y + r.h).contains(&from.1) {
-        return None;
-    }
-    let (by, along) = match e.side {
-        Side::Left => (r.x - to.0, from.1),
-        Side::Right => (to.0 - (r.x + r.w - 1), from.1),
-        Side::Above => (r.y - to.1, from.0),
-        Side::Below => (to.1 - (r.y + r.h - 1), from.0),
-    };
-    (by > 0 && (e.from..e.to).contains(&along)).then_some(by)
-}
-
 impl Work {
     fn clock(&self, which: usize, after: Duration) {
         // SAFETY: for a window of this thread. One that runs already begins anew.
@@ -391,7 +376,7 @@ impl Work {
         if self.pushed.is_some() {
             return;
         }
-        let Some((e, over)) = self.edges.iter().find_map(|e| Some((*e, beyond(e, from, to)?))) else { return };
+        let Some((e, over)) = self.edges.iter().find_map(|e| Some((*e, e.beyond(from, to)?))) else { return };
         if self.back.is_some_and(|t| t.elapsed() < ARRIVES) || is_busy(&e.room) {
             self.push = Push::default();
             return;
@@ -725,19 +710,6 @@ mod tests {
         let i = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: how, ..Default::default() } } };
         // SAFETY: one of them.
         unsafe { SendInput(&[i], size_of::<INPUT>() as i32) };
-    }
-
-    #[test]
-    fn a_push_is_what_would_be_beyond_the_edge() {
-        let r = Room { x: 0, y: 0, w: 1920, h: 1080, dots: 5.0 };
-        let e = |s| Edge::all(&[r], s)[0];
-        assert_eq!(beyond(&e(Side::Right), (1919, 500), (1930, 505)), Some(11));
-        assert_eq!(beyond(&e(Side::Right), (1800, 500), (1919, 505)), None);
-        assert_eq!(beyond(&e(Side::Left), (3, 500), (-9, 505)), Some(9));
-        assert_eq!(beyond(&e(Side::Above), (3, 5), (3, -1)), Some(1));
-        assert_eq!(beyond(&e(Side::Below), (3, 1079), (3, 1085)), Some(6));
-        // It is on another monitor.
-        assert_eq!(beyond(&e(Side::Right), (1925, 500), (1990, 505)), None);
     }
 
     /// With the real mouse of whoever runs it.

@@ -9,6 +9,7 @@ pub mod driver;
 pub mod hurry;
 pub mod input;
 pub mod install;
+mod keyboard;
 mod keys;
 pub mod lan;
 mod later;
@@ -18,6 +19,7 @@ pub mod news;
 pub mod notify;
 pub mod power;
 pub mod programs;
+pub mod reach;
 pub mod screen;
 pub mod session;
 pub mod shortcut;
@@ -27,7 +29,7 @@ pub mod tray;
 pub mod volume;
 
 pub use crate::later::{elsewhere, microphone, mount, near, pinch, portal, radio, relay, webcam};
-pub use later::{display, drag, handsfree, paste, reach};
+pub use later::{display, drag, handsfree, paste};
 
 /// What people call it, and where they look for files.
 pub const NAME: &str = "a Mac";
@@ -38,6 +40,10 @@ pub const ID: &str = "app.wunoo";
 /// Held by tests that copy something. There is only one clipboard.
 #[cfg(test)]
 static COPIES: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
+/// And by those that move the mouse.
+#[cfg(test)]
+static MOUSE: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
 /// A Mac lets only one thread touch what is on the screen. It does so in its own time.
 fn on_main(what: impl FnOnce(objc2::MainThreadMarker) + Send + 'static) {
