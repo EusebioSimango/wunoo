@@ -128,6 +128,7 @@ impl Handle {
     pub fn show(&self) {
         let _ = self.0.upgrade_in_event_loop(|w| {
             let _ = w.show();
+            fit(&w);
             front(w.window());
         });
     }
@@ -707,6 +708,7 @@ impl Window {
     pub fn run(&self, hidden: bool) -> Result<()> {
         if !hidden {
             self.win.show()?;
+            fit(&self.win);
         }
         if let Some(path) = std::env::var_os("WUNOO_SNAPSHOT") {
             snapshots(&self.win, path.into());
@@ -714,6 +716,34 @@ impl Window {
         slint::run_event_loop_until_quit()?;
         Ok(())
     }
+}
+
+/// A screen may be smaller than what the window would like. Then it takes what there is, with room for
+/// the bar of the desktop and for its own frame.
+fn fit(win: &MainWindow) {
+    const FRAME: (f32, f32) = (24.0, 96.0);
+    let weak = win.as_weak();
+    // Where it is and how large is known only once it is there.
+    Timer::single_shot(Duration::from_millis(50), move || {
+        let Some(w) = weak.upgrade() else { return };
+        let room = w.window().with_winit_window(|w| {
+            let m = w.current_monitor().filter(|_| !w.is_maximized() && w.fullscreen().is_none())?;
+            Some((m.position(), m.size(), m.scale_factor() as f32))
+        });
+        let Some((at, room, scale)) = room.flatten() else { return };
+        let size = w.window().size();
+        let most = |room: u32, frame: f32| (room as f32 - frame * scale).max(1.0) as u32;
+        let (wide, high) = (most(room.width, FRAME.0), most(room.height, FRAME.1));
+        if size.width > wide || size.height > high {
+            let size = slint::PhysicalSize::new(size.width.min(wide), size.height.min(high));
+            w.window().set_size(size);
+            // Other desktops see to that themselves.
+            if cfg!(windows) {
+                let x = at.x + (room.width as i32 - size.width as i32) / 2;
+                w.window().set_position(slint::PhysicalPosition::new(x, at.y + (8.0 * scale) as i32));
+            }
+        }
+    });
 }
 
 /// Development aid: `kill -USR1` is overkill, so a file named `page` in the given
