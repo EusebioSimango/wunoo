@@ -77,3 +77,43 @@ fn what_makes_no_sense_is_an_error_and_nothing_else() {
     }
     assert_eq!(a.ask(json!({ "do": "send", "peer": "nobody", "msg": { "t": "ring", "on": true } })), json!(false));
 }
+
+/// The app writes them by hand, and nobody there would notice a wrong name.
+#[test]
+fn all_that_the_app_says_is_understood() {
+    let samples = [
+        json!({ "t": "battery", "percent": 80, "charging": true }),
+        json!({ "t": "media", "players": [] }),
+        json!({ "t": "media_command", "player": "p", "action": "play_pause" }),
+        json!({ "t": "media_command", "player": "p", "action": "next" }),
+        json!({ "t": "media_command", "player": "p", "action": "previous" }),
+        json!({ "t": "handoff_request", "player": "p" }),
+        json!({ "t": "handoff_result", "id": "1", "ok": false, "detail": "" }),
+        json!({ "t": "ring", "on": true }),
+        json!({ "t": "clipboard", "text": "a" }),
+        json!({ "t": "problem", "text": "a" }),
+        json!({ "t": "screen_end", "id": "1", "reason": "a" }),
+        json!({ "t": "news_ask", "on": true }),
+        json!({ "t": "notification_act", "key": "k", "action": "1", "text": "a" }),
+        json!({ "t": "notification_dismiss", "key": "k" }),
+        json!({ "t": "call_answer" }),
+        json!({ "t": "call_end" }),
+        json!({ "t": "call_silence" }),
+    ];
+    for s in &samples {
+        // What it does not know becomes something that says nothing.
+        let known: wunoo_core::Msg = serde_json::from_value(s.clone()).unwrap_or_else(|e| panic!("{s}: {e}"));
+        assert_eq!(serde_json::to_value(&known).unwrap()["t"], s["t"], "{s}");
+    }
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/harmony/entry/src/main/ets");
+    let mut said = 0;
+    for f in ["parts/Wunoo.ets", "parts/News.ets", "pages/Index.ets"] {
+        let text = std::fs::read_to_string(folder.join(f)).unwrap();
+        for m in text.split("{ t: '").skip(1).chain(text.split("\n      t: '").skip(1)) {
+            let name = m.split('\'').next().unwrap();
+            assert!(samples.iter().any(|s| s["t"] == name), "{f} says {name:?}, which is not tried here");
+            said += 1;
+        }
+    }
+    assert!(said > 12, "{said}");
+}

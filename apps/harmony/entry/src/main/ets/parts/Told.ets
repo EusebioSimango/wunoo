@@ -31,6 +31,32 @@ export interface Handoff {
   waits?: boolean;
 }
 
+export interface Line {
+  /** Nobody: it was written on this phone, or here. */
+  sender: string | null;
+  text: string;
+  time_ms: number;
+}
+
+export interface NewsAction {
+  id: string;
+  title: string;
+  reply: boolean;
+}
+
+export interface News {
+  key: string;
+  app: string;
+  title: string;
+  text: string;
+  time_ms: number;
+  silent: boolean;
+  is_call: boolean;
+  actions: NewsAction[];
+  conversation: Line[];
+  icon: string | null;
+}
+
 /** Any message. `t` says which one it is, and so what else is there. */
 export interface Msg {
   t: string;
@@ -46,6 +72,13 @@ export interface Msg {
   reason?: string;
   percent?: number;
   charging?: boolean;
+  n?: News;
+  key?: string;
+  /** ringing, active or idle */
+  phase?: string;
+  number?: string;
+  name?: string;
+  app?: string;
 }
 
 /** Anything that happens. */

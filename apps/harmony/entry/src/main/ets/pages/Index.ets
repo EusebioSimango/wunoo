@@ -1,8 +1,9 @@
 import { KeyboardAvoidMode } from '@kit.ArkUI';
 import { deviceInfo, pasteboard } from '@kit.BasicServicesKit';
 import { FONT, Pill, Round } from '../parts/Look';
+import { Call, Chat, Chats } from '../parts/News';
 import { say } from '../parts/Say';
-import { Peer, Player, Told } from '../parts/Told';
+import { Line, Peer, Player, Told } from '../parts/Told';
 import { isOver, wunoo, Wunoo } from '../parts/Wunoo';
 
 // These cannot come from another file.
@@ -144,6 +145,46 @@ struct DeviceCard {
   }
 }
 
+/** Somebody calls on another phone. */
+@ComponentV2
+struct CallCard {
+  @Param @Require call: Call;
+  @Local w: Wunoo = wunoo;
+
+  build() {
+    Column({ space: 12 }) {
+      Text(this.call.rings ? say("{} is calling", this.call.who) : this.call.who).big().fontColor($r('app.color.on_there'))
+      Text(this.call.app === '' ? say("On {}", this.w.nameOf(this.call.peer)) : say("{} on {}", this.call.app, this.w.nameOf(this.call.peer))).small().fontColor($r('app.color.on_there'))
+      Row({ space: 8 }) {
+        if (this.call.rings) {
+          Row() {
+            Pill({ text: say("Answer there"), fill: $r('app.color.on_there'), ink: $r('app.color.there'), wide: true, does: () => {
+              this.w.trySend(this.call.peer, { t: 'call_answer' });
+            } })
+          }
+          .layoutWeight(1)
+
+          Round({ icon: $r('app.media.silence'), label: say("Silence"), ink: $r('app.color.on_there'), does: () => {
+            this.w.trySend(this.call.peer, { t: 'call_silence' });
+          } })
+        }
+        Row() {
+          Pill({ text: this.call.rings ? say("Decline") : say("Hang up"), fill: '#242A1C00', ink: $r('app.color.on_there'), wide: true, does: () => {
+            this.w.trySend(this.call.peer, { t: 'call_end' });
+          } })
+        }
+        .layoutWeight(1)
+      }
+      .width('100%')
+    }
+    .alignItems(HorizontalAlign.Start)
+    .width('100%')
+    .padding(18)
+    .borderRadius(28)
+    .backgroundColor($r('app.color.there'))
+  }
+}
+
 @ComponentV2
 struct NowPage {
   @Local w: Wunoo = wunoo;
@@ -194,6 +235,9 @@ struct NowPage {
   @Builder
   others() {
     Column({ space: 8 }) {
+      ForEach(this.w.calls, (c: Call) => {
+        CallCard({ call: c })
+      }, (c: Call) => `${c.peer} ${c.who} ${c.rings}`)
       ForEach(this.w.paired, (d: Peer) => {
         DeviceCard({ device: d })
       }, (d: Peer) => `${d.id} ${d.status} ${d.name} ${d.battery}`)
@@ -223,6 +267,208 @@ struct NowPage {
       }
     }
     .align(Alignment.Top)
+    .width('100%')
+    .height('100%')
+  }
+}
+
+@ComponentV2
+struct Face {
+  @Param @Require chat: Chat;
+  @Param side: number = 48;
+
+  build() {
+    if (this.chat.news.icon !== null) {
+      Image(`data:image/png;base64,${this.chat.news.icon}`).width(this.side).height(this.side).borderRadius(this.side / 2).objectFit(ImageFit.Cover)
+    } else {
+      Text(this.chat.news.title.substring(0, 1).toUpperCase()).big().fontColor($r('app.color.on_there')).textAlign(TextAlign.Center)
+        .width(this.side).height(this.side).borderRadius(this.side / 2).backgroundColor($r('app.color.there'))
+    }
+  }
+}
+
+@ComponentV2
+struct ChatView {
+  @Param @Require chat: Chat;
+  @Param back: boolean = true;
+  @Local w: Wunoo = wunoo;
+  @Local text: string = '';
+
+  /** What was written here has the colour of this device, what came the one of the others. */
+  @Builder
+  bubble(text: string, who: string | null, pale: boolean) {
+    Column() {
+      Column({ space: 2 }) {
+        if (who !== null && who !== this.chat.news.title) {
+          Text(who).small().fontWeight(FontWeight.Medium).fontColor($r('app.color.on_there'))
+        }
+        Text(text).plain().fontColor(who === null ? $r('app.color.on_here') : $r('app.color.on_there')).copyOption(CopyOptions.LocalDevice)
+      }
+      .alignItems(HorizontalAlign.Start)
+      .constraintSize({ maxWidth: '82%' })
+      .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+      .borderRadius(20)
+      .backgroundColor(who === null ? $r('app.color.here') : $r('app.color.there'))
+      .opacity(pale ? 0.6 : 1)
+    }
+    .alignItems(who === null ? HorizontalAlign.End : HorizontalAlign.Start)
+    .width('100%')
+  }
+
+  private say(text: string): void {
+    this.w.chats.answer(this.chat, text.trim());
+    this.text = '';
+  }
+
+  build() {
+    Column() {
+      Row({ space: 10 }) {
+        if (this.back) {
+          Round({ icon: $r('app.media.back'), label: say("Back"), does: () => this.w.chats.look('') })
+        }
+        Face({ chat: this.chat, side: 40 })
+        Column() {
+          Text(this.chat.news.title).plain().fontWeight(FontWeight.Medium).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text(say("{} on {}", this.chat.news.app, this.w.nameOf(this.chat.peer))).small().maxLines(1)
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+      }
+      .width('100%')
+      .padding({ left: 8, right: 12, top: 6, bottom: 6 })
+
+      Scroll() {
+        Column({ space: 6 }) {
+          ForEach(this.chat.lines, (l: Line) => {
+            this.bubble(l.text, l.sender, false)
+          }, (l: Line, i: number) => `${i} ${l.text}`)
+          ForEach(this.chat.sending, (t: string) => {
+            this.bubble(t, null, true)
+          }, (t: string, i: number) => `${i} ${t}`)
+          if (this.chat.lost !== '') {
+            this.bubble(this.chat.lost, null, true)
+            Pill({ text: say("Not sent") + '. ' + say("Send again"), ink: $r('app.color.danger'), does: () => this.w.chats.answer(this.chat, this.chat.lost) })
+          }
+        }
+        .padding(12)
+      }
+      // The newest is what one came for.
+      .initialOffset({ yOffset: '100%' })
+      .align(Alignment.Top)
+      .layoutWeight(1)
+
+      if (this.chat.reply !== '') {
+        Row({ space: 8 }) {
+          TextArea({ text: $$this.text, placeholder: say("Message") }).fontFamily(FONT).fontSize(16).layoutWeight(1).constraintSize({ minHeight: 48, maxHeight: 140 })
+            .borderRadius(24).backgroundColor($r('app.color.surface')).fontColor($r('app.color.ink'))
+          Round({ icon: $r('app.media.arrow_up'), label: say("Send"), ink: $r('app.color.on_here'), fill: $r('app.color.here'), does: () => {
+            if (this.text.trim() !== '') {
+              this.say(this.text);
+            }
+          } })
+        }
+        .alignItems(VerticalAlign.Bottom)
+        .width('100%')
+        .padding(12)
+      }
+    }
+    .width('100%')
+    .height('100%')
+  }
+}
+
+@ComponentV2
+struct MessagesPage {
+  @Param wide: boolean = false;
+  @Local w: Wunoo = wunoo;
+  @Local chats: Chats = wunoo.chats;
+
+  @Computed
+  get open(): Chat | undefined {
+    return this.chats.all.find(c => c.id === this.chats.open);
+  }
+
+  @Builder
+  note(title: string, text: string, does: string, on: boolean) {
+    Column({ space: 10 }) {
+      Text(title).big()
+      Text(text).plain().fontColor($r('app.color.muted')).textAlign(TextAlign.Center)
+      Pill({ text: does, fill: on ? $r('app.color.here') : $r('app.color.raised'), ink: on ? $r('app.color.on_here') : $r('app.color.ink'), does: () => this.w.setNews(on) })
+    }
+    .justifyContent(FlexAlign.Center)
+    .constraintSize({ maxWidth: 480 })
+    .padding(32)
+    .height('100%')
+  }
+
+  @Builder
+  list() {
+    List() {
+      ForEach(this.chats.all, (c: Chat) => {
+        ListItem() {
+          Row({ space: 14 }) {
+            Face({ chat: c })
+            Column({ space: 2 }) {
+              Text(c.news.title).plain().fontWeight(FontWeight.Medium).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              Text(c.lost !== '' ? say("Not sent") + ': ' + c.lost : c.last).small()
+                .fontColor(c.lost !== '' ? $r('app.color.danger') : c.fresh ? $r('app.color.ink') : $r('app.color.muted'))
+                .fontWeight(c.fresh ? FontWeight.Medium : FontWeight.Normal).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+
+            if (c.fresh) {
+              Circle({ width: 10, height: 10 }).fill($r('app.color.there'))
+            }
+          }
+          .width('100%')
+          .padding(12)
+          .borderRadius(20)
+          .backgroundColor(c.id === this.chats.open ? $r('app.color.surface') : Color.Transparent)
+          .onClick(() => this.chats.look(c.id))
+        }
+        .swipeAction({ end: () => {
+          this.gone(c)
+        } })
+      }, (c: Chat) => c.id)
+    }
+    .padding(8)
+    .width('100%')
+    .height('100%')
+  }
+
+  @Builder
+  gone(c: Chat) {
+    Row() {
+      Round({ icon: $r('app.media.close'), label: say("Dismiss"), ink: $r('app.color.danger'), does: () => this.chats.dismiss(c) })
+    }
+    .padding(12)
+  }
+
+  build() {
+    Column() {
+      if (!this.chats.on) {
+        this.note(say("Messages of your other phones"), say("Read them here, and answer. They stay on that phone, and nothing of them is kept here."), say("Show"), true)
+      } else if (this.chats.all.length === 0) {
+        this.note(say("No messages"), this.w.online.length === 0 ? say("None of your devices is reachable right now.") : say("What comes in on your other devices is shown here."), say("Turn off"), false)
+      } else if (this.wide) {
+        Row() {
+          Column() {
+            this.list()
+          }.width(320)
+
+          Column() {
+            if (this.open !== undefined) {
+              ChatView({ chat: this.open, back: false })
+            }
+          }.layoutWeight(1)
+        }
+      } else if (this.open !== undefined) {
+        ChatView({ chat: this.open })
+      } else {
+        this.list()
+      }
+    }
     .width('100%')
     .height('100%')
   }
@@ -423,7 +669,7 @@ struct Index {
   tab(icon: Resource, text: string, at: number) {
     Column({ space: 4 }) {
       Image(icon).width(24).height(24).fillColor(this.page === at ? $r('app.color.here_words') : $r('app.color.muted'))
-      Text(text).fontFamily(FONT).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.page === at ? $r('app.color.here_words') : $r('app.color.muted'))
+      Text(at === 1 && this.w.chats.fresh > 0 ? `${text} (${this.w.chats.fresh})` : text).fontFamily(FONT).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.page === at ? $r('app.color.here_words') : $r('app.color.muted'))
     }
     .justifyContent(FlexAlign.Center)
     .width('100%')
@@ -452,20 +698,24 @@ struct Index {
     Stack() {
       Tabs({ barPosition: this.wide ? BarPosition.Start : BarPosition.End, controller: this.tabs, index: this.page }) {
         TabContent() {
-          NowPage({ wide: this.wide, adds: () => this.tabs.changeIndex(2) })
+          NowPage({ wide: this.wide, adds: () => this.tabs.changeIndex(3) })
         }.tabBar(this.tab($r('app.media.now'), say("Now"), 0))
 
         TabContent() {
+          MessagesPage({ wide: this.wide })
+        }.tabBar(this.tab($r('app.media.message'), say("Messages"), 1))
+
+        TabContent() {
           FilesPage()
-        }.tabBar(this.tab($r('app.media.files'), say("Files"), 1))
+        }.tabBar(this.tab($r('app.media.files'), say("Files"), 2))
 
         TabContent() {
           DevicesPage()
-        }.tabBar(this.tab($r('app.media.devices'), say("Devices"), 2))
+        }.tabBar(this.tab($r('app.media.devices'), say("Devices"), 3))
       }
       .vertical(this.wide)
       .barWidth(this.wide ? 96 : '100%')
-      .barHeight(this.wide ? 240 : 64)
+      .barHeight(this.wide ? 320 : 64)
       .onChange((to: number) => {
         this.page = to;
       })

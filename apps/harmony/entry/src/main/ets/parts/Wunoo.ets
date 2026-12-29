@@ -6,6 +6,7 @@ import { connection } from '@kit.NetworkKit';
 import { notificationManager } from '@kit.NotificationKit';
 import { preferences } from '@kit.ArkData';
 import core from 'libwunoo_harmony.so';
+import { Call, callOf, Chats } from './News';
 import { Ringer } from './Ringer';
 import { say } from './Say';
 import { Ask, Config, Handoff, Msg, OneFile, Peer, Player, Told } from './Told';
@@ -51,6 +52,8 @@ export class Wunoo {
   @Trace link: string = '';
   /** What others copy can be pasted here. */
   @Trace pastes: boolean = true;
+  @Trace calls: Call[] = [];
+  readonly chats: Chats = new Chats((peer: string, msg: Msg) => this.send(peer, msg));
 
   private context: common.UIAbilityContext | null = null;
   private seen: boolean = false;
@@ -93,6 +96,7 @@ export class Wunoo {
       this.kept = preferences.getPreferencesSync(context, { name: 'settings' });
       this.name = this.kept.getSync('name', this.name) as string;
       this.pastes = this.kept.getSync('pastes', true) as boolean;
+      this.chats.on = this.kept.getSync('news', false) as boolean;
       if (!fs.accessSync(gets)) {
         fs.mkdirSync(gets);
       }
@@ -217,6 +221,17 @@ export class Wunoo {
   setPastes(on: boolean): void {
     this.pastes = on;
     this.keep('pastes', on);
+  }
+
+  /** Whether messages of the other phones are shown here. */
+  setNews(on: boolean): void {
+    this.chats.on = on;
+    this.keep('news', on);
+    this.online.forEach(p => this.send(p.id, { t: 'news_ask', on: on }));
+    if (!on) {
+      this.chats.all = [];
+      this.chats.open = '';
+    }
   }
 
   private keep(what: string, is: string | boolean): void {
@@ -385,13 +400,17 @@ export class Wunoo {
     switch (t.e) {
       case 'peers':
         this.peers = t.peers ?? [];
+        this.chats.only(this.paired.map(p => p.id));
         break;
       case 'connected':
         this.tellBattery(peer);
         this.send(peer, { t: 'media', players: [] });
+        this.chats.connected(peer);
         break;
       case 'disconnected':
         this.plays.delete(peer);
+        this.calls = this.calls.filter(c => c.peer !== peer);
+        this.chats.disconnected(peer);
         if (this.rings === peer) {
           this.rings = '';
           this.ringer.stop();
@@ -481,6 +500,22 @@ export class Wunoo {
           this.ringer.stop();
         }
         break;
+      case 'notification_posted':
+        if (m.n !== undefined && this.chats.posted(peer, m.n)) {
+          this.notify(m.n.title, m.n.text);
+        }
+        break;
+      case 'notification_removed':
+        this.chats.removed(peer, m.key ?? '');
+        break;
+      case 'reply_done':
+        this.chats.answered(peer, m.key ?? '', m.text ?? '', m.ok === true);
+        break;
+      case 'call': {
+        const c = callOf(peer, m);
+        this.calls = this.calls.filter(o => o.peer !== peer).concat(c === undefined ? [] : [c]);
+        break;
+      }
       case 'screen_ask':
         this.send(peer, { t: 'screen_end', id: m.id, reason: say("{} cannot show its screen yet", this.name) });
         break;
