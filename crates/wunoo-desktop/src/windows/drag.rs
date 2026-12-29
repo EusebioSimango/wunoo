@@ -660,6 +660,12 @@ mod tests {
                         let i: IShellItem = SHCreateItemFromParsingName(&super::super::wide(&from), None).unwrap();
                         i.BindToHandler(None, &BHID_DataObject).unwrap()
                     };
+                    // As every program does: only once it has heard of the button. A click that comes later
+                    // would take the mouse away from what is dragged.
+                    let mut m = MSG::default();
+                    while GetMessageW(&mut m, None, 0, 0).as_bool() && m.message != WM_LBUTTONDOWN {
+                        DispatchMessageW(&m);
+                    }
                     println!("it begins, a promise: {promise}");
                     let from: IDropSource = Drags2.into();
                     let mut how = DROPEFFECT_NONE;
@@ -672,8 +678,8 @@ mod tests {
             // SAFETY: only numbers.
             unsafe { SetCursorPos(130, 130).unwrap() };
             thread::sleep(Duration::from_millis(200));
-            mouse(MOUSEEVENTF_LEFTDOWN, 0, 0);
             begin.send(promise).unwrap();
+            mouse(MOUSEEVENTF_LEFTDOWN, 0, 0);
             let next = || {
                 // Somebody who drags something never keeps quite still.
                 for i in 0..400 {
