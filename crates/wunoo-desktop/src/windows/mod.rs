@@ -9,6 +9,7 @@ pub mod display;
 pub mod drag;
 pub mod driver;
 pub mod elsewhere;
+pub mod frame;
 pub mod handsfree;
 pub mod hurry;
 pub mod input;

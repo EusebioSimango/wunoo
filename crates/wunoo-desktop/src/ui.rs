@@ -709,13 +709,19 @@ impl Window {
         });
         let (weak, focus) = (win.as_weak(), win.as_weak());
         let held = Cell::new(winit::keyboard::ModifiersState::empty());
+        let framed = win.as_weak();
+        win.on_barred(move || if let Some(w) = framed.upgrade() { frame(&w) });
         accept_drops(
             win.window(), None, tx,
             move |on| if let Some(w) = weak.upgrade() { w.global::<Api>().set_dragging(on) },
             move |e| {
                 let Some(w) = focus.upgrade() else { return };
                 match e {
-                    WindowEvent::Focused(on) => w.global::<Api>().set_focused(*on),
+                    WindowEvent::Focused(on) => {
+                        w.global::<Api>().set_focused(*on);
+                        // Each time it is shown it is a new one for the system.
+                        frame(&w);
+                    }
                     WindowEvent::ModifiersChanged(m) => held.set(m.state()),
                     WindowEvent::KeyboardInput { event, .. } if wishes::is_for_it(event, held.get()) => w.global::<Api>().invoke_wish(SharedString::new()),
                     _ => {}
@@ -1036,6 +1042,19 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
         });
         send(Action::ReadChat { chat: id.into() });
     });
+}
+
+/// The bar that the system puts above the window, in the colours of the window.
+fn frame(w: &MainWindow) {
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        let of = |c: slint::Color| [c.red(), c.green(), c.blue()];
+        let (bar, words) = (of(w.get_bar()), of(w.get_bar_words()));
+        w.window().with_winit_window(|w| crate::system::frame::colour(w, bar, words));
+    }
+    // On Linux the bar belongs to the desktop.
+    #[cfg(target_os = "linux")]
+    let _ = w;
 }
 
 fn front(w: &slint::Window) {

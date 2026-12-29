@@ -3233,6 +3233,11 @@ export component MainWindow inherits Window {
     animate left, right { duration: Theme.grand; }
     background: @linear-gradient(90deg, left 0%, right 100%);
     default-font-family: Theme.font;
+    // The bar that the system puts above it goes with it, where it may.
+    out property <color> bar: Theme.ground-here.mix(Theme.ground-there, 0.5);
+    out property <color> bar-words: Theme.ink;
+    callback barred();
+    changed bar => { barred(); }
     property <Page> page: Api.page;
     changed page => { if (page == Page.files) { Api.look-at-photos(); } if (page == Page.now) { typed.focus(); } }
     init => { fit(); typed.focus(); }

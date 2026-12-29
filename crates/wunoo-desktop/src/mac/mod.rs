@@ -6,6 +6,7 @@
 pub mod bin;
 pub mod clipboard;
 pub mod driver;
+pub mod frame;
 pub mod hurry;
 pub mod input;
 pub mod install;
