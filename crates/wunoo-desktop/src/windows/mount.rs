@@ -43,7 +43,7 @@ use windows::{
         Storage::{
             CloudFilters::*,
             FileSystem::{
-                FILE_ACTION_REMOVED, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_TAG_INFO, FILE_BASIC_INFO,
+                FILE_ACTION_MODIFIED, FILE_ACTION_REMOVED, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_TAG_INFO, FILE_BASIC_INFO,
                 FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_LIST_DIRECTORY, FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME,
                 FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE, FILE_NOTIFY_INFORMATION, FILE_READ_ATTRIBUTES, FILE_WRITE_ATTRIBUTES, FILE_WRITE_DATA, FileAttributeTagInfo,
                 GetFileInformationByHandleEx, ReadDirectoryChangesW,
@@ -1014,6 +1014,9 @@ impl Shelf {
             }
         });
         let Some((m, i, file)) = found.await.ok().flatten() else { return true };
+        if !(i.placeholder && i.same) && known {
+            tracing::debug!(placeholder = i.placeholder, "something has changed here");
+        }
         if i.placeholder && i.same {
             if m.is_file() {
                 self.rest(place.into());
@@ -1171,8 +1174,10 @@ fn watch(shelf: Arc<Shelf>) -> Result<(isize, JoinHandle<()>)> {
                 };
                 if i.Action != FILE_ACTION_REMOVED && let Ok(place) = String::from_utf16(name) {
                     let place = place.replace('\\', "/");
-                    // What was told to Windows is not new. If it is written into, its end is told.
-                    if shelf.known(&place).is_none() {
+                    // What was told to Windows is not new. If it is written into, its end is told, but not
+                    // if somebody put another file in its place, as many programs do to save one.
+                    let same = |p: &str| is(&shelf.path(p)).map_or(true, |i| i.placeholder && i.same);
+                    if shelf.known(&place).is_none() || i.Action == FILE_ACTION_MODIFIED && !same(&place) {
                         shelf.look_at(place);
                     }
                 }

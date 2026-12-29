@@ -34,6 +34,11 @@ function Until($what, [scriptblock]$is, $seconds = 30) {
     }
 }
 
+# What a Windows that nobody has used yet puts over everything else, and its question about the network.
+Get-Process WWAHost, UserOOBEBroker, CloudExperienceHostBroker -ErrorAction SilentlyContinue | Stop-Process -Force
+New-NetFirewallRule -DisplayName 'Wunoo tries' -Program $Exe -Direction Inbound -Action Allow | Out-Null
+function Note($when) { "$when, Ben has: $((Get-ChildItem "$top/Ben-has/Photos" -Force).Name -join ', ')" }
+
 $all = @{}
 try {
     foreach ($who in 'Anna', 'Ben') {
@@ -47,6 +52,7 @@ try {
         $all[$who] = Start-Process $Exe -PassThru -RedirectStandardError "$PWD/seen/$who.log" -RedirectStandardOutput "$PWD/seen/$who.out"
         Until "$who is there" { State $who }
     }
+    Note 'at first'
     Start-Sleep 3
     Shot 'window'
     if ((As Anna pair) -notmatch "(wunoo://[^'\s]+)") { throw 'no link to pair with' }
@@ -56,6 +62,7 @@ try {
     Until 'they know each other' { (State Anna).devices.name -contains 'Ben' -and (State Ben).devices.name -contains 'Anna' }
     Start-Sleep 2
     Shot 'paired'
+    Note 'paired'
 
     # A shortcut, a few letters and Enter, with the keys of the keyboard, over what is in front.
     [System.Windows.Forms.SendKeys]::SendWait('^% ')
@@ -68,6 +75,7 @@ try {
     Until 'what is typed anywhere is done' { Select-String -Quiet 'wished for: Ring' "$PWD/seen/Anna.log", "$PWD/seen/Ben.log" }
     Start-Sleep 1
     Shot 'type-done'
+    Note 'rung'
     foreach ($who in 'Anna', 'Ben') { As $who 'ring', '--off' | Out-Null }
 
     $big = "$top/a file, with ä and 👍.bin"
@@ -79,6 +87,7 @@ try {
     }
     Start-Sleep 1
     Shot 'sent'
+    Note 'sent'
 
     # The folders of Ben are in the Explorer of Anna.
     Copy-Item seen/paired.png "$top/Ben-has/Photos/"

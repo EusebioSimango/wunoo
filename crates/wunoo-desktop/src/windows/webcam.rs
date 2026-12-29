@@ -432,7 +432,8 @@ mod tests {
                 d.GetString(&MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, &mut b, None).unwrap();
                 let name = String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0).unwrap()]);
                 println!("there is a camera called {name}");
-                if name == NAME {
+                // Windows says after it what it is, in its own language.
+                if name.starts_with(NAME) {
                     return Some(d.ActivateObject().unwrap());
                 }
             }

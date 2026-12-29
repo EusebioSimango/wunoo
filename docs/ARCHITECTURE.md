@@ -506,6 +506,24 @@ video as a screen.
 Whoever sees through it can ask to hear its microphone as well. That takes a second yes there, which holds
 until the camera is stopped.
 
+## A phone as the camera of a computer
+
+Every program that can choose a camera finds "Wunoo camera" once somebody has set it up. While nobody looks it
+costs nothing, and the phone is asked only when a program begins to. What the program sees before the yes, and
+after the link broke, is a card that says so (`webcam.rs`, the same for all systems). The pictures always
+have 1280 by 720 dots: programs do not expect a camera to turn.
+
+On Linux that is a device of `v4l2loopback` (`linux/webcam.rs`), which an administrator sets up once.
+
+Windows 11 has a way of its own, `MFCreateVirtualCamera`. It wants a part that it loads itself, in a service that
+has all cameras, and another one in each program that looks (`crates/wunoo-camera`). As others
+run it, it knows nothing of phones or networks and does as little as it can: it reads whole pictures from a pipe,
+and hands on the last one thirty times a second. Without the pipe it is black. Only the user of Wunoo and that
+service may open the pipe, and an open pipe is how Wunoo knows that somebody looks. Which program it is
+stands where Windows writes it down for its own list of who used the camera. The part has to be known to all users,
+in a folder that only an administrator can change, so Windows asks once (`wunoo camera-for-all on`). The camera
+itself is gone with Wunoo, whatever way that ends.
+
 ## The microphone of a phone
 
 On Linux programs get their sound from PipeWire, and whoever may play there may also offer a microphone,
@@ -620,6 +638,15 @@ before those two have found each other.
 
 The search sends the title of what is playing to YouTube, only when you press Continue and
 only if the app gave no link. Nothing else leaves the local network.
+
+### For whoever walks away
+
+If a computer locks because its user left with their phone (`app/leaves.rs`), it offers what plays there to that
+phone. Nobody asked for this, so the offer says so (`Handoff::waits`): it stays a notification, even on a
+phone that could open it at once. The computer plays on until it is touched, as others may be in the room. Nothing
+is searched on the web for it, so it is offered only if the player gives a link. When the computer is
+unlocked again and that phone plays something that is to be found here too, a notification offers to go on
+with it.
 
 ### What one sees of it
 
