@@ -1566,6 +1566,7 @@ impl Screen {
         api.set_folder_changes(shelf.is_some_and(|d| d.lends == Some(true)));
         api.set_calls_need(v.calls_need.clone().unwrap_or_default().into());
         api.set_calls_need_sound(v.calls_need_at == Needs::Sound);
+        api.set_calls_need_setup(v.calls_need_at == Needs::Setup);
         api.set_calls_need_phone(v.calls_need_at == Needs::Phone);
         api.set_no_photos(v.no_photos.join(" and ").into());
         if v.carried != old.carried {

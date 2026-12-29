@@ -31,6 +31,8 @@ RestartApplications=no
 
 [Files]
 Source: "..\..\target\release\wunoo.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\target\release\wunoo-calls.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\target\wunoo-calls.msix"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\fonts\OFL.txt"; DestDir: "{app}"; DestName: "Font licence.txt"; Flags: ignoreversion
 
@@ -40,7 +42,11 @@ Filename: "{app}\wunoo.exe"; Description: "Open Wunoo"; Flags: nowait postinstal
 
 [UninstallRun]
 Filename: "{app}\wunoo.exe"; Parameters: "quit"; Flags: runhidden; RunOnceId: "quit"
+Filename: "{app}\wunoo-calls.exe"; Parameters: "forget"; Flags: runhidden; RunOnceId: "calls"
 Filename: "{app}\wunoo.exe"; Parameters: "uninstall"; Flags: runhidden; RunOnceId: "undo"
+
+[UninstallDelete]
+Type: files; Name: "{app}\wunoo-calls-signed.msix"
 
 [Code]
 // One that runs cannot be replaced.

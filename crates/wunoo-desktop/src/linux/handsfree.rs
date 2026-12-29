@@ -15,6 +15,8 @@ use zbus::{
     zvariant::{OwnedObjectPath, OwnedValue},
 };
 
+use crate::view::Needs;
+
 /// What a phone offers, and what this computer has to be.
 pub(super) const PHONE: &str = "0000111f-0000-1000-8000-00805f9b34fb";
 const UNIT: &str = "0000111e-0000-1000-8000-00805f9b34fb";
@@ -98,9 +100,14 @@ async fn find(bus: &Connection, name: &str) -> Result<Found> {
 }
 
 /// What is missing before calls on `phone` can be talked through here; `None` if nothing is.
-pub async fn missing(phone: &str) -> Option<String> {
+pub async fn missing(phone: &str) -> Option<(String, Needs)> {
     let found = async { find(&Connection::system().await.map_err(none)?, phone).await };
-    found.await.err().map(|e| format!("{e:#}"))
+    found.await.err().map(|e| (format!("{e:#}"), Needs::Bluetooth))
+}
+
+/// Nothing has to be, here.
+pub async fn set_up() -> Result<()> {
+    Ok(())
 }
 
 /// Opens the desktop's own settings, for sound or for Bluetooth.

@@ -2352,7 +2352,7 @@ impl App {
         }
         self.node.broadcast(Msg::CallSound { phone: peer.into(), here: false });
         let name = self.name_of(peer);
-        self.toast(format!("The call is on {name} again, as Bluetooth no longer reaches it"));
+        self.toast(format!("The call is on {name} again"));
     }
 
     /// To a phone, a computer it is paired with is a speaker, and it falls silent itself. The
@@ -2856,7 +2856,7 @@ impl App {
                 let (tx, name, off) = (self.tx.clone(), p.name.clone(), self.no_bluetooth.contains(&p.id));
                 tokio::spawn(async move {
                     let (need, at) = match handsfree::missing(&name).await {
-                        Some(need) => (Some(need), Needs::Bluetooth),
+                        Some((need, at)) => (Some(need), at),
                         None if off => (Some(format!("Bluetooth is off on {name}")), Needs::Phone),
                         None => (volume::microphone_problem().await, Needs::Sound),
                     };
@@ -2868,6 +2868,17 @@ impl App {
                 let (id, text) = (p.id.clone(), format!("Now turn on Bluetooth on {}", p.name));
                 self.send(&id, Msg::BluetoothAsk)?;
                 self.toast(text);
+            }
+            Action::CallSettings if self.calls_need_at == Needs::Setup => {
+                let tx = self.tx.clone();
+                tokio::spawn(async move {
+                    let text = match handsfree::set_up().await {
+                        Ok(()) => "Calls can come to this computer now".into(),
+                        Err(e) => format!("{e:#}"),
+                    };
+                    let _ = tx.send(Input::Say(text));
+                    let _ = tx.send(Input::Ui(Action::CheckCalls));
+                });
             }
             Action::CallSettings => handsfree::open_settings(self.calls_need_at == Needs::Sound)?,
             Action::GetPhoto { name } if self.photos.is_empty() => {

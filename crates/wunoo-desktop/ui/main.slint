@@ -118,6 +118,8 @@ export global Api {
     // Where: in the sound settings, or on the phone. Else in the Bluetooth settings.
     in property <bool> calls-need-sound;
     in property <bool> calls-need-phone;
+    // Nowhere, as Wunoo does it itself.
+    in property <bool> calls-need-setup;
     // Names of phones that keep them to themselves.
     in property <string> no-photos;
     in property <[KeepRow]> keeps;
@@ -1544,7 +1546,7 @@ component CallsPage inherits Rectangle {
                     Txt { text: "Talk through this computer"; font-weight: 700; }
                     Txt { text: Api.calls-need + "."; color: Theme.muted; wrap: word-wrap; overflow: clip; }
                 }
-                VerticalLayout { alignment: center; Btn { text: Api.calls-need-phone ? "Turn it on there" : Api.calls-need-sound ? "Sound settings" : "Bluetooth settings"; clicked => { Api.call-settings(); } } }
+                VerticalLayout { alignment: center; Btn { text: Api.calls-need-setup ? "Set up" : Api.calls-need-phone ? "Turn it on there" : Api.calls-need-sound ? "Sound settings" : "Bluetooth settings"; clicked => { Api.call-settings(); } } }
             }
         }
         if Api.calls-need == "": Txt { text: "Calls on " + Api.phone.name + " can be talked through this computer."; color: Theme.muted; }

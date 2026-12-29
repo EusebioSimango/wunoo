@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Says to Windows who wunoo-calls.exe is. Only a program with a name that somebody vouches for may
+     take the calls of a phone. The program itself is not in the package, but where Wunoo is.
+     Whoever changes this has to count up the version, or it is not taken for a new one. -->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:uap13="http://schemas.microsoft.com/appx/manifest/uap/windows10/13"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap10 uap13 rescap">
+  <Identity Name="Wunoo.Calls" Publisher="CN=Wunoo on this computer" Version="1.0.0.0" ProcessorArchitecture="x64"/>
+  <Properties>
+    <DisplayName>Wunoo</DisplayName>
+    <PublisherDisplayName>Tnsor Labs, Lda</PublisherDisplayName>
+    <Logo>logo.png</Logo>
+    <uap10:AllowExternalContent>true</uap10:AllowExternalContent>
+  </Properties>
+  <Resources><Resource Language="en-us"/></Resources>
+  <Dependencies><TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26200.0"/></Dependencies>
+  <Applications>
+    <Application Id="Calls" Executable="wunoo-calls.exe" uap10:TrustLevel="mediumIL" uap10:RuntimeBehavior="win32App">
+      <!-- It is started by Wunoo, and by nobody else. -->
+      <uap:VisualElements DisplayName="Wunoo" Description="Talking in calls of your phone on this computer" BackgroundColor="transparent" Square150x150Logo="logo.png" Square44x44Logo="logo.png" AppListEntry="none"/>
+      <Extensions>
+        <!-- Without this, newer versions of Windows do not let it register, and do not say so. -->
+        <uap13:Extension Category="windows.phoneCallActivation" uap10:Parameters="ring"/>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <uap:Capability Name="phoneCall"/>
+    <rescap:Capability Name="runFullTrust"/>
+    <rescap:Capability Name="phoneLineTransportManagement"/>
+    <DeviceCapability Name="bluetooth"/>
+    <DeviceCapability Name="microphone"/>
+  </Capabilities>
+</Package>

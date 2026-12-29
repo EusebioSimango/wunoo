@@ -282,6 +282,9 @@ pub enum Needs {
     Sound,
     /// On the phone.
     Phone,
+    /// Nowhere: Wunoo can do it, if the user agrees.
+    #[cfg_attr(target_os = "linux", allow(dead_code, reason = "only Windows wants that"))]
+    Setup,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]

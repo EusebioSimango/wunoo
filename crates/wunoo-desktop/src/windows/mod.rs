@@ -6,6 +6,7 @@
 pub mod clipboard;
 pub mod display;
 pub mod driver;
+pub mod handsfree;
 pub mod hurry;
 pub mod input;
 pub mod install;
@@ -25,7 +26,7 @@ pub mod thumbs;
 pub mod tray;
 pub mod volume;
 
-pub use later::{bin, drag, elsewhere, handsfree, microphone, mount, near, paste, pinch, portal, radio, reach, webcam};
+pub use later::{bin, drag, elsewhere, microphone, mount, near, paste, pinch, portal, radio, reach, webcam};
 
 use std::{
     thread,

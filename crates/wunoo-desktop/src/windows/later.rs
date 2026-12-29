@@ -74,46 +74,6 @@ pub mod elsewhere {
     }
 }
 
-/// Calls of a phone that are talked through on this computer.
-pub mod handsfree {
-    use anyhow::{Result, bail};
-    use tokio::sync::watch;
-
-    const NOT_YET: &str = "Calls cannot be talked through on a computer with Windows yet. You can answer them here and talk on the phone";
-
-    pub async fn missing(_: &str) -> Option<String> {
-        Some(NOT_YET.into())
-    }
-
-    pub fn open_settings(_: bool) -> Result<()> {
-        Ok(super::super::programs::open("ms-settings:bluetooth")?)
-    }
-
-    pub async fn leave(_: &str, _: bool, _: bool) {}
-
-    /// By Bluetooth it never is there. So the network has to do.
-    pub async fn is_gone(_: &str) -> bool {
-        true
-    }
-
-    pub async fn answers(_: &str) -> bool {
-        false
-    }
-
-    pub async fn watch(_: impl Fn() -> bool) -> Result<()> {
-        std::future::pending().await
-    }
-
-    pub async fn stay_near(_: watch::Receiver<Vec<String>>) {}
-
-    pub async fn talk(_: &str, here: bool) -> Result<()> {
-        if here {
-            bail!("{NOT_YET}");
-        }
-        Ok(())
-    }
-}
-
 /// Microphones of other devices for the programs here.
 pub mod microphone {
     use std::sync::Arc;
