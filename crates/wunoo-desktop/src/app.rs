@@ -2646,11 +2646,12 @@ impl App {
                 Goods::Files(paths) => self.deliver(Parcel::Files { paths }, to)?,
                 Goods::Page { url, title } => self.deliver(Parcel::Page { url, title }, to)?,
                 Goods::Text(text) => self.send(&to, Msg::Clipboard { text })?,
-                #[cfg(windows)]
-                Goods::Made(_) => {}
-                #[cfg(unix)]
                 Goods::Made(m) => {
-                    let (size, fd) = (m.file.metadata()?.len(), std::os::fd::IntoRawFd::into_raw_fd(m.file.try_clone()?));
+                    let (size, file) = (m.file.metadata()?.len(), m.file.try_clone()?);
+                    #[cfg(unix)]
+                    let fd = std::os::fd::IntoRawFd::into_raw_fd(file);
+                    #[cfg(windows)]
+                    let fd = std::os::windows::io::IntoRawHandle::into_raw_handle(file) as isize as i32;
                     self.send_sources(to, vec![FileSource { name: m.name, size, path: None, fd: Some(fd) }])?;
                 }
                 Goods::Promise => {}

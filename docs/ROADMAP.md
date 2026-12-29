@@ -56,7 +56,8 @@ as a screen instead, as in 2.
 Its first version has what `README.md` says. What it does not have is in `src/windows/later.rs`. In this order:
 1. Done: showing the screen of the computer, hearing it, and using it from another device. To be tried on
    computers with different graphics chips, and with several monitors.
-2. Copied files are there. Next: dragging to the edge of the screen, what comes in on the computer for the phone.
+2. Copied files, the bin and dragging to the edge of the screen are there. What comes in on the computer for
+   the phone is not: Windows shows the messages of other programs only to apps that have a package.
 3. One mouse for several computers is there, and to be tried with real ones. Then the folders of other
    devices in the Explorer, the phone as camera and microphone, and Bluetooth.
 4. Talking on the computer in a call is there. To be tried with real phones and on different versions of

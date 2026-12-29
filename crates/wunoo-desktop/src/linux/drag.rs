@@ -39,7 +39,7 @@ use x11rb::{
 };
 
 use super::{programs, screen::Area};
-use crate::goods::{Goods, Made};
+use crate::goods::{Goods, MOST, Made, is_page, name, of_text};
 
 /// As often it is looked where the pointer is, as long as something is dragged.
 const LOOK: Duration = Duration::from_millis(16);
@@ -51,8 +51,6 @@ const COMES: Duration = Duration::from_secs(5);
 const MAKES: Duration = Duration::from_secs(30);
 /// Which signal tells of a lease that has to end. `libc` has no name for it on most computers.
 const F_SETSIG: i32 = 10;
-/// Nobody means to send a longer text.
-const MOST: usize = 4 << 20;
 /// A picture may be larger.
 const LARGE: usize = 128 << 20;
 /// A file has not grown for so long, and nobody has it open to write into it, so all of it is
@@ -579,21 +577,6 @@ impl Drop for Saves {
     }
 }
 
-/// What a program calls it, but no place outside the folder, and nothing hidden.
-fn name(said: &str) -> String {
-    let own = said.rsplit(['/', '\\']).next().unwrap_or_default();
-    let own: String = own.chars().filter(|c| !c.is_control()).collect();
-    let own = own.trim().trim_start_matches('.');
-    // The longest that any disk takes, with room for a number in front of the ending.
-    let (stem, end) = own.rsplit_once('.').filter(|(s, e)| !s.is_empty() && e.len() < 12).unwrap_or((own, ""));
-    let stem: String = stem.char_indices().take_while(|(i, c)| i + c.len_utf8() <= 200).map(|(_, c)| c).collect();
-    match (stem.trim(), end) {
-        ("", _) => "Picture".into(),
-        (s, "") => s.into(),
-        (s, e) => format!("{s}.{e}"),
-    }
-}
-
 /// A file without a place on any disk.
 fn in_memory(all: &[u8]) -> Result<File> {
     // SAFETY: a new descriptor, which is ours.
@@ -640,19 +623,6 @@ fn lines(list: &str) -> impl Iterator<Item = &str> {
     list.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'))
 }
 
-/// If it is an address and nothing else, it is meant as one.
-fn of_text(text: &str) -> Option<Goods> {
-    let t = text.trim();
-    if is_page(t) && !t.contains(char::is_whitespace) {
-        return Some(Goods::Page { url: t.into(), title: String::new() });
-    }
-    (!t.is_empty() && text.len() <= MOST).then(|| Goods::Text(text.into()))
-}
-
-fn is_page(address: &str) -> bool {
-    ["http://", "https://"].iter().any(|s| address.get(..s.len()).is_some_and(|b| b.eq_ignore_ascii_case(s)))
-}
-
 /// Where that file is. It has to be on this computer.
 fn file(address: &str) -> Option<PathBuf> {
     let at = address.strip_prefix("file:")?;
@@ -690,36 +660,6 @@ mod tests {
         // Not every name of a file is made of letters.
         let Some(Goods::Files(odd)) = list("file:///tmp/%FF%FE") else { panic!() };
         assert_eq!(odd[0].as_os_str().as_encoded_bytes(), b"/tmp/\xff\xfe");
-    }
-
-    #[test]
-    fn a_text_is_a_page_only_if_it_is_nothing_else() {
-        let page = |u: &str| Some(Goods::Page { url: u.into(), title: String::new() });
-        assert_eq!(of_text(" https://a.b/c?d=1\n"), page("https://a.b/c?d=1"));
-        assert_eq!(of_text("see https://a.b"), Some(Goods::Text("see https://a.b".into())));
-        assert_eq!(of_text("https://a.b and more"), Some(Goods::Text("https://a.b and more".into())));
-        assert_eq!(of_text(" x "), Some(Goods::Text(" x ".into())));
-        assert_eq!(of_text(" \n"), None);
-    }
-
-    #[test]
-    fn whatever_a_program_calls_it_stays_in_the_folder() {
-        for (said, is) in [
-            ("p.png", "p.png"),
-            ("My trip; \u{e7}\u{e3}o.jpg", "My trip; \u{e7}\u{e3}o.jpg"),
-            ("../../.bashrc", "bashrc"),
-            ("/etc/passwd", "passwd"),
-            ("C:\\x\\y.gif", "y.gif"),
-            ("a\0b\n.png", "ab.png"),
-            ("", "Picture"),
-            ("..", "Picture"),
-            ("a/", "Picture"),
-            (".png", "png"),
-        ] {
-            assert_eq!(name(said), is, "{said:?}");
-        }
-        let long = name(&format!("{}.jpeg", "\u{e7}".repeat(300)));
-        assert!(long.ends_with("\u{e7}.jpeg") && long.len() <= 205, "{}", long.len());
     }
 
     #[test]

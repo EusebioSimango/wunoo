@@ -163,8 +163,13 @@ impl Board {
     }
 }
 
+/// As every program of Windows takes it.
+pub(super) fn promise(files: Files) -> IDataObject {
+    Promise { files, formats: Formats::new(), all: Mutex::default(), busy: AtomicBool::new(false) }.into()
+}
+
 fn put(files: Files) -> Result<()> {
-    let o: IDataObject = Promise { files, formats: Formats::new(), all: Mutex::default(), busy: AtomicBool::new(false) }.into();
+    let o = promise(files);
     let mut n = 0;
     loop {
         // SAFETY: in the thread that has called OleInitialize.

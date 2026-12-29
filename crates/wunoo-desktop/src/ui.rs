@@ -656,7 +656,7 @@ impl Window {
         SCREEN.with_borrow_mut(|s| {
             s.tx = Some(tx.clone());
             let api = win.global::<Api>();
-            api.set_can_take(cfg!(unix) && !portal::is_needed());
+            api.set_can_take(!portal::is_needed());
             api.set_is_gnome(portal::is_gnome());
             if let Ok(((_, _, w, h), _)) = reach::desk() {
                 api.set_can_reach(true);

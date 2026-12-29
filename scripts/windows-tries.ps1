@@ -76,11 +76,13 @@ Set-Clipboard -LiteralPath 'COPIED'
 function Until($what, $is) {
     $end = (Get-Date).AddSeconds(60)
     while (-not (& $is)) {
-        if ((Get-Date) -gt $end) { "not in time: $what"; [System.Windows.Forms.Clipboard]::GetDataObject().GetFormats(); exit 1 }
+        if ((Get-Date) -gt $end) { "not in time: $what"; Kinds; exit 1 }
         [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 100
     }
 }
-Until 'files to paste' { $f = [System.Windows.Forms.Clipboard]::GetDataObject().GetFormats(); $f -contains 'FileGroupDescriptorW' -and $f -notcontains 'FileDrop' }
+# Whoever puts something there waits for this program, which copied something before. So it may be in use.
+function Kinds { try { [System.Windows.Forms.Clipboard]::GetDataObject().GetFormats() } catch { @('in use') } }
+Until 'files to paste' { $f = Kinds; $f -contains 'FileGroupDescriptorW' -and $f -notcontains 'FileDrop' }
 Start-Sleep 1
 $t = Get-Date
 (New-Object -ComObject Shell.Application).NameSpace('PASTED').Self.InvokeVerb('Paste')

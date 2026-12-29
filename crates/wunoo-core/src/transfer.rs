@@ -127,7 +127,6 @@ impl Progress {
 enum Source {
     Path(PathBuf),
     /// Cannot be opened again, so it does not outlive a restart.
-    #[cfg_attr(windows, allow(dead_code, reason = "only given away as a number, which Windows does not have"))]
     Open(File),
 }
 
@@ -549,6 +548,13 @@ impl Inner {
                     }
                     // SAFETY: the caller transfers ownership of an open descriptor.
                     Source::Open(File::from(unsafe { OwnedFd::from_raw_fd(fd) }))
+                }
+                #[cfg(windows)]
+                (Some(handle), _) => {
+                    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+                    // Windows uses only 32 bits of such a number, whatever room it has.
+                    // SAFETY: the caller transfers ownership of an open handle.
+                    Source::Open(File::from(unsafe { OwnedHandle::from_raw_handle(handle as isize as _) }))
                 }
                 (_, Some(p)) => Source::Path(p.into()),
                 _ => bail!("file without content"),

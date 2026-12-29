@@ -421,8 +421,8 @@ can be pasted on a phone, though, so a file with one in it is also offered as su
 
 ## Dragged to the edge
 
-Whoever drags something with the mouse owns the selection `XdndSelection` meanwhile, in every program
-of X11. XFixes tells when that begins and ends, so nobody has to look for it (`linux/drag.rs`), and the
+On X11, whoever drags something with the mouse owns the selection `XdndSelection` meanwhile, in every
+program. XFixes tells when that begins and ends, so nobody has to look for it (`linux/drag.rs`), and the
 program says what it is, as it would to any window below the pointer: files, a page or a text. If it is
 something else, such as a tab of a browser or a part of a drawing, nothing happens.
 
@@ -438,6 +438,12 @@ A picture out of a page, or what came with a mail, is no file yet. It becomes on
 program is told where to put it (`XdndDirectSave0`), or it hands over the bytes. That place is a folder of
 its own beside the received files, since a browser may write there even if it is shut in. It is there for
 that moment only. The file is opened and its name taken away before it is sent, so nothing of it is left.
+
+Windows tells everybody that a program begins to drag something, but what it is only to the window below the
+pointer (`windows/drag.rs`). So one that nobody sees lies there for a moment, is told, and goes away before
+anybody lets go. What becomes a file only when it is let go is written into one that Windows deletes as soon
+as nobody has it open any more. If the graphics chip draws nothing here, windows cannot be seen through, and
+nothing is shown.
 
 With Wayland no program learns of what is dragged in another one. There things are dropped on the window
 of Wunoo, which works everywhere.

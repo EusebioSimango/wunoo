@@ -1,6 +1,6 @@
 //! While something is dragged with the mouse, your devices look in from the edge of the screen,
-//! and take what is let go over them. What is dragged is noticed in `linux/drag.rs`, and how it
-//! looks is in `tray.slint`.
+//! and take what is let go over them. What is dragged is noticed in `linux/drag.rs` and
+//! `windows/drag.rs`, and how it looks is in `tray.slint`.
 
 use slint::{PhysicalPosition, winit_030::winit::window::WindowAttributes};
 
@@ -133,6 +133,11 @@ impl Tray {
                     let w = TrayWindow::new();
                     MAKES.set(false);
                     match w {
+                        // Where the processor draws it, Windows shows black instead of what is behind it.
+                        #[cfg(windows)]
+                        Ok(w) if w.window().set_rendering_notifier(|_, _| {}).is_err() => {
+                            return tracing::info!("the devices are not shown while something is dragged: nothing here can be seen through");
+                        }
                         Ok(w) => {
                             dress(&w.global::<Theme>(), (None, None));
                             v.insert(w)
@@ -171,7 +176,11 @@ impl Tray {
             let d = e.distance(at);
             e.wary = (d < NEAR.0).then_some(d);
             if let Some(w) = self.windows.get(&e.side) {
-                w.window().with_winit_window(|w| w.set_cursor_hittest(false));
+                w.window().with_winit_window(|w| {
+                    let _ = w.set_cursor_hittest(false);
+                    #[cfg(windows)]
+                    crate::system::drag::leave_alone(w);
+                });
                 w.set_here(true);
             }
         }

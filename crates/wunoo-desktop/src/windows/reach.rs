@@ -174,7 +174,7 @@ struct Away {
     /// Keys that went down here before. Windows has to see them go up.
     here: Vec<VIRTUAL_KEY>,
     /// Tells when something takes the whole screen, such as what Ctrl, Alt and Del bring up.
-    _switches: Switches,
+    _switches: Option<Events>,
 }
 
 struct Work {
@@ -200,7 +200,7 @@ struct Work {
     keys: Option<Hook>,
 }
 
-fn place_now() -> Option<(i32, i32)> {
+pub(super) fn place_now() -> Option<(i32, i32)> {
     let mut p = POINT::default();
     // SAFETY: writes there.
     unsafe { GetCursorPos(&mut p) }.ok()?;
@@ -341,7 +341,7 @@ impl Work {
         let keyboard = Keyboard::new();
         let here = keyboard.down();
         // From here on `come_back` has to undo it.
-        self.away = Some(Away { trip: Trip::start(visit, edge, along), keyboard, here, _switches: Switches::new() });
+        self.away = Some(Away { trip: Trip::start(visit, edge, along), keyboard, here, _switches: Events::new(EVENT_SYSTEM_DESKTOPSWITCH..=EVENT_SYSTEM_DESKTOPSWITCH, on_switch) });
         self.logo = None;
         self.show(Some((edge, along, 1.0)));
         self.listen();
@@ -518,28 +518,32 @@ impl Drop for Hook {
     }
 }
 
-struct Switches(HWINEVENTHOOK);
+/// Windows tells this thread, by a message, when some of these happen to anybody.
+pub(super) struct Events(HWINEVENTHOOK);
 
-impl Switches {
-    fn new() -> Self {
-        unsafe extern "system" fn on(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
-            with(Work::come_back);
-        }
-        let what = EVENT_SYSTEM_DESKTOPSWITCH;
-        // SAFETY: a function of this program, told by messages of this thread.
-        Self(unsafe { SetWinEventHook(what, what, None, Some(on), 0, 0, WINEVENT_OUTOFCONTEXT) })
+type OnEvent = unsafe extern "system" fn(HWINEVENTHOOK, u32, HWND, i32, i32, u32, u32);
+
+impl Events {
+    pub fn new(which: std::ops::RangeInclusive<u32>, on: OnEvent) -> Option<Self> {
+        // SAFETY: a function of this program.
+        let h = unsafe { SetWinEventHook(*which.start(), *which.end(), None, Some(on), 0, 0, WINEVENT_OUTOFCONTEXT) };
+        (!h.is_invalid()).then_some(Self(h))
     }
 }
 
-impl Drop for Switches {
+impl Drop for Events {
     fn drop(&mut self) {
         // SAFETY: it is given back once.
         let _ = unsafe { UnhookWinEvent(self.0) };
     }
 }
 
+unsafe extern "system" fn on_switch(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
+    with(Work::come_back);
+}
+
 /// A window that never has the keyboard, over all others.
-struct Bare(HWND);
+pub(super) struct Bare(pub HWND);
 
 impl Bare {
     fn new(how: WINDOW_EX_STYLE) -> Result<Self> {
@@ -567,7 +571,16 @@ impl Bare {
         }
     }
 
-    fn hide(&self) -> Result<()> {
+    /// The pointer notices it, but nobody sees it.
+    pub fn unseen() -> Result<Self> {
+        let b = Self::new(WINDOW_EX_STYLE(0))?;
+        // As little to be seen as there can be. With nothing at all the pointer would not be over it.
+        // SAFETY: a window of this thread.
+        unsafe { SetLayeredWindowAttributes(b.0, COLORREF(0), 1, LWA_ALPHA)? };
+        Ok(b)
+    }
+
+    pub fn hide(&self) -> Result<()> {
         // SAFETY: a window of this thread.
         let _ = unsafe { ShowWindow(self.0, SW_HIDE) };
         Ok(())
@@ -579,11 +592,7 @@ struct Cover(Bare);
 
 impl Cover {
     fn new() -> Result<Self> {
-        let b = Bare::new(WINDOW_EX_STYLE(0))?;
-        // As little to be seen as there can be. With nothing at all the pointer would not be over it.
-        // SAFETY: a window of this thread.
-        unsafe { SetLayeredWindowAttributes(b.0, COLORREF(0), 1, LWA_ALPHA)? };
-        Ok(Self(b))
+        Ok(Self(Bare::unseen()?))
     }
 
     fn over(&self, (x, y): (i32, i32)) -> Result<()> {
@@ -642,8 +651,7 @@ impl Mark {
     }
 }
 
-/// The monitors, the main one first.
-fn rooms() -> Vec<Room> {
+pub(super) fn monitors() -> Vec<(HMONITOR, MONITORINFO)> {
     unsafe extern "system" fn on(m: HMONITOR, _: HDC, _: *mut RECT, to: LPARAM) -> BOOL {
         // SAFETY: the one below, which waits meanwhile.
         unsafe { (*(to.0 as *mut Vec<HMONITOR>)).push(m) };
@@ -652,12 +660,17 @@ fn rooms() -> Vec<Room> {
     let mut all: Vec<HMONITOR> = vec![];
     // SAFETY: `on` writes there, and is done once this is.
     let _ = unsafe { EnumDisplayMonitors(None, None, Some(on), LPARAM((&raw mut all) as isize)) };
-    let mut rooms: Vec<(bool, Room)> = all.into_iter().filter_map(|m| {
+    let about = |m| {
         let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
         // SAFETY: writes there.
-        if !unsafe { GetMonitorInfoW(m, &mut i) }.as_bool() {
-            return None;
-        }
+        unsafe { GetMonitorInfoW(m, &mut i) }.as_bool().then_some((m, i))
+    };
+    all.into_iter().filter_map(about).collect()
+}
+
+/// The monitors, the main one first.
+fn rooms() -> Vec<Room> {
+    let mut rooms: Vec<(bool, Room)> = monitors().into_iter().map(|(m, i)| {
         let dpi = |what| {
             let (mut x, mut y) = (0, 0);
             // SAFETY: writes there.
@@ -667,7 +680,7 @@ fn rooms() -> Vec<Room> {
         // eyes of somebody who sits in front of it.
         let dots = [MDT_RAW_DPI, MDT_EFFECTIVE_DPI].into_iter().filter_map(dpi).find(|d| (1.5..30.0).contains(d)).unwrap_or(USUAL);
         let r = i.rcMonitor;
-        Some((i.dwFlags & MONITORINFOF_PRIMARY != 0, Room { x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top, dots }))
+        (i.dwFlags & MONITORINFOF_PRIMARY != 0, Room { x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top, dots })
     }).collect();
     rooms.sort_by_key(|r| !r.0);
     rooms.into_iter().map(|r| r.1).collect()

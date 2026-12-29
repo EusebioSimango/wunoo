@@ -3,40 +3,6 @@
 
 #![allow(dead_code, reason = "they have all that their parts for Linux have")]
 
-/// Devices at the edge of the screen while something is dragged.
-pub mod drag {
-    use anyhow::{Result, bail};
-    use slint::winit_030::winit::window::WindowAttributes;
-
-    use super::super::screen::Area;
-    use crate::goods::Goods;
-
-    pub enum News {
-        Begun { goods: Goods, at: (i32, i32), rooms: Vec<Area> },
-        At(i32, i32),
-        Dropped(Place, Goods),
-        Over,
-    }
-
-    pub type Place = usize;
-
-    pub enum Drags {}
-
-    impl Drags {
-        pub fn new(_: impl Fn(News) + Send + 'static) -> Result<Self> {
-            bail!("not on Windows yet")
-        }
-
-        pub fn places(&self, _: Vec<(Place, Area)>, _: Vec<u32>) {
-            match *self {}
-        }
-    }
-
-    pub fn apart(a: WindowAttributes) -> WindowAttributes {
-        a
-    }
-}
-
 /// What plays on other devices, among the players of this computer.
 pub mod elsewhere {
     use std::path::PathBuf;
