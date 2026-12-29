@@ -115,6 +115,30 @@ All of this was measured in a GNOME of its own without a real monitor
 ([`cast.rs`](../crates/wunoo-desktop/src/linux/screen/cast.rs),
 [`straight.rs`](../crates/wunoo-desktop/src/linux/straight.rs)).
 
+## Windows sometimes copies zeros
+
+Windows has a way to show files that are somewhere else (Cloud Files, made for OneDrive). A program there may let it fetch
+only the part of a file that is read. We did, so that a film begins at once. Then a test on GitHub's machines found a copy
+that was not like the file. It said nothing of an error, and had the right size.
+
+So we let six machines copy small files, 3 to 6 MiB, thousands of times, and compared each one:
+
+| What Windows may do | Wrong copies |
+| --- | --- |
+| Fetch only the part that is read (`Partial`) | 122 of 21,840 |
+| The same, in pieces of a stream | 77 of 13,920 |
+| Begin at once, and fetch the rest meanwhile (`Progressive`) | 10 of 5,760 |
+| Fetch all of it before anything is read (`Full`) | 0 of 15,840 |
+
+What was wrong was always the end, after the last whole MiB, and there were only zeros. A moment later the file itself was
+right, and a second copy, too. What we had handed to Windows was right each time. It also happened when one program copied one
+file after the other, and when we answered in turn, or late. To let Windows check it all again before it is read, or to fetch
+the end first, broke copying altogether.
+
+We would rather wait than lose the end of a photo, so all of a file is fetched now. That is why a long film from another
+device takes a while to open in the Explorer. Test: `copies_are_whole` in
+[`mount.rs`](../crates/wunoo-desktop/src/windows/mount.rs).
+
 ## What we do not know yet
 
 - How this does on 2.4 GHz with many others around, day after day, and not only on links that a program makes slow.

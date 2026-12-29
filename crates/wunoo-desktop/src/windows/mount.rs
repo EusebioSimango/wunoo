@@ -1,6 +1,6 @@
 //! The folders of another device in the Explorer, so every program can open what is there. Windows
 //! has a way for that which came with OneDrive (Cloud Files): a file is there with its name and
-//! size, and what is in it comes only once somebody reads it, and only that part. It takes no driver
+//! size, and what is in it comes only once somebody reads it, but then all of it. It takes no driver
 //! and no administrator.
 //!
 //! What is changed here goes over, if that device allows it. What a program makes anew is an
@@ -287,7 +287,9 @@ fn register(at: &Path, name: &HSTRING, shown: &str) -> Result<()> {
         i.SetIconResource(&format!("{},0", exe.display()).into())?;
         i.SetVersion(&env!("CARGO_PKG_VERSION").into())?;
         i.SetProviderId(PROVIDER)?;
-        i.SetHydrationPolicy(StorageProviderHydrationPolicy::Partial)?;
+        // Windows could also fetch only the part that is read. But of files of more than 3 MiB that were
+        // copied that way, one in 200 ended in zeros, see docs/RESEARCH.md. This way none did.
+        i.SetHydrationPolicy(StorageProviderHydrationPolicy::Full)?;
         i.SetHydrationPolicyModifier(StorageProviderHydrationPolicyModifier::AutoDehydrationAllowed)?;
         i.SetPopulationPolicy(StorageProviderPopulationPolicy::Full)?;
         i.SetInSyncPolicy(StorageProviderInSyncPolicy::Default)?;
@@ -310,7 +312,7 @@ fn register(at: &Path, name: &HSTRING, shown: &str) -> Result<()> {
     };
     let how = CF_SYNC_POLICIES {
         StructSize: size_of::<CF_SYNC_POLICIES>() as u32,
-        Hydration: CF_HYDRATION_POLICY { Primary: CF_HYDRATION_POLICY_PARTIAL.into(), Modifier: CF_HYDRATION_POLICY_MODIFIER_AUTO_DEHYDRATION_ALLOWED.into() },
+        Hydration: CF_HYDRATION_POLICY { Primary: CF_HYDRATION_POLICY_FULL.into(), Modifier: CF_HYDRATION_POLICY_MODIFIER_AUTO_DEHYDRATION_ALLOWED.into() },
         Population: CF_POPULATION_POLICY { Primary: CF_POPULATION_POLICY_FULL.into(), Modifier: CF_POPULATION_POLICY_MODIFIER_NONE.into() },
         InSync: CF_INSYNC_POLICY_NONE,
         HardLink: CF_HARDLINK_POLICY_NONE,
@@ -1338,7 +1340,7 @@ mod tests {
         assert_eq!(other(&format!("(Get-Item -LiteralPath {}).Length", q("DCIM/film.mp4"))), film.len().to_string());
         assert_eq!(other(&format!("Get-Content -Raw -LiteralPath {}", q("DCIM/note.txt"))), "hello");
 
-        // Only a part of it, from the middle.
+        // Something in the middle of it.
         let part = other(&format!(
             "$f = [IO.File]::OpenRead({}); $null = $f.Seek(9000001, 0); $b = New-Object byte[] 5; $null = $f.Read($b, 0, 5); $f.Close(); $b -join ','",
             q("DCIM/film.mp4")
@@ -1394,6 +1396,39 @@ mod tests {
         a.shutdown();
         b.shutdown();
         fs::remove_dir_all(&t).unwrap();
+    }
+
+    /// Takes a minute. Of so few, one would have been wrong in most runs before, see docs/RESEARCH.md.
+    #[test]
+    #[ignore]
+    fn copies_are_whole() {
+        let (t, shared) = begin("copies");
+        let film = film();
+        let many = 240usize;
+        let part = |i: usize| &film[i * 1000..i * 1000 + (3 + i % 4) * 1024 * 1024 + 1 + i * 331];
+        for i in 0..many {
+            fs::write(shared.join(format!("DCIM/{i}.bin")), part(i)).unwrap();
+        }
+        let (a, b) = two(&t, false);
+        let m = Mount::new(a.clone(), phone(&b, false), &t.join("home/Wunoo"), || {}).unwrap();
+        let at = m.path().join("DCIM");
+        // As the Explorer does, as many programs at once, and every second one is looked into before.
+        thread::scope(|s| {
+            for w in 0..4usize {
+                let (at, t) = (at.display().to_string().replace('\'', "''"), t.display().to_string());
+                s.spawn(move || {
+                    other(&format!(
+                        "for ($i = {w}; $i -lt {many}; $i += 4) {{ $p = '{at}\\' + $i + '.bin'; if ($i % 8 -ge 4) {{ $f = [IO.File]::OpenRead($p); $null = $f.Seek(500001, 0); $b = New-Object byte[] 5; $null = $f.Read($b, 0, 5); $f.Close() }}; Copy-Item -LiteralPath $p -Destination ('{t}\\' + $i + '.bin') }}"
+                    ))
+                });
+            }
+        });
+        let bad: Vec<usize> = (0..many).filter(|i| fs::read(t.join(format!("{i}.bin"))).unwrap_or_default() != part(*i)).collect();
+        assert!(bad.is_empty(), "{} of {many} are not like the file: {bad:?}", bad.len());
+        drop(m);
+        a.shutdown();
+        b.shutdown();
+        let _ = fs::remove_dir_all(&t);
     }
 
     #[test]
