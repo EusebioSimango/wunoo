@@ -367,6 +367,7 @@ mod tests {
     /// Whoever uses the machine these run on sees the mouse jump, so they are together in one.
     #[test]
     fn what_is_done_elsewhere_happens_here() {
+        let _mouse = super::super::MOUSE.lock();
         let mut h = everybody().unwrap();
         // SAFETY: a window of this thread, that is gone at the end.
         unsafe {

@@ -593,6 +593,7 @@ mod tests {
 
     #[test]
     fn what_is_done_in_it_arrives_in_its_order() {
+        let _mouse = crate::system::MOUSE.lock();
         let (say, _said) = mpsc::channel();
         let w = Window::open(say).unwrap();
         w.reveal("A phone".into());

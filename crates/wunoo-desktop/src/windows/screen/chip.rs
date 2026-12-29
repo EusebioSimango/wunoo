@@ -6,7 +6,7 @@ use std::{
     collections::VecDeque,
     mem::ManuallyDrop,
     ptr, slice,
-    sync::atomic::{AtomicBool, Ordering::Relaxed},
+    sync::{atomic::{AtomicBool, Ordering::Relaxed}, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -25,6 +25,8 @@ use crate::film::Planes;
 
 /// A picture that takes longer than this does not come any more.
 const PATIENCE: Duration = Duration::from_millis(500);
+/// So long it may take to show what it can.
+const ANSWERS: Duration = Duration::from_secs(4);
 /// The processor would be as quick.
 const SLOW: Duration = Duration::from_millis(30);
 /// A second has so many pictures, for all that the chip needs to know, and as many parts as this.
@@ -79,7 +81,10 @@ impl Maker {
         if NONE.load(Relaxed) {
             bail!("no graphics chip does it well enough");
         }
-        let r = Self::among(all(true)?, size);
+        // Whoever waits for the screen does not wait for a chip that never answers.
+        let (tx, rx) = mpsc::channel();
+        thread::Builder::new().name("chip".into()).spawn(move || drop(tx.send(all(true).and_then(|a| Self::among(a, size)))))?;
+        let r = rx.recv_timeout(ANSWERS).context("it does not answer").flatten();
         if r.is_err() {
             NONE.store(true, Relaxed);
         }

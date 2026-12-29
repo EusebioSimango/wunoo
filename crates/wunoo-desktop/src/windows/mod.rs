@@ -39,6 +39,10 @@ use windows_future::{AsyncStatus, IAsyncOperation};
 /// Windows does some things only for programs with a name, and shows it with their messages.
 pub const ID: &str = "app.wunoo";
 
+/// Held by tests that move the mouse. There is only one.
+#[cfg(test)]
+static MOUSE: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
 /// What Windows does in its own time. It may never come back, so nobody waits for longer than so
 /// many seconds.
 fn soon<T: RuntimeType + 'static>(what: &str, does: windows::core::Result<IAsyncOperation<T>>, most: u64) -> Result<T> {
