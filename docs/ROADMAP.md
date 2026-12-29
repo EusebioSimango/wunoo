@@ -101,7 +101,7 @@ The installer needs a certificate, or Windows warns everybody who opens it.
   Google's Android 14, which wants a media route for that.
 
 ## Later
-- HarmonyOS: the app in `apps/harmony` is a first one. To come: the screens, cameras and folders of the others.
+- HarmonyOS: the app in `apps/harmony` is a first one. To come: the screens and cameras of the others.
 - Reach devices outside the home network, with an encrypted relay or a VPN.
 - Without a common network large files take long by Bluetooth. One device could open a network of its
   own for them, and hand the way into it to the other one by Bluetooth.

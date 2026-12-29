@@ -99,6 +99,11 @@ fn all_that_the_app_says_is_understood() {
         json!({ "t": "call_answer" }),
         json!({ "t": "call_end" }),
         json!({ "t": "call_silence" }),
+        json!({ "t": "folder_ask", "path": "a/b", "find": "" }),
+        json!({ "t": "folder", "path": "", "find": "", "allowed": false }),
+        json!({ "t": "file_want", "path": "a/b.txt" }),
+        json!({ "t": "preview_ask", "path": "a/b.jpg" }),
+        json!({ "t": "photos", "allowed": false }),
     ];
     for s in &samples {
         // What it does not know becomes something that says nothing.

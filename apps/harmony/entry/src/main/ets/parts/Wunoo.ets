@@ -9,7 +9,7 @@ import core from 'libwunoo_harmony.so';
 import { Call, callOf, Chats } from './News';
 import { Ringer } from './Ringer';
 import { say } from './Say';
-import { Ask, Config, Handoff, Msg, OneFile, Peer, Player, Told } from './Told';
+import { Ask, Config, Entry, Handoff, Msg, OneFile, Peer, Player, Told } from './Told';
 
 /** A question whether the same number is shown on both devices. */
 export interface Code {
@@ -21,6 +21,36 @@ export interface Code {
 export interface Arrival {
   from: string;
   item: Handoff;
+}
+
+/** A folder of another device, as far as it has told. */
+export interface Folder {
+  on: string;
+  path: string;
+  find: string;
+  /** Nothing until it has answered. */
+  entries: Entry[] | null;
+  more: boolean;
+  problem: string;
+}
+
+/** Where it is, below what that device shares. */
+export function placeOf(f: Folder, e: Entry): string {
+  return f.path === '' ? e.name : `${f.path}/${e.name}`;
+}
+
+/** Such as 3.4 MB. */
+export function amount(bytes: number): string {
+  let n = bytes;
+  let unit = 'B';
+  for (const u of ['kB', 'MB', 'GB', 'TB']) {
+    if (n < 1000) {
+      break;
+    }
+    n /= 1000;
+    unit = u;
+  }
+  return `${n < 10 && unit !== 'B' ? n.toFixed(1) : Math.round(n)} ${unit}`;
 }
 
 const OVER: string[] = ['done', 'failed', 'cancelled'];
@@ -53,6 +83,9 @@ export class Wunoo {
   /** What others copy can be pasted here. */
   @Trace pastes: boolean = true;
   @Trace calls: Call[] = [];
+  @Trace folder: Folder | null = null;
+  /** Small pictures of what is in it, by place. */
+  @Trace previews: Map<string, string> = new Map();
   readonly chats: Chats = new Chats((peer: string, msg: Msg) => this.send(peer, msg));
 
   private context: common.UIAbilityContext | null = null;
@@ -381,6 +414,57 @@ export class Wunoo {
     }
   }
 
+  // Looking through another device
+
+  browse(on: string, path: string, find: string): void {
+    this.previews.clear();
+    this.folder = { on: on, path: path, find: find, entries: null, more: false, problem: '' };
+    this.trySend(on, { t: 'folder_ask', path: path, find: find });
+  }
+
+  /** One folder up, or out of it. */
+  up(): void {
+    const f = this.folder;
+    if (f === null) {
+      return;
+    }
+    if (f.find !== '') {
+      this.browse(f.on, f.path, '');
+    } else if (f.path !== '') {
+      this.browse(f.on, f.path.substring(0, Math.max(0, f.path.lastIndexOf('/'))), '');
+    } else {
+      this.folder = null;
+    }
+  }
+
+  preview(e: Entry): void {
+    const f = this.folder;
+    if (f === null || e.folder || !/\.(jpe?g|png|webp|gif|heic|heif|bmp|mp4|mov|mkv|webm|pdf)$/i.test(e.name) || this.previews.has(placeOf(f, e))) {
+      return;
+    }
+    this.previews.set(placeOf(f, e), '');
+    this.send(f.on, { t: 'preview_ask', path: placeOf(f, e) });
+  }
+
+  fetch(e: Entry): void {
+    const f = this.folder;
+    if (f !== null && this.trySend(f.on, { t: 'file_want', path: placeOf(f, e) })) {
+      this.tell(say("Getting {} from {}", e.name.substring(e.name.lastIndexOf('/') + 1), this.nameOf(f.on)));
+    }
+  }
+
+  private listed(peer: string, m: Msg): void {
+    const f = this.folder;
+    if (f === null || f.on !== peer || f.path !== m.path || f.find !== (m.find ?? '')) {
+      return;
+    }
+    const kind = this.peers.find(p => p.id === peer)?.kind;
+    const why = m.allowed === true ? m.error ?? '' : kind === 'phone' || kind === 'tablet'
+      ? say("Allow \"All files\" in Wunoo's settings on {} first", this.nameOf(peer))
+      : say("Choose a folder to share in Wunoo's settings on {} first", this.nameOf(peer));
+    this.folder = { on: f.on, path: f.path, find: f.find, entries: m.entries ?? [], more: m.more === true, problem: why };
+  }
+
   // What comes in
 
   private notify(title: string, text: string): void {
@@ -406,6 +490,9 @@ export class Wunoo {
         this.tellBattery(peer);
         this.send(peer, { t: 'media', players: [] });
         this.chats.connected(peer);
+        if (this.folder !== null && this.folder.on === peer && this.folder.entries === null) {
+          this.send(peer, { t: 'folder_ask', path: this.folder.path, find: this.folder.find });
+        }
         break;
       case 'disconnected':
         this.plays.delete(peer);
@@ -516,6 +603,21 @@ export class Wunoo {
         this.calls = this.calls.filter(o => o.peer !== peer).concat(c === undefined ? [] : [c]);
         break;
       }
+      case 'folder':
+        this.listed(peer, m);
+        break;
+      case 'preview':
+        if (this.folder?.on === peer && m.path !== undefined && this.previews.has(m.path)) {
+          this.previews.set(m.path, m.image ?? '');
+        }
+        break;
+      // Nobody can look through this one yet.
+      case 'folder_ask':
+        this.send(peer, { t: 'folder', path: m.path, find: m.find ?? '', allowed: false });
+        break;
+      case 'photos_ask':
+        this.send(peer, { t: 'photos', allowed: false });
+        break;
       case 'screen_ask':
         this.send(peer, { t: 'screen_end', id: m.id, reason: say("{} cannot show its screen yet", this.name) });
         break;

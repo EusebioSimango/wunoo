@@ -57,6 +57,13 @@ export interface News {
   icon: string | null;
 }
 
+export interface Entry {
+  /** Where one looks for something: its place below that folder. */
+  name: string;
+  folder: boolean;
+  size: number;
+}
+
 /** Any message. `t` says which one it is, and so what else is there. */
 export interface Msg {
   t: string;
@@ -79,6 +86,14 @@ export interface Msg {
   number?: string;
   name?: string;
   app?: string;
+  path?: string;
+  find?: string;
+  allowed?: boolean;
+  entries?: Entry[];
+  more?: boolean;
+  error?: string | null;
+  /** A picture, as text */
+  image?: string;
 }
 
 /** Anything that happens. */

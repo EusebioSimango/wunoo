@@ -3,8 +3,8 @@ import { deviceInfo, pasteboard } from '@kit.BasicServicesKit';
 import { FONT, Pill, Round } from '../parts/Look';
 import { Call, Chat, Chats } from '../parts/News';
 import { say } from '../parts/Say';
-import { Line, Peer, Player, Told } from '../parts/Told';
-import { isOver, wunoo, Wunoo } from '../parts/Wunoo';
+import { Entry, Line, Peer, Player, Told } from '../parts/Told';
+import { amount, Folder, isOver, placeOf, wunoo, Wunoo } from '../parts/Wunoo';
 
 // These cannot come from another file.
 @Extend(Text)
@@ -46,7 +46,7 @@ function kindIcon(kind: string): Resource {
 
 function about(d: Peer): string {
   if (d.status !== 'connected') {
-    return say("Not here right now");
+    return say("Out of reach");
   }
   return d.battery === null ? say("Connected") : `${d.battery} %`;
 }
@@ -483,11 +483,11 @@ struct TransferRow {
     const who = this.w.nameOf(this.t.peer ?? '');
     switch (this.t.state) {
       case 'waiting':
-        return say("Goes once {} is back", who);
+        return say("Starts when {} is back", who);
       case 'paused':
-        return say("Goes on once {} is back", who);
+        return say("Paused, resumes by itself");
       case 'failed':
-        return this.t.error ?? say("It did not arrive");
+        return this.t.error ?? say("It did not work");
       case 'cancelled':
         return say("Cancelled");
       default:
@@ -523,12 +523,147 @@ struct TransferRow {
   }
 }
 
+/** What there is on another device. */
+@ComponentV2
+struct FolderView {
+  @Param @Require folder: Folder;
+  @Local w: Wunoo = wunoo;
+  @Local find: string = '';
+
+  private shortOf(e: Entry): string {
+    return e.name.substring(e.name.lastIndexOf('/') + 1);
+  }
+
+  @Builder
+  note(text: string) {
+    Text(text).plain().fontColor($r('app.color.muted')).textAlign(TextAlign.Center).padding(32).width('100%')
+  }
+
+  build() {
+    Column() {
+      Row({ space: 8 }) {
+        Round({ icon: $r('app.media.back'), label: this.folder.path === '' && this.folder.find === '' ? say("Back to files") : say("Up one folder"), does: () => this.w.up() })
+        Text(this.folder.path === '' ? this.w.nameOf(this.folder.on) : this.folder.path.substring(this.folder.path.lastIndexOf('/') + 1)).big().layoutWeight(1)
+        Pill({ text: say("Done"), does: () => {
+          this.w.folder = null;
+        } })
+      }
+      .width('100%')
+      .padding({ left: 8, right: 12, top: 8, bottom: 8 })
+
+      Search({ value: $$this.find, placeholder: say("Find a file or folder") })
+        .height(48).margin({ left: 12, right: 12 }).backgroundColor($r('app.color.surface')).fontColor($r('app.color.ink'))
+        .onSubmit(() => this.w.browse(this.folder.on, this.folder.path, this.find.trim()))
+      if (this.folder.problem !== '') {
+        this.note(this.folder.problem)
+      } else if (this.folder.entries === null) {
+        LoadingProgress().width(40).height(40).color($r('app.color.here_words')).margin(32)
+      } else if (this.folder.entries.length === 0) {
+        this.note(this.folder.find === '' ? say("This folder is empty.") : say("No file or folder has “{}” in its name.", this.folder.find))
+      } else {
+        List() {
+          LazyForEach(new Rows(this.folder.entries), (e: Entry) => {
+            ListItem() {
+              Row({ space: 14 }) {
+                if ((this.w.previews.get(placeOf(this.folder, e)) ?? '') !== '') {
+                  Image(`data:image/jpeg;base64,${this.w.previews.get(placeOf(this.folder, e))}`).width(44).height(44).borderRadius(14).objectFit(ImageFit.Cover)
+                } else {
+                  Image(e.folder ? $r('app.media.files') : $r('app.media.file')).width(20).height(20).padding(12).borderRadius(14)
+                    .fillColor(e.folder ? $r('app.color.on_there') : $r('app.color.ink')).backgroundColor(e.folder ? $r('app.color.there') : $r('app.color.surface'))
+                }
+                Column() {
+                  Text(this.shortOf(e)).plain().maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                  if (!e.folder) {
+                    Text(amount(e.size)).small()
+                  }
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
+
+                if (!e.folder) {
+                  Round({ icon: $r('app.media.down'), label: say("Get a copy of {}", this.shortOf(e)), does: () => this.w.fetch(e) })
+                }
+              }
+              .width('100%')
+              .constraintSize({ minHeight: 60 })
+              .onClick(() => {
+                if (e.folder) {
+                  this.w.browse(this.folder.on, placeOf(this.folder, e), '');
+                }
+              })
+            }
+            .onAppear(() => this.w.preview(e))
+          }, (e: Entry) => e.name)
+          if (this.folder.more) {
+            ListItem() {
+              this.note(say("There is more like this. Add a word to narrow it down."))
+            }
+          }
+        }
+        .padding({ left: 18, right: 12 })
+        .layoutWeight(1)
+      }
+    }
+    .width('100%')
+    .height('100%')
+  }
+}
+
+/** Only what is in sight is made: a folder may hold thousands. */
+class Rows implements IDataSource {
+  private readonly all: Entry[];
+
+  constructor(all: Entry[]) {
+    this.all = all;
+  }
+
+  totalCount(): number {
+    return this.all.length;
+  }
+
+  getData(at: number): Entry {
+    return this.all[at];
+  }
+
+  registerDataChangeListener(): void {
+    // It never changes: another folder has rows of its own.
+  }
+
+  unregisterDataChangeListener(): void {
+    // See above.
+  }
+}
+
 @ComponentV2
 struct FilesPage {
   @Local w: Wunoo = wunoo;
 
   build() {
+    if (this.w.folder !== null) {
+      FolderView({ folder: this.w.folder })
+    } else {
+      this.own()
+    }
+  }
+
+  @Builder
+  own() {
     Column() {
+      if (this.w.online.length > 0) {
+        Scroll() {
+          Row({ space: 8 }) {
+            Text(say("Look through")).plain().fontColor($r('app.color.muted'))
+            ForEach(this.w.online, (d: Peer) => {
+              Pill({ text: d.name, does: () => this.w.browse(d.id, '', '') })
+            }, (d: Peer) => d.id + d.name)
+          }
+          .padding({ left: 18, right: 18, top: 12 })
+        }
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
+        .align(Alignment.Start)
+        .width('100%')
+      }
       if (this.w.transfers.length === 0) {
         Column({ space: 8 }) {
           Text(say("Nothing sent yet")).big()

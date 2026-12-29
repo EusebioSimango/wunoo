@@ -3310,23 +3310,11 @@ msgid "{} cannot lend its camera yet"
 msgstr "{} ne peut pas encore prêter son appareil photo"
 
 #: apps/harmony/entry/src/main/ets/pages/Index.ets
-msgid "Not here right now"
-msgstr "Pas là pour le moment"
-
 msgid "Add your phone, your computer or a tablet, and they are one."
 msgstr "Ajoutez votre téléphone, votre ordinateur ou une tablette, et ils ne font plus qu'un."
 
 msgid "What plays on your other devices can go on here."
 msgstr "Ce qui joue sur vos autres appareils peut continuer ici."
-
-msgid "Goes once {} is back"
-msgstr "Partira au retour de {}"
-
-msgid "Goes on once {} is back"
-msgstr "Reprendra au retour de {}"
-
-msgid "It did not arrive"
-msgstr "Ce n'est pas arrivé"
 
 msgid "Press the arrow on a device to send files to it. What it sends you is here."
 msgstr "Touchez la flèche d'un appareil pour lui envoyer des fichiers. Ce qu'il vous envoie s'affiche ici."
