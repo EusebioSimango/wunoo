@@ -3267,6 +3267,13 @@ msgstr "iOS detiene esta app poco después de que salgas de ella. Se vuelve a co
 msgid "Remove {}?"
 msgstr "¿Quitar {}?"
 
+#: apps/ios/Wunoo/Siri.swift
+msgid "{} is ringing"
+msgstr "{} está sonando"
+
+msgid "Paused on {}"
+msgstr "En pausa en {}"
+
 #: apps/ios/Wunoo/Wunoo.swift
 msgid "Open the link"
 msgstr "Abrir el enlace"
@@ -3282,3 +3289,32 @@ msgstr "{} todavía no puede mostrar su pantalla"
 
 msgid "{} cannot lend its camera yet"
 msgstr "{} todavía no puede prestar su cámara"
+
+#: apps/ios/Wunoo/Siri.swift
+msgid "Device"
+msgstr "Dispositivo"
+
+msgid "Ring a device"
+msgstr "Hacer sonar un dispositivo"
+
+msgid "Makes one of your other devices ring until somebody finds it."
+msgstr "Hace sonar uno de tus otros dispositivos hasta que alguien lo encuentre."
+
+msgid "Pause everything"
+msgstr "Pausar todo"
+
+msgid "Pauses what plays on all your other devices."
+msgstr "Pone en pausa lo que suena en todos tus otros dispositivos."
+
+msgid "Brings what plays on another device to this one."
+msgstr "Trae a este dispositivo lo que suena en otro."
+
+#: apps/ios/Info.plist
+msgid "To find your other devices on this network, and to talk to them."
+msgstr "Para encontrar tus otros dispositivos en esta red y hablar con ellos."
+
+msgid "To read the code that Wunoo shows on your other device."
+msgstr "Para leer el código que Wunoo muestra en tu otro dispositivo."
+
+msgid "To prove that it is you before one of your other devices is unlocked from here."
+msgstr "Para comprobar que eres tú antes de desbloquear desde aquí uno de tus otros dispositivos."

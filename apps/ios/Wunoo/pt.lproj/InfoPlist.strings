@@ -1,0 +1,4 @@
+/* Made by scripts/words.py */
+"NSLocalNetworkUsageDescription" = "Para encontrar os seus outros dispositivos nesta rede e falar com eles.";
+"NSCameraUsageDescription" = "Para ler o código que o Wunoo mostra no seu outro dispositivo.";
+"NSFaceIDUsageDescription" = "Para provar que é você antes de um dos seus outros dispositivos ser desbloqueado daqui.";

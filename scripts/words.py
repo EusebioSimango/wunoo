@@ -17,6 +17,9 @@ KINDS = [
     ("apps/browser-extension", "*.js", rf"\bsay\(\s*{TEXT}"),
     ("apps/android/app/src/main/java", "*.kt", rf"\bsay\(\s*{TEXT}"),
     ("apps/ios", "*.swift", rf"\bsay\(\s*{TEXT}"),
+    # What iOS itself shows.
+    ("apps/ios", "*.swift", rf"(?:LocalizedStringResource = |IntentDescription\(|@Parameter\(title: |shortTitle: |Representation\(name: ){TEXT}"),
+    ("apps/ios", "Info.plist", r"UsageDescription</key><string>([^<]+)</string>"),
 ]
 
 
@@ -47,6 +50,20 @@ def extension(found):
     return json.dumps(all, ensure_ascii=False, indent=1) + "\n"
 
 
+def of_ios():
+    """What iOS itself shows, it reads from files of its own."""
+    plain, plist = KINDS[-2], KINDS[-1]
+    texts = [m[1] for f in sorted((ROOT / plain[0]).rglob(plain[1])) for m in re.finditer(plain[2], f.read_text())]
+    asks = re.findall(r"<key>(\w+UsageDescription)</key><string>([^<]+)</string>", (ROOT / plist[0] / plist[1]).read_text())
+    all = {}
+    for f in sorted((ROOT / "lang").glob("*.po")):
+        old = read(f.read_text())
+        for name, pairs in ("Localizable", [(t, t) for t in dict.fromkeys(texts)]), ("InfoPlist", asks):
+            lines = [f'"{k}" = "{old[t]}";\n' for k, t in pairs if old.get(t)]
+            all[ROOT / f"apps/ios/Wunoo/{f.stem}.lproj/{name}.strings"] = "/* Made by scripts/words.py */\n" + "".join(lines)
+    return all
+
+
 def read(po):
     all = {}
     for m in re.finditer(rf"^msgid {TEXT}\nmsgstr {TEXT}", po, re.M):
@@ -75,13 +92,15 @@ def main():
                 print(f"  missing: {t}")
         elif out != f.read_text():
             f.write_text(out)
-    # It is made of the others, so it is only to be brought up to date.
-    to, now = ROOT / "apps/browser-extension/words.json", extension(found)
-    if not to.exists() or to.read_text() != now:
+    # These are made of the others, so they are only to be brought up to date.
+    for to, now in {ROOT / "apps/browser-extension/words.json": extension(found), **of_ios()}.items():
+        if to.exists() and to.read_text() == now:
+            continue
         if check:
-            print("words.json of the browser extension is not up to date")
+            print(f"{to.relative_to(ROOT)} is not up to date")
             missing += 1
         else:
+            to.parent.mkdir(exist_ok=True)
             to.write_text(now)
     sys.exit(1 if check and missing else 0)
 

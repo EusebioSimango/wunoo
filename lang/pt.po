@@ -3267,6 +3267,13 @@ msgstr "O iOS para esta app pouco depois de sair dela. Ela volta a ligar-se assi
 msgid "Remove {}?"
 msgstr "Remover {}?"
 
+#: apps/ios/Wunoo/Siri.swift
+msgid "{} is ringing"
+msgstr "{} está a tocar"
+
+msgid "Paused on {}"
+msgstr "Em pausa em {}"
+
 #: apps/ios/Wunoo/Wunoo.swift
 msgid "Open the link"
 msgstr "Abrir a ligação"
@@ -3282,3 +3289,32 @@ msgstr "{} ainda não pode mostrar o seu ecrã"
 
 msgid "{} cannot lend its camera yet"
 msgstr "{} ainda não pode emprestar a sua câmara"
+
+#: apps/ios/Wunoo/Siri.swift
+msgid "Device"
+msgstr "Dispositivo"
+
+msgid "Ring a device"
+msgstr "Fazer tocar um dispositivo"
+
+msgid "Makes one of your other devices ring until somebody finds it."
+msgstr "Faz tocar um dos seus outros dispositivos até alguém o encontrar."
+
+msgid "Pause everything"
+msgstr "Pausar tudo"
+
+msgid "Pauses what plays on all your other devices."
+msgstr "Põe em pausa o que toca em todos os seus outros dispositivos."
+
+msgid "Brings what plays on another device to this one."
+msgstr "Traz para este dispositivo o que toca noutro."
+
+#: apps/ios/Info.plist
+msgid "To find your other devices on this network, and to talk to them."
+msgstr "Para encontrar os seus outros dispositivos nesta rede e falar com eles."
+
+msgid "To read the code that Wunoo shows on your other device."
+msgstr "Para ler o código que o Wunoo mostra no seu outro dispositivo."
+
+msgid "To prove that it is you before one of your other devices is unlocked from here."
+msgstr "Para provar que é você antes de um dos seus outros dispositivos ser desbloqueado daqui."
