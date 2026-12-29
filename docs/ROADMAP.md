@@ -80,9 +80,11 @@ The installer needs a certificate, or Windows warns everybody who opens it.
 - The folders of other devices in KDE's file manager, where nobody has tried them yet.
 - Wayland on desktops other than GNOME, where nobody has tried it yet: the clipboard while no window of
   Wunoo is in front, characters that the keyboard does not have, and the mouse that goes over from there.
-- With Wayland, other windows can cover the one that says who sees this screen. The sign of the desktop
-  itself stays, but ours should, too.
-- With Wayland, a phone or a tablet as a second monitor: the desktop can make one for whoever asks.
+- With Wayland, other windows can cover the one that says who sees this screen. So the window of Wunoo says it as well.
+  Other desktops than GNOME may let it stay on top.
+- A second monitor on a phone, a tablet or another computer: done for GNOME on Wayland, tried with an emulated phone in a
+  desktop without real monitors. To be tried with real ones. Windows takes a driver for it, X11 has no way to
+  make a monitor that every graphics chip knows, and a Mac only one that Apple does not describe.
 - macOS: a first app is there, and to be tried on real Macs. Then its video through the chip instead of
   the processor, Macs with Intel, dragging, pasting files of other
   devices in the Finder, calls, and the phone as camera. It is not signed, which costs a yearly fee.
