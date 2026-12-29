@@ -112,6 +112,8 @@ impl Slot {
             places(MediaAction::Seek { position_ms: at.max(0) as u64 / 10_000 });
             Ok(())
         }))?;
+        // Nor does it show by itself what we do with it.
+        controls.SetIsEnabled(true)?;
         controls.SetIsPlayEnabled(true)?;
         controls.SetIsPauseEnabled(true)?;
         Ok(Self { player, controls, is, told: None, last_played: Instant::now() })
@@ -220,7 +222,10 @@ mod tests {
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        let s = one.expect("nobody sees it");
+        let s = one.unwrap_or_else(|| {
+            let all: Vec<_> = all.GetSessions().unwrap().into_iter().map(|s| (s.SourceAppUserModelId().map(|i| i.to_string()), title(&s))).collect();
+            panic!("nobody sees it, only {all:?}")
+        });
         let is = s.TryGetMediaPropertiesAsync().unwrap().await.unwrap();
         assert_eq!((is.Artist().unwrap(), is.AlbumTitle().unwrap()), ("Marta".into(), "Spotify on Ana's phone".into()));
         assert!(is.Thumbnail().is_ok(), "no cover");
