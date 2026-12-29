@@ -98,24 +98,23 @@ try {
     try { "directly: $([IO.File]::ReadAllText("$folders/Photos/note.txt"))" } catch { "directly: $_" }
     Get-ChildItem -Recurse "$top/Ben-has", $folders | Out-Host
     Until 'the folders of Ben are here' { (Get-Content -Raw "$folders/Photos/note.txt") -eq 'from Ben' }
-    Set-Content -NoNewline "$folders/Photos/new.txt" 'from Anna'
     # Programs write in many ways, and each of them has to get there.
     $photos = (Resolve-Path "$folders/Photos").Path
-    "after Set-Content: $((Get-ChildItem $photos -Force).Name -join ', '), errors: $($Error.Count), $($Error | Select-Object -First 1)"
     $ways = [ordered]@{
-        'by .NET' = { [IO.File]::WriteAllText("$photos\net.txt", 'from Anna') }
-        'by Set-Content, literally' = { Set-Content -NoNewline -LiteralPath "$photos\literal.txt" -Value 'from Anna' }
-        'by Set-Content, once more' = { Set-Content -NoNewline "$photos\more.txt" 'from Anna' }
-        'by the old PowerShell' = { powershell -NoProfile -Command "Set-Content -NoNewline '$photos\old.txt' 'from Anna'" }
-        'by cmd' = { cmd /c "echo from Anna> `"$photos\cmd.txt`"" }
-        'as a copy' = { Copy-Item "$top/Anna-has/Photos/note.txt" "$photos\copy.txt" }
+        'net.txt' = { [IO.File]::WriteAllText("$photos\net.txt", 'from Anna') }
+        'new.txt' = { Set-Content -NoNewline -LiteralPath "$photos\new.txt" -Value 'from Anna' }
+        'out.txt' = { 'from Anna' | Out-File -NoNewline -LiteralPath "$photos\out.txt" }
+        'cmd.txt' = { cmd /c "echo from Anna> `"$photos\cmd.txt`"" }
+        'copy.txt' = { Copy-Item "$top/Anna-has/Photos/note.txt" "$photos\copy.txt" }
     }
-    foreach ($w in $ways.Keys) {
-        try { & $ways[$w] 2>&1 | Out-Host } catch { "$w`: $_" }
-        "$w`: $((Get-ChildItem $photos -Force).Name -join ', ')"
-    }
-    Start-Sleep 5
-    "with Ben then: $((Get-ChildItem "$top/Ben-has/Photos" -Force).Name -join ', ')"
+    foreach ($w in $ways.Keys) { & $ways[$w] | Out-Host }
+    foreach ($w in $ways.Keys) { Until "$w is with Ben" { Test-Path "$top/Ben-has/Photos/$w" } }
+    # This one leaves nothing there, and says nothing. Not even whoever watches the folder hears of it.
+    $traced = "$top/traced.txt"; $Error.Clear()
+    Trace-Command -Name LocationGlobber, PathResolution, FileSystemProvider, SessionState, CmdletProviderClasses -FilePath $traced -Option All -Expression { Set-Content -Path "$photos\path.txt" -Value 'from Anna' -Verbose }
+    "with -Path: $((Get-ChildItem $photos -Force).Name -join ', '); errors: $($Error -join '; ')"
+    "elsewhere: $((Get-ChildItem $top -Recurse -Force -Filter path.txt).FullName -join ', ')"
+    if (Test-Path $traced) { Get-Content $traced | Where-Object { $_ -match 'path\.txt|rror|xception|exist' } | Select-Object -First 80 | ForEach-Object { $_.Trim() } }
     Until 'what is new in there is with Ben' { (Get-Content -Raw "$top/Ben-has/Photos/new.txt") -eq 'from Anna' }
     Start-Process explorer.exe (Resolve-Path "$folders/Photos").Path
     Start-Sleep 6

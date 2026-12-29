@@ -30,8 +30,9 @@ says all the time that it is being shown.
    real call of WhatsApp.
 3. Done: the camera and the microphone of the phone as those of the computer, for calls in the
    browser, Meet or Zoom. On Linux the camera goes through v4l2loopback, which needs an administrator
-   once, and the microphone through PipeWire, which needs nobody. To be tried in a real call. Still to
-   come: the same on other systems.
+   once, and the microphone through PipeWire, which needs nobody. On Windows 11 the camera is one like any
+   other, and was tried on GitHub's computers only. To be tried in a real call. Still to come: the
+   microphone on Windows, which takes a driver, and both on a Mac.
 4. Done: use the shown device with mouse, keyboard and touch. A phone allows that once, in
    Android's settings for accessibility. To be tried on a real phone. Files dropped on its window
    are sent to it. Still to come: two fingers on a touchpad with Wayland.
@@ -59,7 +60,7 @@ Its first version has what `README.md` says. What it does not have is in `src/wi
 2. Copied files, the bin and dragging to the edge of the screen are there. What comes in on the computer for
    the phone is not: Windows shows the messages of other programs only to apps that have a package.
 3. One mouse for several computers and the folders of other devices in the Explorer are there, and to be
-   tried with real ones. Then the phone as camera and microphone, and Bluetooth.
+   tried with real ones, as is the phone as camera. Then its microphone, and Bluetooth.
 4. Talking on the computer in a call is there. To be tried with real phones and on different versions of
    Windows: nothing official says how far it lets other programs do that.
 
