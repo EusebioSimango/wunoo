@@ -97,7 +97,7 @@ import UserNotifications
     private let work = DispatchQueue(label: "wunoo.work", qos: .userInitiated)
 
     /// So that only one of both is this device: the app, or what appears under Share.
-    private let turn = Turn()
+    private let turn = Holder()
     /// It is what the app Files shows as Wunoo.
     nonisolated static let downloads = URL.documentsDirectory
 
@@ -139,7 +139,7 @@ import UserNotifications
             peers = n.peers()
             look()
             publish()
-            Turn.onAsked { [weak self] in
+            Holder.onAsked { [weak self] in
                 if UIApplication.shared.applicationState != .active { self?.leave() }
             }
             #if DEBUG

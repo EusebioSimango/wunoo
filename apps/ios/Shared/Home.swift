@@ -39,8 +39,8 @@ enum Home {
     }
 }
 
-/// This device can only be there once. Whoever has the turn is it: the app, or what appears under Share.
-final class Turn: @unchecked Sendable {
+/// This device can only be there once. Whoever holds it is it: the app, or what appears under Share.
+final class Holder: @unchecked Sendable {
     /// Said by whoever wants to have it.
     private static let please = "app.wunoo.please" as CFString
     private let file: Int32 = open(Home.node.appendingPathComponent("turn").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
@@ -66,7 +66,7 @@ final class Turn: @unchecked Sendable {
         asked = f
         guard first else { return }
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
-            DispatchQueue.main.async { Turn.asked?() }
+            DispatchQueue.main.async { Holder.asked?() }
         }, please, nil, .deliverImmediately)
     }
 

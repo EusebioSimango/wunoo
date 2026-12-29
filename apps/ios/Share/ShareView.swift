@@ -44,7 +44,7 @@ import UniformTypeIdentifiers
 
     private let items: [NSItemProvider]
     private let close: () -> Void
-    private let turn = Turn()
+    private let turn = Holder()
     private let work = DispatchQueue(label: "wunoo.share", qos: .userInitiated)
     private var node: Node?
     private var near: Nearby?

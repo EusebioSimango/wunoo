@@ -9,7 +9,8 @@ if [ "${1-}" = try ]; then sdk=iphonesimulator how=Debug core=--debug; else sdk=
 scripts/build-ios-core.sh $sdk $core
 # In the simulator nobody has to be known to Apple, but only what is signed may share files with another app.
 if [ $sdk = iphoneos ]; then sign=CODE_SIGNING_ALLOWED=NO; else sign="CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual"; fi
-xcodebuild -project apps/ios/Wunoo.xcodeproj -scheme Wunoo -configuration $how -sdk $sdk -derivedDataPath target/ios/xcode \
+# One run is to show all that is wrong.
+xcodebuild -IDEBuildingContinueBuildingAfterErrors=YES -project apps/ios/Wunoo.xcodeproj -scheme Wunoo -configuration $how -sdk $sdk -derivedDataPath target/ios/xcode \
     -destination "generic/platform=$([ $sdk = iphoneos ] && echo iOS || echo iOS Simulator)" \
     ARCHS="$([ $sdk = iphoneos ] && echo arm64 || uname -m)" $sign -quiet build
 app=target/ios/xcode/Build/Products/$how-$sdk/Wunoo.app
