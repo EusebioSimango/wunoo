@@ -20,7 +20,7 @@ use windows::{
 };
 
 use crate::{
-    report::{is_so, lock, say, soon, typed, wait, write},
+    report::{ask, is_so, lock, say, soon, typed, wait, write},
     window::Window,
 };
 
@@ -45,8 +45,36 @@ impl Drop for Before {
     }
 }
 
-/// Listens, if it can. The first is to be kept meanwhile.
-fn listen(came: &Arc<Mutex<Came>>) -> Result<(Before, MiracastReceiverSession)> {
+/// Windows takes no settings from a program while its own "Projecting to this PC" is on.
+/// `asks`: somebody is there to switch it off.
+fn take(r: &MiracastReceiver, s: &MiracastReceiverSettings, asks: bool) -> Result<bool> {
+    let mut again = asks;
+    loop {
+        let a = soon("take the settings", r.DisconnectAllAndApplySettingsAsync(s), 30)?;
+        let status = a.Status()?;
+        write(&format!("1: settings: {status:?} (0 is taken, 3 is refused), {:?}", a.ExtendedError()));
+        if status == MiracastReceiverApplySettingsStatus::MiracastNotSupported {
+            bail!("Windows says that this computer cannot be a wireless display. Is the Wi-Fi on?");
+        }
+        if status != MiracastReceiverApplySettingsStatus::AccessDenied || !again {
+            return Ok(status == MiracastReceiverApplySettingsStatus::Success);
+        }
+        again = false;
+        say("");
+        say("Windows itself is set to be a display, and then it lets no program change that.");
+        say("Its settings open now, at 'Projecting to this PC'. Please:");
+        say("  1. Remember what the first choice there says, to put it back after the test.");
+        say("  2. Change it to 'Always off'.");
+        let open = std::process::Command::new("explorer").arg("ms-settings:project").spawn();
+        write(&format!("1: opened the settings: {}", open.is_ok()));
+        ask("Then come back here and press Enter.");
+        // Windows needs a moment to stop being one.
+        std::thread::sleep(Duration::from_secs(3));
+    }
+}
+
+/// Listens, if it can. The first is to be kept meanwhile. The last is the name on the phone.
+fn listen(came: &Arc<Mutex<Came>>, asks: bool) -> Result<(Before, MiracastReceiverSession, String)> {
     let r = MiracastReceiver::new().context("Windows has no such thing")?;
     look(&r);
     let before = Before(r.clone(), soon("the settings", r.GetCurrentSettingsAsync(), 15).inspect_err(|e| write(&format!("1: no settings: {e:#}"))).ok());
@@ -57,14 +85,14 @@ fn listen(came: &Arc<Mutex<Came>>) -> Result<(Before, MiracastReceiverSession)> 
     // Somebody has to choose it on the phone, and only while this runs.
     s.SetAuthorizationMethod(MiracastReceiverAuthorizationMethod::None)?;
     s.SetRequireAuthorizationFromKnownTransmitters(false)?;
-    let a = soon("take the settings", r.DisconnectAllAndApplySettingsAsync(&s), 30)?;
-    write(&format!("1: settings: {:?}, {:?}", a.Status(), a.ExtendedError()));
-    if a.Status()? == MiracastReceiverApplySettingsStatus::MiracastNotSupported {
-        bail!("Windows says that this computer cannot be a wireless display. Is the Wi-Fi on?");
-    }
-    if a.Status()? != MiracastReceiverApplySettingsStatus::Success {
-        say(&format!("Windows did not take the settings: {:?}", a.Status()?));
-    }
+    let name = if take(&r, &s, asks)? {
+        NAME.to_owned()
+    } else {
+        // What Windows had set before is what the phone gets to see.
+        let own = soon("the settings", r.GetCurrentSettingsAsync(), 15).and_then(|s| Ok(s.FriendlyName()?.to_string())).unwrap_or_default();
+        write(&format!("1: Windows did not take the settings, and has a name of its own: {}", !own.is_empty()));
+        if own.is_empty() { std::env::var("COMPUTERNAME").unwrap_or_default() } else { own }
+    };
 
     // It wants to know the window of an app from the store. This is none.
     let session = match soon("a session without a view", r.CreateSessionAsync(None::<&CoreApplicationView>), 20) {
@@ -111,7 +139,7 @@ fn listen(came: &Arc<Mutex<Came>>) -> Result<(Before, MiracastReceiverSession)> 
     if a.Status()? != MiracastReceiverSessionStartStatus::Success {
         bail!("Windows said {:?}, {:?}", a.Status()?, a.ExtendedError()?);
     }
-    Ok((before, session))
+    Ok((before, session, name))
 }
 
 fn look(r: &MiracastReceiver) {
@@ -129,7 +157,7 @@ fn look(r: &MiracastReceiver) {
 
 /// Whether it can listen at all.
 pub fn try_listen() -> Result<()> {
-    let (before, session) = listen(&Arc::default())?;
+    let (before, session, _) = listen(&Arc::default(), false)?;
     look(&before.0);
     session.Close()?;
     Ok(())
@@ -137,14 +165,16 @@ pub fn try_listen() -> Result<()> {
 
 pub fn run(window: &Window) -> Result<()> {
     let came: Arc<Mutex<Came>> = Arc::default();
-    let (before, session) = listen(&came)?;
+    let (before, session, name) = listen(&came, true)?;
     look(&before.0);
-    say(&format!("On the Samsung, swipe down, hold DeX, and choose '{NAME}' as the display."));
+    // The name of a computer does not go into the report.
+    println!("On the Samsung, swipe down, hold DeX, and choose '{name}' as the display.");
     say("It may take a minute to be there. If it does not come, press Enter here.");
     let source = wait(Duration::from_secs(240), || lock(&came).source.take());
     look(&before.0);
     let Some(source) = source else {
-        is_so(&format!("Was '{NAME}' in the list of the phone?"));
+        println!("The name to look for was '{name}'.");
+        is_so("Was that name in the list of the phone?");
         let _ = session.Close();
         bail!("No picture came");
     };

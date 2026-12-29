@@ -126,6 +126,7 @@ fn main() -> std::process::ExitCode {
     }
 
     say("");
+    say("If you have changed 'Projecting to this PC', you can put it back now.");
     say(&format!("That was all. Thank you! Please send this file: {}", report::path().display()));
     ask("Press Enter to close this.");
     ExitCode::SUCCESS

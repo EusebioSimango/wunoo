@@ -32,6 +32,8 @@ use crate::{
 /// The Wi-Fi Alliance, and of what it has, the wireless display.
 const ALLIANCE: [u8; 3] = [0x50, 0x6f, 0x9a];
 const DISPLAY: u8 = 10;
+/// Belongs to nobody: such numbers are for whoever wants one.
+const NOBODY: [u8; 3] = [0x02, 0x57, 0x55];
 /// A display that is free, and listens at port 7236: the same that Wunoo says on Linux.
 const ABOUT: [u8; 9] = [0, 0, 6, 0, 0x11, 0x1c, 0x44, 0x01, 0x2c];
 /// Where the phone waits, unless it says something else.
@@ -52,9 +54,9 @@ impl Drop for Offer {
 
 impl Offer {
     /// `own`: with a network of its own from the beginning.
-    /// `display`: says that it is one.
-    fn begin(own: bool, display: bool) -> Result<Self> {
-        write(&format!("2: with a network of its own: {own}, as a display: {display}"));
+    /// `says`: whose word it adds about itself, if any, and which one.
+    fn begin(own: bool, says: Option<([u8; 3], u8)>) -> Result<Self> {
+        write(&format!("2: with a network of its own: {own}, says: {says:02x?}"));
         let (tx, asks) = mpsc::channel();
         let listener = WiFiDirectConnectionListener::new().context("Windows has no Wi-Fi Direct")?;
         listener
@@ -75,10 +77,10 @@ impl Offer {
         ad.SetIsAutonomousGroupOwnerEnabled(own)?;
         // A tap on the phone is enough then. Otherwise it asks for a number.
         write(&format!("2: by a tap: {:?}", ad.SupportedConfigurationMethods().and_then(|m| m.Append(WiFiDirectConfigurationMethod::PushButton))));
-        if display {
+        if let Some((who, what)) = says {
             let e = WiFiDirectInformationElement::new()?;
-            e.SetOui(&CryptographicBuffer::CreateFromByteArray(&ALLIANCE)?)?;
-            e.SetOuiType(DISPLAY)?;
+            e.SetOui(&CryptographicBuffer::CreateFromByteArray(&who)?)?;
+            e.SetOuiType(what)?;
             e.SetValue(&CryptographicBuffer::CreateFromByteArray(&ABOUT)?)?;
             ad.InformationElements()?.Append(&e).context("Windows does not let a program say that it is a display")?;
         }
@@ -97,11 +99,14 @@ pub fn try_offer(own: bool) -> Result<()> {
     offer(own).map(drop)
 }
 
-/// If it is refused, it is good to know whether that is because of the display, or of the Wi-Fi.
+/// If it is refused, it is good to know whether that is because of the display, or of whose word it
+/// is, or of any word, or of the Wi-Fi.
 fn offer(own: bool) -> Result<Offer> {
-    Offer::begin(own, true).inspect_err(|e| {
+    Offer::begin(own, Some((ALLIANCE, DISPLAY))).inspect_err(|e| {
         write(&format!("2: refused: {e:#}"));
-        write(&format!("2: without saying that it is a display it works: {}", Offer::begin(own, false).is_ok()));
+        write(&format!("2: something else of the alliance works: {}", Offer::begin(own, Some((ALLIANCE, 0x7f))).is_ok()));
+        write(&format!("2: something of nobody works: {}", Offer::begin(own, Some((NOBODY, 1))).is_ok()));
+        write(&format!("2: without saying anything it works: {}", Offer::begin(own, None).is_ok()));
     })
 }
 
