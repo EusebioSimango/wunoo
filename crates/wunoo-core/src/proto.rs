@@ -48,6 +48,10 @@ pub struct Handoff {
     pub playing: bool,
     /// The name of the device it was on, if that is not the one that sends it.
     pub from: String,
+    /// Nobody asked for it, and maybe nobody looks. It is only offered, and begins once somebody
+    /// says so: nothing is to sound in a pocket.
+    #[serde(skip_serializing_if = "is_false")]
+    pub waits: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]

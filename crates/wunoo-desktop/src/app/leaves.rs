@@ -15,6 +15,17 @@ const LOOK: Duration = Duration::from_secs(10);
 /// Whoever only reads can say that they are still here.
 const WARN: Duration = Duration::from_secs(10);
 
+/// So long after they are back it is no longer about that.
+const BACK_WITHIN: Duration = Duration::from_secs(30);
+/// The popup about it.
+pub const BACK: &str = "back";
+
+/// Only what is sure to be found here too. Phones seldom say where something comes from.
+fn can_go_on_here(p: &Player) -> bool {
+    let app = p.app.to_lowercase();
+    p.playing && !p.title.is_empty() && (p.url.is_some() || app.contains("youtube") || app.contains("spotify"))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Step {
     /// Nothing can have happened before that time is over.
@@ -134,6 +145,8 @@ impl App {
             Leaves::Now => {
                 self.close_popup(tag(&phone));
                 tracing::info!("whoever was here has left with a phone: locks");
+                self.offer_to_take(&phone);
+                self.left_with = Some(phone.clone());
                 let tx = self.tx.clone();
                 tokio::spawn(async move {
                     if let Err(e) = session::lock(true).await {
@@ -149,6 +162,43 @@ impl App {
                 ..Default::default()
             }),
         }
+    }
+
+    /// What plays here waits on the phone, for whoever walks away while they listen. It goes on
+    /// here until they say so: others may listen too.
+    fn offer_to_take(&self, phone: &str) {
+        let on = self.peers.iter().any(|p| p.id == phone && is_online(p));
+        let Some(p) = self.find_player(None).filter(|p| on && p.player.playing) else { return };
+        // Without its address it would have to be looked for on the web, and nobody asked for that.
+        if p.player.url.is_none() {
+            return;
+        }
+        let (id, now, peer, tx) = (p.player.id.clone(), p.now(), phone.to_string(), self.tx.clone());
+        tokio::task::spawn_blocking(move || {
+            if let Some(item) = handoff::from_player(&now) {
+                let _ = tx.send(Input::HandoffReady { peer, player: Some(id), item: Some(Handoff { waits: true, ..item }) });
+            }
+        });
+    }
+
+    /// Whoever is back can go on here with what they hear on the phone they had with them. It may
+    /// take a moment until that is heard of.
+    pub(super) fn offer_back(&mut self) {
+        let Some((phone, since)) = self.back_with.clone() else { return };
+        if since.elapsed() > BACK_WITHIN {
+            self.back_with = None;
+            return;
+        }
+        let plays = self.there.get(&phone).and_then(|v| best(v)).filter(|p| can_go_on_here(&p.player));
+        let Some(title) = plays.map(|p| p.player.title.clone()) else { return };
+        self.back_with = None;
+        self.popup(Popup {
+            tag: BACK.into(),
+            title: format!("Go on with {title} here?"),
+            body: format!("It plays on {}", self.name_of(&phone)),
+            actions: vec![(format!("here {phone}"), "Continue here".into())],
+            ..Default::default()
+        });
     }
 
     pub(super) fn lock_without(&mut self, phone: String, on: bool) {
@@ -170,6 +220,15 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_what_can_go_on_is_offered() {
+        let p = |app: &str, playing| Player { app: app.into(), title: "A song".into(), playing, ..Default::default() };
+        assert!(can_go_on_here(&p("YouTube Music", true)));
+        assert!(can_go_on_here(&Player { url: Some("https://vimeo.com/1".into()), ..p("Chrome", true) }));
+        assert!(!can_go_on_here(&p("Spotify", false)), "it is paused");
+        assert!(!can_go_on_here(&p("Podcasts", true)), "nobody knows where it is from");
+    }
 
     #[test]
     fn it_is_locked_only_if_nobody_is_there() {

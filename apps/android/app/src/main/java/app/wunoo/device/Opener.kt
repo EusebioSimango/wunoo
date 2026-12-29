@@ -19,14 +19,15 @@ object Opener {
     /**
      * Android only lets apps that are visible, or may draw over others, open something
      * by themselves. Otherwise a notification asks for the one tap that is needed. The
-     * other device keeps playing until then.
+     * other device keeps playing until then. So it does if nobody asked for this: they left the
+     * other device, and the phone may be in a pocket.
      */
     fun receive(context: Context, peer: String, item: Handoff) {
         if (!isSafeToOpen(item.url)) {
             Wunoo.opened(peer, item, false, "${Wunoo.state.value.name} refused to open that kind of link")
             return
         }
-        if (MainActivity.visible || Settings.canDrawOverlays(context)) {
+        if (!item.waits && (MainActivity.visible || Settings.canDrawOverlays(context))) {
             open(context, peer, item)
         } else {
             Notices.arrival(context, peer, item, item.from.ifEmpty { Wunoo.nameOf(peer) })

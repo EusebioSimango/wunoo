@@ -191,7 +191,7 @@ class QuickActivity : AskingActivity() {
                 val late = if (b.getBoolean("playing")) Media.clock() - b.getLong("at") else 0
                 val item = Handoff(
                     b.getString("id")!!, b.getString("url")!!, b.getString("title")!!, b.getString("subtitle")!!,
-                    b.getLong("position", -1).takeIf { it >= 0 }?.let { (it + late).toULong() }, null, b.getBoolean("playing"), "",
+                    b.getLong("position", -1).takeIf { it >= 0 }?.let { (it + late).toULong() }, null, b.getBoolean("playing"), "", false,
                 )
                 Opener.open(this, intent.getStringExtra("peer")!!, item)
             }

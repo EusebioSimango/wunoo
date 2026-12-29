@@ -460,6 +460,10 @@ struct App {
     session: Option<session::State>,
     /// What watches whether somebody leaves with one of these phones.
     guards: HashMap<String, tokio::task::AbortHandle>,
+    /// The phone somebody left with, when this computer locked behind them.
+    left_with: Option<String>,
+    /// They are back since then, with that phone.
+    back_with: Option<(String, Instant)>,
     /// The programs that others may start, as they look.
     pictures: HashMap<String, Arc<Vec<u8>>>,
     /// What the others know of all that.
@@ -604,6 +608,8 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         awake: None,
         session: None,
         guards: HashMap::new(),
+        left_with: None,
+        back_with: None,
         pictures: HashMap::new(),
         told: vec![],
         abilities: HashMap::new(),
@@ -1350,6 +1356,9 @@ impl App {
             Input::Session(s) => {
                 if s.locked {
                     self.call_back();
+                } else if self.session.is_some_and(|old| old.locked) {
+                    self.back_with = self.left_with.take().map(|phone| (phone, Instant::now()));
+                    self.offer_back();
                 }
                 self.session = Some(s);
                 self.locked.store(s.locked, Relaxed);
@@ -1594,6 +1603,7 @@ impl App {
                 self.recent.update(&peer, players.iter().map(|p| (p.id.as_str(), p.playing)), at);
                 let v = players.into_iter().map(|player| LocalPlayer { player, art_url: None, at });
                 self.there.insert(peer, v.collect());
+                self.offer_back();
             }
             Msg::MediaCommand { player, action } => self.control(&player, action),
             Msg::Abilities { list } => {
@@ -2165,6 +2175,13 @@ impl App {
                 }
                 Ok(())
             }
+            leaves::BACK => match action.split_once(' ') {
+                Some(("here", phone)) => self.act(Action::ContinueHere { from: phone.into(), player: None }).await,
+                _ => {
+                    self.show();
+                    Ok(())
+                }
+            },
             "ring" => {
                 self.ringing = false;
                 Ok(())
