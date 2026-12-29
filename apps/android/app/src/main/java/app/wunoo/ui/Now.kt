@@ -101,6 +101,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -632,7 +633,15 @@ private fun On(
     val wide = art != null && art.width > art.height * 1.3f
     val credit = listOf(player.artist, player.app).filter { it.isNotEmpty() }.joinToString()
     Spacer(Modifier.height(6.dp))
-    if (big) {
+    // On a tablet a square one leaves room beside it, which is worth more to large words.
+    if (big && !wide && LocalConfiguration.current.screenWidthDp >= 600) Row(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.Bottom) {
+        Art(art, ink, Modifier.weight(1f).aspectRatio(1f).then(cover))
+        Column(Modifier.weight(1f).then(words)) {
+            Txt(player.title, style = Type.display, color = ink, lines = 4)
+            Spacer(Modifier.height(4.dp))
+            Txt(credit, color = ink, lines = 2)
+        }
+    } else if (big) {
         Art(art, ink, Modifier.fillMaxWidth(if (wide) 1f else .6f).aspectRatio(if (wide) 16 / 9f else 1f).then(cover))
         Spacer(Modifier.height(14.dp))
         Txt(player.title, words, Type.title, ink, 2)
