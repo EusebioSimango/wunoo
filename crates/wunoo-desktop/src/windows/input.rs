@@ -19,7 +19,7 @@ use windows::Win32::{
         },
     },
 };
-use wunoo_core::MouseButton;
+use wunoo_core::{MouseButton, say};
 
 use super::portal::Allowed;
 use crate::{film::Area, input::{Fake, Lend, Steps}};
@@ -93,7 +93,7 @@ impl Hands {
             return;
         }
         self.told = Some(Instant::now());
-        self.refused = Some("Windows does not let other devices use a program that runs as administrator".into());
+        self.refused = Some(say!("Windows does not let other devices use a program that runs as administrator"));
     }
 }
 
@@ -335,10 +335,10 @@ impl Fake for Hands {
             // Such as while the computer is locked, or asks for an administrator.
             if self.told.is_none_or(|t| t.elapsed() > NOT_AGAIN) {
                 self.told = Some(Instant::now());
-                self.refused = Some("Windows is locked, or asks something that can only be answered there".into());
+                self.refused = Some(say!("Windows is locked, or asks something that can only be answered there"));
             }
             if n > 0 {
-                bail!("Windows took only {n} of {}", out.len());
+                bail!(say!("Windows took only {} of {}", n, out.len()));
             }
         }
         Ok(())

@@ -1,6 +1,8 @@
 //! The pointer of this computer goes over to the device that lies beside it, see
 //! `linux/reach.rs`, and those of other computers come here.
 
+use wunoo_core::say;
+
 use super::{screens::Until, *};
 use crate::{input::Seat, system::{portal, reach::{self, May, Reach, Visit}}};
 
@@ -98,9 +100,9 @@ impl App {
         let whom = if let [p] = there[..] { p.name.clone() } else { "your other devices".into() };
         self.popup(Popup {
             tag: "may".into(),
-            title: format!("Share this mouse with {whom}?"),
-            body: "Your desktop wants to be asked again first.".into(),
-            actions: vec![("default".into(), "Share mouse".into()), ("may".into(), "Share mouse".into())],
+            title: say!("Share this mouse with {}?", whom),
+            body: say!("Your desktop wants to be asked again first."),
+            actions: vec![("default".into(), say!("Share mouse")), ("may".into(), say!("Share mouse"))],
             ..Default::default()
         });
     }
@@ -178,8 +180,8 @@ impl App {
                 self.tell_of_may();
             }
             reach::News::Stuck(key) => self.say_beside(match key {
-                Some(k) => format!("Press {k} once. This computer did not see you let go of it."),
-                None => "Press any key once. This computer did not see you let go of one.".into(),
+                Some(k) => say!("Press {} once. This computer did not see you let go of it.", k),
+                None => say!("Press any key once. This computer did not see you let go of one."),
             }),
             reach::News::Back(id) => {
                 if let Some(o) = self.reaching.over.take_if(|o| o.id == id) {
@@ -193,7 +195,7 @@ impl App {
     pub(super) fn visit_due(&mut self, id: &str) {
         if let Some(o) = self.reaching.over.take_if(|o| o.id == id && !o.there) {
             let name = self.name_of(&o.peer);
-            self.say_beside(format!("{name} does not answer. It may need a newer Wunoo."));
+            self.say_beside(say!("{} does not answer. It may need a newer Wunoo.", name));
         }
     }
 
@@ -202,7 +204,7 @@ impl App {
         if let Some(o) = self.reaching.over.as_ref().filter(|o| o.id == id) {
             let name = self.name_of(&o.peer);
             self.call_back();
-            self.say_beside(format!("{name} does not answer. Your mouse is back here."));
+            self.say_beside(say!("{} does not answer. Your mouse is back here.", name));
         }
     }
 
@@ -270,7 +272,7 @@ impl App {
             }
             Err(e) => {
                 tracing::warn!("no pointer can come here: {e:#}");
-                let why = format!("The pointer cannot go to {}: {e:#}", self.settings.name);
+                let why = say!("The pointer cannot go to {}: {}", self.settings.name, format!("{:#}", e));
                 self.node.send(peer, Msg::Visited { id, on: false, wide: 0.0, high: 0.0, why });
             }
         }

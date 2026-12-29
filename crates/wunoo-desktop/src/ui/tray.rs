@@ -3,6 +3,7 @@
 //! `windows/drag.rs`, and how it looks is in `tray.slint`.
 
 use slint::{PhysicalPosition, winit_030::winit::window::WindowAttributes};
+use wunoo_core::say;
 
 use super::*;
 use crate::goods::Goods;
@@ -156,11 +157,11 @@ impl Tray {
             w.set_gap(GAP);
             (w.set_here(false), w.set_near(false), w.set_over(-1), w.set_got(-1));
             let (sign, says, done) = match goods {
-                Goods::Files(f) if f.len() == 1 => (Sign::File, "Send it".into(), "On its way"),
-                Goods::Files(f) => (Sign::Files, format!("Send all {}", f.len()), "On their way"),
-                Goods::Page { .. } => (Sign::Page, "Open it there".into(), "Opens there"),
-                Goods::Text(_) => (Sign::Text, "Copy it there".into(), "Copied there"),
-                Goods::Promise | Goods::Made(_) => (Sign::File, "Send it".into(), "On its way"),
+                Goods::Files(f) if f.len() == 1 => (Sign::File, say!("Send it"), say!("On its way")),
+                Goods::Files(f) => (Sign::Files, say!("Send all {}", f.len()), say!("On their way")),
+                Goods::Page { .. } => (Sign::Page, say!("Open it there"), say!("Opens there")),
+                Goods::Text(_) => (Sign::Text, say!("Copy it there"), say!("Copied there")),
+                Goods::Promise | Goods::Made(_) => (Sign::File, say!("Send it"), say!("On its way")),
             };
             w.set_sign(sign);
             w.set_says(says.into());

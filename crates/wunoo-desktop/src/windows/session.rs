@@ -16,6 +16,7 @@ use windows::Win32::{
     },
     UI::WindowsAndMessaging::{PBT_APMRESUMEAUTOMATIC, PBT_APMSUSPEND, WM_POWERBROADCAST, WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK},
 };
+use wunoo_core::say;
 
 use super::post;
 use crate::app::{Input, shelves::News};
@@ -125,13 +126,13 @@ pub async fn sleeps(tx: UnboundedSender<Input>) -> Result<()> {
 /// Locks it. Windows lets nobody in without a password, whoever asks.
 pub async fn lock(on: bool) -> Result<()> {
     if is_second() {
-        bail!("is only a second instance");
+        bail!("this is only a second instance");
     }
     if !on {
-        bail!("cannot be unlocked from elsewhere, as Windows does not allow it");
+        bail!(say!("It cannot be unlocked from elsewhere, as Windows does not allow it"));
     }
     // SAFETY: may be called at any time.
-    unsafe { LockWorkStation() }.context("does not lock")
+    unsafe { LockWorkStation() }.with_context(|| say!("It does not lock"))
 }
 
 /// Windows wants a program to say that it is about to do this.
@@ -151,7 +152,7 @@ fn may_shut_down() -> Result<()> {
 
 pub async fn sleep() -> Result<()> {
     if is_second() {
-        bail!("is only a second instance");
+        bail!("this is only a second instance");
     }
     // It comes back only when the computer is awake again.
     thread::spawn(|| {
@@ -167,11 +168,11 @@ pub async fn sleep() -> Result<()> {
 /// Windows says that it is about to end, and gives programs a minute.
 pub async fn end() -> Result<()> {
     if is_second() {
-        bail!("is only a second instance");
+        bail!("this is only a second instance");
     }
-    let done = super::programs::silent("shutdown.exe").args(["/s", "/t", "60"]).status().context("does not turn off")?;
+    let done = super::programs::silent("shutdown.exe").args(["/s", "/t", "60"]).status().with_context(|| say!("It does not turn off"))?;
     if !done.success() {
-        bail!("does not turn off");
+        bail!(say!("It does not turn off"));
     }
     Ok(())
 }

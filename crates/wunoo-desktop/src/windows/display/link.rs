@@ -26,6 +26,7 @@ use windows::{
     Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize},
     core::{HSTRING, Ref},
 };
+use wunoo_core::say;
 
 use super::{
     hands::{self, Keys},
@@ -154,14 +155,14 @@ fn take(r: &MiracastReceiver, s: &MiracastReceiverSettings, rx: &mpsc::Receiver<
         match a.Status()? {
             MiracastReceiverApplySettingsStatus::Success => return Ok(true),
             MiracastReceiverApplySettingsStatus::MiracastNotSupported => {
-                bail!("Windows says that this computer cannot be a wireless display. Is its Wi-Fi on?")
+                bail!(say!("Windows says that this computer cannot be a wireless display. Is its Wi-Fi on?"))
             }
             MiracastReceiverApplySettingsStatus::AccessDenied => {
                 if !std::mem::replace(&mut told, true) {
                     tell(News::Taken);
                 }
             }
-            e => bail!("Windows does not let this computer be a wireless display ({}, {:?})", e.0, a.ExtendedError()),
+            e => bail!(say!("Windows does not let this computer be a wireless display ({}, {})", e.0, format!("{:?}", a.ExtendedError()))),
         }
         match rx.recv_timeout(Duration::from_secs(2)) {
             Ok(Do::End) | Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(false),
@@ -171,9 +172,9 @@ fn take(r: &MiracastReceiver, s: &MiracastReceiverSettings, rx: &mpsc::Receiver<
 }
 
 fn work(own: &mpsc::Sender<Do>, rx: &mpsc::Receiver<Do>, tell: &impl Fn(News)) -> Result<()> {
-    let r = MiracastReceiver::new().context("This Windows cannot be a wireless display")?;
+    let r = MiracastReceiver::new().with_context(|| say!("This Windows cannot be a wireless display"))?;
     if soon("its status", r.GetStatusAsync(), 15).is_ok_and(|s| s.WiFiStatus() == Ok(MiracastReceiverWiFiStatus::MiracastNotSupported)) {
-        bail!("The Wi-Fi of this computer cannot be a wireless display, or it is off");
+        bail!(say!("The Wi-Fi of this computer cannot be a wireless display, or it is off"));
     }
     // Before all that uses it, so that it is dropped after that.
     let before = Before(r.clone(), soon("the settings", r.GetCurrentSettingsAsync(), 15).ok());
@@ -193,7 +194,8 @@ fn work(own: &mpsc::Sender<Do>, rx: &mpsc::Receiver<Do>, tell: &impl Fn(News)) -
     listen(&session.0, own)?;
     let a = soon("begin", session.0.StartAsync(), 30)?;
     if a.Status()? != MiracastReceiverSessionStartStatus::Success {
-        bail!("Windows does not begin to be a wireless display ({}, {:?})", a.Status()?.0, a.ExtendedError());
+        let at = a.Status()?.0;
+        bail!(say!("Windows does not begin to be a wireless display ({}, {})", at, format!("{:?}", a.ExtendedError())));
     }
     tell(News::Visible);
     let mut phone = Phone::default();
@@ -258,7 +260,7 @@ impl Phone {
                 Err(_) | Ok(Do::End | Do::Closed | Do::Answer(false)) => return Ok(()),
                 Ok(Do::Came(c, plugged)) => {
                     let name = c.Transmitter().and_then(|t| t.Name()).map(|n| n.to_string()).unwrap_or_default();
-                    let name = if name.trim().is_empty() { "A phone".to_string() } else { name };
+                    let name = if name.trim().is_empty() { say!("A phone") } else { name };
                     tracing::info!("a phone is linked, with mouse and keyboard: {}", plugged.is_some());
                     (self.link, self.plugged) = (Some((c, name.clone())), plugged);
                     due = Some((Instant::now() + SHOWS, "The phone is linked, but does not show anything"));
@@ -283,7 +285,7 @@ impl Phone {
             }
             if self.agreed && self.pictured && !std::mem::replace(&mut self.seen, true) {
                 let name = self.link.as_ref().map_or(NAME, |l| &l.1);
-                window.reveal(format!("{name}, F11 fills the screen"));
+                window.reveal(say!("{}, F11 fills the screen", name));
                 if let Some(p) = self.plugged.take() {
                     let (tx, did) = mpsc::channel();
                     let wait = OPENS;

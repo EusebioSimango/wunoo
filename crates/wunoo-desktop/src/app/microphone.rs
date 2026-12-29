@@ -1,6 +1,8 @@
 //! The microphones of other devices for the programs of this computer. A device is asked when a
 //! program records, and has its microphone back soon after none does.
 
+use wunoo_core::say;
+
 use super::*;
 use crate::system::{microphone::{Microphone, News as Heard}, volume};
 
@@ -66,7 +68,7 @@ struct One {
 impl One {
     /// The program, as others are told of it.
     fn app(&self) -> String {
-        self.wanted.clone().filter(|a| !a.is_empty()).unwrap_or("A program".into())
+        self.wanted.clone().filter(|a| !a.is_empty()).unwrap_or(say!("A program"))
     }
 }
 
@@ -105,7 +107,7 @@ impl App {
             one.away = None;
             if one.device.is_none() && !one.opens {
                 one.opens = true;
-                let (id, about, tx) = (id.clone(), format!("Microphone of {name}"), self.tx.clone());
+                let (id, about, tx) = (id.clone(), say!("Microphone of {}", name), self.tx.clone());
                 tokio::task::spawn_blocking(move || {
                     let (to, news) = (id.clone(), tx.clone());
                     let r = Microphone::new(&id, &about, move |n| drop(news.send(Input::Microphone(to.clone(), News::Program(n)))));
@@ -128,7 +130,7 @@ impl App {
         }
         for id in gone {
             if self.usual_microphone(&id) {
-                self.toast(format!("{} is out of reach. Programs hear this computer again", self.name_of(&id)));
+                self.toast(say!("{} is out of reach. Programs hear this computer again", self.name_of(&id)));
             }
             self.end_microphone(&id);
             self.microphones.all.remove(&id);
@@ -192,7 +194,7 @@ impl App {
             }
             News::Due(id) => {
                 if one.live.as_ref().is_some_and(|l| l.id == id && l.begun.is_none()) {
-                    let text = format!("{} did not answer", self.name_of(&of));
+                    let text = say!("{} did not answer", self.name_of(&of));
                     self.toast(text);
                     self.microphone_off();
                 }
@@ -200,7 +202,7 @@ impl App {
             News::Look => self.look_at_microphones(),
             News::NotUsual => {
                 self.microphones.usual = None;
-                self.toast(format!("The sound system of this computer does not take the microphone of {}", self.name_of(&of)));
+                self.toast(say!("The sound system of this computer does not take the microphone of {}", self.name_of(&of)));
             }
         }
     }
@@ -219,10 +221,10 @@ impl App {
             return Ok(());
         }
         let name = self.name_of(&of);
-        let one = self.microphones.all.get_mut(&of).filter(|o| o.device.is_some()).with_context(|| format!("The microphone of {name} is not within reach"))?;
+        let one = self.microphones.all.get_mut(&of).filter(|o| o.device.is_some()).with_context(|| say!("The microphone of {} is not within reach", name))?;
         one.over = false;
         if one.wanted.is_none() {
-            self.toast(format!("Calls and recordings here use the microphone of {name} now. It asks you when one begins"));
+            self.toast(say!("Calls and recordings here use the microphone of {} now. It asks you when one begins", name));
         }
         self.microphones.usual = Some(of.clone());
         let tx = self.tx.clone();
@@ -303,7 +305,7 @@ impl App {
         if !reason.is_empty() {
             self.toast(reason);
         } else if back {
-            self.toast("Programs hear this computer again");
+            self.toast(say!("Programs hear this computer again"));
         }
         true
     }

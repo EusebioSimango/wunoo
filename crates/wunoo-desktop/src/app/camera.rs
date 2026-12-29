@@ -1,6 +1,8 @@
 //! The camera of a phone for the programs of this computer. A phone is asked when one of them
 //! looks, and has its camera back soon after none does.
 
+use wunoo_core::say;
+
 use super::*;
 use crate::system::{screen::Eyes, webcam::{self, Card, Webcam}};
 
@@ -138,7 +140,7 @@ impl App {
             }
             News::Due(id) => {
                 if let Some(l) = self.camera.live.as_ref().filter(|l| l.id == id && l.begun.is_none()) {
-                    let text = format!("{} did not answer", self.name_of(&l.peer));
+                    let text = say!("{} did not answer", self.name_of(&l.peer));
                     self.toast(text);
                     self.camera_off();
                 }
@@ -149,15 +151,15 @@ impl App {
                 self.open_webcam();
                 let r = match error {
                     Some(e) => Err(e),
-                    None if off && self.camera.device.is_some() => Err("A program still uses that camera. It is gone when this computer starts again".into()),
-                    None if off => Ok("Programs on this computer no longer find the camera of your phone"),
-                    None if self.camera.device.is_some() => Ok("Choose \"Wunoo camera\" in any program, such as for a call in the browser"),
-                    None => Err("The camera was set up, but does not work. Restart Wunoo".into()),
+                    None if off && self.camera.device.is_some() => Err(say!("A program still uses that camera. It is gone when this computer starts again")),
+                    None if off => Ok(say!("Programs on this computer no longer find the camera of your phone")),
+                    None if self.camera.device.is_some() => Ok(say!("Choose \"Wunoo camera\" in any program, such as for a call in the browser")),
+                    None => Err(say!("The camera was set up, but does not work. Restart Wunoo")),
                 };
                 match &r {
                     // The window that this began in need not be the one with the toasts.
-                    Ok(t) if !off => self.popup(Popup { tag: "camera".into(), title: "Your phone can be a camera now".into(), body: t.to_string(), ..Default::default() }),
-                    Ok(t) => self.toast(*t),
+                    Ok(t) if !off => self.popup(Popup { tag: "camera".into(), title: say!("Your phone can be a camera now"), body: t.to_string(), ..Default::default() }),
+                    Ok(t) => self.toast(t.clone()),
                     Err(e) => self.toast(e.clone()),
                 }
                 if let Some(reply) = reply {
@@ -256,7 +258,7 @@ impl App {
     }
 
     fn camera_app(&self) -> String {
-        self.camera.wanted.clone().filter(|a| !a.is_empty()).unwrap_or("A program".into())
+        self.camera.wanted.clone().filter(|a| !a.is_empty()).unwrap_or(say!("A program"))
     }
 
     pub(super) fn camera_use(&self) -> Option<Lent> {
@@ -277,10 +279,10 @@ impl App {
 
     pub(super) fn set_up_camera(&mut self, off: bool, reply: Option<Reply>) {
         if self.camera.busy {
-            let text = "Your computer asks you something first. Its window may be behind another one";
-            self.toast(text);
+            let text = say!("Your computer asks you something first. Its window may be behind another one");
+            self.toast(text.clone());
             if let Some(r) = reply {
-                let _ = r.send(Err(text.into()));
+                let _ = r.send(Err(text));
             }
             return;
         }
@@ -288,7 +290,7 @@ impl App {
             // It may have been refused on the phone, and be wanted now after all.
             self.camera_on();
             if let Some(r) = reply {
-                let _ = r.send(Ok("It is set up already. Choose \"Wunoo camera\" in any program, such as for a call in the browser".into()));
+                let _ = r.send(Ok(say!("It is set up already. Choose \"Wunoo camera\" in any program, such as for a call in the browser").into()));
             }
             return;
         }

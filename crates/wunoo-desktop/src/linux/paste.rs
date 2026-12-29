@@ -14,7 +14,7 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use parking_lot::Mutex;
-use wunoo_core::{Node, copied_place};
+use wunoo_core::{Node, copied_place, say};
 
 use super::{
     mount::{Device, Mount},
@@ -68,7 +68,7 @@ impl Pasted {
         if !files.as_ref().is_ok_and(|f| !f.is_empty()) {
             self.take_away(|(t, ..)| t == there);
         }
-        let files = files.with_context(|| format!("{} does not have them any more", there.device))?;
+        let files = files.with_context(|| say!("{} does not have them any more", there.device))?;
         ensure!(!files.is_empty(), "nothing is there any more");
         Ok(files)
     }

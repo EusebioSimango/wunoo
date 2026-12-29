@@ -31,6 +31,7 @@ use windows::{
     },
     core::Interface,
 };
+use wunoo_core::say;
 
 use super::Film;
 use crate::film::{Area, News, Source};
@@ -81,7 +82,7 @@ impl Grabber {
         let _ = unsafe { GetCursorPos(&mut at) };
         // SAFETY: only asks.
         let monitor = unsafe { MonitorFromPoint(at, MONITOR_DEFAULTTOPRIMARY) };
-        let area = area(monitor).context("This computer has no monitor")?;
+        let area = area(monitor).with_context(|| say!("This computer has no monitor"))?;
         let way = match Card::open(monitor) {
             Ok(c) => Way::Card(c),
             Err(e) => {
@@ -229,7 +230,7 @@ impl Card {
         match unsafe { self.output.DuplicateOutput(&self.gpu.device) } {
             Ok(a) => self.all = Some(a),
             Err(e) if is_hidden(&e) => self.all = None,
-            Err(e) => return Err(e).context("Windows does not hand out its pictures"),
+            Err(e) => return Err(e).with_context(|| say!("Windows does not hand out its pictures")),
         }
         Ok(())
     }

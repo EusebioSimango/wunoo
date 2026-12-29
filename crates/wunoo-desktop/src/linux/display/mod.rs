@@ -26,7 +26,7 @@ use tokio::{
     sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
     time::{sleep, timeout},
 };
-use wunoo_core::{Ear, Hand, Picture, Viewer};
+use wunoo_core::{Ear, Hand, Picture, Viewer, say};
 
 use self::{
     hands::Hands,
@@ -114,7 +114,7 @@ impl Showing {
 }
 
 async fn show(phone: SocketAddrV4, own: SocketAddrV4, way: &Way, viewer: Arc<dyn Viewer>, ear: Arc<Ear>, hands: &(dyn Fn() + Send + Sync), stopped: &mut UnboundedReceiver<()>) -> Result<()> {
-    let from = UdpSocket::bind(own).context("Another program is a wireless display already")?;
+    let from = UdpSocket::bind(own).with_context(|| say!("Another program is a wireless display already"))?;
     let (key, mut keys) = unbounded_channel();
     let heard = Arc::new(Mutex::new(Instant::now()));
     let _taking = Taking::begin(from, *phone.ip(), viewer, ear, key, heard.clone())?;
@@ -127,7 +127,7 @@ async fn show(phone: SocketAddrV4, own: SocketAddrV4, way: &Way, viewer: Arc<dyn
         };
         match r {
             Ok(Ok(s)) => break s,
-            _ if begun.elapsed() > OPENS => bail!("The phone is linked, but does not show anything"),
+            _ if begun.elapsed() > OPENS => bail!(say!("The phone is linked, but does not show anything")),
             _ => sleep(Duration::from_millis(300)).await,
         }
     };
@@ -146,7 +146,7 @@ async fn show(phone: SocketAddrV4, own: SocketAddrV4, way: &Way, viewer: Arc<dyn
             Some(()) = keys.recv() => talk.want_key().map(Do::Say).into_iter().collect(),
             _ = look.tick() => {
                 if heard.lock().elapsed() > GONE {
-                    bail!("The phone is out of reach");
+                    bail!(say!("The phone is out of reach"));
                 }
                 vec![]
             }

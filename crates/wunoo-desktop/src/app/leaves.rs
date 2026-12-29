@@ -1,6 +1,8 @@
 //! Whoever walks away with their phone need not lock this computer first. It notices, if that is
 //! wanted, by the Bluetooth of the phone: Wi-Fi reaches through the whole house.
 
+use wunoo_core::say;
+
 use super::*;
 use crate::system::{handsfree, news::{Desk, desk, untouched}, session};
 
@@ -136,8 +138,8 @@ impl App {
         match what {
             Leaves::Soon => self.popup(Popup {
                 tag: tag(&phone),
-                title: format!("{} is out of reach", self.name_of(&phone)),
-                body: format!("This computer locks in {} seconds. Touch anything to stay.", WARN.as_secs()),
+                title: say!("{} is out of reach", self.name_of(&phone)),
+                body: say!("This computer locks in {} seconds. Touch anything to stay.", WARN.as_secs()),
                 urgent: true,
                 ..Default::default()
             }),
@@ -156,8 +158,8 @@ impl App {
             }
             Leaves::Failed(why) => self.popup(Popup {
                 tag: tag(&phone),
-                title: "This computer is not locked".into(),
-                body: format!("{} is out of reach, but this computer {why}", self.name_of(&phone)),
+                title: say!("This computer is not locked"),
+                body: say!("{} is out of reach, but this computer could not be locked. {}", self.name_of(&phone), why),
                 urgent: true,
                 ..Default::default()
             }),
@@ -194,9 +196,9 @@ impl App {
         self.back_with = None;
         self.popup(Popup {
             tag: BACK.into(),
-            title: format!("Go on with {title} here?"),
-            body: format!("It plays on {}", self.name_of(&phone)),
-            actions: vec![(format!("here {phone}"), "Continue here".into())],
+            title: say!("Go on with {} here?", title),
+            body: say!("It plays on {}", self.name_of(&phone)),
+            actions: vec![(format!("here {phone}"), say!("Continue here"))],
             ..Default::default()
         });
     }

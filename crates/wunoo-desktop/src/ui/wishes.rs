@@ -6,6 +6,7 @@ use slint::winit_030::winit::{
     keyboard::{Key, ModifiersState},
 };
 use wunoo_core::wishes::{self, Around, Can, Does, Near, Person, Plays, Talk, Wish};
+use wunoo_core::say;
 
 use super::*;
 use crate::goods::Goods;
@@ -22,14 +23,25 @@ pub(super) struct Wishes {
     name: Option<String>,
 }
 
-const PAGES: [(&str, &str, Page); 6] = [
-    ("now", "Now", Page::Now),
-    ("message", "Messages", Page::Messages),
-    ("call", "Calls", Page::Calls),
-    ("files", "Files", Page::Files),
-    ("devices", "Devices", Page::Devices),
-    ("settings", "Settings", Page::Settings),
+const PAGES: [(&str, Page); 6] = [
+    ("now", Page::Now),
+    ("message", Page::Messages),
+    ("call", Page::Calls),
+    ("files", Page::Files),
+    ("devices", Page::Devices),
+    ("settings", Page::Settings),
 ];
+
+fn called(p: Page) -> String {
+    match p {
+        Page::Now => say!("Now"),
+        Page::Messages => say!("Messages"),
+        Page::Calls => say!("Calls"),
+        Page::Files => say!("Files"),
+        Page::Devices => say!("Devices"),
+        Page::Settings => say!("Settings"),
+    }
+}
 
 fn around(v: &View) -> Around {
     let plays = |on: &str, m: &view::Media| Plays {
@@ -55,7 +67,7 @@ fn around(v: &View) -> Around {
         chats: v.chats.iter().filter(|c| c.can_reply).map(|c| Talk { id: c.id.clone(), title: c.title.clone(), app: c.app.clone() }).collect(),
         phone: v.phone.clone().filter(|p| there().any(|d| d.id == *p)),
         in_call: v.call.is_some(),
-        pages: PAGES.iter().map(|(id, name, _)| Can { id: (*id).into(), name: (*name).into(), sign: (*id).into(), sure: false }).collect(),
+        pages: PAGES.iter().map(|(id, p)| Can { id: (*id).into(), name: called(*p), sign: (*id).into(), sure: false }).collect(),
     }
 }
 
@@ -164,7 +176,7 @@ where
             Does::Chat => go(&w, Page::Messages, Some(&wish.what)),
             Does::Go => {
                 if let Some(p) = PAGES.iter().find(|p| p.0 == wish.what) {
-                    go(&w, p.2, None);
+                    go(&w, p.1, None);
                 }
             }
             Does::Browse | Does::Find => go(&w, Page::Files, None),

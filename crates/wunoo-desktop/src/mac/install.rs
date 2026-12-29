@@ -5,6 +5,7 @@ use std::{fs, path::{Path, PathBuf}};
 
 use anyhow::{Context, Result, bail};
 use serde_json::json;
+use wunoo_core::say;
 
 use super::ID;
 
@@ -65,7 +66,7 @@ pub fn install() -> Result<()> {
     let exe = std::env::current_exe()?.display().to_string();
     // The Mac runs a program that was just downloaded from a place that is gone the next time.
     if exe.contains("/AppTranslocation/") || exe.starts_with("/Volumes/") {
-        bail!("Move Wunoo to the folder Applications first, and open it there");
+        bail!(say!("Move Wunoo to the folder Applications first, and open it there"));
     }
     let of = library()?;
     println!("Installing for {exe}:");

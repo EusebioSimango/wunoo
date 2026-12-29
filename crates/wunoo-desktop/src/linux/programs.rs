@@ -17,6 +17,7 @@ use image::{RgbaImage, codecs::png::{CompressionType, FilterType, PngEncoder}};
 use parking_lot::RwLock;
 use resvg::{tiny_skia, usvg};
 use zbus::{Connection, Proxy, zvariant::OwnedValue};
+use wunoo_core::say;
 
 use super::driver;
 
@@ -172,7 +173,7 @@ fn words(line: &str) -> Option<Vec<String>> {
 impl Program {
     /// As if someone had picked it from the menu here.
     pub fn start(&self) -> Result<()> {
-        run(tokio::process::Command::new(&self.run[0]).args(&self.run[1..]), self.within.as_deref()).with_context(|| format!("cannot start {}", self.name))
+        run(tokio::process::Command::new(&self.run[0]).args(&self.run[1..]), self.within.as_deref()).with_context(|| say!("It does not start: {}", self.name))
     }
 
     /// The file with its picture.

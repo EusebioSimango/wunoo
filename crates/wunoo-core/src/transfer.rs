@@ -211,7 +211,7 @@ fn title(files: &[FileMeta]) -> String {
     if one_root || files.len() == 1 {
         root.to_string()
     } else {
-        format!("{} and {} more", root, files.len() - 1)
+        crate::say!("{} and {} more", root, files.len() - 1)
     }
 }
 
@@ -1006,7 +1006,7 @@ impl Inner {
         s.read_exact(&mut expected).await.map_err(|e| Interrupted(e.to_string()))?;
         if hash != blake3::Hash::from_bytes(expected) {
             let _ = fs::remove_file(&part);
-            bail!("{} arrived damaged", file.meta.name);
+            bail!(crate::say!("{} arrived damaged", file.meta.name));
         }
         let saved = self.move_into_place(inc, &h.id, &file.meta.name, &part)?;
         self.note(&inc.peer, &h.id, &Step::File(index, saved.clone()));

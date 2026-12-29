@@ -6,7 +6,7 @@
 //! The phone has to say yes to whoever is to talk in its call. Its user is not asked, as for a
 //! computer that takes the call over: only devices that are paired with it get that far.
 
-use wunoo_core::{Show, Watched};
+use wunoo_core::{Show, Watched, say};
 
 use super::{microphone::Blind, *};
 use crate::system::{
@@ -184,10 +184,10 @@ impl App {
     pub(super) fn carry(&mut self, to: String, id: String, phone: String) {
         let call = self.calls.iter().find(|c| c.0 == phone).map(|c| &c.1);
         let why = match call {
-            _ if !self.carries.own.contains(&phone) => format!("{} cannot reach that phone by Bluetooth", self.settings.name),
-            None => "The call is over".into(),
-            Some(c) if c.moving => "The call is moving already".into(),
-            Some(_) if self.carries.takes(&phone) => "The call comes from another computer".into(),
+            _ if !self.carries.own.contains(&phone) => say!("{} cannot reach that phone by Bluetooth", self.settings.name),
+            None => say!("The call is over"),
+            Some(c) if c.moving => say!("The call is moving already"),
+            Some(_) if self.carries.takes(&phone) => say!("The call comes from another computer"),
             Some(_) => {
                 self.carries.guests.retain(|g| g.may || g.phone != phone);
                 self.node.send(phone.clone(), Msg::CallGuest { id: id.clone(), who: to.clone() });
@@ -206,7 +206,7 @@ impl App {
         let Some(i) = self.carries.guests.iter().position(|g| g.id == id && g.phone == phone && !g.may) else { return };
         if !may {
             let g = self.carries.guests.remove(i);
-            let why = format!("{} is not paired with {}", self.name_of(&g.to), self.name_of(phone));
+            let why = say!("{} is not paired with {}", self.name_of(&g.to), self.name_of(phone));
             self.node.send(g.to, Msg::CallCarryEnd { id: g.id, why });
             return;
         }
@@ -216,7 +216,7 @@ impl App {
             let mut before = self.carries.guests.remove(j);
             let relay = before.relay.take();
             let to = self.carries.guests.iter().find(|g| g.id == id).map(|g| self.name_of(&g.to)).unwrap_or_default();
-            self.part(before, &format!("The call is on {to} now"));
+            self.part(before, &say!("The call is on {} now", to));
             if let Some(r) = relay {
                 return self.on_relay(id, Ok(r));
             }
@@ -244,7 +244,7 @@ impl App {
         let Some(g) = self.carries.guests.iter_mut().find(|g| g.id == id) else { return };
         (g.relay, g.show) = (Some(relay), Some(show));
         self.node.send(to, Msg::CallCarried { id: id.into(), on: false });
-        let Some((_, c)) = self.calls.iter_mut().find(|c| c.0 == phone) else { return self.guest_leaves(&phone, "The call is over") };
+        let Some((_, c)) = self.calls.iter_mut().find(|c| c.0 == phone) else { return self.guest_leaves(&phone, &say!("The call is over")) };
         if c.here || c.at.is_some() {
             // It is here already, and only goes somewhere else from here.
             c.muted = false;
@@ -273,7 +273,7 @@ impl App {
             }
             let name = self.name_of(phone);
             tokio::spawn(async move { handsfree::talk(&name, false).await.ok() });
-            return self.end_guest(phone, "The call is over");
+            return self.end_guest(phone, &say!("The call is over"));
         };
         let Some(g) = self.carries.guests.iter_mut().find(|g| g.phone == phone && g.relay.is_some()) else { return };
         g.begun = true;
@@ -321,7 +321,7 @@ impl App {
         if !self.calls.iter().any(|c| c.0 == phone && c.1.at.is_some() && !c.1.moving) {
             return false;
         }
-        let why = format!("The call is on {} now", self.settings.name);
+        let why = say!("The call is on {} now", self.settings.name);
         self.end_guest(phone, &why);
         if let Some((_, c)) = self.calls.iter_mut().find(|c| c.0 == phone) {
             (c.here, c.at) = (true, None);
@@ -401,7 +401,7 @@ impl App {
         self.leave_through("");
         self.not_here(&phone);
         if self.calls.iter().any(|c| c.0 == phone) {
-            self.toast(if why.is_empty() { format!("The call is on {} again", self.name_of(&phone)) } else { why.into() });
+            self.toast(if why.is_empty() { say!("The call is on {} again", self.name_of(&phone)) } else { why.into() });
         }
     }
 
@@ -428,8 +428,8 @@ impl App {
                 return;
             }
             News::StillAway(turn) if away.0 && away.1 == turn => String::new(),
-            News::Due if !begun && is_through => "The call did not come here in time".into(),
-            News::Due if !begun => format!("{} does not answer, or its Wunoo is too old for that", self.name_of(&phone)),
+            News::Due if !begun && is_through => say!("The call did not come here in time"),
+            News::Due if !begun => say!("{} does not answer, or its Wunoo is too old for that", self.name_of(&phone)),
             News::StillAway(_) | News::Due => return,
             News::Over => String::new(),
             News::NoSound(why) => why,
@@ -457,10 +457,10 @@ impl App {
         let Some((_, c)) = self.calls.iter().find(|c| c.0 == phone && !c.1.here && (peer == phone || self.peers.iter().any(|p| p.id == peer))) else { return };
         self.popup(Popup {
             tag: "take".into(),
-            title: format!("Take over the call with {}?", c.who),
-            body: format!("It is on {}", c.device),
+            title: say!("Take over the call with {}?", c.who),
+            body: say!("It is on {}", c.device),
             icon: c.photo.as_ref().map(|p| p.to_vec()),
-            actions: vec![("default".into(), "Open".into()), (format!("take {phone}"), "Talk here".into())],
+            actions: vec![("default".into(), say!("Open")), (format!("take {phone}"), say!("Talk here"))],
             urgent: true,
             ..Default::default()
         });

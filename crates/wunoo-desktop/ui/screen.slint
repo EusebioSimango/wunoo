@@ -24,7 +24,7 @@ export component ScreenWindow inherits Window {
     // Files are held above the window.
     in property <bool> dragging;
     property <bool> for-fingers: kind == "phone" || kind == "tablet";
-    out property <string> what: device + (camera ? "'s camera" : "'s screen");
+    out property <string> what: camera ? @tr("Camera of {}", device) : @tr("Screen of {}", device);
     // Unless they are drawn right below all of this.
     in property <image> picture;
     in property <bool> seen;
@@ -77,7 +77,7 @@ export component ScreenWindow inherits Window {
     property <bool> flash;
     property <bool> keeps;
     public function was-kept() { root.keeps = true; gone.restart(); }
-    title: seen ? what : "Waiting for " + device;
+    title: seen ? what : @tr("Waiting for {}", device);
     icon: @image-url("../../../assets/wunoo.svg");
     preferred-width: 420px;
     preferred-height: 420px;
@@ -210,8 +210,8 @@ export component ScreenWindow inherits Window {
                 alignment: center;
                 padding: 24px;
                 spacing: 8px;
-                Txt { text: root.device + " is out of reach"; color: white; font-size: 22px; font-weight: 700; horizontal-alignment: center; wrap: word-wrap; }
-                Txt { text: "It goes on by itself as soon as the link is back."; color: #c3c8e2; horizontal-alignment: center; wrap: word-wrap; }
+                Txt { text: @tr("{} is out of reach", root.device); color: white; font-size: 22px; font-weight: 700; horizontal-alignment: center; wrap: word-wrap; }
+                Txt { text: @tr("It goes on by itself as soon as the link is back."); color: #c3c8e2; horizontal-alignment: center; wrap: word-wrap; }
             }
         }
     }
@@ -231,10 +231,10 @@ export component ScreenWindow inherits Window {
             }
         }
         Rectangle { height: 8px; }
-        Txt { text: "Waiting for " + root.device; color: white; font-size: 22px; font-weight: 700; horizontal-alignment: center; wrap: word-wrap; }
-        Txt { text: root.wireless ? "Its picture comes in a moment." : root.camera ? "Agree there to see through its camera." : "Agree there to see its screen here."; color: #c3c8e2; horizontal-alignment: center; wrap: word-wrap; }
+        Txt { text: @tr("Waiting for {}", root.device); color: white; font-size: 22px; font-weight: 700; horizontal-alignment: center; wrap: word-wrap; }
+        Txt { text: root.wireless ? @tr("Its picture comes in a moment.") : root.camera ? @tr("Agree there to see through its camera.") : @tr("Agree there to see its screen here."); color: #c3c8e2; horizontal-alignment: center; wrap: word-wrap; }
         Rectangle { height: 8px; }
-        HorizontalLayout { alignment: center; Btn { text: "Cancel"; fill: #272c54; ink: white; clicked => { root.stop(); } } }
+        HorizontalLayout { alignment: center; Btn { text: @tr("Cancel"); fill: #272c54; ink: white; clicked => { root.stop(); } } }
     }
     // As a camera does, so that one knows which moment it was.
     light := Rectangle {
@@ -273,8 +273,8 @@ export component ScreenWindow inherits Window {
             }
             VerticalLayout {
                 alignment: center;
-                Txt { text: "Picture kept"; color: Theme.on-there; font-weight: 700; min-width: 0px; }
-                Txt { text: "Click to open it, or paste it"; color: Theme.on-there; font-size: Theme.small; font-weight: 500; min-width: 0px; }
+                Txt { text: @tr("Picture kept"); color: Theme.on-there; font-weight: 700; min-width: 0px; }
+                Txt { text: @tr("Click to open it, or paste it"); color: Theme.on-there; font-size: Theme.small; font-weight: 500; min-width: 0px; }
             }
         }
     }
@@ -306,7 +306,7 @@ export component ScreenWindow inherits Window {
                 }
                 VerticalLayout {
                     alignment: start;
-                    RoundBtn { width: 32px; icon: @image-url("icons/close.svg"); label: "Close this"; ink: Theme.on-here; clicked => { root.hinted = false; keys.focus(); } }
+                    RoundBtn { width: 32px; icon: @image-url("icons/close.svg"); label: @tr("Close this"); ink: Theme.on-here; clicked => { root.hinted = false; keys.focus(); } }
                 }
             }
             if root.choices.length > 0: HorizontalLayout {
@@ -329,7 +329,7 @@ export component ScreenWindow inherits Window {
             padding: 24px;
             spacing: 10px;
             HorizontalLayout { alignment: center; Icon { source: @image-url("icons/down.svg"); tint: Theme.on-there; width: 44px; height: 44px; } }
-            Txt { text: "Drop to send to " + root.device; color: Theme.on-there; font-size: Theme.title; font-weight: 700; horizontal-alignment: center; wrap: word-wrap; }
+            Txt { text: @tr("Drop to send to {}", root.device); color: Theme.on-there; font-size: Theme.title; font-weight: 700; horizontal-alignment: center; wrap: word-wrap; }
         }
     }
     // A mark at the top that unfolds into the buttons. Phones have nothing in that place, and
@@ -368,28 +368,28 @@ export component ScreenWindow inherits Window {
                 if root.roomy || root.camera: Txt { text: root.device; color: Theme.on-there; font-weight: 700; min-width: 0px; }
                 if root.camera && root.can-offer: HorizontalLayout {
                     padding-left: 6px;
-                    Btn { border-radius: 20px; text: "Use in calls"; fill: Theme.on-there.with-alpha(0.12); ink: Theme.on-there; clicked => { root.offer(); } }
+                    Btn { border-radius: 20px; text: @tr("Use in calls"); fill: Theme.on-there.with-alpha(0.12); ink: Theme.on-there; clicked => { root.offer(); } }
                 }
                 if root.may-use && !root.waits && root.wordy: HorizontalLayout {
                     padding-left: root.roomy ? 6px : 0px;
-                    Btn { border-radius: 20px; text: "Use it from here"; icon: @image-url("icons/touch.svg"); fill: Theme.on-there.with-alpha(0.12); ink: Theme.on-there; clicked => { root.asked = true; root.ask(); } }
+                    Btn { border-radius: 20px; text: @tr("Use it from here"); icon: @image-url("icons/touch.svg"); fill: Theme.on-there.with-alpha(0.12); ink: Theme.on-there; clicked => { root.asked = true; root.ask(); } }
                 }
-                if root.may-use && !root.waits && !root.wordy: RoundBtn { width: root.btn; icon: @image-url("icons/touch.svg"); label: "Use it from here"; ink: Theme.on-there; filled: true; clicked => { root.asked = true; root.ask(); } }
-                if root.waits: Txt { text: "Now allow it there"; color: Theme.on-there; min-width: 0px; }
-                if root.usable && root.for-fingers && (root.roomy || !root.waits): RoundBtn { width: root.btn; icon: @image-url("icons/back.svg"); label: "Back"; ink: Theme.on-there; clicked => { root.back(); } }
-                if root.usable && root.for-fingers && (root.roomy || !root.waits): RoundBtn { width: root.btn; icon: @image-url("icons/home.svg"); label: "Home"; ink: Theme.on-there; clicked => { root.home(); } }
-                if root.usable && root.for-fingers && (root.roomy || !root.waits): RoundBtn { width: root.btn; icon: @image-url("icons/apps.svg"); label: "Open apps"; ink: Theme.on-there; clicked => { root.apps(); } }
+                if root.may-use && !root.waits && !root.wordy: RoundBtn { width: root.btn; icon: @image-url("icons/touch.svg"); label: @tr("Use it from here"); ink: Theme.on-there; filled: true; clicked => { root.asked = true; root.ask(); } }
+                if root.waits: Txt { text: @tr("Now allow it there"); color: Theme.on-there; min-width: 0px; }
+                if root.usable && root.for-fingers && (root.roomy || !root.waits): RoundBtn { width: root.btn; icon: @image-url("icons/back.svg"); label: @tr("Back"); ink: Theme.on-there; clicked => { root.back(); } }
+                if root.usable && root.for-fingers && (root.roomy || !root.waits): RoundBtn { width: root.btn; icon: @image-url("icons/home.svg"); label: @tr("Home"); ink: Theme.on-there; clicked => { root.home(); } }
+                if root.usable && root.for-fingers && (root.roomy || !root.waits): RoundBtn { width: root.btn; icon: @image-url("icons/apps.svg"); label: @tr("Open apps"); ink: Theme.on-there; clicked => { root.apps(); } }
                 if root.hearable: RoundBtn {
                     width: root.btn;
                     icon: root.heard ? @image-url("icons/volume.svg") : @image-url("icons/mute.svg");
-                    label: !root.heard ? "Hear it here" : root.camera ? "Hear it no longer" : "Hear it there again";
+                    label: !root.heard ? @tr("Hear it here") : root.camera ? @tr("Hear it no longer") : @tr("Hear it there again");
                     ink: Theme.on-there;
                     filled: root.heard;
                     clicked => { root.sound-asked = !root.heard && !root.sound-asked; root.hear(root.sound-asked); }
                 }
-                RoundBtn { width: root.btn; icon: @image-url("icons/keep.svg"); label: "Keep a picture"; ink: Theme.on-there; clicked => { root.flash = true; root.keep(); } }
-                RoundBtn { width: root.btn; icon: root.full ? @image-url("icons/collapse.svg") : @image-url("icons/full.svg"); label: root.full ? "Leave full screen" : "Full screen"; ink: Theme.on-there; clicked => { root.full = !root.full; } }
-                RoundBtn { width: root.btn; icon: @image-url("icons/close.svg"); label: "Stop looking"; ink: Theme.on-there; filled: true; clicked => { root.stop(); } }
+                RoundBtn { width: root.btn; icon: @image-url("icons/keep.svg"); label: @tr("Keep a picture"); ink: Theme.on-there; clicked => { root.flash = true; root.keep(); } }
+                RoundBtn { width: root.btn; icon: root.full ? @image-url("icons/collapse.svg") : @image-url("icons/full.svg"); label: root.full ? @tr("Leave full screen") : @tr("Full screen"); ink: Theme.on-there; clicked => { root.full = !root.full; } }
+                RoundBtn { width: root.btn; icon: @image-url("icons/close.svg"); label: @tr("Stop looking"); ink: Theme.on-there; filled: true; clicked => { root.stop(); } }
             }
         }
     }
@@ -400,7 +400,7 @@ export component ShownWindow inherits Window {
     in property <string> who;
     callback stop();
     callback drag();
-    title: "Your screen is being shown";
+    title: @tr("Your screen is being shown");
     icon: @image-url("../../../assets/wunoo.svg");
     no-frame: true;
     always-on-top: true;
@@ -415,6 +415,6 @@ export component ShownWindow inherits Window {
         spacing: 12px;
         VerticalLayout { alignment: center; Icon { source: @image-url("icons/see.svg"); tint: Theme.on-there; width: 22px; height: 22px; } }
         Txt { text: root.who; color: Theme.on-there; font-weight: 600; overflow: clip; }
-        Btn { text: "Stop"; fill: Theme.on-there; ink: Theme.there; clicked => { root.stop(); } }
+        Btn { text: @tr("Stop"); fill: Theme.on-there; ink: Theme.there; clicked => { root.stop(); } }
     }
 }

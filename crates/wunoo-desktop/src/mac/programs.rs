@@ -14,6 +14,7 @@ use objc2::{AnyThread, rc::autoreleasepool};
 use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSWorkspace};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSDictionary, NSFileManager, NSString};
+use wunoo_core::say;
 
 #[derive(Debug, Clone, Default)]
 pub struct Program {
@@ -64,7 +65,7 @@ pub fn find(id: &str) -> Option<Program> {
 
 impl Program {
     pub fn start(&self) -> Result<()> {
-        run(&["-a", &self.id]).with_context(|| format!("cannot start {}", self.name))
+        run(&["-a", &self.id]).with_context(|| say!("It does not start: {}", self.name))
     }
 
     /// What it looks like.

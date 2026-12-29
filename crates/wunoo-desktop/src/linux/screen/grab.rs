@@ -16,6 +16,7 @@ use x11rb::{
     },
     rust_connection::RustConnection,
 };
+use wunoo_core::say;
 
 use super::{Film, va::{Chip, Surface}};
 use crate::film::{Area, News, Source};
@@ -49,7 +50,7 @@ impl Grabber {
         let s = &conn.setup().roots[screen];
         let (root, depth) = (s.root, s.root_depth);
         if !conn.setup().pixmap_formats.iter().any(|f| f.depth == depth && f.bits_per_pixel == 32) {
-            bail!("This computer cannot show its screen with so few colours");
+            bail!(say!("This computer cannot show its screen with so few colours"));
         }
         conn.xfixes_query_version(5, 0)?.reply()?;
         conn.damage_query_version(1, 1)?.reply()?;

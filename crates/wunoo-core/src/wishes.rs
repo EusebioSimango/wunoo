@@ -2,6 +2,16 @@
 //! whichever device. Here, so that every app understands the same words. It only compares letters;
 //! nothing that is typed leaves the device or is kept.
 
+use crate::say;
+
+/// Other words for the same, in English and in the language that is spoken. Whoever switched the language
+/// may still have the old words in their fingers.
+macro_rules! also {
+    ($words:literal) => {
+        format!("{} {}", $words, say!($words))
+    };
+}
+
 /// What there is around, as the app knows it.
 #[derive(Debug, Clone, Default)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
@@ -113,7 +123,7 @@ pub fn wishes(typed: &str, around: &Around) -> Vec<Wish> {
     let typed = typed.trim();
     let mut found = vec![];
     said(typed, around, &mut found);
-    let words: Vec<String> = words(typed).filter(|w| !SMALL.contains(&w.as_str())).collect();
+    let words: Vec<String> = words(typed).filter(|w| !is_small(w)).collect();
     // Nobody is called because of a name that was typed in a hurry.
     let calls = words.iter().any(|w| ["call", "phone", "dial"].contains(&w.as_str()));
     for (mut wish, by_itself, other) in all(around) {
@@ -140,7 +150,7 @@ pub fn name_in(typed: &str) -> Option<String> {
         .split_whitespace()
         .filter(|w| {
             let w = plain(w);
-            !SMALL.contains(&w.as_str()) && !["call", "phone", "dial", "text", "sms", "message", "write"].contains(&w.as_str())
+            !is_small(&w) && !is_one_of(&w, &also!("call phone dial text sms message write"))
         })
         .collect();
     let name = rest.join(" ");
@@ -148,84 +158,89 @@ pub fn name_in(typed: &str) -> Option<String> {
 }
 
 /// They say nothing about what is meant.
-const SMALL: [&str; 12] = ["on", "to", "the", "my", "in", "at", "of", "a", "an", "with", "from", "please"];
+fn is_small(word: &str) -> bool {
+    is_one_of(word, &also!("on to the my in at of a an with from please"))
+}
+
+fn is_one_of(word: &str, all: &str) -> bool {
+    all.split(' ').any(|w| plain(w) == word)
+}
 
 /// All that can be done without another word: how likely it is by itself, and what else it is called.
 fn all(a: &Around) -> Vec<(Wish, u32, String)> {
     let mut all = vec![];
-    let mut add = |does, on: &str, what: &str, title: String, sign: &str, by_itself: u32, other: &str| {
+    let mut add = |does, on: &str, what: &str, title: String, sign: &str, by_itself: u32, other: String| {
         let wish = Wish { does, on: on.into(), what: what.into(), title, sign: sign.into(), sure: false };
-        all.push((wish, by_itself, other.to_owned()));
+        all.push((wish, by_itself, other));
     };
     if a.in_call {
-        add(Does::HangUp, a.phone.as_deref().unwrap_or_default(), "", "Hang up".into(), "hangup", 9, "end call stop");
+        add(Does::HangUp, a.phone.as_deref().unwrap_or_default(), "", say!("Hang up"), "hangup", 9, also!("hang up end call stop"));
     }
     for p in &a.plays {
         let name = a.devices.iter().find(|d| d.id == p.on).map(|d| d.name.as_str());
         let about = format!("{} {} {}", p.title, p.artist, p.app);
         let title = short(if p.title.is_empty() { &p.app } else { &p.title }, 24);
-        let verb = if p.playing { "Pause" } else { "Play" };
         match name {
             None => {
                 for d in &a.devices {
-                    add(Does::ContinueThere, &d.id, &p.id, format!("Continue {title} on {}", d.name), "play", 6, &format!("move play {about}"));
+                    add(Does::ContinueThere, &d.id, &p.id, say!("Continue {} on {}", title, d.name), "play", 6, also!("continue move play") + &format!(" {about}"));
                 }
-                add(Does::PlayPause, "", &p.id, format!("{verb} {title}"), if p.playing { "pause" } else { "play" }, 3, &format!("stop resume here {about}"));
-                add(Does::Next, "", &p.id, "Next".into(), "next", 0, &format!("skip here {about}"));
+                add(Does::PlayPause, "", &p.id, if p.playing { say!("Pause {}", title) } else { say!("Play {}", title) }, if p.playing { "pause" } else { "play" }, 3, also!("play pause stop resume here") + &format!(" {about}"));
+                add(Does::Next, "", &p.id, say!("Next"), "next", 0, also!("next skip here") + &format!(" {about}"));
             }
             Some(name) => {
-                add(Does::ContinueHere, "", &format!("{} {}", p.on, p.id), format!("Continue {title} here"), "play", 7, &format!("move play {name} {about}"));
-                add(Does::PlayPause, &p.on, &p.id, format!("{verb} {title} on {name}"), if p.playing { "pause" } else { "play" }, 3, &format!("stop resume {about}"));
-                add(Does::Next, &p.on, &p.id, format!("Next on {name}"), "next", 0, &format!("skip {about}"));
+                add(Does::ContinueHere, "", &format!("{} {}", p.on, p.id), say!("Continue {} here", title), "play", 7, also!("continue move play") + &format!(" {name} {about}"));
+                add(Does::PlayPause, &p.on, &p.id, if p.playing { say!("Pause {} on {}", title, name) } else { say!("Play {} on {}", title, name) }, if p.playing { "pause" } else { "play" }, 3, also!("play pause stop resume") + &format!(" {about}"));
+                add(Does::Next, &p.on, &p.id, say!("Next on {}", name), "next", 0, also!("next skip") + &format!(" {about}"));
             }
         }
     }
     for c in &a.chats {
-        add(Does::Chat, "", &c.id, format!("Write to {}", c.title), "message", 1, &format!("message chat answer reply open {}", c.app));
+        add(Does::Chat, "", &c.id, say!("Write to {}", c.title), "message", 1, also!("write message chat answer reply open") + " " + &c.app);
     }
     if let Some(phone) = &a.phone {
         for p in &a.people {
-            add(Does::Call, phone, &p.number, format!("Call {}", p.name), "call", 1, &format!("phone ring {}", p.number));
-            add(Does::Text, phone, &p.number, format!("Text {}", p.name), "message", 0, &format!("message sms write {}", p.number));
+            add(Does::Call, phone, &p.number, say!("Call {}", p.name), "call", 1, also!("call phone ring") + " " + &p.number);
+            add(Does::Text, phone, &p.number, say!("Text {}", p.name), "message", 0, also!("text message sms write") + " " + &p.number);
         }
     }
     for d in &a.devices {
         let n = &d.name;
-        add(Does::SendFiles, &d.id, "", format!("Send files to {n}"), "up", 2, "share give photo video document");
-        add(Does::Ring, &d.id, "", format!("Ring {n}"), "bell", 2, "find lost where sound");
-        add(Does::SeeScreen, &d.id, "", format!("See the screen of {n}"), "see", 2, "mirror look watch control use");
+        add(Does::SendFiles, &d.id, "", say!("Send files to {}", n), "up", 2, also!("send files share give photo video document"));
+        add(Does::Ring, &d.id, "", say!("Ring {}", n), "bell", 2, also!("ring find lost where sound"));
+        add(Does::SeeScreen, &d.id, "", say!("See the screen of {}", n), "see", 2, also!("see screen mirror look watch control use"));
         if d.camera {
-            add(Does::SeeCamera, &d.id, "", format!("See through the camera of {n}"), "camera", 0, "look webcam watch");
+            add(Does::SeeCamera, &d.id, "", say!("See through the camera of {}", n), "camera", 0, also!("see camera look webcam watch"));
         }
-        add(Does::ShowScreen, &d.id, "", format!("Show this screen on {n}"), "show", 0, "share mirror cast present project");
-        add(Does::Browse, &d.id, "", format!("Look through the files on {n}"), "files", 1, "browse folder open photos documents");
+        add(Does::ShowScreen, &d.id, "", say!("Show this screen on {}", n), "show", 0, also!("show screen share mirror cast present project"));
+        add(Does::Browse, &d.id, "", say!("Look through the files on {}", n), "files", 1, also!("look through files browse folder open photos documents"));
     }
     drop(add);
     for d in &a.devices {
         for c in &d.can {
             let other = match c.id.as_str() {
-                "lock" => "secure close",
-                "sleep" => "suspend standby",
-                "off" => "shut down shutdown power",
-                _ => "start open launch",
+                "lock" => also!("lock secure close"),
+                "sleep" => also!("sleep suspend standby"),
+                "off" => also!("turn off shut down shutdown power"),
+                _ => also!("open start launch"),
             };
             let title = match c.id.as_str() {
                 "lock" | "unlock" | "off" => format!("{} {}", c.name, d.name),
-                "sleep" => format!("Put {} to sleep", d.name),
-                id if id.starts_with("start:") => format!("Open {} on {}", c.name, d.name),
-                _ => format!("{} on {}", c.name, d.name),
+                "sleep" => say!("Put {} to sleep", d.name),
+                id if id.starts_with("start:") => say!("Open {} on {}", c.name, d.name),
+                _ => say!("{} on {}", c.name, d.name),
             };
             let wish = Wish {
                 does: Does::Do, on: d.id.clone(), what: c.id.clone(), title,
                 sign: c.sign.clone(), sure: c.sure,
             };
             // Those that ask once more are only for whoever looks for them.
-            all.push((wish, if c.sure { 0 } else { 1 }, other.into()));
+            all.push((wish, if c.sure { 0 } else { 1 }, other));
         }
     }
     for p in &a.pages {
         let wish = Wish { does: Does::Go, on: String::new(), what: p.id.clone(), title: p.name.clone(), sign: p.sign.clone(), sure: false };
-        all.push((wish, 0, "open show page go".into()));
+        all.push((wish, 0, also!("open show page go")));
     }
     all
 }
@@ -237,23 +252,26 @@ fn said(typed: &str, a: &Around, found: &mut Vec<(u32, Wish)>) {
     };
     if let Some(link) = link(typed) {
         for d in &a.devices {
-            add(990, Does::Open, &d.id, &link, format!("Open it on {}", d.name), "web");
-            add(980, Does::Copy, &d.id, typed, format!("Copy it to {}", d.name), "text");
+            add(990, Does::Open, &d.id, &link, say!("Open it on {}", d.name), "web");
+            add(980, Does::Copy, &d.id, typed, say!("Copy it to {}", d.name), "text");
         }
         return;
     }
     if let (Some(n), Some(phone)) = (number(typed), &a.phone) {
         // Somebody in the list may have it, and has a name.
         if !a.people.iter().any(|p| number(&p.number).as_ref() == Some(&n)) {
-            add(400, Does::Call, phone, &n, format!("Call {n}"), "call");
-            add(399, Does::Text, phone, &n, format!("Text {n}"), "message");
+            add(400, Does::Call, phone, &n, say!("Call {}", n), "call");
+            add(399, Does::Text, phone, &n, say!("Text {}", n), "message");
         }
     }
     let Some((verb, rest)) = typed.split_once(char::is_whitespace) else { return };
-    let does = match plain(verb).as_str() {
-        "copy" => Does::Copy,
-        "find" | "search" | "look" => Does::Find,
-        _ => return,
+    let verb = plain(verb);
+    let does = if is_one_of(&verb, &also!("copy")) {
+        Does::Copy
+    } else if is_one_of(&verb, &also!("find search look")) {
+        Does::Find
+    } else {
+        return;
     };
     // "to Ana's phone" at the end says where, if there is such a device.
     let (rest, only) = place(rest.trim(), a);
@@ -262,17 +280,19 @@ fn said(typed: &str, a: &Around, found: &mut Vec<(u32, Wish)>) {
     }
     for d in a.devices.iter().filter(|d| only.is_none_or(|o| o == d.id)) {
         match does {
-            Does::Copy => add(900, does, &d.id, rest, format!("Copy “{}” to {}", short(rest, 24), d.name), "text"),
-            _ => add(30, does, &d.id, rest, format!("Find “{}” on {}", short(rest, 24), d.name), "files"),
+            Does::Copy => add(900, does, &d.id, rest, say!("Copy “{}” to {}", short(rest, 24), d.name), "text"),
+            _ => add(30, does, &d.id, rest, say!("Find “{}” on {}", short(rest, 24), d.name), "files"),
         }
     }
 }
 
 /// Takes "on Desk" or "to Desk" off the end, if one device is meant by it.
 fn place<'a>(text: &'a str, a: &'a Around) -> (&'a str, Option<&'a str>) {
-    for by in [" to ", " on ", " in "] {
-        let Some(at) = text.rfind(by) else { continue };
-        let name: Vec<String> = words(&text[at + by.len()..]).filter(|w| !SMALL.contains(&w.as_str())).collect();
+    // As they are said between a thing and a device.
+    for by in also!("to on in").split(' ') {
+        let by = &format!(" {by} ");
+        let Some(at) = text.rfind(by.as_str()) else { continue };
+        let name: Vec<String> = words(&text[at + by.len()..]).filter(|w| !is_small(w)).collect();
         let mut meant = a.devices.iter().filter(|d| !name.is_empty() && fits(&name, &d.name, "").is_some());
         if let (Some(d), None) = (meant.next(), meant.next()) {
             return (text[..at].trim(), Some(&d.id));

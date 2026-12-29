@@ -11,7 +11,7 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use parking_lot::Mutex;
-use wunoo_core::{Ear, Voice};
+use wunoo_core::{Ear, Voice, say};
 
 use super::load::functions;
 use crate::hush::Hush;
@@ -60,7 +60,7 @@ fn lib() -> Result<&'static Lib> {
     static LIB: OnceLock<Option<Lib>> = OnceLock::new();
     LIB.get_or_init(|| Lib::load().inspect_err(|e| tracing::warn!("no sound: {e:#}")).ok())
         .as_ref()
-        .context("This computer has no sound system that Wunoo knows")
+        .with_context(|| say!("This computer has no sound system that Wunoo knows"))
 }
 
 /// Sound that goes in or out.

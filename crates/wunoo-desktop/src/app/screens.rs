@@ -1,6 +1,8 @@
 //! Seeing the screen of another device, and showing this one. The same with cameras. Whoever is
 //! shown has to say yes, and can see all the time that it is so.
 
+use wunoo_core::say;
+
 use super::*;
 use crate::{input::{self, Seat}, system::{hurry::Hurry, portal::{self, Allowed}, screen::{Cast, Eyes, Found, Lens, Looks, Next, Showing}, sound}};
 
@@ -223,12 +225,12 @@ impl App {
     }
 
     pub(super) fn see_camera(&mut self, peer: String) -> Result<()> {
-        let p = self.peers.iter().find(|p| p.id == peer).context("That device is not one of yours")?;
+        let p = self.peers.iter().find(|p| p.id == peer).with_context(|| say!("That device is not one of yours"))?;
         if is_online(p) && !p.camera {
-            bail!("{} has no camera that it could lend, or an older Wunoo", p.name);
+            bail!(say!("{} has no camera that it could lend, or an older Wunoo", p.name));
         }
         if let Some(app) = self.camera_user(&peer) {
-            bail!("{app} has it already");
+            bail!(say!("{} has it already", app));
         }
         if self.is_open(&peer, true) {
             return Ok(());
@@ -237,7 +239,7 @@ impl App {
     }
 
     fn look(&mut self, peer: String, id: String, camera: bool) -> Result<()> {
-        let Some(ui) = self.ui.clone() else { bail!("Wunoo runs without a window") };
+        let Some(ui) = self.ui.clone() else { bail!(say!("Wunoo runs without a window")) };
         // One window for each screen, and one for each camera.
         if let Some(old) = self.screens.seen.iter().find(|s| s.peer == peer && s.camera == camera).map(|s| s.id.clone()) {
             self.close_screen(&old);
@@ -296,7 +298,7 @@ impl App {
     }
 
     pub(super) fn hear_screen(&mut self, id: &str, on: bool) -> Result<()> {
-        let s = self.screens.seen.iter_mut().find(|s| s.id == id).context("That screen is not seen any more")?;
+        let s = self.screens.seen.iter_mut().find(|s| s.id == id).with_context(|| say!("That screen is not seen any more"))?;
         (s.wants, s.sound) = (on, None);
         let peer = s.peer.clone();
         if on {
@@ -350,7 +352,7 @@ impl App {
             s.heard = if s.id == id { on } else { s.heard && !on };
         }
         if on && self.calls.iter().any(|c| c.1.here) {
-            let text = format!("{} can be heard again when the call on it is over", self.settings.name);
+            let text = say!("{} can be heard again when the call on it is over", self.settings.name);
             self.node.send(peer.into(), Msg::Problem { text });
             self.node.send(peer.into(), Msg::ScreenSound { id: id.into(), may: true, on: false });
         }
@@ -388,12 +390,12 @@ impl App {
         } else if let Some(s) = self.screens.shown.iter_mut().find(|s| s.id == id) {
             s.heard = false;
             let peer = s.peer.clone();
-            self.node.send(peer, Msg::Problem { text: format!("{} cannot be heard: {why}", self.settings.name) });
+            self.node.send(peer, Msg::Problem { text: say!("{} cannot be heard: {}", self.settings.name, why) });
         }
     }
 
     pub(super) fn ask_hands(&self, id: String) -> Result<()> {
-        let s = self.screens.seen.iter().find(|s| s.id == id).context("That screen is not seen any more")?;
+        let s = self.screens.seen.iter().find(|s| s.id == id).with_context(|| say!("That screen is not seen any more"))?;
         self.send(&s.peer, Msg::ScreenHandsAsk { id })
     }
 
@@ -424,13 +426,13 @@ impl App {
     /// Nobody has answered by now, here or there.
     pub(super) fn screen_due(&mut self, id: &str) {
         if let Some(s) = self.screens.seen.iter().find(|s| s.id == id && !s.begun) {
-            let text = format!("{} did not answer", self.name_of(&s.peer));
+            let text = say!("{} did not answer", self.name_of(&s.peer));
             self.toast(text);
             self.close_screen(id);
         }
         self.screens.offered.retain(|o| o.id != id);
         if let Some(i) = self.screens.asked.iter().position(|a| a.id == id) {
-            let reason = format!("Nobody answered on {}", self.settings.name);
+            let reason = say!("Nobody answered on {}", self.settings.name);
             self.refuse(i, reason);
         }
     }
@@ -473,9 +475,9 @@ impl App {
             return;
         }
         self.toast(if online {
-            format!("{name} no longer {}", if s.camera { "lends its camera" } else { "shows its screen" })
+            if s.camera { say!("{} no longer lends its camera", name) } else { say!("{} no longer shows its screen", name) }
         } else {
-            format!("{name} is out of reach")
+            say!("{} is out of reach", name)
         });
         self.close_screen(id);
     }
@@ -488,7 +490,7 @@ impl App {
 
     /// Shows it on the phone on which they talk. The app they talk in can share what that shows.
     pub(super) fn show_in_call(&mut self) -> Result<()> {
-        let (peer, _) = self.call().filter(|(_, c)| c.in_app()).context("There is no call that could show it")?;
+        let (peer, _) = self.call().filter(|(_, c)| c.in_app()).with_context(|| say!("There is no call that could show it"))?;
         self.show_screen(peer.clone(), true)
     }
 
@@ -502,7 +504,7 @@ impl App {
     pub(super) fn show_screen(&mut self, peer: String, call: bool) -> Result<()> {
         let id = handoff::new_id();
         self.send(&peer, Msg::ScreenOffer { id: id.clone() })?;
-        self.toast(format!("Waiting for {} to open", self.name_of(&peer)));
+        self.toast(say!("Waiting for {} to open", self.name_of(&peer)));
         self.screens.offered.push(Asked { id: id.clone(), peer, sight: (false, false), call, of: Of::Screen });
         // Enough to find the other device and tap on it.
         self.remind(id, PATIENCE);
@@ -603,12 +605,12 @@ impl App {
             return;
         }
         if self.ui.is_none() {
-            let reason = format!("Nobody can agree on {}: Wunoo runs without a window", self.settings.name);
+            let reason = say!("Nobody can agree on {}: Wunoo runs without a window", self.settings.name);
             self.node.send(peer, Msg::ScreenEnd { id, reason });
             return;
         }
         if of != Of::Screen && self.screens.lenses.is_empty() {
-            let reason = format!("{} has no camera", self.settings.name);
+            let reason = say!("{} has no camera", self.settings.name);
             self.node.send(peer, Msg::ScreenEnd { id, reason });
             return;
         }
@@ -633,26 +635,26 @@ impl App {
         let (title, body, yes) = match &a.of {
             Of::Camera(app) => {
                 let who = if app.is_empty() { &name } else { app };
-                (format!("Lend this camera to {name}?"), format!("{who} can see through it until you stop"), "Lend it")
+                (say!("Lend this camera to {}?", name), say!("{} can see through it until you stop", who), say!("Lend it"))
             }
             Of::Microphone(_) => {
-                (format!("Lend this microphone to {name}, too?"), "What it hears can be heard there until you stop".into(), "Lend it")
+                (say!("Lend this microphone to {}, too?", name), say!("What it hears can be heard there until you stop"), say!("Lend it"))
             }
             Of::Screen => {
                 self.screens.desktop_asks = portal::asks_for_screen();
                 let body = if self.screens.desktop_asks {
-                    "It can be seen there until you stop. Your desktop asks next, also whether it can be used"
+                    say!("It can be seen there until you stop. Your desktop asks next, also whether it can be used")
                 } else {
-                    "This computer can be seen and used there until you stop"
+                    say!("This computer can be seen and used there until you stop")
                 };
-                (format!("Show this screen on {name}?"), body.into(), "Show it")
+                (say!("Show this screen on {}?", name), body, say!("Show it"))
             }
         };
         self.popup(Popup {
             tag: "screen".into(),
             title,
             body,
-            actions: vec![(format!("show {id}"), yes.into()), (format!("refuse {id}"), "Not now".into())],
+            actions: vec![(format!("show {id}"), yes), (format!("refuse {id}"), say!("Not now"))],
             urgent: true,
             ..Default::default()
         });
@@ -668,8 +670,8 @@ impl App {
             return Ok(());
         }
         if !yes {
-            let not = if self.screens.asked[0].of == Of::Screen { "show its screen" } else { "lend its camera" };
-            let reason = format!("{} does not {not} now", self.settings.name);
+            let me = &self.settings.name;
+            let reason = if self.screens.asked[0].of == Of::Screen { say!("{} does not show its screen now", me) } else { say!("{} does not lend its camera now", me) };
             self.refuse(0, reason);
             return Ok(());
         }
@@ -721,7 +723,7 @@ impl App {
         match given {
             Ok(g) => self.show_it(a, Shows::Screen(Some(g))),
             Err(e) if e.is::<portal::Refused>() => {
-                let reason = format!("{} does not show its screen now", self.settings.name);
+                let reason = say!("{} does not show its screen now", self.settings.name);
                 self.node.send(a.peer, Msg::ScreenEnd { id: a.id, reason });
             }
             Err(e) => self.cannot_show(a.peer, a.id, &e),
@@ -740,7 +742,7 @@ impl App {
                 (Err(e), _) => {
                     // What was seen so far goes on.
                     tracing::warn!("no other camera: {e:#}");
-                    self.toast("That camera does not turn on".to_string());
+                    self.toast(say!("That camera does not turn on"));
                 }
                 _ => {}
             }
@@ -867,7 +869,7 @@ impl App {
         s.shown.retain(|a| a.id != id || a.peer != peer);
         if s.offered.len() < offered {
             let name = self.name_of(peer);
-            self.toast(if reason.is_empty() { format!("{name} did not want to see this screen") } else { reason });
+            self.toast(if reason.is_empty() { say!("{} did not want to see this screen", name) } else { reason });
         }
         self.nobody_hears();
     }

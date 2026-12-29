@@ -11,6 +11,7 @@ use objc2_core_graphics::{CGPreflightScreenCaptureAccess, CGRequestScreenCapture
 use objc2_core_media::CMSampleBuffer;
 use objc2_foundation::{NSArray, NSError, NSObject, NSObjectProtocol};
 use objc2_screen_capture_kit::*;
+use wunoo_core::say;
 
 /// Another program of the Mac answers.
 const MOST: Duration = Duration::from_secs(10);
@@ -64,7 +65,7 @@ fn may() -> Result<()> {
     if CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() {
         return Ok(());
     }
-    bail!("That Mac has to allow it first: Wunoo in System Settings, Privacy & Security, Screen Recording")
+    bail!(say!("That Mac has to allow it first: Wunoo in System Settings, Privacy & Security, Screen Recording"))
 }
 
 fn said(e: *mut NSError) -> Option<String> {

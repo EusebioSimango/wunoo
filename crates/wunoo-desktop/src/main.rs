@@ -199,6 +199,7 @@ fn main() -> Result<()> {
     #[cfg(windows)]
     system::driver::use_terminal();
     let cli = Cli::parse();
+    settings::speak(&settings::Settings::load(&settings::data_dir()).language);
     let log = tracing_subscriber::fmt().with_env_filter(
         tracing_subscriber::EnvFilter::try_from_env("WUNOO_LOG")
             .unwrap_or_else(|_| "warn,wunoo=info,wunoo_core=info,mdns_sd=off".into()),

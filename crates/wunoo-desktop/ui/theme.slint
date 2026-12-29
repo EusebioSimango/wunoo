@@ -428,7 +428,7 @@ export component PlayBtn inherits RoundBtn {
     in property <bool> playing;
     // Where, if that is not plain to see.
     in property <string> place;
-    label: (playing ? "Pause" : "Play") + place;
+    label: place == "" ? (playing ? @tr("Pause") : @tr("Play")) : playing ? @tr("Pause on {}", place) : @tr("Play on {}", place);
     solid: true;
     PlayIcon { playing: root.playing; tint: root.on-ink; width: root.large ? 24px : 20px; height: self.width; }
 }

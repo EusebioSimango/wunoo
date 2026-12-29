@@ -1,6 +1,8 @@
 //! This computer as a wireless display for a phone that needs nothing installed, such as a
 //! Samsung with DeX. The user begins it here, says yes to the phone here, and sees it in a window.
 
+use wunoo_core::say;
+
 use super::*;
 use crate::{system::{display::link::{self, Link}, hurry::Hurry}, view::DisplayView};
 #[cfg(target_os = "linux")]
@@ -52,7 +54,7 @@ impl App {
     /// Phones can find this computer, once the user has agreed to it with a password.
     pub(super) fn be_display(&mut self) -> Result<()> {
         if self.ui.is_none() {
-            bail!("Wunoo runs without a window");
+            bail!(say!("Wunoo runs without a window"));
         }
         if let Some(n) = &self.display.now {
             match (&n.link, &n.seen) {
@@ -102,9 +104,9 @@ impl App {
                 (now.state, now.name) = ("asks", name.clone());
                 self.popup(Popup {
                     tag: "display".into(),
-                    title: format!("Show {name} here?"),
-                    body: "It wants to use this computer as a wireless display".into(),
-                    actions: vec![("yes".into(), "Show it".into()), ("no".into(), "Not now".into())],
+                    title: say!("Show {} here?", name),
+                    body: say!("It wants to use this computer as a wireless display"),
+                    actions: vec![("yes".into(), say!("Show it")), ("no".into(), say!("Not now"))],
                     urgent: true,
                     ..Default::default()
                 });

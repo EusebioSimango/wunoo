@@ -9,7 +9,7 @@ use objc2::rc::autoreleasepool;
 use objc2_foundation::{NSDistributedNotificationCenter, NSNotification, NSNumber, NSString};
 use parking_lot::Mutex;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
-use wunoo_core::{MediaAction, Player};
+use wunoo_core::{MediaAction, Player, say};
 
 use crate::app::{Input, LocalPlayer};
 
@@ -99,7 +99,7 @@ pub async fn command(id: String, action: MediaAction) -> Result<()> {
     let script = format!("if application \"{name}\" is running then tell application \"{name}\" to {what}");
     let o = tokio::task::spawn_blocking(move || Command::new("/usr/bin/osascript").args(["-e", &script]).output()).await??;
     if !o.status.success() {
-        bail!("{name} does not do it: {}", String::from_utf8_lossy(&o.stderr).trim());
+        bail!(say!("{} does not do it: {}", name, String::from_utf8_lossy(&o.stderr).trim()));
     }
     if let MediaAction::Seek { position_ms } = action
         && let Some(p) = NOW.lock().get_mut(name)

@@ -186,7 +186,7 @@ pub mod portal {
     }
 
     impl Allowed {
-        pub fn only_seen(&self) -> Option<&'static str> {
+        pub fn only_seen(&self) -> Option<String> {
             None
         }
 

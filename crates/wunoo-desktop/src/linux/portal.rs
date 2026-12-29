@@ -18,6 +18,7 @@ use zbus::{
     message::Type,
     zvariant::{self, DynamicType, OwnedObjectPath, OwnedValue, Value},
 };
+use wunoo_core::say;
 
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
 const AT: &str = "/org/freedesktop/portal/desktop";
@@ -203,11 +204,11 @@ async fn ask_for(screen: Option<bool>, again: Option<String>) -> Result<Allowed>
     let hands = number(&bus, HANDS, "AvailableDeviceTypes").await.unwrap_or(0) & (KEYBOARD | POINTER);
     let through = if hands != 0 { HANDS } else { SCREEN };
     if screen.is_none() && hands == 0 {
-        bail!("This desktop does not let other devices use it");
+        bail!(say!("This desktop does not let other devices use it"));
     }
     let monitors = number(&bus, SCREEN, "AvailableSourceTypes").await.unwrap_or(0) & MONITOR != 0;
     if screen.is_some() && !monitors {
-        bail!("This desktop does not let programs show the screen");
+        bail!(say!("This desktop does not let programs show the screen"));
     }
     let said = ask(&bus, through, "CreateSession", |mut more| {
         more.insert("session_handle_token", token().into());
@@ -266,11 +267,11 @@ async fn ask_for(screen: Option<bool>, again: Option<String>) -> Result<Allowed>
 
 impl Allowed {
     /// Why it cannot be used, if that is so. For whoever sees it.
-    pub fn only_seen(&self) -> Option<&'static str> {
-        (!self.hands).then_some(if self.could {
-            "It can be seen, but not used: that was not allowed on that computer"
+    pub fn only_seen(&self) -> Option<String> {
+        (!self.hands).then(|| if self.could {
+            say!("It can be seen, but not used: that was not allowed on that computer")
         } else {
-            "It can be seen, but not used: the desktop of that computer has no way for that"
+            say!("It can be seen, but not used: the desktop of that computer has no way for that")
         })
     }
 

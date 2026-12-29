@@ -19,7 +19,7 @@ use slint::{
     },
 };
 use tokio::sync::mpsc::UnboundedSender;
-use wunoo_core::{Hand, MediaAction, MouseButton, Viewer, screen::hand};
+use wunoo_core::{Hand, MediaAction, MouseButton, Viewer, screen::hand, words, say};
 
 use crate::{
     app::{Action, Input}, kept::Still, popup::Popup, settings::Start, side::Side,
@@ -590,27 +590,36 @@ fn draw_now(w: &ScreenWindow) {
 /// Says that this screen is seen elsewhere, over everything else.
 /// What the sign says while others see this screen, or through the camera.
 fn seen_by(v: &View) -> Option<String> {
-    let what = match (v.screen_heard, v.screen_used) {
-        (false, false) => "see",
-        (true, false) => "see and hear",
-        (false, true) => "see and use",
-        (true, true) => "see, hear and use",
-    };
-    let sees = if v.camera_heard { "see and hear" } else { "see" };
     let (screen, camera) = (&v.screen_shown, &v.camera_shown);
-    let (s, c) = (screen.join(" and "), camera.join(" and "));
+    let (s, c) = (and(screen), and(camera));
+    // What others can do with the screen, and then with the camera.
+    let of_screen = || match (v.screen_heard, v.screen_used) {
+        (false, false) => say!("{} can see this computer", s),
+        (true, false) => say!("{} can see and hear this computer", s),
+        (false, true) => say!("{} can see and use this computer", s),
+        (true, true) => say!("{} can see, hear and use this computer", s),
+    };
+    let of_camera = || if v.camera_heard { say!("{} can see and hear what goes on here", c) } else { say!("{} can see through this camera", c) };
     Some(match (screen.is_empty(), camera.is_empty()) {
         (true, true) => return None,
         _ if v.screen_away => {
             let mut all = screen.clone();
             all.extend(camera.iter().filter(|n| !screen.contains(n)).cloned());
-            format!("Waiting for {} to come back", all.join(" and "))
+            say!("Waiting for {} to come back", and(&all))
         }
-        (false, true) => format!("{s} can {what} this computer"),
-        (true, false) => if v.camera_heard { format!("{c} can see and hear what goes on here") } else { format!("{c} can see through this camera") },
-        _ if screen == camera => format!("{s} can {what} this computer, and {sees} what goes on here"),
-        _ => format!("{s} can {what} this computer, and {c} can {sees} what goes on here"),
+        (false, true) => of_screen(),
+        (true, false) => of_camera(),
+        _ => format!("{}. {}", of_screen(), of_camera()),
     })
+}
+
+/// "Ana, Ben and Cleo".
+fn and(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [most @ .., last] => say!("{} and {}", most.join(", "), last),
+    }
 }
 
 fn show_shown(who: Option<String>, tx: &UnboundedSender<Input>) {
@@ -652,11 +661,19 @@ fn show_shown(who: Option<String>, tx: &UnboundedSender<Input>) {
     });
 }
 
+/// What stands in the windows themselves. The rest comes in that language already.
+fn speak(language: &str) {
+    if let Err(e) = slint::select_bundled_translation(language) {
+        tracing::warn!("the windows do not speak {language}: {e}");
+    }
+}
+
 impl Window {
     pub fn new(tx: UnboundedSender<Input>) -> Result<Self> {
         slint::BackendSelector::new().with_winit_window_attributes_hook(tray::attributes).select()?;
         let _ = slint::set_xdg_app_id("wunoo");
         let win = MainWindow::new()?;
+        speak(words::spoken());
         dress(&win.global::<Theme>(), (None, None));
         // Only a graphics chip would tell. Without one it is the processor that draws.
         win.global::<Theme>().set_flat(win.window().set_rendering_notifier(|_, _| {}).is_err());
@@ -665,6 +682,8 @@ impl Window {
         SCREEN.with_borrow_mut(|s| {
             s.tx = Some(tx.clone());
             let api = win.global::<Api>();
+            let all = words::languages().into_iter().map(|(id, title)| Act { id: id.into(), title: title.into() });
+            api.set_languages(slint::ModelRc::new(all.collect::<VecModel<_>>()));
             // Neither works on a Mac yet.
             api.set_can_take(!portal::is_needed() && !cfg!(target_os = "macos"));
             api.set_can_be_display(!cfg!(target_os = "macos"));
@@ -955,6 +974,7 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_let_go_over, || Action::LetGoOver);
     on!(on_ring, |id| Action::Ring { peer: Some(id.into()) });
     on!(on_do_there, |on, id| Action::Do { on: on.into(), id: id.into() });
+    on!(on_speak, |l| Action::Speak { language: l.into() });
     on!(on_set_name, |n| Action::SetName { name: n.into() });
     on!(on_pick_download_dir, || Action::PickDownloadDir);
     on!(on_toggle_clipboard, || Action::ToggleClipboard);
@@ -1239,7 +1259,7 @@ fn stamp(ms: u64) -> SharedString {
     let clock = format!("{}:{:02}", tm.tm_hour, tm.tm_min);
     match day(ms) {
         d if d == day(now) => clock.into(),
-        d if d == day(now.saturating_sub(86_400_000)) => format!("Yesterday {clock}").into(),
+        d if d == day(now.saturating_sub(86_400_000)) => say!("Yesterday {}", clock).into(),
         _ => format!("{} {clock}", when(ms)).into(),
     }
 }
@@ -1278,9 +1298,9 @@ fn when(ms: u64) -> SharedString {
     if day(ms) == day(now) {
         return format!("{}:{:02}", a.tm_hour, a.tm_min).into();
     }
-    const M: [&str; 12] =
-        ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    format!("{} {}", a.tm_mday, M[a.tm_mon.clamp(0, 11) as usize]).into()
+    // In one text, as "May" alone could be anything.
+    let months = say!("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec");
+    format!("{} {}", a.tm_mday, months.split(' ').nth(a.tm_mon.max(0) as usize).unwrap_or_default()).into()
 }
 
 /// To another moment of what plays there, or here.
@@ -1454,8 +1474,8 @@ impl Screen {
             self.covers.remove(&d.id);
         }
         let status = match d.battery {
-            _ if !d.online => "Out of reach".into(),
-            Some(b) if d.charging => format!("{b}% charging"),
+            _ if !d.online => say!("Out of reach"),
+            Some(b) if d.charging => say!("{}% charging", b),
             Some(b) => format!("{b}%"),
             None => String::new(),
         };
@@ -1539,7 +1559,7 @@ impl Screen {
             device: (&c.device).into(),
             title: (&c.title).into(),
             preview: last
-                .map(|l| if l.sender.is_none() { format!("You: {}", l.text) } else { l.text.clone() })
+                .map(|l| if l.sender.is_none() { say!("You: {}", l.text) } else { l.text.clone() })
                 .unwrap_or_default()
                 .replace('\n', " ")
                 .into(),
@@ -1697,7 +1717,7 @@ impl Screen {
         api.set_calls_need_sound(v.calls_need_at == Needs::Sound);
         api.set_calls_need_setup(v.calls_need_at == Needs::Setup);
         api.set_calls_need_phone(v.calls_need_at == Needs::Phone);
-        api.set_no_photos(v.no_photos.join(" and ").into());
+        api.set_no_photos(and(&v.no_photos).into());
         if v.carried != old.carried {
             let row = |c: &view::Carried| CarriedRow { id: (&c.id).into(), name: (&c.name).into(), on: c.on };
             api.set_carried(model(v.carried.iter().map(row).collect()));
@@ -1754,7 +1774,7 @@ impl Screen {
             api.set_lent_heard(v.camera_heard);
             let used = v.lenses.iter().find(|l| l.used && v.lenses.len() > 1);
             api.set_lent_which(used.map(|l| l.name.as_str()).unwrap_or_default().into());
-            api.set_lent_to(v.camera_shown.join(" and ").into());
+            api.set_lent_to(and(&v.camera_shown).into());
         }
         api.set_screen_shown(!v.screen_shown.is_empty());
         if v.display != old.display {
@@ -1833,6 +1853,10 @@ impl Screen {
             let _ = tx.send(Input::Ui(Action::Tell { text: text.clone() }));
         }
         let s = &v.settings;
+        if s.spoken != old.settings.spoken && !s.spoken.is_empty() {
+            speak(s.spoken);
+        }
+        api.set_language((&s.language).into());
         api.set_name((&s.name).into());
         api.set_kind((&s.kind).into());
         api.set_download_dir((&s.download_dir).into());
@@ -1931,8 +1955,8 @@ mod tests {
         assert_eq!(seen_by(&v(&[], &[])), None);
         assert_eq!(seen_by(&v(&["A"], &[])).unwrap(), "A can see and use this computer");
         assert_eq!(seen_by(&v(&[], &["A", "B"])).unwrap(), "A and B can see through this camera");
-        assert_eq!(seen_by(&v(&["A"], &["A"])).unwrap(), "A can see and use this computer, and see what goes on here");
-        assert_eq!(seen_by(&v(&["A"], &["B"])).unwrap(), "A can see and use this computer, and B can see what goes on here");
+        assert_eq!(seen_by(&v(&["A"], &["A"])).unwrap(), "A can see and use this computer. A can see through this camera");
+        assert_eq!(seen_by(&v(&["A"], &["B"])).unwrap(), "A can see and use this computer. B can see through this camera");
         let heard = View { camera_heard: true, ..v(&[], &["A"]) };
         assert_eq!(seen_by(&heard).unwrap(), "A can see and hear what goes on here");
         let away = View { screen_away: true, ..v(&["A"], &["A", "B"]) };

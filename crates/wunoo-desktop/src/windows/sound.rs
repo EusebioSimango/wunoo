@@ -24,7 +24,7 @@ use windows::{
     core::w,
 };
 use parking_lot::Mutex;
-use wunoo_core::{Ear, Voice};
+use wunoo_core::{Ear, Voice, say};
 
 use super::wide;
 use crate::hush::Hush;
@@ -80,10 +80,10 @@ impl Loud {
         // SAFETY: as Windows wants it, with places that are there until it returns.
         unsafe {
             let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-            let on = all.GetDefaultAudioEndpoint(eRender, eConsole).context("This computer has nothing to play sound with")?;
+            let on = all.GetDefaultAudioEndpoint(eRender, eConsole).with_context(|| say!("This computer has nothing to play sound with"))?;
             let client: IAudioClient = on.Activate(CLSCTX_ALL, None)?;
             let how = AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
-            client.Initialize(AUDCLNT_SHAREMODE_SHARED, how, WAITS, 0, &form(), None).context("Windows does not play this")?;
+            client.Initialize(AUDCLNT_SHAREMODE_SHARED, how, WAITS, 0, &form(), None).with_context(|| say!("Windows does not play this"))?;
             let hungry = Event(CreateEventW(None, false, false, None)?);
             client.SetEventHandle(hungry.0)?;
             if let Ok(s) = client.GetService::<IAudioSessionControl>() {
@@ -207,7 +207,7 @@ impl Heard {
             let client: IAudioClient = on.Activate(CLSCTX_ALL, None)?;
             let its = if mic { 0 } else { AUDCLNT_STREAMFLAGS_LOOPBACK };
             let how = its | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
-            client.Initialize(AUDCLNT_SHAREMODE_SHARED, how, WAITS * 2, 0, &form(), None).context("Windows does not hand over its sound")?;
+            client.Initialize(AUDCLNT_SHAREMODE_SHARED, how, WAITS * 2, 0, &form(), None).with_context(|| say!("Windows does not hand over its sound"))?;
             let ready = Event(CreateEventW(None, false, false, None)?);
             client.SetEventHandle(ready.0)?;
             Ok(Self { from: client.GetService()?, client, ready, id: id(&on)?, all, mic })

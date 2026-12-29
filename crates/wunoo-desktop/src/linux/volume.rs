@@ -3,6 +3,7 @@
 use std::{fs, path::PathBuf, time::Duration};
 
 use tokio::process::Command;
+use wunoo_core::say;
 
 use super::{microphone, pipewire};
 
@@ -37,11 +38,11 @@ pub async fn microphone_problem() -> Option<String> {
     run(WPCTL[0], &["get-volume", WPCTL[1]]).await?;
     let own = run(WPCTL[0], &["inspect", "@DEFAULT_AUDIO_SOURCE@"]).await.is_some_and(|s| microphone::is_ours(&s));
     let Some(s) = run(WPCTL[0], &["get-volume", "@DEFAULT_AUDIO_SOURCE@"]).await.filter(|_| !own) else {
-        return Some("This computer has no microphone, so callers would not hear you".into());
+        return Some(say!("This computer has no microphone, so callers would not hear you"));
     };
     // One that is muted can be turned on during the call.
     (!s.contains("MUTED") && from_wpctl(&s) == Some(0))
-        .then(|| "The microphone of this computer is at 0%, so callers would not hear you".into())
+        .then(|| say!("The microphone of this computer is at 0%, so callers would not hear you"))
 }
 
 pub async fn microphone_on() -> bool {

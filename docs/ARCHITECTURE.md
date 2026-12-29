@@ -109,6 +109,17 @@ to hear one shortcut and no other key (`shortcut.rs`), so Wunoo never sees what 
 Wayland only the desktop can do that; there `wunoo type` can be given a shortcut in its settings. What goes
 wrong is told as a message, as nobody looks at the window then.
 
+## In the language of whoever reads it
+
+All words stand in `lang/*.po`, one file for each language and the same one for all apps. In the code
+a text is English and whole, never pieced together, as other languages have another order: `@tr("…")` in
+the interface, `say!("…", name)` in Rust. The interface has the words compiled in, and `words.rs` in the
+core reads the same files for the rest. What a language has no word for stays English. `scripts/words.py`
+collects the texts from the code; GitHub refuses a change that leaves a language behind.
+
+A text that goes to another device is in the language of the one that sends it. "Just type" understands
+the words of the language that is spoken and the English ones besides, as `also!` puts both together.
+
 ## A call when the network drops
 The sound of a moved call travels by Bluetooth, everything else over the network. If a phone
 goes out of reach while its call is talked through a computer, the computer leaves the sound

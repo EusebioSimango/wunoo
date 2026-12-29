@@ -13,6 +13,7 @@ use tokio::{
     process::Command,
     sync::mpsc::{UnboundedSender, unbounded_channel},
 };
+use wunoo_core::say;
 
 include!("../../helper/words.rs");
 
@@ -41,7 +42,7 @@ impl Link {
         tokio::spawn(async move {
             let r = async {
                 let mut c = Command::new("pkexec").arg(HELPER).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()
-                    .context("This computer has no way to start it (pkexec)")?;
+                    .with_context(|| say!("This computer has no way to start it (pkexec)"))?;
                 let (mut to, from) = (c.stdin.take().context("no way in")?, c.stdout.take().context("no way out")?);
                 let mut lines = BufReader::new(from).lines();
                 let mut why = None;
@@ -67,7 +68,7 @@ impl Link {
                     }
                 }
                 Ok::<_, anyhow::Error>(match c.wait().await?.code() {
-                    Some(126 | 127) => Some("This computer did not allow it".into()),
+                    Some(126 | 127) => Some(say!("This computer did not allow it")),
                     _ => why,
                 })
             }.await;
@@ -110,14 +111,14 @@ pub async fn is_set_up() -> bool {
 pub async fn set_up() -> Result<()> {
     let from = std::env::current_exe()?.with_file_name("wunoo-display");
     if !from.exists() {
-        bail!("{} is missing. It belongs to Wunoo", from.display());
+        bail!(say!("{} is missing. It belongs to Wunoo", from.display()));
     }
     let out = Command::new("pkexec").args(["/bin/sh", "-c", SET_UP, "sh"]).arg(&from).args([HELPER, POLICY, &policy()]).stdin(Stdio::null()).output().await
-        .context("This computer has no way to ask for an administrator's password (pkexec)")?;
+        .with_context(|| say!("This computer has no way to ask for an administrator's password (pkexec)"))?;
     match out.status.code() {
         Some(0) => Ok(()),
-        Some(126 | 127) => bail!("Not set up, as nobody agreed"),
-        _ => bail!("That did not work: {}", String::from_utf8_lossy(&out.stderr).trim()),
+        Some(126 | 127) => bail!(say!("Not set up, as nobody agreed")),
+        _ => bail!(say!("That did not work: {}", String::from_utf8_lossy(&out.stderr).trim())),
     }
 }
 

@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use anyhow::{Result, bail};
 use parking_lot::Mutex;
-use wunoo_core::Node;
+use wunoo_core::{Node, say};
 
 pub use crate::film::{Area, Looks, Showing};
 pub use crate::film::eyes::{Eyes, Glass, Planes as Seen, Shot};
@@ -91,7 +91,7 @@ impl Showing {
     }
 
     pub fn camera(_: &Node, _: &str, _: &str, _: bool, _: Lens, _: impl Fn(Looks) + Send + Sync + 'static) -> Result<Self> {
-        bail!("Cameras of a computer with Windows cannot be lent yet")
+        bail!(say!("Cameras of a computer with Windows cannot be lent yet"))
     }
 }
 
@@ -127,7 +127,7 @@ pub type Next = Arc<Mutex<Option<Box<Lens>>>>;
 
 impl Lens {
     pub fn new(_: &Found) -> Result<Self> {
-        bail!("Cameras of a computer with Windows cannot be lent yet")
+        bail!(say!("Cameras of a computer with Windows cannot be lent yet"))
     }
 
     pub fn next_one(&self) -> Next {

@@ -14,6 +14,7 @@ use zbus::{
     Connection, MatchRule, MessageStream,
     zvariant::{OwnedObjectPath, OwnedValue},
 };
+use wunoo_core::say;
 
 use crate::view::Needs;
 
@@ -52,13 +53,13 @@ fn pick(mut phones: Vec<Found>, name: &str) -> Result<Found> {
     }
     match phones.len() {
         1 => Ok(phones.remove(0)),
-        0 => bail!("Pair {name} with this computer in the Bluetooth settings first, just once"),
+        0 => bail!(say!("Pair {} with this computer in the Bluetooth settings first, just once", name)),
         _ => {
             // The one in use is most likely the one meant.
             let mut near = phones.into_iter().filter(|p| p.connected);
             match (near.next(), near.next()) {
                 (Some(p), None) => Ok(p),
-                _ => bail!("Several phones are paired by Bluetooth. Name the right one {name} in the Bluetooth settings"),
+                _ => bail!(say!("Several phones are paired by Bluetooth. Name the right one {} in the Bluetooth settings", name)),
             }
         }
     }
@@ -67,7 +68,7 @@ fn pick(mut phones: Vec<Found>, name: &str) -> Result<Found> {
 /// Why there is none is only for the log.
 fn none(e: zbus::Error) -> anyhow::Error {
     tracing::debug!("no Bluetooth: {e}");
-    anyhow!("This computer has no Bluetooth")
+    anyhow!(say!("This computer has no Bluetooth"))
 }
 
 async fn find(bus: &Connection, name: &str) -> Result<Found> {
@@ -91,10 +92,10 @@ async fn find(bus: &Connection, name: &str) -> Result<Found> {
         }
     }
     if !on {
-        bail!("Turn on Bluetooth on this computer first");
+        bail!(say!("Turn on Bluetooth on this computer first"));
     }
     if !able {
-        bail!("The sound system of this computer cannot take calls. PipeWire can");
+        bail!(say!("The sound system of this computer cannot take calls. PipeWire can"));
     }
     pick(phones, name)
 }
@@ -138,7 +139,7 @@ pub fn open_settings(sound: bool) -> Result<()> {
             return Ok(());
         }
     }
-    bail!("Open the {} settings of this computer yourself", if sound { "sound" } else { "Bluetooth" })
+    bail!(if sound { say!("Open the sound settings of this computer yourself") } else { say!("Open the Bluetooth settings of this computer yourself") })
 }
 
 /// One after the other: whoever answers here at once must not be overtaken by `leave`.
@@ -371,7 +372,7 @@ async fn switch(phone: &str, here: bool) -> Result<()> {
         Err(e) if !here && e.to_string().contains("NotConnected") => Ok(()),
         Err(e) => {
             tracing::warn!("hands-free {method} failed: {e}");
-            bail!("{phone} did not answer by Bluetooth. Check that it is on there, and close by")
+            bail!(say!("{} did not answer by Bluetooth. Check that it is on there, and close by", phone))
         }
     }
 }

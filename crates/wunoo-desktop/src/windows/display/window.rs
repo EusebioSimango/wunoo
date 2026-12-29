@@ -42,6 +42,7 @@ use windows::{
     core::{HSTRING, Interface, Ref, h, w},
 };
 use windows_numerics::{Vector2, Vector3};
+use wunoo_core::say;
 
 use super::{
     aim::{Aim, Edge},
@@ -454,7 +455,7 @@ fn work(own: mpsc::Sender<Do>, rx: mpsc::Receiver<Do>, say: mpsc::Sender<Say>, r
         let compositor = Compositor::new().context("no compositor")?;
         let target = compositor.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(at, false).context("no place for the picture")?;
         // Some editions of Windows come without it.
-        let player = MediaPlayer::new().context("Windows has no player for video. The Media Feature Pack brings it")?;
+        let player = MediaPlayer::new().with_context(|| say!("Windows has no player for video. The Media Feature Pack brings it"))?;
         player.SetRealTimePlayback(true)?;
         player.SetAutoPlay(true)?;
         player.CommandManager()?.SetIsEnabled(false)?;

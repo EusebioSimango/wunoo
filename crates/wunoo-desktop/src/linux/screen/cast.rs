@@ -11,6 +11,7 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use parking_lot::{Condvar, Mutex};
+use wunoo_core::say;
 
 use super::{Film, grab::Taken, va::{Chip, Surface}};
 use crate::film::{Area, News, Source, pointer::{self, Mouse, Shape}};
@@ -336,7 +337,7 @@ impl Cast {
     /// `fd` and `node` are what the desktop gave away. Waits for the first picture.
     pub fn new(fd: OwnedFd, node: u32) -> Result<Self> {
         // It says so itself if it is not there, and this is what it is needed for.
-        let line = Line::new(c"screen", Some(fd)).context("The screen cannot be shown under Wayland")?;
+        let line = Line::new(c"screen", Some(fd)).with_context(|| say!("The screen cannot be shown under Wayland"))?;
         let shared = Arc::new(Shared { lib: line.lib, stream: Mutex::new(ptr::null_mut()), state: Mutex::default(), told: Condvar::new() });
         let mut me = Self {
             line, stream: ptr::null_mut(), shared, _hook: Box::default(), copy: vec![],
@@ -356,7 +357,7 @@ impl Cast {
         drop(still);
         me.stream = stream;
         if r < 0 {
-            bail!("PipeWire does not give away the screen ({r})");
+            bail!(say!("PipeWire does not give away the screen ({})", r));
         }
         me.until(Duration::from_secs(5), |s| s.agreed.is_some() && s.latest.is_some())?;
         Ok(me)

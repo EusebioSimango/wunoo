@@ -27,6 +27,7 @@ use windows::{
     },
     core::{PCWSTR, w},
 };
+use wunoo_core::say;
 
 use super::wide;
 use crate::view::Needs;
@@ -54,7 +55,7 @@ static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
 fn program() -> Result<PathBuf> {
     let at = std::env::current_exe()?.with_file_name("wunoo-calls.exe");
     if !at.exists() {
-        bail!("A part of Wunoo is missing here. Install it again to talk in calls on this computer");
+        bail!(say!("A part of Wunoo is missing here. Install it again to talk in calls on this computer"));
     }
     Ok(at)
 }
@@ -63,7 +64,7 @@ fn start(what: &[&str]) -> Result<(Child, Lines<BufReader<ChildStdout>>)> {
     let mut c = Command::new(program()?);
     c.args(what).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     c.as_std_mut().creation_flags(CREATE_NO_WINDOW.0);
-    let mut child = c.spawn().context("Windows does not start the part of Wunoo for calls")?;
+    let mut child = c.spawn().with_context(|| say!("Windows does not start the part of Wunoo for calls"))?;
     let (out, about) = (child.stdout.take().context("it says nothing")?, child.stderr.take());
     if let Some(a) = about {
         tokio::spawn(async move {
@@ -78,8 +79,8 @@ fn start(what: &[&str]) -> Result<(Child, Lines<BufReader<ChildStdout>>)> {
 
 /// The first line that it says.
 async fn answer(l: &mut Lines<BufReader<ChildStdout>>, most: Duration) -> Result<String> {
-    let line = timeout(most, l.next_line()).await.context("Windows does not answer")??;
-    let line = line.context("The part of Wunoo for calls has ended")?;
+    let line = timeout(most, l.next_line()).await.with_context(|| say!("Windows does not answer"))??;
+    let line = line.with_context(|| say!("The part of Wunoo for calls has ended"))?;
     match line.strip_prefix("failed ") {
         Some(why) => bail!("{why}"),
         None => Ok(line),
@@ -97,7 +98,7 @@ pub async fn missing(phone: &str) -> Option<(String, Needs)> {
     };
     let need = match ask.await {
         Ok(a) if a == "ready" => None,
-        Ok(_) => Some(("Windows lets a program take calls once an administrator has agreed. It asks you one time".into(), Needs::Setup)),
+        Ok(_) => Some((say!("Windows lets a program take calls once an administrator has agreed. It asks you one time"), Needs::Setup)),
         Err(e) => Some((format!("{e:#}"), Needs::Bluetooth)),
     };
     *KNOWN.lock() = Some((phone.into(), Instant::now(), need.clone()));
@@ -109,9 +110,9 @@ pub async fn set_up() -> Result<()> {
     tokio::task::spawn_blocking(agree).await??;
     let (mut child, mut l) = start(&["register"])?;
     // It says something only if that failed.
-    let said = timeout(Duration::from_secs(90), l.next_line()).await.context("Windows does not answer")??;
+    let said = timeout(Duration::from_secs(90), l.next_line()).await.with_context(|| say!("Windows does not answer"))??;
     if let Some(why) = said {
-        bail!("Windows did not set up calls: {}", why.trim_start_matches("failed "));
+        bail!(say!("Windows did not set up calls: {}", why.trim_start_matches("failed ")));
     }
     let _ = child.wait().await;
     KNOWN.lock().take();
@@ -133,15 +134,15 @@ fn agree() -> Result<()> {
     unsafe {
         if let Err(e) = ShellExecuteExW(&mut i) {
             if e.code() == ERROR_CANCELLED.to_hresult() {
-                bail!("Calls stay on the phone, as Windows was not allowed to set them up here");
+                bail!(say!("Calls stay on the phone, as Windows was not allowed to set them up here"));
             }
-            return Err(e).context("Windows does not ask for an administrator");
+            return Err(e).with_context(|| say!("Windows does not ask for an administrator"));
         }
         let (waited, mut code) = (WaitForSingleObject(i.hProcess, 60_000), 1);
         let _ = GetExitCodeProcess(i.hProcess, &mut code);
         let _ = CloseHandle(i.hProcess);
         if waited != WAIT_OBJECT_0 || code != 0 {
-            bail!("Windows could not set up calls on this computer");
+            bail!(say!("Windows could not set up calls on this computer"));
         }
     }
     Ok(())

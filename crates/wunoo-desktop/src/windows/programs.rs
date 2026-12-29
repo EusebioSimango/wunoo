@@ -23,6 +23,7 @@ use windows::{
     },
     core::PCWSTR,
 };
+use wunoo_core::say;
 
 use super::wide;
 
@@ -78,7 +79,7 @@ pub fn find(id: &str) -> Option<Program> {
 
 impl Program {
     pub fn start(&self) -> Result<()> {
-        run(self.at.as_os_str()).with_context(|| format!("cannot start {}", self.name))
+        run(self.at.as_os_str()).with_context(|| say!("It does not start: {}", self.name))
     }
 
     /// What it looks like.

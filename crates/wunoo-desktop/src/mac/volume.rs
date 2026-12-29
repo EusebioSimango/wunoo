@@ -3,6 +3,7 @@
 use std::{ffi::c_void, fs, path::PathBuf};
 
 use anyhow::{Result, bail};
+use wunoo_core::say;
 
 /// What is asked of a device: what, in which direction, and of which channel.
 #[repr(C)]
@@ -80,8 +81,8 @@ pub async fn set(percent: u8) {
 /// Why nobody would hear somebody who speaks here.
 pub async fn microphone_problem() -> Option<String> {
     match ask(|| { let d = usual(IN)?; Ok(ask_for::<f32>(d, LOUD, IN).unwrap_or(1.0)) }).await {
-        None => Some("This computer has no microphone, so callers would not hear you".into()),
-        Some(v) if v <= 0.0 => Some("The microphone of this computer is at 0%, so callers would not hear you".into()),
+        None => Some(say!("This computer has no microphone, so callers would not hear you")),
+        Some(v) if v <= 0.0 => Some(say!("The microphone of this computer is at 0%, so callers would not hear you")),
         Some(_) => None,
     }
 }

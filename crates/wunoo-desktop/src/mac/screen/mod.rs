@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use anyhow::{Result, bail};
 use parking_lot::Mutex;
-use wunoo_core::Node;
+use wunoo_core::{Node, say};
 
 use grab::Grabber;
 pub use grab::Taken;
@@ -79,7 +79,7 @@ impl Showing {
     }
 
     pub fn camera(_: &Node, _: &str, _: &str, _: bool, _: Lens, _: impl Fn(Looks) + Send + Sync + 'static) -> Result<Self> {
-        bail!("The camera of a Mac cannot be lent yet")
+        bail!(say!("The camera of a Mac cannot be lent yet"))
     }
 }
 
@@ -115,7 +115,7 @@ pub type Next = Arc<Mutex<Option<Box<Lens>>>>;
 
 impl Lens {
     pub fn new(_: &Found) -> Result<Self> {
-        bail!("The camera of a Mac cannot be lent yet")
+        bail!(say!("The camera of a Mac cannot be lent yet"))
     }
 
     pub fn next_one(&self) -> Next {

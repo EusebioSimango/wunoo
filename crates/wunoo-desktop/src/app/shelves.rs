@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 
 use tokio::sync::oneshot;
+use wunoo_core::say;
 
 use super::*;
 use crate::system::{
@@ -224,11 +225,11 @@ impl App {
     pub(super) fn show_shelf(&mut self, on: &str, path: &str) -> Result<()> {
         let name = self.name_of(on);
         if !self.online().any(|p| p.id == on) {
-            bail!("{name} is not reachable right now");
+            bail!(say!("{} is not reachable right now", name));
         }
         if !self.shelves.lend.contains_key(on) {
             // An older one says nothing about it.
-            bail!("{name} does not let others look through its files, or needs a newer Wunoo for this");
+            bail!(say!("{} does not let others look through its files, or needs a newer Wunoo for this", name));
         }
         self.shelves.failed.remove(on);
         if self.settings.shelves.insert(on.into()) {
@@ -245,7 +246,7 @@ impl App {
             return false;
         }
         self.shelves.used.insert(on.into());
-        self.toast(format!("Opening {}", path.rsplit('/').next().unwrap_or_default()));
+        self.toast(say!("Opening {}", path.rsplit('/').next().unwrap_or_default()));
         self.want(on, path, true);
         true
     }
@@ -300,7 +301,7 @@ pub fn dir() -> Result<PathBuf> {
         Some(d) => Some(PathBuf::from(d)),
         None => dirs::home_dir(),
     };
-    Ok(within.context("You have no folder of your own")?.join("Wunoo"))
+    Ok(within.with_context(|| say!("You have no folder of your own"))?.join("Wunoo"))
 }
 
 /// Looks after what the other devices see and change in the folder that is shared here.

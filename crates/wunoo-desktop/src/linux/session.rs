@@ -17,6 +17,7 @@ use tokio::{
     time::timeout,
 };
 use zbus::{Connection, proxy, zvariant::{OwnedFd, OwnedObjectPath}};
+use wunoo_core::say;
 
 use super::portal::is_gnome;
 use crate::app::{Input, shelves::News};
@@ -160,7 +161,7 @@ pub async fn system() -> Result<Connection> {
 async fn session(bus: &Connection) -> Result<SessionProxy<'static>> {
     let (id, path) = UserProxy::new(bus).await?.display().await?;
     if id.is_empty() {
-        bail!("nobody is at the screen");
+        bail!(say!("Nobody is at its screen"));
     }
     Ok(SessionProxy::builder(bus).path(path)?.build().await?)
 }
@@ -225,14 +226,14 @@ pub async fn lock(on: bool) -> Result<()> {
     };
     if tokio::time::timeout(PATIENCE, done).await.is_err() {
         // Some desktops do not listen, and others do not say that they did it.
-        bail!("was told to {}, but does not say that it did", if on { "lock" } else { "unlock" });
+        bail!(if on { say!("Its desktop does not lock") } else { say!("Its desktop does not unlock") });
     }
     Ok(())
 }
 
 pub async fn sleep() -> Result<()> {
     let bus = system().await?;
-    ManagerProxy::new(&bus).await?.suspend(false).await.context("does not go to sleep")
+    ManagerProxy::new(&bus).await?.suspend(false).await.with_context(|| say!("It does not go to sleep"))
 }
 
 /// The desktop shows that it is about to end, and open programs may still say no.
@@ -241,7 +242,7 @@ pub async fn end() -> Result<()> {
     let d = DesktopProxy::new(&bus).await?;
     // It only answers once that is decided, or at once if it does not work.
     match tokio::time::timeout(Duration::from_secs(1), d.shutdown()).await {
-        Ok(r) => r.context("does not turn off"),
+        Ok(r) => r.with_context(|| say!("It does not turn off")),
         Err(_) => Ok(()),
     }
 }

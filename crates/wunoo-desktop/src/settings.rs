@@ -11,6 +11,8 @@ use crate::side::Side;
 #[serde(default)]
 pub struct Settings {
     pub name: String,
+    /// The one that Wunoo speaks, such as "pt". Empty: that of this computer.
+    pub language: String,
     pub download_dir: PathBuf,
     /// Copy on one device, paste on the other.
     pub sync_clipboard: bool,
@@ -70,6 +72,7 @@ impl Default for Settings {
         let name = hostname::get().ok().and_then(|h| h.into_string().ok()).unwrap_or("Computer".into());
         Self {
             name,
+            language: String::new(),
             download_dir: dirs::download_dir()
                 .or_else(dirs::home_dir)
                 .unwrap_or_else(|| ".".into())
@@ -158,4 +161,12 @@ impl Settings {
             tracing::error!("cannot save settings: {e:#}");
         }
     }
+}
+
+/// Says everything from now on as it was chosen, or as this computer does.
+pub fn speak(chosen: &str) {
+    let asked = std::env::var("WUNOO_LANG").ok().filter(|l| !l.is_empty());
+    let own = || sys_locale::get_locale().unwrap_or_default();
+    let to = wunoo_core::words::speak(&asked.unwrap_or_else(|| if chosen.is_empty() { own() } else { chosen.into() }));
+    tracing::debug!("speaks {to}");
 }

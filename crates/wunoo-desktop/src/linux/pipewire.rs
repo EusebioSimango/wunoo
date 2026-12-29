@@ -9,6 +9,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
+use wunoo_core::say;
 
 use super::load::functions;
 
@@ -49,7 +50,7 @@ fn lib() -> Result<&'static Lib> {
         Some(l)
     })
     .as_ref()
-    .context("This computer lacks PipeWire")
+    .with_context(|| say!("This computer lacks PipeWire"))
 }
 
 /// In a list of theirs. Its place in memory has to stay the same.
@@ -261,13 +262,13 @@ impl Line {
         unsafe {
             let looper = (lib.pw_thread_loop_new)(name.as_ptr(), ptr::null());
             if looper.is_null() {
-                bail!("PipeWire does not start");
+                bail!(say!("PipeWire does not start"));
             }
             let null = ptr::null_mut();
             let mut me = Self { lib, looper, context: null, core: null };
             me.context = (lib.pw_context_new)((lib.pw_thread_loop_get_loop)(looper), null, 0);
             if me.context.is_null() || (lib.pw_thread_loop_start)(looper) != 0 {
-                bail!("PipeWire does not start");
+                bail!(say!("PipeWire does not start"));
             }
             let still = me.still();
             let core = match fd {
@@ -277,7 +278,7 @@ impl Line {
             drop(still);
             me.core = core;
             if core.is_null() {
-                bail!("PipeWire does not answer");
+                bail!(say!("PipeWire does not answer"));
             }
             Ok(me)
         }
@@ -302,7 +303,7 @@ impl Line {
         // SAFETY: both are copied, and the properties belong to the stream.
         let s = unsafe { (self.lib.pw_stream_new)(self.core, name.as_ptr(), (self.lib.pw_properties_new_string)(about.as_ptr())) };
         if s.is_null() {
-            bail!("PipeWire opens no stream");
+            bail!(say!("PipeWire opens no stream"));
         }
         Ok(s)
     }

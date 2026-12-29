@@ -9,6 +9,7 @@ use objc2::{rc::{Retained, autoreleasepool}, runtime::AnyObject};
 use objc2_app_kit::{NSWorkspace, NSWorkspaceDidWakeNotification, NSWorkspaceWillSleepNotification};
 use objc2_foundation::{NSDictionary, NSNotification, NSNumber, NSString, ns_string};
 use tokio::sync::{mpsc::{UnboundedSender, unbounded_channel}, oneshot};
+use wunoo_core::say;
 
 use crate::app::{Input, shelves::News};
 
@@ -115,10 +116,10 @@ pub async fn sleeps(tx: UnboundedSender<Input>) -> Result<()> {
 /// Locks it. A Mac lets nobody in without a password, whoever asks.
 pub async fn lock(on: bool) -> Result<()> {
     if is_second() {
-        bail!("is only a second instance");
+        bail!("this is only a second instance");
     }
     if !on {
-        bail!("cannot be unlocked from elsewhere, as a Mac does not allow it");
+        bail!(say!("It cannot be unlocked from elsewhere, as a Mac does not allow it"));
     }
     const HERE: &std::ffi::CStr = c"/System/Library/PrivateFrameworks/login.framework/Versions/Current/login";
     // SAFETY: there is no other way, and it may not be there one day. It takes nothing and gives a number.
@@ -128,7 +129,7 @@ pub async fn lock(on: bool) -> Result<()> {
         !lock.is_null() && std::mem::transmute::<*mut c_void, unsafe extern "C" fn() -> c_int>(lock)() == 0
     };
     // This locks it too, for all who have not told the Mac to wait with it.
-    if locked { Ok(()) } else { says("/usr/bin/pmset", &["displaysleepnow"]).context("does not lock") }
+    if locked { Ok(()) } else { says("/usr/bin/pmset", &["displaysleepnow"]).with_context(|| say!("It does not lock")) }
 }
 
 fn says(program: &str, with: &[&str]) -> Result<()> {
@@ -141,16 +142,16 @@ fn says(program: &str, with: &[&str]) -> Result<()> {
 
 pub async fn sleep() -> Result<()> {
     if is_second() {
-        bail!("is only a second instance");
+        bail!("this is only a second instance");
     }
-    says("/usr/bin/pmset", &["sleepnow"]).context("does not go to sleep")
+    says("/usr/bin/pmset", &["sleepnow"]).with_context(|| say!("It does not go to sleep"))
 }
 
 /// Programs may still ask whether something is to be saved.
 pub async fn end() -> Result<()> {
     if is_second() {
-        bail!("is only a second instance");
+        bail!("this is only a second instance");
     }
     let done = tokio::task::spawn_blocking(|| says("/usr/bin/osascript", &["-e", "tell application \"System Events\" to shut down"]));
-    done.await?.context("does not turn off")
+    done.await?.with_context(|| say!("It does not turn off"))
 }

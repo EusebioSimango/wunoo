@@ -10,7 +10,7 @@ use anyhow::{Context, Result};
 use objc2_core_foundation::{CFRetained, CGPoint, CGRect};
 use objc2_core_graphics::*;
 use objc2_foundation::{NSDictionary, NSNumber, NSObject, NSString};
-use wunoo_core::MouseButton;
+use wunoo_core::{MouseButton, say};
 
 use super::{keys::{self, OPTION, SHIFT, named, on_keyboard}, portal::Allowed};
 use crate::{film::Area, input::{Fake, Lend, PULL_STEP, Steps}};
@@ -51,7 +51,7 @@ fn monitors() -> Vec<CGRect> {
 /// The one with the pointer.
 pub(super) fn monitor() -> Result<CGDirectDisplayID> {
     let (all, at) = (all(), pointer());
-    all.iter().find(|d| at.is_some_and(|p| within(&CGDisplayBounds(**d), p))).or(all.first()).copied().context("This computer has no monitor")
+    all.iter().find(|d| at.is_some_and(|p| within(&CGDisplayBounds(**d), p))).or(all.first()).copied().with_context(|| say!("This computer has no monitor"))
 }
 
 /// Where the pointer is.
@@ -110,7 +110,7 @@ impl Hands {
         }
         if self.told.is_none_or(|t| t.elapsed() > NOT_AGAIN) {
             self.told = Some(Instant::now());
-            self.refused = Some("That Mac has to allow it first: Wunoo in System Settings, Privacy & Security, Accessibility".into());
+            self.refused = Some(say!("That Mac has to allow it first: Wunoo in System Settings, Privacy & Security, Accessibility"));
             // SAFETY: a name of the Mac, and one that says yes.
             unsafe {
                 let yes: &NSObject = &NSNumber::new_bool(true);

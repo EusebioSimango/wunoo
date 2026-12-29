@@ -57,9 +57,12 @@ use microphone::Microphones;
 use reach::Reaching;
 use screens::Screens;
 use shelves::Shelves;
+use wunoo_core::say;
 
 /// In place of a name, when the number is withheld.
-const UNKNOWN: &str = "Unknown number";
+fn unknown() -> String {
+    say!("Unknown number")
+}
 
 /// This computer, among the devices with players.
 const HERE: &str = "";
@@ -177,6 +180,8 @@ pub enum Action {
     OpenFile { path: String },
     ClearTransfers,
     SetName { name: String },
+    /// Empty: that of this computer.
+    Speak { language: String },
     PickDownloadDir,
     SetDownloadDir { dir: PathBuf },
     ToggleClipboard,
@@ -822,9 +827,9 @@ impl App {
         } else if self.awake.is_none() {
             let (screen, camera) = (self.screen_shown(), self.camera_shown());
             self.awake = Some(session::Awake::begin(if screen.is_empty() {
-                format!("Its camera is lent to {}", camera.join(", "))
+                say!("Its camera is lent to {}", camera.join(", "))
             } else {
-                format!("Its screen is seen on {}", screen.join(", "))
+                say!("Its screen is seen on {}", screen.join(", "))
             }));
         }
     }
@@ -878,7 +883,7 @@ impl App {
     fn fetch(&mut self, on: &str, path: String) -> Result<String> {
         let name = path.rsplit('/').next().unwrap_or_default().to_string();
         self.send(on, Msg::FileWant { path })?;
-        self.toast(format!("Getting {name} from {}", self.name_of(on)));
+        self.toast(say!("Getting {} from {}", name, self.name_of(on)));
         Ok(name)
     }
 
@@ -923,7 +928,7 @@ impl App {
     }
 
     fn to_phone(&self, msg: Msg) -> Result<()> {
-        let id = self.phone().context("Pair a phone first")?.id.clone();
+        let id = self.phone().with_context(|| say!("Pair a phone first"))?.id.clone();
         self.send(&id, msg)
     }
 
@@ -941,7 +946,7 @@ impl App {
     }
 
     fn send(&self, id: &str, msg: Msg) -> Result<()> {
-        if self.node.send(id.into(), msg) { Ok(()) } else { bail!("{} is not reachable right now", self.name_of(id)) }
+        if self.node.send(id.into(), msg) { Ok(()) } else { bail!(say!("{} is not reachable right now", self.name_of(id))) }
     }
 
     // What, then where
@@ -954,9 +959,9 @@ impl App {
         let ids: Vec<String> = targets(&self.peers, &parcel).iter().map(|p| p.id.clone()).collect();
         match ids.as_slice() {
             [] => match self.paired().next() {
-                Some(p) if self.paired().count() == 1 => bail!("{} is not reachable right now", p.name),
-                Some(_) => bail!("No other device is reachable right now"),
-                None => bail!("Pair a device first"),
+                Some(p) if self.paired().count() == 1 => bail!(say!("{} is not reachable right now", p.name)),
+                Some(_) => bail!(say!("No other device is reachable right now")),
+                None => bail!(say!("Pair a device first")),
             },
             [one] => self.deliver(parcel, one.clone()),
             // Without a window there is nobody to ask.
@@ -985,7 +990,7 @@ impl App {
             Parcel::Media { from: None, player } => self.give(to, player),
             Parcel::Media { from: Some(from), player } => {
                 if !self.online().any(|p| p.id == to) {
-                    bail!("{} is not reachable right now", self.name_of(&to));
+                    bail!(say!("{} is not reachable right now", self.name_of(&to)));
                 }
                 self.send(&from, Msg::HandoffRequest { player })?;
                 self.cross(What::Plays, &from, &to);
@@ -1002,7 +1007,7 @@ impl App {
         if self.node.send(to.clone(), Msg::Handoff { item }) {
             self.passed.insert(id, (from, to, title));
         } else {
-            let detail = format!("{} is not reachable right now", self.name_of(&to));
+            let detail = say!("{} is not reachable right now", self.name_of(&to));
             self.toast(detail.clone());
             self.node.send(from, Msg::HandoffResult { id, ok: false, detail });
         }
@@ -1142,7 +1147,7 @@ impl App {
             (Ok(path), Some(ui)) => ui.kept(s, path.display().to_string()),
             (Ok(_), None) => {}
             (Err(e), _) => {
-                let _ = tx.send(Input::Say(format!("The picture could not be kept: {e:#}")));
+                let _ = tx.send(Input::Say(say!("The picture could not be kept: {}", format!("{:#}", e))));
             }
         });
     }
@@ -1213,8 +1218,8 @@ impl App {
             low.insert(p.id.clone(), step);
             if self.settings.low_batteries {
                 let urgent = step == LOW[1];
-                let body = if urgent { "It turns off soon if nobody plugs it in" } else { "Time to charge it" };
-                self.popup(Popup { tag, title: format!("{} is at {b}%", p.name), body: body.into(), urgent, ..Default::default() });
+                let body = if urgent { say!("It turns off soon if nobody plugs it in") } else { say!("Time to charge it") };
+                self.popup(Popup { tag, title: say!("{} is at {}%", p.name, b), body, urgent, ..Default::default() });
             }
         }
         self.low = low;
@@ -1460,7 +1465,7 @@ impl App {
             }
             Input::BrowserSilent => {
                 if let Some(peer) = self.page_wanted_by.take() {
-                    self.node.send(peer, Msg::Problem { text: format!("Nothing is open on {} to continue", self.settings.name) });
+                    self.node.send(peer, Msg::Problem { text: say!("Nothing is open on {} to continue", self.settings.name) });
                 }
             }
         }
@@ -1485,7 +1490,7 @@ impl App {
                 self.ask_camera();
                 self.look_at_microphones();
             }
-            Event::Joined { name, through, .. } => self.toast(format!("{name} joined your devices, through {through}")),
+            Event::Joined { name, through, .. } => self.toast(say!("{} joined your devices, through {}", name, through)),
             Event::Connected { peer } => {
                 // It may be another network than before.
                 self.look_at_radio();
@@ -1559,9 +1564,9 @@ impl App {
                 self.pairing.code = Some(code.clone());
                 self.popup(Popup {
                     tag: "pair".into(),
-                    title: format!("{name} wants to pair"),
-                    body: format!("Check that it shows {code}"),
-                    actions: vec![("default".into(), "Open".into())],
+                    title: say!("{} wants to pair", name),
+                    body: say!("Check that it shows {}", code),
+                    actions: vec![("default".into(), say!("Open"))],
                     urgent: true,
                     ..Default::default()
                 });
@@ -1575,7 +1580,7 @@ impl App {
                 if ok {
                     self.pairing = Pairing::default();
                     self.chosen_phone = Some(peer);
-                    self.toast(format!("Paired with {name}"));
+                    self.toast(say!("Paired with {}", name));
                 } else {
                     self.pairing.error = Some(reason);
                 }
@@ -1609,8 +1614,16 @@ impl App {
             Msg::Abilities { list } => {
                 // This computer has no way to ask who is in front of it.
                 let list = list.into_iter().filter(|a| !a.prove).take(MAX_ABILITIES).map(|a| view::Ability {
+                    // It says that in its own language.
+                    name: match a.id.as_str() {
+                        "unlock" => say!("Unlock"),
+                        "lock" => say!("Lock"),
+                        "sleep" => say!("Sleep"),
+                        "off" => say!("Turn off"),
+                        "light" => say!("Light"),
+                        _ => a.name,
+                    },
                     id: a.id,
-                    name: a.name,
                     sign: a.sign,
                     on: a.on,
                     sure: a.sure,
@@ -1652,8 +1665,8 @@ impl App {
                 let Some(f) = self.folder.as_mut().filter(|f| f.on == peer && f.path == path && f.find == find) else { return };
                 f.problem = match (allowed, phone) {
                     (true, _) => error,
-                    (false, true) => Some(format!("Allow \"All files\" in Wunoo's settings on {} first", f.device)),
-                    (false, false) => Some(format!("Choose a folder to share in Wunoo's settings on {} first", f.device)),
+                    (false, true) => Some(say!("Allow \"All files\" in Wunoo's settings on {} first", f.device)),
+                    (false, false) => Some(say!("Choose a folder to share in Wunoo's settings on {} first", f.device)),
                 };
                 let before = f.entries.take().unwrap_or_default();
                 let mut seen: HashMap<String, _> =
@@ -1717,9 +1730,9 @@ impl App {
                 let (from, _, title) = self.passed.remove(&id).unwrap();
                 let name = self.name_of(&peer);
                 self.toast(match (ok, detail.is_empty(), title.is_empty()) {
-                    (true, _, false) => format!("Continuing {title} on {name}"),
-                    (true, ..) => format!("Continuing on {name}"),
-                    (false, true, _) => format!("{name} could not open it"),
+                    (true, _, false) => say!("Continuing {} on {}", title, name),
+                    (true, ..) => say!("Continuing on {}", name),
+                    (false, true, _) => say!("{} could not open it", name),
                     (false, false, _) => detail.clone(),
                 });
                 if !ok {
@@ -1739,7 +1752,7 @@ impl App {
                     }
                 } else {
                     let name = self.name_of(&peer);
-                    self.toast(if detail.is_empty() { format!("{name} could not open it") } else { detail });
+                    self.toast(if detail.is_empty() { say!("{} could not open it", name) } else { detail });
                     self.cross_back("", &peer);
                 }
             }
@@ -1775,7 +1788,7 @@ impl App {
                 let who = [name, number.clone()].into_iter().find(|s| !s.is_empty());
                 let call = Call {
                     ringing: phase == CallPhase::Ringing,
-                    who: who.unwrap_or(UNKNOWN.into()),
+                    who: who.unwrap_or_else(unknown),
                     device: self.name_of(&peer),
                     app,
                     number: if named { number } else { String::new() },
@@ -1931,8 +1944,8 @@ impl App {
                 let _ = tx.send(Input::BrowserSilent);
             });
         } else {
-            let text = format!("Nothing is playing on {}", self.settings.name);
-            self.toast("Nothing is playing here");
+            let text = say!("Nothing is playing on {}", self.settings.name);
+            self.toast(say!("Nothing is playing here"));
             self.node.send(peer, Msg::Problem { text });
         }
     }
@@ -1940,11 +1953,11 @@ impl App {
     fn on_handoff_ready(&mut self, peer: String, player: Option<String>, item: Option<Handoff>) {
         let Some(mut item) = item else {
             let (here, there) = if self.browser.is_none() {
-                let there = format!("Add the Wunoo extension to the browser on {} to continue this", self.settings.name);
-                ("Add the Wunoo extension to your browser to continue this", there)
+                let there = say!("Add the Wunoo extension to the browser on {} to continue this", self.settings.name);
+                (say!("Add the Wunoo extension to your browser to continue this"), there)
             } else {
-                let hint = "This app does not say what it is playing, so it cannot be continued elsewhere";
-                (hint, hint.into())
+                let hint = say!("This app does not say what it is playing, so it cannot be continued elsewhere");
+                (hint.clone(), hint)
             };
             self.toast(here);
             self.cross_back("", &peer);
@@ -1962,7 +1975,7 @@ impl App {
         if !self.node.send(peer.clone(), Msg::Handoff { item: item.clone() }) {
             self.leaving.remove(&item.id);
             let name = self.name_of(&peer);
-            self.toast(format!("{name} is not reachable right now"));
+            self.toast(say!("{} is not reachable right now", name));
             self.cross_back("", &peer);
         } else if !plays {
             self.cross(What::Page, "", &peer);
@@ -1996,14 +2009,14 @@ impl App {
                     });
                 }
                 if let Err(e) = open_link(&url) {
-                    detail = format!("{} could not open the link: {e}", self.settings.name);
+                    detail = say!("{} could not open the link: {}", self.settings.name, e);
                 }
             }
             let what = if item.title.is_empty() { url } else { item.title.clone() };
             let name = if item.from.is_empty() { self.name_of(&peer) } else { item.from };
-            self.toast(format!("Continuing {what} from {name}"));
+            self.toast(say!("Continuing {} from {}", what, name));
         } else {
-            detail = format!("{} refused to open that kind of link", self.settings.name);
+            detail = say!("{} refused to open that kind of link", self.settings.name);
         }
         let ok = ok && detail.is_empty();
         if ok {
@@ -2043,7 +2056,7 @@ impl App {
 
     fn send_link(&mut self, peer: String, url: String, title: String) {
         if !handoff::is_safe_to_open(&url) {
-            self.toast("Only web pages can be sent");
+            self.toast(say!("Only web pages can be sent"));
             return;
         }
         let item = Handoff { id: handoff::new_id(), url: handoff::clean(&url), title, ..Default::default() };
@@ -2136,7 +2149,7 @@ impl App {
         if n.silent || !self.settings.show_notifications {
             return;
         }
-        let mut actions = vec![("default".to_string(), "Open".to_string())];
+        let mut actions = vec![("default".to_string(), say!("Open"))];
         // GNOME shows at most three buttons.
         actions.extend(n.actions.iter().take(3).map(|a| (format!("{}{}", if a.reply { "reply:" } else { "act:" }, a.id), a.title.clone())));
         let title = if n.title.is_empty() { n.app.clone() } else { n.title.clone() };
@@ -2238,7 +2251,7 @@ impl App {
         }
         let name = self.name_of(&self.replies[i].peer);
         self.not_sent(i);
-        self.toast(format!("{name} did not answer, so the reply may not have been sent"));
+        self.toast(say!("{} did not answer, so the reply may not have been sent", name));
     }
 
     /// It is not to look as if it had been.
@@ -2262,16 +2275,16 @@ impl App {
     fn reply(&mut self, chat: &str, text: String) -> Result<()> {
         let text = text.trim().to_string();
         if text.is_empty() {
-            bail!("Write something first");
+            bail!(say!("Write something first"));
         }
-        let c = self.chats.iter_mut().find(|c| c.chat.id == chat).context("That conversation is gone")?;
+        let c = self.chats.iter_mut().find(|c| c.chat.id == chat).with_context(|| say!("That conversation is gone"))?;
         if !c.chat.can_reply {
-            bail!("{} does not allow replies from here", c.chat.app);
+            bail!(say!("{} does not allow replies from here", c.chat.app));
         }
         let msg = Msg::NotificationAct { key: c.key.clone(), action: c.reply_action.clone(), text: Some(text.clone()) };
         if !self.node.send(c.peer.clone(), msg) {
             let peer = c.peer.clone();
-            bail!("{} is not reachable, so the reply was not sent", self.name_of(&peer));
+            bail!(say!("{} is not reachable, so the reply was not sent", self.name_of(&peer)));
         }
         self.reply_count += 1;
         let n = self.reply_count;
@@ -2309,7 +2322,7 @@ impl App {
         let mut now =
             Call { here: before.here, at: before.at, held: before.held, moving: before.moving, muted: before.muted, unmute: before.unmute, waits: before.waits, ..call };
         // A phone whose app was started again during the call no longer knows who it is.
-        if !now.ringing && now.who == UNKNOWN && !before.who.is_empty() {
+        if !now.ringing && now.who == unknown() && !before.who.is_empty() {
             now = Call { who: before.who, number: before.number, photo: before.photo, since: before.since, ..now };
         }
         // A phone that finds this computer by itself connects to it, and would send the sound of
@@ -2377,7 +2390,7 @@ impl App {
         if here && self.no_bluetooth.contains(peer) {
             call.waits = Some(Instant::now());
             self.node.send(peer.into(), Msg::BluetoothAsk);
-            let text = format!("Turn on Bluetooth on {}, and the call comes here by itself", self.name_of(peer));
+            let text = say!("Turn on Bluetooth on {}, and the call comes here by itself", self.name_of(peer));
             return self.toast(text);
         }
         call.moving = true;
@@ -2427,10 +2440,10 @@ impl App {
             return;
         }
         let name = self.name_of(peer);
-        self.stop_carrying(peer, &format!("The call is on {name} again"));
+        self.stop_carrying(peer, &say!("The call is on {} again", name));
         self.not_here(peer);
         self.node.broadcast(Msg::CallSound { phone: peer.into(), here: false, at: String::new() });
-        self.toast(format!("The call is on {name} again"));
+        self.toast(say!("The call is on {} again", name));
     }
 
     /// Nobody talks in it here any more.
@@ -2461,13 +2474,13 @@ impl App {
         };
         self.popup(Popup {
             tag: "call".into(),
-            title: format!("{} is calling", c.who),
-            body: if c.app.is_empty() { c.device.clone() } else { format!("{}, on {}", c.app, c.device) },
+            title: say!("{} is calling", c.who),
+            body: if c.app.is_empty() { c.device.clone() } else { say!("{}, on {}", c.app, c.device) },
             icon: c.photo.as_ref().map(|p| p.to_vec()),
             actions: vec![
-                ("default".into(), "Open".into()),
-                ("answer".into(), "Answer".into()),
-                ("decline".into(), "Decline".into()),
+                ("default".into(), say!("Open")),
+                ("answer".into(), say!("Answer")),
+                ("decline".into(), say!("Decline")),
             ],
             urgent: true,
             ..Default::default()
@@ -2475,7 +2488,7 @@ impl App {
     }
 
     fn call_msg(&self, m: Msg) -> Result<()> {
-        let (peer, _) = self.call().context("There is no call")?;
+        let (peer, _) = self.call().with_context(|| say!("There is no call"))?;
         self.send(peer, m)
     }
 
@@ -2488,9 +2501,9 @@ impl App {
         let name = self.name_of(&peer);
         self.popup(Popup {
             tag: "ring".into(),
-            title: "Here I am".into(),
-            body: format!("{name} is looking for this computer"),
-            actions: vec![("default".into(), "Stop".into())],
+            title: say!("Here I am"),
+            body: say!("{} is looking for this computer", name),
+            actions: vec![("default".into(), say!("Stop"))],
             urgent: true,
             ..Default::default()
         });
@@ -2557,7 +2570,7 @@ impl App {
         let (node, me) = (self.node.clone(), self.settings.name.clone());
         let phone = self.is_phone(&peer);
         if id == "unlock" && !(self.settings.unlock_by_phone && phone) {
-            node.send(peer, Msg::Problem { text: format!("Turn on \"Unlock with a phone\" in Wunoo's settings on {me} first") });
+            node.send(peer, Msg::Problem { text: say!("Turn on \"Unlock with a phone\" in Wunoo's settings on {} first", me) });
             return;
         }
         // It may have changed since it was offered.
@@ -2570,7 +2583,7 @@ impl App {
                 let name = s.name.clone();
                 let done = tokio::task::spawn_blocking(move || start(&s)).await.unwrap_or_else(|e| Err(e.into()));
                 // Whoever asked may not see it.
-                let text = done.map_or_else(|e| format!("{me} {e:#}"), |()| format!("{name} starts on {me}"));
+                let text = done.map_or_else(|e| format!("{me}: {e:#}"), |()| say!("{} starts on {}", name, me));
                 node.send(peer, Msg::Problem { text });
                 return;
             }
@@ -2581,9 +2594,9 @@ impl App {
                 _ => session::end().await,
             };
             let text = match done {
-                Ok(()) if id == "off" => format!("{me} asks its programs to end and turns off in a minute"),
+                Ok(()) if id == "off" => say!("{} asks its programs to end and turns off in a minute", me),
                 Ok(()) => return,
-                Err(e) => format!("{me} {e:#}"),
+                Err(e) => format!("{me}: {e:#}"),
             };
             node.send(peer, Msg::Problem { text });
         });
@@ -2606,9 +2619,9 @@ impl App {
             let name = self.name_of(&u.peer);
             self.popup(Popup {
                 tag: format!("t:{}", u.id),
-                title: format!("{} arrived", u.title),
-                body: format!("From {name}"),
-                actions: vec![("default".into(), "Show".into()), ("open".into(), "Open".into())],
+                title: say!("{} arrived", u.title),
+                body: say!("From {}", name),
+                actions: vec![("default".into(), say!("Show")), ("open".into(), say!("Open"))],
                 ..Default::default()
             });
         }
@@ -2632,7 +2645,7 @@ impl App {
     async fn get_photo(&mut self, name: Option<String>) -> Result<()> {
         let all = self.photos.values().flatten().flatten();
         let found = all.filter(|p| name.as_ref().is_none_or(|n| p.name == *n)).max_by_key(|p| p.taken_ms);
-        let p = found.context("There is no such photo, or the phone does not allow it")?;
+        let p = found.with_context(|| say!("There is no such photo, or the phone does not allow it"))?;
         let a = Action::FetchPhoto { on: p.on.clone(), id: p.id.clone() };
         Box::pin(self.act(a)).await
     }
@@ -2679,11 +2692,11 @@ impl App {
                 Goods::Promise => {}
             },
             Action::PickFiles { ref to } | Action::PickFolder { ref to } => {
-                self.paired().next().context("Pair a device first")?;
+                self.paired().next().with_context(|| say!("Pair a device first"))?;
                 let (tx, folder, to) = (self.tx.clone(), matches!(a, Action::PickFolder { .. }), to.clone());
                 let title = match &to {
-                    Some(id) => format!("Send to {}", self.name_of(id)),
-                    None => "Send with Wunoo".into(),
+                    Some(id) => say!("Send to {}", self.name_of(id)),
+                    None => say!("Send with Wunoo"),
                 };
                 tokio::spawn(async move {
                     let d = rfd::AsyncFileDialog::new().set_title(title);
@@ -2702,7 +2715,7 @@ impl App {
             }
             Action::Pass { from, player, to } => self.offer(Parcel::Media { from: Some(from), player }, to)?,
             Action::Deliver { to } => {
-                let parcel = self.sending.take().context("There is nothing to send")?;
+                let parcel = self.sending.take().with_context(|| say!("There is nothing to send"))?;
                 self.deliver(parcel, to)?;
             }
             Action::KeepIt => self.sending = None,
@@ -2716,7 +2729,7 @@ impl App {
             }
             Action::OpenChatOnWeb { chat } => {
                 let url = self.chats.iter().find(|c| c.chat.id == chat).and_then(|c| c.chat.web.clone());
-                open_link(&url.context("That conversation is gone")?)?;
+                open_link(&url.with_context(|| say!("That conversation is gone"))?)?;
             }
             Action::ReadChat { chat } => {
                 if let Some(c) = self.chats.iter_mut().find(|c| c.chat.id == chat) {
@@ -2726,11 +2739,11 @@ impl App {
                 }
             }
             Action::Act { key, action } => {
-                let (peer, key) = key.split_once('|').context("It is gone")?;
+                let (peer, key) = key.split_once('|').with_context(|| say!("It is gone"))?;
                 self.send(peer, Msg::NotificationAct { key: key.into(), action, text: None })?;
             }
             Action::Dismiss { key } => {
-                let (peer, key) = key.split_once('|').context("It is gone")?;
+                let (peer, key) = key.split_once('|').with_context(|| say!("It is gone"))?;
                 self.alerts.retain(|(p, n)| !(p == peer && n.key == key));
                 self.close_popup(format!("n:{peer}|{key}"));
                 self.node.send(peer.into(), Msg::NotificationDismiss { key: key.into() });
@@ -2739,21 +2752,21 @@ impl App {
             Action::Hangup => self.call_msg(Msg::CallEnd)?,
             Action::Silence => self.call_msg(Msg::CallSilence)?,
             Action::Talk { here } => {
-                let (peer, _) = self.call().context("There is no call")?.clone();
+                let (peer, _) = self.call().with_context(|| say!("There is no call"))?.clone();
                 if here { self.talk_here(&peer) } else { self.talk(&peer, false) }
             }
             Action::OfferCall { to } => {
-                let phone = self.call().context("There is no call")?.0.clone();
+                let phone = self.call().with_context(|| say!("There is no call"))?.0.clone();
                 self.send(&to, Msg::CallOffer { phone })?;
-                self.toast(format!("Waiting for somebody at {}", self.name_of(&to)));
+                self.toast(say!("Waiting for somebody at {}", self.name_of(&to)));
             }
             Action::Mute => {
-                let peer = self.call().filter(|c| c.1.here).context("The call is not on this computer")?.0.clone();
+                let peer = self.call().filter(|c| c.1.here).with_context(|| say!("The call is not on this computer"))?.0.clone();
                 let Some((_, c)) = self.calls.iter_mut().find(|c| c.0 == peer) else { return Ok(()) };
                 let to = !c.muted;
                 let was_on = volume::microphone_on().await;
                 if !volume::mute_microphone(to).await {
-                    bail!("The microphone of this computer could not be {}", if to { "muted" } else { "unmuted" });
+                    bail!(if to { say!("The microphone of this computer could not be muted") } else { say!("The microphone of this computer could not be unmuted") });
                 }
                 c.muted = to;
                 c.unmute = to && was_on;
@@ -2773,7 +2786,7 @@ impl App {
             Action::Sms { number, text } => {
                 let number = clean_number(&number)?;
                 if text.trim().is_empty() {
-                    bail!("Write something first");
+                    bail!(say!("Write something first"));
                 }
                 self.to_phone(Msg::SendSms { number, text })?;
             }
@@ -2789,9 +2802,9 @@ impl App {
                 self.pairing = Pairing::default();
             }
             Action::CopyLink => {
-                let link = self.pairing.link.clone().context("There is no link to copy")?;
-                self.clipboard.as_ref().context("The clipboard is not available")?.set(link);
-                self.toast("Copied. Paste it in Wunoo on the other computer.");
+                let link = self.pairing.link.clone().with_context(|| say!("There is no link to copy"))?;
+                self.clipboard.as_ref().with_context(|| say!("The clipboard is not available"))?.set(link);
+                self.toast(say!("Copied. Paste it in Wunoo on the other computer."));
             }
             Action::PairNearby { id } => {
                 self.pairing.error = None;
@@ -2809,7 +2822,7 @@ impl App {
                 }
             }
             Action::ConfirmCode { yes } => {
-                let p = self.code_peer.clone().context("There is nothing to confirm")?;
+                let p = self.code_peer.clone().with_context(|| say!("There is nothing to confirm"))?;
                 self.pairing.waiting = yes;
                 if !yes {
                     self.code_peer = None;
@@ -2833,8 +2846,8 @@ impl App {
             Action::CancelTransfer { id } => self.node.cancel_transfer(id),
             Action::OpenFile { path } => open_file(&path),
             Action::OpenTransfer { id } => {
-                let t = self.transfers.iter().find(|(t, _)| t.id == id).context("It is gone")?;
-                let first = t.0.saved.first().context("Nothing was saved")?;
+                let t = self.transfers.iter().find(|(t, _)| t.id == id).with_context(|| say!("It is gone"))?;
+                let first = t.0.saved.first().with_context(|| say!("Nothing was saved"))?;
                 let p = PathBuf::from(first);
                 // One file opens; several show the folder they are in.
                 let target = if t.0.saved.len() == 1 { p } else { p.parent().map(Into::into).unwrap_or(p) };
@@ -2857,8 +2870,8 @@ impl App {
                 self.previews.clear();
             }
             Action::BrowseInto { name } => {
-                let f = self.folder.as_ref().context("No folder is open")?;
-                let entry = f.entries.iter().flatten().find(|e| e.name == name).context("It is gone")?;
+                let f = self.folder.as_ref().with_context(|| say!("No folder is open"))?;
+                let entry = f.entries.iter().flatten().find(|e| e.name == name).with_context(|| say!("It is gone"))?;
                 let path = f.full(&name);
                 let (on, folder) = (f.on.clone(), entry.folder);
                 if folder {
@@ -2870,12 +2883,12 @@ impl App {
                 }
             }
             Action::GetCopy { name } => {
-                let f = self.folder.as_ref().context("No folder is open")?;
+                let f = self.folder.as_ref().with_context(|| say!("No folder is open"))?;
                 let (on, path) = (f.on.clone(), f.full(&name));
                 self.fetch(&on, path)?;
             }
             Action::BrowseUp => {
-                let f = self.folder.as_ref().context("No folder is open")?;
+                let f = self.folder.as_ref().with_context(|| say!("No folder is open"))?;
                 if !f.find.is_empty() {
                     let (on, path) = (f.on.clone(), f.path.clone());
                     return Box::pin(self.act(Action::Browse { on, path })).await;
@@ -2889,7 +2902,7 @@ impl App {
                 return Box::pin(self.act(Action::Browse { on, path })).await;
             }
             Action::FindInFolder { text } => {
-                let f = self.folder.as_ref().context("No folder is open")?;
+                let f = self.folder.as_ref().with_context(|| say!("No folder is open"))?;
                 let find = text.trim().to_string();
                 if find != f.find {
                     let (on, path) = (f.on.clone(), f.path.clone());
@@ -2908,24 +2921,24 @@ impl App {
                 }
             }
             Action::FetchFolder => {
-                let f = self.folder.as_ref().context("No folder is open")?;
+                let f = self.folder.as_ref().with_context(|| say!("No folder is open"))?;
                 let (on, path) = (f.on.clone(), f.path.clone());
                 self.fetch(&on, path)?;
             }
             Action::StopBrowsing => self.folder = None,
             Action::ShowShelf { on: Some(on) } => self.show_shelf(&on, "")?,
             Action::ShowShelf { on: None } => {
-                let f = self.folder.clone().context("No folder is open")?;
+                let f = self.folder.clone().with_context(|| say!("No folder is open"))?;
                 self.show_shelf(&f.on, &f.path)?;
             }
             Action::NoShelf { on } => {
-                let on = on.or_else(|| Some(self.folder.as_ref()?.on.clone())).context("No folder is open")?;
+                let on = on.or_else(|| Some(self.folder.as_ref()?.on.clone())).with_context(|| say!("No folder is open"))?;
                 self.no_shelf(&on);
             }
             Action::PickSharedFolder => {
                 let tx = self.tx.clone();
                 tokio::spawn(async move {
-                    let d = rfd::AsyncFileDialog::new().set_title("Let your devices look through");
+                    let d = rfd::AsyncFileDialog::new().set_title(say!("Let your devices look through"));
                     if let Some(f) = d.pick_folder().await {
                         let _ = tx.send(Input::Ui(Action::ShareFolder { dir: Some(f.path().into()), changes: None }));
                     }
@@ -2951,15 +2964,15 @@ impl App {
                 tokio::spawn(async move {
                     let (need, at) = match handsfree::missing(&name).await {
                         Some((need, at)) => (Some(need), at),
-                        None if off => (Some(format!("Bluetooth is off on {name}")), Needs::Phone),
+                        None if off => (Some(say!("Bluetooth is off on {}", name)), Needs::Phone),
                         None => (volume::microphone_problem().await, Needs::Sound),
                     };
                     let _ = tx.send(Input::CallsNeed { need, at });
                 });
             }
             Action::CallSettings if self.calls_need_at == Needs::Phone => {
-                let p = self.phone_to_talk().context("Pair a phone first")?;
-                let (id, text) = (p.id.clone(), format!("Now turn on Bluetooth on {}", p.name));
+                let p = self.phone_to_talk().with_context(|| say!("Pair a phone first"))?;
+                let (id, text) = (p.id.clone(), say!("Now turn on Bluetooth on {}", p.name));
                 self.send(&id, Msg::BluetoothAsk)?;
                 self.toast(text);
             }
@@ -2967,7 +2980,7 @@ impl App {
                 let tx = self.tx.clone();
                 tokio::spawn(async move {
                     let text = match handsfree::set_up().await {
-                        Ok(()) => "Calls can come to this computer now".into(),
+                        Ok(()) => say!("Calls can come to this computer now"),
                         Err(e) => format!("{e:#}"),
                     };
                     let _ = tx.send(Input::Say(text));
@@ -2976,7 +2989,7 @@ impl App {
             }
             Action::CallSettings => handsfree::open_settings(self.calls_need_at == Needs::Sound)?,
             Action::GetPhoto { name } if self.photos.is_empty() => {
-                self.phone().filter(|p| is_online(p)).context("No phone is reachable right now")?;
+                self.phone().filter(|p| is_online(p)).with_context(|| say!("No phone is reachable right now"))?;
                 self.photo_wanted = Some(name);
                 self.look_at_photos = true;
                 self.node.broadcast(Msg::PhotosAsk);
@@ -2984,13 +2997,13 @@ impl App {
             Action::GetPhoto { name } => self.get_photo(name).await?,
             Action::FetchPhoto { on, id } => {
                 let all = self.photos.get(&on).and_then(|p| p.as_ref());
-                let name = all.and_then(|v| v.iter().find(|p| p.id == id)).context("It is gone")?.name.clone();
+                let name = all.and_then(|v| v.iter().find(|p| p.id == id)).with_context(|| say!("It is gone"))?.name.clone();
                 if let Some(here) = self.kept_photo(&on, &name) {
                     open_file(&here.display().to_string());
                     return Ok(());
                 }
                 self.send(&on, Msg::PhotoWant { id })?;
-                self.toast(format!("Getting {name} from {}", self.name_of(&on)));
+                self.toast(say!("Getting {} from {}", name, self.name_of(&on)));
                 self.fetching.push((on, name, Instant::now()));
             }
             Action::ClearTransfers => self.transfers.retain(|(t, _)| {
@@ -3005,11 +3018,16 @@ impl App {
                 self.settings.save(&data_dir());
                 self.node.set_name(name);
             }
+            Action::Speak { language } => {
+                settings::speak(&language);
+                self.settings.language = language;
+                self.settings.save(&data_dir());
+            }
             Action::PickDownloadDir => {
                 let tx = self.tx.clone();
                 let start = self.settings.download_dir.clone();
                 tokio::spawn(async move {
-                    let d = rfd::AsyncFileDialog::new().set_title("Save received files in").set_directory(start);
+                    let d = rfd::AsyncFileDialog::new().set_title(say!("Save received files in")).set_directory(start);
                     if let Some(f) = d.pick_folder().await {
                         let _ = tx.send(Input::Ui(Action::SetDownloadDir { dir: f.path().into() }));
                     }
@@ -3130,7 +3148,7 @@ impl App {
                 }
                 Request::Open { url, to } => {
                     if !handoff::is_safe_to_open(&url) {
-                        bail!("Only web links can be opened on another device");
+                        bail!(say!("Only web links can be opened on another device"));
                     }
                     let Some(to) = to else {
                         self.offer(Parcel::Page { url, title: String::new() }, None)?;
@@ -3138,7 +3156,7 @@ impl App {
                     };
                     let peer = self.peer_named(Some(&to))?;
                     if !self.online().any(|p| p.id == peer) {
-                        bail!("{} is not reachable right now", self.name_of(&peer));
+                        bail!(say!("{} is not reachable right now", self.name_of(&peer)));
                     }
                     self.send_link(peer, url, String::new());
                     return Ok(Value::Null);
@@ -3154,7 +3172,7 @@ impl App {
                         "next" => MediaAction::Next,
                         "previous" => MediaAction::Previous,
                         s => MediaAction::Seek {
-                            position_ms: s.parse::<u64>().context("Use play-pause, next, previous or a number of seconds")? * 1000,
+                            position_ms: s.parse::<u64>().with_context(|| say!("Use play-pause, next, previous or a number of seconds"))? * 1000,
                         },
                     };
                     let on = on.map(|n| self.peer_named(Some(&n))).transpose()?;
@@ -3162,7 +3180,7 @@ impl App {
                         Some(id) => self.there.get(&id).and_then(|v| best(v)).map(|p| p.player.id.clone()).map(|p| (Some(id), p)),
                         None => self.meant(),
                     };
-                    let (on, player) = found.context("Nothing is playing")?;
+                    let (on, player) = found.with_context(|| say!("Nothing is playing"))?;
                     Action::Media { on, player, action }
                 }
                 Request::Copy { text, to: Some(to) } => {
@@ -3170,7 +3188,7 @@ impl App {
                     return Ok(Value::Null);
                 }
                 Request::Copy { text, to: None } => {
-                    self.online().next().context("No device is reachable right now")?;
+                    self.online().next().with_context(|| say!("No device is reachable right now"))?;
                     self.node.broadcast(Msg::Clipboard { text });
                     return Ok(Value::Null);
                 }
@@ -3186,7 +3204,7 @@ impl App {
                     let is = |a: &&view::Ability| a.id == what || a.name.eq_ignore_ascii_case(&what);
                     let Some(a) = can.iter().find(is) else {
                         let all: Vec<_> = can.iter().map(|a| a.name.as_str()).collect();
-                        bail!("With {} one can do this: {}", self.name_of(&on), if all.is_empty() { "nothing".into() } else { all.join(", ") });
+                        bail!(say!("With {} one can do this: {}", self.name_of(&on), if all.is_empty() { "nothing".into() } else { all.join(", ") }));
                     };
                     Action::Do { id: a.id.clone(), on }
                 }
@@ -3249,14 +3267,14 @@ impl App {
                 }
                 Request::Allow { name: Some(name), no: true, .. } => {
                     let known = self.settings.starts.iter().find(|s| s.name.eq_ignore_ascii_case(&name));
-                    Action::NoLongerStart { id: known.with_context(|| format!("Your devices could not start {name} anyway"))?.id.clone() }
+                    Action::NoLongerStart { id: known.with_context(|| say!("Your devices could not start {} anyway", name))?.id.clone() }
                 }
                 Request::Allow { name: Some(name), command, .. } => Action::LetStart(match command {
                     Some(c) => Start { id: name.clone(), name, command: Some(c) },
                     None => {
                         let all = programs::all();
                         let p = all.iter().find(|p| p.name.eq_ignore_ascii_case(&name) || p.id == name);
-                        let p = p.with_context(|| format!("There is no program called {name}. Is it a command? Then add --command"))?;
+                        let p = p.with_context(|| say!("There is no program called {}. Is it a command? Then add --command", name))?;
                         Start { id: p.id.clone(), name: p.name.clone(), command: None }
                     }
                 }),
@@ -3340,7 +3358,7 @@ impl App {
             folder: self.folder.clone().filter(|f| self.paired().any(|p| p.id == f.on)).map(|mut f| {
                 // No answer will come from a device that is away.
                 if f.entries.is_none() && !self.online().any(|p| p.id == f.on) {
-                    f.problem = Some(format!("{} is out of reach", f.device));
+                    f.problem = Some(say!("{} is out of reach", f.device));
                 }
                 f
             }),
@@ -3361,15 +3379,15 @@ impl App {
             sending: self.sending.as_ref().map(|p| Sending {
                 title: match p {
                     Parcel::Files { paths } => match paths.as_slice() {
-                        [one] => format!("Send {} to", one.file_name().unwrap_or_default().to_string_lossy()),
-                        many => format!("Send {} files to", many.len()),
+                        [one] => say!("Send {} to", one.file_name().unwrap_or_default().to_string_lossy()),
+                        many => say!("Send {} files to", many.len()),
                     },
-                    Parcel::Page { title, .. } if !title.is_empty() => format!("Open {title} on"),
-                    Parcel::Page { .. } => "Open the page on".into(),
-                    Parcel::Screen => "Show this screen on".into(),
+                    Parcel::Page { title, .. } if !title.is_empty() => say!("Open {} on", title),
+                    Parcel::Page { .. } => say!("Open the page on"),
+                    Parcel::Screen => say!("Show this screen on"),
                     Parcel::Media { from, player } => match self.plays_on(from.as_deref(), player.as_deref()) {
-                        Some(p) if !p.player.title.is_empty() => format!("Continue {} on", p.player.title),
-                        _ => "Continue on".into(),
+                        Some(p) if !p.player.title.is_empty() => say!("Continue {} on", p.player.title),
+                        _ => say!("Continue on"),
                     },
                 },
                 to: targets(&self.peers, p).iter().map(|t| t.id.clone()).collect(),
@@ -3414,6 +3432,8 @@ impl App {
             camera: self.camera_use(),
             microphone: self.microphone_use(),
             settings: SettingsView {
+                language: self.settings.language.clone(),
+                spoken: wunoo_core::words::spoken(),
                 name: self.settings.name.clone(),
                 kind: kind_name(own_kind()).into(),
                 download_dir: self.settings.download_dir.display().to_string(),
@@ -3448,26 +3468,26 @@ impl App {
     fn transfer_view(&self, t: &TransferUpdate) -> Transfer {
         let name = self.name_of(&t.peer);
         let (state, detail) = match t.state {
-            TransferState::Waiting => ("waiting", format!("Starts when {name} is back")),
-            TransferState::Paused => ("paused", format!("Paused at {} of {}, resumes by itself", size(t.done_bytes), size(t.total_bytes))),
+            TransferState::Waiting => ("waiting", say!("Starts when {} is back", name)),
+            TransferState::Paused => ("paused", say!("Paused at {} of {}, resumes by itself", size(t.done_bytes), size(t.total_bytes))),
             TransferState::Active => {
                 let left = t.total_bytes.saturating_sub(t.done_bytes);
                 let eta = if t.bytes_per_second > 0 { left / t.bytes_per_second } else { 0 };
-                let mut d = format!("{} of {}", size(t.done_bytes), size(t.total_bytes));
+                let mut d = say!("{} of {}", size(t.done_bytes), size(t.total_bytes));
                 if t.bytes_per_second > 0 {
                     d += &format!(", {}/s", size(t.bytes_per_second));
                 }
                 if eta >= 3 {
-                    d += &format!(", {} left", duration(eta));
+                    d += &say!(", {} left", duration(eta));
                 }
                 ("active", d)
             }
             TransferState::Done => ("done", match t.direction {
-                Direction::Outgoing => format!("{} sent to {name}", size(t.total_bytes)),
-                Direction::Incoming => format!("{} from {name}", size(t.total_bytes)),
+                Direction::Outgoing => say!("{} sent to {}", size(t.total_bytes), name),
+                Direction::Incoming => say!("{} from {}", size(t.total_bytes), name),
             }),
-            TransferState::Failed => ("failed", t.error.clone().unwrap_or("It did not work".into())),
-            TransferState::Cancelled => ("cancelled", "Cancelled".into()),
+            TransferState::Failed => ("failed", t.error.clone().unwrap_or(say!("It did not work"))),
+            TransferState::Cancelled => ("cancelled", say!("Cancelled")),
         };
         Transfer {
             id: t.id.clone(),
@@ -3519,11 +3539,11 @@ fn named(peers: &[Peer], name: Option<&str>) -> Result<String> {
         let all: Vec<_> = paired(peers).collect();
         let online: Vec<_> = all.iter().copied().filter(|p| is_online(p)).collect();
         return match (all.as_slice(), online.as_slice()) {
-            ([], _) => bail!("Pair a device first"),
+            ([], _) => bail!(say!("Pair a device first")),
             ([p], _) | (_, [p]) => Ok(p.id.clone()),
             (some, _) => {
                 let names: Vec<_> = some.iter().map(|p| p.name.as_str()).collect();
-                bail!("Say which device: {}", names.join(", "))
+                bail!(say!("Say which device: {}", names.join(", ")))
             }
         };
     };
@@ -3532,7 +3552,7 @@ fn named(peers: &[Peer], name: Option<&str>) -> Result<String> {
         .filter(|p| p.name.eq_ignore_ascii_case(n) || p.id == n)
         .max_by_key(|p| is_online(p))
         .map(|p| p.id.clone())
-        .with_context(|| format!("No paired device is called {n}"))
+        .with_context(|| say!("No paired device is called {}", n))
 }
 
 /// Where a parcel could go, reachable devices first.
@@ -3549,8 +3569,8 @@ fn targets<'a>(peers: &'a [Peer], p: &Parcel) -> Vec<&'a Peer> {
 
 fn start(s: &Start) -> Result<()> {
     match &s.command {
-        Some(line) => programs::command(line).with_context(|| format!("cannot start {}", s.name)),
-        None => programs::find(&s.id).with_context(|| format!("does not have {} any more", s.name))?.start(),
+        Some(line) => programs::command(line).with_context(|| say!("It does not start: {}", s.name)),
+        None => programs::find(&s.id).with_context(|| say!("It is not there any more: {}", s.name))?.start(),
     }
 }
 
@@ -3627,7 +3647,7 @@ fn square(all: &image::DynamicImage, top: bool) -> image::DynamicImage {
 fn clean_number(s: &str) -> Result<String> {
     let n: String = s.chars().filter(|c| c.is_ascii_digit() || "+*#,;".contains(*c)).collect();
     if n.chars().filter(char::is_ascii_digit).count() < 2 {
-        bail!("Enter a phone number");
+        bail!(say!("Enter a phone number"));
     }
     Ok(n)
 }
@@ -3645,10 +3665,10 @@ pub fn size(b: u64) -> String {
 
 fn duration(s: u64) -> String {
     match s {
-        0..60 => format!("{s} seconds"),
-        60..120 => "a minute".into(),
-        120..3600 => format!("{} minutes", s / 60),
-        _ => format!("{} h {} min", s / 3600, s / 60 % 60),
+        0..60 => say!("{} seconds", s),
+        60..120 => say!("a minute"),
+        120..3600 => say!("{} minutes", s / 60),
+        _ => say!("{} h {} min", s / 3600, s / 60 % 60),
     }
 }
 

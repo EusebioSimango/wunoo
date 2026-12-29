@@ -377,6 +377,10 @@ pub struct Start {
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct SettingsView {
     pub name: String,
+    /// The language that was chosen, or empty for that of this computer.
+    pub language: String,
+    /// The one that all of this is in.
+    pub spoken: &'static str,
     pub kind: String,
     pub download_dir: String,
     pub sync_clipboard: bool,

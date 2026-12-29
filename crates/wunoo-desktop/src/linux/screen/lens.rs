@@ -13,6 +13,7 @@ use anyhow::{Context, Result, bail};
 use parking_lot::{Condvar, Mutex};
 use yuv::{YuvBiPlanarImage, YuvConversionMode, YuvPackedImage, YuvRange, YuvStandardMatrix};
 use zune_jpeg::{JpegDecoder, zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions}};
+use wunoo_core::say;
 
 use super::{
     Film,
@@ -45,7 +46,7 @@ pub struct Found {
 /// What it says about itself, as people would write it.
 fn called(about: &str) -> String {
     let s = about.trim_end_matches(" (V4L2)").replace('_', " ");
-    if s.trim().is_empty() { "Camera".into() } else { s.trim().into() }
+    if s.trim().is_empty() { say!("Camera") } else { s.trim().into() }
 }
 
 impl Found {
@@ -153,7 +154,7 @@ impl Watch {
         };
         drop(still);
         if all.is_null() {
-            bail!("PipeWire does not tell what there is");
+            bail!(say!("PipeWire does not tell what there is"));
         }
         Ok(Self { line, all, _hooks: hooks, _shared: shared })
     }

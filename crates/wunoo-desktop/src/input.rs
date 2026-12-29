@@ -10,7 +10,7 @@ use std::{
 use anyhow::Result;
 use parking_lot::Mutex;
 use tokio::runtime::Handle;
-use wunoo_core::{MouseButton, Msg, SpecialKey};
+use wunoo_core::{MouseButton, Msg, SpecialKey, say};
 
 use crate::{
     film::Area,
@@ -32,7 +32,9 @@ const MOST_CLICKS: f32 = 28.0;
 const UNUSED: Duration = Duration::from_secs(60);
 /// Nobody wants to say no again and again.
 const NOT_AGAIN: Duration = Duration::from_secs(60);
-const ASKS: &str = "It has to be allowed on that computer first, which asks for it now";
+fn asks() -> String {
+    say!("It has to be allowed on that computer first, which asks for it now")
+}
 
 /// What other devices do here. It has a thread of its own: nothing else that goes on in this app
 /// may keep it waiting.
@@ -63,7 +65,7 @@ struct Screen {
     /// Pointer and keyboard that were allowed together with it.
     own: Option<Remote>,
     /// Why it can only be seen.
-    only_seen: Option<&'static str>,
+    only_seen: Option<String>,
 }
 
 impl Screen {
@@ -167,7 +169,7 @@ impl<F: Fn(News)> Work<F> {
             match what {
                 Do::Shown(s) => {
                     let asked = matches!(self.common, Common::Asks);
-                    if let Some(why) = s.only_seen {
+                    if let Some(why) = s.only_seen.clone() {
                         self.cannot(s.peer.clone(), why.into());
                     }
                     let usable = s.own.is_some() || s.only_seen.is_none() && match self.ready(&s.peer) {
@@ -182,7 +184,7 @@ impl<F: Fn(News)> Work<F> {
                     } else if s.is_common() {
                         // Others may have been told already, but not this one.
                         match &self.common {
-                            Common::Asks if asked => self.cannot(s.peer.clone(), ASKS.into()),
+                            Common::Asks if asked => self.cannot(s.peer.clone(), asks()),
                             Common::Refused(_, why) => self.cannot(s.peer.clone(), why.clone()),
                             _ => {}
                         }
@@ -198,7 +200,7 @@ impl<F: Fn(News)> Work<F> {
                 Do::Msg(peer, msg) => self.msg(&peer, &msg),
                 Do::Waits(peer) => {
                     if matches!(self.common, Common::Asks) {
-                        self.cannot(peer, ASKS.into());
+                        self.cannot(peer, asks());
                     }
                 }
                 Do::Said(_, Ok(a)) => {

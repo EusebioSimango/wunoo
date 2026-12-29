@@ -17,7 +17,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use wunoo_core::Viewer;
+use wunoo_core::{Viewer, say};
 
 use super::programs;
 pub use crate::webcam::Card;
@@ -154,7 +154,7 @@ pub async fn set_up() -> Result<()> {
     // Before anybody types a password in vain.
     let there = tokio::process::Command::new("modinfo").arg("v4l2loopback").stdout(Stdio::null()).stderr(Stdio::null()).status().await;
     if !there.is_ok_and(|s| s.success()) {
-        bail!(NEEDS);
+        bail!(needs());
     }
     run(SET_UP).await?;
     // It takes a moment until it may be used.
@@ -164,7 +164,7 @@ pub async fn set_up() -> Result<()> {
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    bail!("The camera was set up, but cannot be used yet. Restart the computer")
+    bail!(say!("The camera was set up, but cannot be used yet. Restart the computer"))
 }
 
 /// As if it had never been there.
@@ -172,18 +172,20 @@ pub async fn take_away() -> Result<()> {
     run(TAKE_AWAY).await
 }
 
-const NEEDS: &str = "This computer needs v4l2loopback first. It is in the package v4l2loopback-dkms";
+fn needs() -> String {
+    say!("This computer needs v4l2loopback first. It is in the package v4l2loopback-dkms")
+}
 
 async fn run(script: &str) -> Result<()> {
     let out = tokio::process::Command::new("pkexec").args(["/bin/sh", "-c", script]).stdin(Stdio::null()).output().await
-        .context("This computer has no way to ask for an administrator's password (pkexec)")?;
+        .with_context(|| say!("This computer has no way to ask for an administrator's password (pkexec)"))?;
     match out.status.code() {
         Some(0) => Ok(()),
-        Some(3) => bail!(NEEDS),
-        Some(4) => bail!("Another program uses a virtual camera. Close it, such as OBS, and try again"),
-        Some(5) => bail!("Another program has set up v4l2loopback already, in /etc/modprobe.d. Add \"{NAME}\" to its card_label"),
-        Some(126 | 127) => bail!("Not set up, as nobody agreed"),
-        _ => bail!("That did not work: {}", String::from_utf8_lossy(&out.stderr).trim()),
+        Some(3) => bail!(needs()),
+        Some(4) => bail!(say!("Another program uses a virtual camera. Close it, such as OBS, and try again")),
+        Some(5) => bail!(say!("Another program has set up v4l2loopback already, in /etc/modprobe.d. Add \"{}\" to its card_label", NAME)),
+        Some(126 | 127) => bail!(say!("Not set up, as nobody agreed")),
+        _ => bail!(say!("That did not work: {}", String::from_utf8_lossy(&out.stderr).trim())),
     }
 }
 

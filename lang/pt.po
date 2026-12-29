@@ -1,0 +1,2139 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: pt\n"
+
+#: crates/wunoo-desktop/ui/main.slint
+msgid "Calling {}"
+msgstr "A ligar para {}"
+
+msgid "Calling {} on {}"
+msgstr "A ligar para {} em {}"
+
+msgid "More for {}"
+msgstr "Mais para {}"
+
+msgid "See its screen"
+msgstr "Ver o seu ecrã"
+
+msgid "Send files"
+msgstr "Enviar ficheiros"
+
+msgid "See its camera"
+msgstr "Ver a sua câmara"
+
+msgid "Use its microphone"
+msgstr "Usar o seu microfone"
+
+msgid "Share mouse"
+msgstr "Partilhar o rato"
+
+msgid "{} now?"
+msgstr "{} agora?"
+
+msgid "Ring"
+msgstr "Fazer tocar"
+
+msgid "Volume of {}"
+msgstr "Volume de {}"
+
+msgid "Opening it there"
+msgstr "A abrir lá"
+
+msgid "See the screen of {}"
+msgstr "Ver o ecrã de {}"
+
+msgid "Send files to {}"
+msgstr "Enviar ficheiros para {}"
+
+msgid "More"
+msgstr "Mais"
+
+msgid "Send it on to another device"
+msgstr "Enviar para outro dispositivo"
+
+msgid "Send to…"
+msgstr "Enviar para…"
+
+msgid "Continue here"
+msgstr "Continuar aqui"
+
+msgid "When it is back"
+msgstr "Quando voltar"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Your password is needed once"
+msgstr "A sua palavra-passe é precisa uma vez"
+
+msgid "Windows is a wireless display itself"
+msgstr "O próprio Windows é um ecrã sem fios"
+
+msgid "Now choose Wunoo on the phone"
+msgstr "Agora escolha Wunoo no telemóvel"
+
+msgid "Show {} here?"
+msgstr "Mostrar {} aqui?"
+
+msgid "Connecting to {}"
+msgstr "A ligar a {}"
+
+msgid "One moment"
+msgstr "Um momento"
+
+msgid "Being a display takes a change to the Wi-Fi of this computer, and that needs an administrator. After that it works whenever you want it."
+msgstr "Para ser um ecrã é preciso mudar o Wi-Fi deste computador, e isso precisa de um administrador. Depois funciona sempre que quiser."
+
+msgid "Only one of the two can be it at a time. In the settings of Windows, set the first choice under Projecting to this PC to Always off. Wunoo goes on by itself then."
+msgstr "Só um dos dois pode sê-lo de cada vez. Nas definições do Windows, ponha a primeira opção de Projetar para este PC em Sempre desativado. O Wunoo continua então sozinho."
+
+msgid "It wants to use this computer as its display, with sound, mouse and keyboard, until you close its window."
+msgstr "Quer usar este computador como ecrã, com som, rato e teclado, até fechar a sua janela."
+
+msgid "This can take a minute. The computer stays in its own Wi-Fi."
+msgstr "Isto pode demorar um minuto. O computador continua no seu próprio Wi-Fi."
+
+msgid "The Wi-Fi of this computer gets ready."
+msgstr "O Wi-Fi deste computador está a preparar-se."
+
+msgid "On a Samsung: swipe down, hold DeX, and pick the wireless one."
+msgstr "Num Samsung: deslize para baixo, mantenha DeX premido e escolha o ecrã sem fios."
+
+msgid "On other phones: look for Cast, Screen mirroring or Wireless display."
+msgstr "Noutros telemóveis: procure Transmitir, Espelhar ecrã ou Ecrã sem fios."
+
+msgid "Not in its list? Turn the Wi-Fi of the phone off and on."
+msgstr "Não está na lista? Desligue e volte a ligar o Wi-Fi do telemóvel."
+
+msgid "Not now"
+msgstr "Agora não"
+
+msgid "Open settings"
+msgstr "Abrir definições"
+
+msgid "Show it here"
+msgstr "Mostrar aqui"
+
+msgid "Lend this camera to {}?"
+msgstr "Emprestar esta câmara a {}?"
+
+msgid "Lend this microphone to {}, too?"
+msgstr "Emprestar também este microfone a {}?"
+
+msgid "Show this screen on {}?"
+msgstr "Mostrar este ecrã em {}?"
+
+msgid "What it hears can be heard there until you stop."
+msgstr "O que ele ouve pode ser ouvido lá até parar."
+
+msgid "What it sees can be seen there until you stop."
+msgstr "O que ela vê pode ser visto lá até parar."
+
+msgid "{} wants to use it there. It sees what the camera sees until you stop."
+msgstr "{} quer usá-la lá. Vê o que a câmara vê até parar."
+
+msgid "Everything on it can be seen there, messages too, until you stop. Your desktop asks next, also whether it can be used."
+msgstr "Tudo o que está nele pode ser visto lá, mensagens também, até parar. O seu ambiente de trabalho pergunta a seguir, também se pode ser usado."
+
+msgid "Everything on it can be seen and used there, messages too, until you stop."
+msgstr "Tudo o que está nele pode ser visto e usado lá, mensagens também, até parar."
+
+msgid "Show it"
+msgstr "Mostrar"
+
+msgid "Lend it"
+msgstr "Emprestar"
+
+msgid "Opening it here"
+msgstr "A abrir aqui"
+
+msgid "Stop showing this screen"
+msgstr "Parar de mostrar este ecrã"
+
+msgid "Show this screen on another device"
+msgstr "Mostrar este ecrã noutro dispositivo"
+
+msgid "Show this screen on {}"
+msgstr "Mostrar este ecrã em {}"
+
+msgid "Stop showing"
+msgstr "Parar de mostrar"
+
+msgid "Show this screen"
+msgstr "Mostrar este ecrã"
+
+msgid "Back 10 seconds"
+msgstr "Recuar 10 segundos"
+
+msgid "Previous"
+msgstr "Anterior"
+
+msgid "Ahead 10 seconds"
+msgstr "Avançar 10 segundos"
+
+msgid "Next"
+msgstr "Seguinte"
+
+msgid "Open its files"
+msgstr "Abrir os seus ficheiros"
+
+msgid "Make it ring"
+msgstr "Fazê-lo tocar"
+
+msgid "Show screen"
+msgstr "Mostrar ecrã"
+
+msgid "Add a device"
+msgstr "Adicionar um dispositivo"
+
+msgid "Share a folder"
+msgstr "Partilhar uma pasta"
+
+msgid "Shared folder"
+msgstr "Pasta partilhada"
+
+msgid "End display"
+msgstr "Terminar ecrã"
+
+msgid "Be a display"
+msgstr "Ser um ecrã"
+
+msgid "Drop to send to {}"
+msgstr "Largue para enviar para {}"
+
+msgid "Dismiss"
+msgstr "Dispensar"
+
+msgid "Open"
+msgstr "Abrir"
+
+msgid "Turn it on"
+msgstr "Ligar"
+
+msgid "Stop"
+msgstr "Parar"
+
+msgid "{} sees through the camera of {}"
+msgstr "{} vê pela câmara de {}"
+
+msgid "{} wants a camera"
+msgstr "{} quer uma câmara"
+
+msgid "Until it is done, or you stop it here or there."
+msgstr "Até terminar, ou até parar aqui ou lá."
+
+msgid "Nothing comes from there right now."
+msgstr "De momento não chega nada de lá."
+
+msgid "Say yes on {}."
+msgstr "Diga que sim em {}."
+
+msgid "The one of {} is off."
+msgstr "A de {} está desligada."
+
+msgid "No phone is within reach. Open Wunoo on the one whose camera you want here."
+msgstr "Nenhum telemóvel está ao alcance. Abra o Wunoo naquele cuja câmara quer aqui."
+
+msgid "{} is out of reach. It goes on when it is back."
+msgstr "{} está fora de alcance. Continua quando voltar."
+
+msgid "Camera and microphone of this computer are lent to {}"
+msgstr "A câmara e o microfone deste computador estão emprestados a {}"
+
+msgid "The camera of this computer is lent to {}"
+msgstr "A câmara deste computador está emprestada a {}"
+
+msgid "Until you stop it here or there."
+msgstr "Até parar aqui ou lá."
+
+msgid "{}, until you stop it here or there."
+msgstr "{}, até parar aqui ou lá."
+
+msgid "Next camera"
+msgstr "Câmara seguinte"
+
+msgid "{} hears through the microphone of {}"
+msgstr "{} ouve pelo microfone de {}"
+
+msgid "{} wants the microphone of {}"
+msgstr "{} quer o microfone de {}"
+
+msgid "It is muted there."
+msgstr "Está silenciado lá."
+
+msgid "It is off."
+msgstr "Está desligado."
+
+msgid "It is out of reach. It goes on when it is back."
+msgstr "Está fora de alcance. Continua quando voltar."
+
+msgid "Nothing playing here"
+msgstr "Nada a tocar aqui"
+
+msgid "Start a video or a song and it can move to any of your devices."
+msgstr "Comece um vídeo ou uma música e pode passar para qualquer dos seus dispositivos."
+
+msgid "Start a video or a song and it can move to {}."
+msgstr "Comece um vídeo ou uma música e pode passar para {}."
+
+msgid "Continue on…"
+msgstr "Continuar em…"
+
+msgid "Continue on {}"
+msgstr "Continuar em {}"
+
+msgid "Drop files here"
+msgstr "Largue ficheiros aqui"
+
+msgid "Waiting for {}"
+msgstr "À espera de {}"
+
+msgid "They land on {} straight away."
+msgstr "Chegam logo a {}."
+
+msgid "It connects by itself when both devices are on the same network, or near each other and paired by Bluetooth."
+msgstr "Liga-se sozinho quando os dois dispositivos estão na mesma rede, ou perto um do outro e emparelhados por Bluetooth."
+
+msgid "Drop, then choose where"
+msgstr "Largue, e depois escolha para onde"
+
+msgid "What would you like to do?"
+msgstr "O que quer fazer?"
+
+msgid "Just type"
+msgstr "É só escrever"
+
+msgid "No notifications"
+msgstr "Sem notificações"
+
+msgid "Notifications"
+msgstr "Notificações"
+
+msgid "Nothing new. What comes in on your phones shows up here."
+msgstr "Nada de novo. O que chega aos seus telemóveis aparece aqui."
+
+msgid "No conversations yet"
+msgstr "Ainda não há conversas"
+
+msgid "Messages from any app on your phones show up here as they arrive, and you can answer them from this keyboard."
+msgstr "As mensagens de qualquer aplicação dos seus telemóveis aparecem aqui quando chegam, e pode responder com este teclado."
+
+msgid "Choose a conversation"
+msgstr "Escolha uma conversa"
+
+msgid "{} on {}"
+msgstr "{} em {}"
+
+msgid "All conversations"
+msgstr "Todas as conversas"
+
+msgid "Open {} Web"
+msgstr "Abrir {} Web"
+
+msgid "Reply to {}"
+msgstr "Responder a {}"
+
+msgid "Send"
+msgstr "Enviar"
+
+msgid "{} does not allow replies from here"
+msgstr "{} não permite respostas a partir daqui"
+
+msgid "No phone yet"
+msgstr "Ainda não há telemóvel"
+
+msgid "Pair a phone to call and text from this keyboard."
+msgstr "Emparelhe um telemóvel para ligar e escrever com este teclado."
+
+msgid "Talk through this computer"
+msgstr "Falar por este computador"
+
+msgid "Set up"
+msgstr "Configurar"
+
+msgid "Turn it on there"
+msgstr "Ligar lá"
+
+msgid "Sound settings"
+msgstr "Definições de som"
+
+msgid "Bluetooth settings"
+msgstr "Definições de Bluetooth"
+
+msgid "Calls on {} can be talked through this computer."
+msgstr "As chamadas em {} podem ser faladas por este computador."
+
+msgid "Name or phone number"
+msgstr "Nome ou número de telefone"
+
+msgid "Call"
+msgstr "Ligar"
+
+msgid "Text {}"
+msgstr "Escrever a {}"
+
+msgid "Message"
+msgstr "Mensagem"
+
+msgid "Call {}"
+msgstr "Ligar a {}"
+
+msgid "Call someone through {}"
+msgstr "Ligue a alguém por {}"
+
+msgid "No contact matches"
+msgstr "Nenhum contacto corresponde"
+
+msgid "Search its contacts, or type a number. The call rings on the phone; answer and hang up from either."
+msgstr "Procure nos seus contactos, ou escreva um número. A chamada toca no telemóvel; atenda e desligue em qualquer dos dois."
+
+msgid "You can still call the number you typed."
+msgstr "Pode na mesma ligar para o número que escreveu."
+
+msgid "End the search"
+msgstr "Terminar a procura"
+
+msgid "Back to files"
+msgstr "Voltar aos ficheiros"
+
+msgid "Up one folder"
+msgstr "Subir uma pasta"
+
+msgid "On {}. Too much to show it all; get the folder for the rest."
+msgstr "Em {}. É demasiado para mostrar tudo; obtenha a pasta para ver o resto."
+
+msgid "On {}"
+msgstr "Em {}"
+
+msgid "Open in the file manager"
+msgstr "Abrir no gestor de ficheiros"
+
+msgid "Get this folder"
+msgstr "Obter esta pasta"
+
+msgid "Done"
+msgstr "Concluído"
+
+msgid "Find a file or folder on {}"
+msgstr "Procurar um ficheiro ou pasta em {}"
+
+msgid "Find a file or folder in {}"
+msgstr "Procurar um ficheiro ou pasta em {}"
+
+msgid "Also in your file manager"
+msgstr "Também no seu gestor de ficheiros"
+
+msgid "Have them in your file manager"
+msgstr "Tê-los no seu gestor de ficheiros"
+
+msgid "And wherever a program opens a file, while {} is near."
+msgstr "E sempre que um programa abre um ficheiro, enquanto {} estiver perto."
+
+msgid "And wherever a program opens a file. Nothing is copied before you open it."
+msgstr "E sempre que um programa abre um ficheiro. Nada é copiado antes de o abrir."
+
+msgid "Take out"
+msgstr "Tirar"
+
+msgid "Show there"
+msgstr "Mostrar lá"
+
+msgid "There is more like this. Add a word to narrow it down."
+msgstr "Há mais como estes. Junte uma palavra para reduzir a lista."
+
+msgid "Nothing to show yet"
+msgstr "Ainda não há nada para mostrar"
+
+msgid "Nothing found"
+msgstr "Nada encontrado"
+
+msgid "This folder is empty"
+msgstr "Esta pasta está vazia"
+
+msgid "No file or folder has “{}” in its name."
+msgstr "Nenhum ficheiro ou pasta tem “{}” no nome."
+
+msgid "Drop files on the Files page to send some."
+msgstr "Largue ficheiros na página Ficheiros para enviar alguns."
+
+msgid "Looking"
+msgstr "A ver"
+
+msgid "Opening"
+msgstr "A abrir"
+
+msgid "Going through the folders on {}."
+msgstr "A percorrer as pastas em {}."
+
+msgid "Asking {} what is in it."
+msgstr "A perguntar a {} o que contém."
+
+msgid "Open folder {}"
+msgstr "Abrir a pasta {}"
+
+msgid "Open {}"
+msgstr "Abrir {}"
+
+msgid "Get {}"
+msgstr "Obter {}"
+
+msgid "In {}"
+msgstr "Em {}"
+
+msgid "Open here"
+msgstr "Abrir aqui"
+
+msgid "Get a copy of {}"
+msgstr "Obter uma cópia de {}"
+
+msgid "One is coming"
+msgstr "Vem uma a caminho"
+
+msgid "{} are coming"
+msgstr "Vêm {} a caminho"
+
+msgid "Open folder"
+msgstr "Abrir pasta"
+
+msgid "Keep new ones of {} here"
+msgstr "Guardar aqui as novas de {}"
+
+msgid "Keep new ones on this computer"
+msgstr "Guardar as novas neste computador"
+
+msgid "Choose files"
+msgstr "Escolher ficheiros"
+
+msgid "Choose folder"
+msgstr "Escolher pasta"
+
+msgid "Drop to send"
+msgstr "Largue para enviar"
+
+msgid "Drop files or folders here"
+msgstr "Largue ficheiros ou pastas aqui"
+
+msgid "Then choose which device gets them."
+msgstr "Depois escolha que dispositivo os recebe."
+
+msgid "They go straight to {}."
+msgstr "Vão diretamente para {}."
+
+msgid "They wait until {} is back."
+msgstr "Esperam até {} voltar."
+
+msgid "Look through"
+msgstr "Explorar"
+
+msgid "Latest photos"
+msgstr "Fotos mais recentes"
+
+msgid "Open {} from {}"
+msgstr "Abrir {} de {}"
+
+msgid "To see the latest photos here, allow Photos in Wunoo's settings on {}."
+msgstr "Para ver aqui as fotos mais recentes, permita Fotos nas definições do Wunoo em {}."
+
+msgid "Transfers"
+msgstr "Transferências"
+
+msgid "Clear finished"
+msgstr "Limpar as terminadas"
+
+msgid "Nothing sent yet"
+msgstr "Ainda não foi enviado nada"
+
+msgid "Received files are saved in {}"
+msgstr "Os ficheiros recebidos ficam em {}"
+
+msgid "End the wireless display"
+msgstr "Terminar o ecrã sem fios"
+
+msgid "Be a wireless display"
+msgstr "Ser um ecrã sem fios"
+
+msgid "Does {} show the same number?"
+msgstr "{} mostra o mesmo número?"
+
+msgid "Now confirm on {}."
+msgstr "Agora confirme em {}."
+
+msgid "They match"
+msgstr "São iguais"
+
+msgid "They don't"
+msgstr "Não são"
+
+msgid "Scan with your phone"
+msgstr "Leia com o seu telemóvel"
+
+msgid "Open Wunoo on the phone and point it at this code. It joins all the devices you already have."
+msgstr "Abra o Wunoo no telemóvel e aponte-o para este código. Junta-se a todos os dispositivos que já tem."
+
+msgid "On this network"
+msgstr "Nesta rede"
+
+msgid "Pair"
+msgstr "Emparelhar"
+
+msgid "Pairing with another computer? Enter its address or paste its link."
+msgstr "A emparelhar com outro computador? Escreva o seu endereço ou cole o seu link."
+
+msgid "Connect"
+msgstr "Ligar"
+
+msgid "Copy this computer's link"
+msgstr "Copiar o link deste computador"
+
+msgid "Allow the mouse"
+msgstr "Permitir o rato"
+
+msgid "Mouse to the left"
+msgstr "Rato para a esquerda"
+
+msgid "Mouse to the right"
+msgstr "Rato para a direita"
+
+msgid "Mouse upwards"
+msgstr "Rato para cima"
+
+msgid "Mouse downwards"
+msgstr "Rato para baixo"
+
+msgid "From all your devices?"
+msgstr "De todos os seus dispositivos?"
+
+msgid "Remove"
+msgstr "Remover"
+
+msgid "Connected"
+msgstr "Ligado"
+
+msgid "Pair another device"
+msgstr "Emparelhar outro dispositivo"
+
+msgid "Where does {} lie?"
+msgstr "Onde fica {}?"
+
+msgid "Push the pointer over that edge of the screen, and this mouse and keyboard work on {}. Pull it back or press the Windows key, and they work here again."
+msgstr "Empurre o ponteiro para lá dessa margem do ecrã, e este rato e teclado funcionam em {}. Puxe-o de volta ou prima a tecla Windows, e voltam a funcionar aqui."
+
+msgid "This screen"
+msgstr "Este ecrã"
+
+msgid "To the left"
+msgstr "À esquerda"
+
+msgid "To the right"
+msgstr "À direita"
+
+msgid "Above"
+msgstr "Em cima"
+
+msgid "Below"
+msgstr "Em baixo"
+
+msgid "This desktop does not let its mouse go anywhere else. The mouse of {} can still come here."
+msgstr "Este ambiente de trabalho não deixa o seu rato ir a mais lado nenhum. O rato de {} pode na mesma vir para aqui."
+
+msgid "Your desktop has not allowed it yet."
+msgstr "O seu ambiente de trabalho ainda não o permitiu."
+
+msgid "Your desktop is asking now. Turn on the switch in its question, then press Share."
+msgstr "O seu ambiente de trabalho está a perguntar agora. Ligue o interruptor na pergunta e depois prima Partilhar."
+
+msgid "Your desktop is asking now whether the mouse may leave this screen."
+msgstr "O seu ambiente de trabalho está a perguntar agora se o rato pode sair deste ecrã."
+
+msgid "Allow"
+msgstr "Permitir"
+
+msgid "Not beside this screen"
+msgstr "Não está ao lado deste ecrã"
+
+msgid "A command of your own"
+msgstr "Um comando seu"
+
+msgid "What may your devices start?"
+msgstr "O que podem os seus dispositivos iniciar?"
+
+msgid "Find a program"
+msgstr "Procurar um programa"
+
+msgid "No program here is called that. If it is a command, you can add it below."
+msgstr "Nenhum programa daqui se chama assim. Se for um comando, pode adicioná-lo em baixo."
+
+msgid "What it is called, such as Backup"
+msgstr "Como se chama, por exemplo Cópia"
+
+msgid "The command, as in a terminal"
+msgstr "O comando, como num terminal"
+
+msgid "Add it"
+msgstr "Adicionar"
+
+msgid "Back to the programs"
+msgstr "Voltar aos programas"
+
+msgid "Press again"
+msgstr "Prima de novo"
+
+msgid "Nothing fits. Try the name of a device or a person, or what you want to do, such as “ring”."
+msgstr "Nada corresponde. Tente o nome de um dispositivo ou de uma pessoa, ou o que quer fazer, como “tocar”."
+
+msgid "Name shown on your other devices"
+msgstr "Nome mostrado nos seus outros dispositivos"
+
+msgid "Save"
+msgstr "Guardar"
+
+msgid "Language"
+msgstr "Idioma"
+
+msgid "Automatic"
+msgstr "Automático"
+
+msgid "As this computer"
+msgstr "Como este computador"
+
+msgid "Received files"
+msgstr "Ficheiros recebidos"
+
+msgid "Change"
+msgstr "Mudar"
+
+msgid "Folder your devices can look through"
+msgstr "Pasta que os seus dispositivos podem ver"
+
+msgid "None. They see nothing on this computer."
+msgstr "Nenhuma. Não veem nada neste computador."
+
+msgid "Stop sharing"
+msgstr "Parar de partilhar"
+
+msgid "Choose"
+msgstr "Escolher"
+
+msgid "They may change files in it"
+msgstr "Podem mudar ficheiros nela"
+
+msgid "Save, rename and delete, from their own file manager. What they delete goes to the bin here."
+msgstr "Guardar, mudar o nome e apagar, a partir do seu próprio gestor de ficheiros. O que apagam vai para o lixo daqui."
+
+msgid "Programs your devices can start"
+msgstr "Programas que os seus dispositivos podem iniciar"
+
+msgid "None yet. Choose some, and they can be started from your phone."
+msgstr "Ainda nenhum. Escolha alguns, e podem ser iniciados do seu telemóvel."
+
+msgid "On your other devices they are behind the name of this computer."
+msgstr "Nos seus outros dispositivos estão atrás do nome deste computador."
+
+msgid "Add"
+msgstr "Adicionar"
+
+msgid "Do not let them start {}"
+msgstr "Não deixar que iniciem {}"
+
+msgid "Share the clipboard"
+msgstr "Partilhar a área de transferência"
+
+msgid "Copy on one device, paste on the others. Passwords from password managers are never sent."
+msgstr "Copie num dispositivo, cole nos outros. As palavras-passe dos gestores de palavras-passe nunca são enviadas."
+
+msgid "Just type, from anywhere"
+msgstr "É só escrever, em qualquer lado"
+
+msgid "A shortcut opens the field for everything over any program."
+msgstr "Um atalho abre o campo para tudo por cima de qualquer programa."
+
+msgid "{} opens the field for everything over any program."
+msgstr "{} abre o campo para tudo por cima de qualquer programa."
+
+msgid "Here only the desktop can do that. Give the command “wunoo type” a shortcut in its settings."
+msgstr "Aqui só o ambiente de trabalho pode fazer isso. Dê ao comando “wunoo type” um atalho nas suas definições."
+
+msgid "Devices at the edge while you drag"
+msgstr "Dispositivos na margem enquanto arrasta"
+
+msgid "Drag a file, a link or a text to the edge of the screen, and let go over the device that should get it."
+msgstr "Arraste um ficheiro, um link ou um texto até à margem do ecrã, e largue sobre o dispositivo que o deve receber."
+
+msgid "Show phone notifications"
+msgstr "Mostrar notificações do telemóvel"
+
+msgid "Pop up on this computer as they arrive."
+msgstr "Aparecem neste computador quando chegam."
+
+msgid "Tell your phones what comes in here"
+msgstr "Dizer aos seus telemóveis o que chega aqui"
+
+msgid "While nobody is at this computer, on the phones where you have switched that on."
+msgstr "Enquanto ninguém está neste computador, nos telemóveis onde ligou isso."
+
+msgid "Tell me when a battery runs low"
+msgstr "Avisar quando uma bateria está a acabar"
+
+msgid "That of another device, before it goes off."
+msgstr "A de outro dispositivo, antes que se desligue."
+
+msgid "Pause media during calls"
+msgstr "Pausar durante as chamadas"
+
+msgid "Playback here stops when the phone rings and picks up afterwards."
+msgstr "O que toca aqui para quando o telemóvel toca e continua depois."
+
+msgid "Unlock with a phone"
+msgstr "Desbloquear com um telemóvel"
+
+msgid "It asks for your finger or your code first. Your devices can always lock this computer."
+msgstr "Pede primeiro o seu dedo ou o seu código. Os seus dispositivos podem sempre bloquear este computador."
+
+msgid "Lock when I leave with {}"
+msgstr "Bloquear quando saio com {}"
+
+msgid "About a minute after its Bluetooth is out of reach and nobody touches anything. You are told first."
+msgstr "Cerca de um minuto depois de o seu Bluetooth sair de alcance e ninguém tocar em nada. É avisado antes."
+
+msgid "Use this computer as the phone's speaker"
+msgstr "Usar este computador como altifalante do telemóvel"
+
+msgid "Over Bluetooth, for everything that sounds on it. Calls move here only when you say so, either way."
+msgstr "Por Bluetooth, para tudo o que toca nele. As chamadas só passam para aqui quando o disser, de uma forma ou de outra."
+
+msgid "Keep Wi-Fi awake"
+msgstr "Manter o Wi-Fi acordado"
+
+msgid "Nothing gets stuck on its way to your other devices. Takes a little more of the battery."
+msgstr "Nada fica preso a caminho dos seus outros dispositivos. Gasta um pouco mais de bateria."
+
+msgid "Colors from the cover"
+msgstr "Cores da capa"
+
+msgid "What plays gives its color to the card, instead of blue for this computer and yellow for other devices."
+msgstr "O que toca dá a sua cor ao cartão, em vez de azul para este computador e amarelo para outros dispositivos."
+
+msgid "A phone as the camera of this computer"
+msgstr "Um telemóvel como câmara deste computador"
+
+msgid "Choose \"Wunoo camera\" in any program. Your phone asks you each time."
+msgstr "Escolha “Wunoo camera” em qualquer programa. O seu telemóvel pergunta-lhe todas as vezes."
+
+msgid "For calls in the browser and in all other programs. It is set up once, and Windows asks you whether it may be."
+msgstr "Para chamadas no navegador e em todos os outros programas. Configura-se uma vez, e o Windows pergunta-lhe se pode ser."
+
+msgid "For calls in the browser and in all other programs. It is set up once, with your password."
+msgstr "Para chamadas no navegador e em todos os outros programas. Configura-se uma vez, com a sua palavra-passe."
+
+msgid "Waiting for you"
+msgstr "À sua espera"
+
+msgid "A phone as the microphone of this computer"
+msgstr "Um telemóvel como microfone deste computador"
+
+msgid "Every program has it in its list of microphones. Your phone asks you each time."
+msgstr "Todos os programas o têm na sua lista de microfones. O seu telemóvel pergunta-lhe todas as vezes."
+
+msgid "Browser extension"
+msgstr "Extensão do navegador"
+
+msgid "Connected. Videos continue at the exact second."
+msgstr "Ligada. Os vídeos continuam no segundo exato."
+
+msgid "Not connected. Add it so videos on any site continue at the exact second."
+msgstr "Não está ligada. Adicione-a para que os vídeos de qualquer site continuem no segundo exato."
+
+msgid "Give it back"
+msgstr "Devolvê-la"
+
+msgid "You are talking on {}"
+msgstr "Está a falar em {}"
+
+msgid "It is on its way"
+msgstr "Está a caminho"
+
+msgid "You are talking here"
+msgstr "Está a falar aqui"
+
+msgid "Moving it over"
+msgstr "A passar a chamada"
+
+msgid "Move the call here"
+msgstr "Passar a chamada para aqui"
+
+msgid "You are talking there"
+msgstr "Está a falar lá"
+
+msgid "Move the call there"
+msgstr "Passar a chamada para lá"
+
+msgid "This computer"
+msgstr "Este computador"
+
+msgid "Moving to the phone"
+msgstr "A passar para o telemóvel"
+
+msgid "They cannot hear you"
+msgstr "Não o conseguem ouvir"
+
+msgid "Turn on Bluetooth there first"
+msgstr "Ligue primeiro o Bluetooth lá"
+
+msgid "Set it up to talk here"
+msgstr "Configure para falar aqui"
+
+msgid "On a call"
+msgstr "Em chamada"
+
+msgid "Decline"
+msgstr "Recusar"
+
+msgid "Silence"
+msgstr "Silenciar"
+
+msgid "Answer on phone"
+msgstr "Atender no telemóvel"
+
+msgid "Answering"
+msgstr "A atender"
+
+msgid "Answer here"
+msgstr "Atender aqui"
+
+msgid "Unmute"
+msgstr "Ativar som"
+
+msgid "Mute"
+msgstr "Silenciar"
+
+msgid "Hang up"
+msgstr "Desligar"
+
+msgid "Make it small"
+msgstr "Tornar pequeno"
+
+msgid "You are talking on this computer"
+msgstr "Está a falar neste computador"
+
+msgid "Make it large"
+msgstr "Tornar grande"
+
+msgid "Show this screen in the call"
+msgstr "Mostrar este ecrã na chamada"
+
+msgid "Talk on {}"
+msgstr "Falar em {}"
+
+msgid "Talk here"
+msgstr "Falar aqui"
+
+msgid "Now"
+msgstr "Agora"
+
+msgid "Messages"
+msgstr "Mensagens"
+
+msgid "Calls"
+msgstr "Chamadas"
+
+msgid "Files"
+msgstr "Ficheiros"
+
+msgid "Devices"
+msgstr "Dispositivos"
+
+msgid "Settings"
+msgstr "Definições"
+
+#: crates/wunoo-desktop/ui/screen.slint
+msgid "Camera of {}"
+msgstr "Câmara de {}"
+
+msgid "Screen of {}"
+msgstr "Ecrã de {}"
+
+msgid "{} is out of reach"
+msgstr "{} está fora de alcance"
+
+msgid "It goes on by itself as soon as the link is back."
+msgstr "Continua sozinho assim que a ligação voltar."
+
+msgid "Its picture comes in a moment."
+msgstr "A sua imagem chega num momento."
+
+msgid "Agree there to see through its camera."
+msgstr "Aceite lá para ver pela sua câmara."
+
+msgid "Agree there to see its screen here."
+msgstr "Aceite lá para ver aqui o seu ecrã."
+
+msgid "Picture kept"
+msgstr "Imagem guardada"
+
+msgid "Click to open it, or paste it"
+msgstr "Clique para a abrir, ou cole-a"
+
+msgid "Close this"
+msgstr "Fechar isto"
+
+msgid "Use in calls"
+msgstr "Usar em chamadas"
+
+msgid "Use it from here"
+msgstr "Usar a partir daqui"
+
+msgid "Now allow it there"
+msgstr "Agora permita lá"
+
+msgid "Back"
+msgstr "Voltar"
+
+msgid "Home"
+msgstr "Início"
+
+msgid "Open apps"
+msgstr "Aplicações abertas"
+
+msgid "Hear it here"
+msgstr "Ouvir aqui"
+
+msgid "Hear it no longer"
+msgstr "Deixar de ouvir"
+
+msgid "Hear it there again"
+msgstr "Voltar a ouvir lá"
+
+msgid "Keep a picture"
+msgstr "Guardar uma imagem"
+
+msgid "Leave full screen"
+msgstr "Sair do ecrã inteiro"
+
+msgid "Full screen"
+msgstr "Ecrã inteiro"
+
+msgid "Stop looking"
+msgstr "Parar de ver"
+
+msgid "Your screen is being shown"
+msgstr "O seu ecrã está a ser mostrado"
+
+#: crates/wunoo-desktop/ui/theme.slint
+msgid "Pause"
+msgstr "Pausar"
+
+msgid "Play"
+msgstr "Reproduzir"
+
+msgid "Pause on {}"
+msgstr "Pausar em {}"
+
+msgid "Play on {}"
+msgstr "Reproduzir em {}"
+
+#: crates/wunoo-core/src/node.rs
+msgid "Could not reach the device. Check that both are on the same network, and that no firewall blocks UDP port 47474"
+msgstr "Não foi possível chegar ao dispositivo. Verifique se os dois estão na mesma rede, e se nenhuma firewall bloqueia a porta UDP 47474"
+
+msgid "{} did not accept"
+msgstr "{} não aceitou"
+
+msgid "Unnamed device"
+msgstr "Dispositivo sem nome"
+
+#: crates/wunoo-core/src/transfer.rs
+msgid "{} and {} more"
+msgstr "{} e mais {}"
+
+msgid "{} arrived damaged"
+msgstr "{} chegou danificado"
+
+#: crates/wunoo-core/src/wishes.rs
+msgid "call phone dial text sms message write"
+msgstr "ligar telefonar chamar escrever sms mensagem"
+
+msgid "on to the my in at of a an with from please"
+msgstr "em no na nos nas para ao a o os as de do da um uma com por favor meu minha"
+
+msgid "hang up end call stop"
+msgstr "desligar terminar chamada parar"
+
+msgid "Continue {} on {}"
+msgstr "Continuar {} em {}"
+
+msgid "continue move play"
+msgstr "continuar passar mover reproduzir"
+
+msgid "Pause {}"
+msgstr "Pausar {}"
+
+msgid "Play {}"
+msgstr "Reproduzir {}"
+
+msgid "play pause stop resume here"
+msgstr "reproduzir tocar pausar parar retomar aqui"
+
+msgid "next skip here"
+msgstr "seguinte saltar aqui"
+
+msgid "Continue {} here"
+msgstr "Continuar {} aqui"
+
+msgid "Pause {} on {}"
+msgstr "Pausar {} em {}"
+
+msgid "Play {} on {}"
+msgstr "Reproduzir {} em {}"
+
+msgid "play pause stop resume"
+msgstr "reproduzir tocar pausar parar retomar"
+
+msgid "Next on {}"
+msgstr "Seguinte em {}"
+
+msgid "next skip"
+msgstr "seguinte saltar"
+
+msgid "Write to {}"
+msgstr "Escrever a {}"
+
+msgid "write message chat answer reply open"
+msgstr "escrever mensagem conversa responder abrir"
+
+msgid "call phone ring"
+msgstr "ligar telefonar chamar"
+
+msgid "text message sms write"
+msgstr "escrever mensagem sms"
+
+msgid "send files share give photo video document"
+msgstr "enviar ficheiros partilhar dar foto vídeo documento"
+
+msgid "Ring {}"
+msgstr "Fazer tocar {}"
+
+msgid "ring find lost where sound"
+msgstr "tocar encontrar perdido onde som"
+
+msgid "see screen mirror look watch control use"
+msgstr "ver ecrã espelhar olhar controlar usar"
+
+msgid "See through the camera of {}"
+msgstr "Ver pela câmara de {}"
+
+msgid "see camera look webcam watch"
+msgstr "ver câmara olhar webcam"
+
+msgid "show screen share mirror cast present project"
+msgstr "mostrar ecrã partilhar espelhar transmitir apresentar projetar"
+
+msgid "Look through the files on {}"
+msgstr "Explorar os ficheiros em {}"
+
+msgid "look through files browse folder open photos documents"
+msgstr "explorar ficheiros ver pasta abrir fotos documentos"
+
+msgid "lock secure close"
+msgstr "bloquear proteger fechar"
+
+msgid "sleep suspend standby"
+msgstr "adormecer suspender dormir"
+
+msgid "turn off shut down shutdown power"
+msgstr "desligar encerrar apagar"
+
+msgid "open start launch"
+msgstr "abrir iniciar começar"
+
+msgid "Put {} to sleep"
+msgstr "Adormecer {}"
+
+msgid "Open {} on {}"
+msgstr "Abrir {} em {}"
+
+msgid "open show page go"
+msgstr "abrir mostrar página ir"
+
+msgid "Open it on {}"
+msgstr "Abrir em {}"
+
+msgid "Copy it to {}"
+msgstr "Copiar para {}"
+
+msgid "copy"
+msgstr "copiar"
+
+msgid "find search look"
+msgstr "procurar encontrar buscar"
+
+msgid "Copy “{}” to {}"
+msgstr "Copiar “{}” para {}"
+
+msgid "Find “{}” on {}"
+msgstr "Procurar “{}” em {}"
+
+msgid "to on in"
+msgstr "para em no na ao"
+
+#: crates/wunoo-desktop/src/app/camera.rs
+msgid "{} did not answer"
+msgstr "{} não respondeu"
+
+msgid "A program still uses that camera. It is gone when this computer starts again"
+msgstr "Um programa ainda usa essa câmara. Desaparece quando este computador reiniciar"
+
+msgid "Programs on this computer no longer find the camera of your phone"
+msgstr "Os programas deste computador já não encontram a câmara do seu telemóvel"
+
+msgid "Choose \"Wunoo camera\" in any program, such as for a call in the browser"
+msgstr "Escolha “Wunoo camera” em qualquer programa, por exemplo para uma chamada no navegador"
+
+msgid "The camera was set up, but does not work. Restart Wunoo"
+msgstr "A câmara foi configurada, mas não funciona. Reinicie o Wunoo"
+
+msgid "Your phone can be a camera now"
+msgstr "O seu telemóvel já pode ser uma câmara"
+
+msgid "A program"
+msgstr "Um programa"
+
+msgid "Your computer asks you something first. Its window may be behind another one"
+msgstr "O seu computador pergunta-lhe algo primeiro. A janela pode estar atrás de outra"
+
+msgid "It is set up already. Choose \"Wunoo camera\" in any program, such as for a call in the browser"
+msgstr "Já está configurada. Escolha “Wunoo camera” em qualquer programa, por exemplo para uma chamada no navegador"
+
+#: crates/wunoo-desktop/src/app/carry.rs
+msgid "{} cannot reach that phone by Bluetooth"
+msgstr "{} não consegue chegar a esse telemóvel por Bluetooth"
+
+msgid "The call is over"
+msgstr "A chamada terminou"
+
+msgid "The call is moving already"
+msgstr "A chamada já está a passar"
+
+msgid "The call comes from another computer"
+msgstr "A chamada vem de outro computador"
+
+msgid "{} is not paired with {}"
+msgstr "{} não está emparelhado com {}"
+
+msgid "The call is on {} now"
+msgstr "A chamada está agora em {}"
+
+msgid "The call is on {} again"
+msgstr "A chamada está de novo em {}"
+
+msgid "The call did not come here in time"
+msgstr "A chamada não chegou aqui a tempo"
+
+msgid "{} does not answer, or its Wunoo is too old for that"
+msgstr "{} não responde, ou o seu Wunoo é demasiado antigo para isso"
+
+msgid "Take over the call with {}?"
+msgstr "Assumir a chamada com {}?"
+
+msgid "It is on {}"
+msgstr "Está em {}"
+
+#: crates/wunoo-desktop/src/app/display.rs
+msgid "Wunoo runs without a window"
+msgstr "O Wunoo está a correr sem janela"
+
+msgid "It wants to use this computer as a wireless display"
+msgstr "Quer usar este computador como ecrã sem fios"
+
+#: crates/wunoo-desktop/src/app/leaves.rs
+msgid "This computer locks in {} seconds. Touch anything to stay."
+msgstr "Este computador bloqueia dentro de {} segundos. Toque em algo para ficar."
+
+msgid "This computer is not locked"
+msgstr "Este computador não está bloqueado"
+
+msgid "{} is out of reach, but this computer could not be locked. {}"
+msgstr "{} está fora de alcance, mas não foi possível bloquear este computador. {}"
+
+msgid "Go on with {} here?"
+msgstr "Continuar aqui com {}?"
+
+msgid "It plays on {}"
+msgstr "Está a tocar em {}"
+
+#: crates/wunoo-desktop/src/app/microphone.rs
+msgid "Microphone of {}"
+msgstr "Microfone de {}"
+
+msgid "{} is out of reach. Programs hear this computer again"
+msgstr "{} está fora de alcance. Os programas ouvem de novo este computador"
+
+msgid "The sound system of this computer does not take the microphone of {}"
+msgstr "O sistema de som deste computador não aceita o microfone de {}"
+
+msgid "The microphone of {} is not within reach"
+msgstr "O microfone de {} não está ao alcance"
+
+msgid "Calls and recordings here use the microphone of {} now. It asks you when one begins"
+msgstr "As chamadas e gravações daqui usam agora o microfone de {}. Pergunta-lhe quando uma começa"
+
+msgid "Programs hear this computer again"
+msgstr "Os programas ouvem de novo este computador"
+
+#: crates/wunoo-desktop/src/app/radio.rs
+msgid "Your Wi-Fi keeps falling asleep"
+msgstr "O seu Wi-Fi está sempre a adormecer"
+
+msgid "It does that to save power, and everything between your devices waits meanwhile. To keep it awake, the connection drops for a few seconds."
+msgstr "Faz isso para poupar energia, e entretanto tudo entre os seus dispositivos espera. Para o manter acordado, a ligação cai durante uns segundos."
+
+msgid "Keep it awake"
+msgstr "Mantê-lo acordado"
+
+msgid "Leave it"
+msgstr "Deixar assim"
+
+msgid "It made no difference"
+msgstr "Não fez diferença"
+
+msgid "So your Wi-Fi may sleep again from the next connection on."
+msgstr "Por isso o seu Wi-Fi pode voltar a adormecer a partir da próxima ligação."
+
+msgid "Now it didn't."
+msgstr "Agora não aconteceu."
+
+msgid "Now it was once."
+msgstr "Agora foi uma vez."
+
+msgid "Now it was {} times."
+msgstr "Agora foram {} vezes."
+
+msgid "That helped"
+msgstr "Isso ajudou"
+
+msgid "Before, everything got stuck {} times in ten seconds. {}"
+msgstr "Antes, tudo ficou preso {} vezes em dez segundos. {}"
+
+msgid "Wi-Fi stays awake in this network now"
+msgstr "O Wi-Fi fica agora acordado nesta rede"
+
+msgid "Wi-Fi could not be changed: {}"
+msgstr "Não foi possível mudar o Wi-Fi: {}"
+
+msgid "Settings slows Wunoo down"
+msgstr "As Definições tornam o Wunoo lento"
+
+msgid "Its Wi-Fi page keeps searching for networks, and everything between your devices waits meanwhile."
+msgstr "A sua página de Wi-Fi está sempre a procurar redes, e entretanto tudo entre os seus dispositivos espera."
+
+msgid "A Wi-Fi search slows Wunoo down"
+msgstr "Uma procura de Wi-Fi torna o Wunoo lento"
+
+msgid "This computer keeps searching for networks, and everything between your devices waits meanwhile. If a list of networks is open, close it."
+msgstr "Este computador está sempre a procurar redes, e entretanto tudo entre os seus dispositivos espera. Se estiver aberta uma lista de redes, feche-a."
+
+msgid "Close Settings"
+msgstr "Fechar Definições"
+
+msgid "Settings could not be closed: {}"
+msgstr "Não foi possível fechar as Definições: {}"
+
+#: crates/wunoo-desktop/src/app/reach.rs
+msgid "Share this mouse with {}?"
+msgstr "Partilhar este rato com {}?"
+
+msgid "Your desktop wants to be asked again first."
+msgstr "O seu ambiente de trabalho quer ser perguntado de novo primeiro."
+
+msgid "Press {} once. This computer did not see you let go of it."
+msgstr "Prima {} uma vez. Este computador não viu que a largou."
+
+msgid "Press any key once. This computer did not see you let go of one."
+msgstr "Prima uma tecla qualquer uma vez. Este computador não viu que largou uma."
+
+msgid "{} does not answer. It may need a newer Wunoo."
+msgstr "{} não responde. Pode precisar de um Wunoo mais recente."
+
+msgid "{} does not answer. Your mouse is back here."
+msgstr "{} não responde. O seu rato está de volta aqui."
+
+msgid "The pointer cannot go to {}: {}"
+msgstr "O ponteiro não pode ir para {}: {}"
+
+#: crates/wunoo-desktop/src/app/screens.rs
+msgid "That device is not one of yours"
+msgstr "Esse dispositivo não é um dos seus"
+
+msgid "{} has no camera that it could lend, or an older Wunoo"
+msgstr "{} não tem câmara que possa emprestar, ou tem um Wunoo mais antigo"
+
+msgid "{} has it already"
+msgstr "{} já o tem"
+
+msgid "That screen is not seen any more"
+msgstr "Esse ecrã já não está a ser visto"
+
+msgid "{} can be heard again when the call on it is over"
+msgstr "{} pode ser ouvido de novo quando a chamada nele terminar"
+
+msgid "{} cannot be heard: {}"
+msgstr "{} não pode ser ouvido: {}"
+
+msgid "Nobody answered on {}"
+msgstr "Ninguém respondeu em {}"
+
+msgid "{} no longer lends its camera"
+msgstr "{} já não empresta a sua câmara"
+
+msgid "{} no longer shows its screen"
+msgstr "{} já não mostra o seu ecrã"
+
+msgid "There is no call that could show it"
+msgstr "Não há chamada que o possa mostrar"
+
+msgid "Waiting for {} to open"
+msgstr "À espera que {} abra"
+
+msgid "Nobody can agree on {}: Wunoo runs without a window"
+msgstr "Ninguém pode aceitar em {}: o Wunoo está a correr sem janela"
+
+msgid "{} has no camera"
+msgstr "{} não tem câmara"
+
+msgid "{} can see through it until you stop"
+msgstr "{} pode ver por ela até parar"
+
+msgid "What it hears can be heard there until you stop"
+msgstr "O que ele ouve pode ser ouvido lá até parar"
+
+msgid "It can be seen there until you stop. Your desktop asks next, also whether it can be used"
+msgstr "Pode ser visto lá até parar. O seu ambiente de trabalho pergunta a seguir, também se pode ser usado"
+
+msgid "This computer can be seen and used there until you stop"
+msgstr "Este computador pode ser visto e usado lá até parar"
+
+msgid "{} does not show its screen now"
+msgstr "{} não mostra agora o seu ecrã"
+
+msgid "{} does not lend its camera now"
+msgstr "{} não empresta agora a sua câmara"
+
+msgid "That camera does not turn on"
+msgstr "Essa câmara não liga"
+
+msgid "{} did not want to see this screen"
+msgstr "{} não quis ver este ecrã"
+
+#: crates/wunoo-desktop/src/app/shelves.rs
+msgid "{} is not reachable right now"
+msgstr "Não é possível chegar a {} de momento"
+
+msgid "{} does not let others look through its files, or needs a newer Wunoo for this"
+msgstr "{} não deixa outros ver os seus ficheiros, ou precisa de um Wunoo mais recente para isso"
+
+msgid "Opening {}"
+msgstr "A abrir {}"
+
+msgid "You have no folder of your own"
+msgstr "Não tem uma pasta sua"
+
+#: crates/wunoo-desktop/src/app.rs
+msgid "Unknown number"
+msgstr "Número desconhecido"
+
+msgid "Its camera is lent to {}"
+msgstr "A sua câmara está emprestada a {}"
+
+msgid "Its screen is seen on {}"
+msgstr "O seu ecrã é visto em {}"
+
+msgid "Getting {} from {}"
+msgstr "A obter {} de {}"
+
+msgid "Pair a phone first"
+msgstr "Emparelhe primeiro um telemóvel"
+
+msgid "No other device is reachable right now"
+msgstr "Nenhum outro dispositivo está ao alcance de momento"
+
+msgid "Pair a device first"
+msgstr "Emparelhe primeiro um dispositivo"
+
+msgid "The picture could not be kept: {}"
+msgstr "Não foi possível guardar a imagem: {}"
+
+msgid "It turns off soon if nobody plugs it in"
+msgstr "Desliga-se em breve se ninguém o puser a carregar"
+
+msgid "Time to charge it"
+msgstr "Está na hora de o carregar"
+
+msgid "{} is at {}%"
+msgstr "{} está com {}%"
+
+msgid "Nothing is open on {} to continue"
+msgstr "Nada está aberto em {} para continuar"
+
+msgid "{} joined your devices, through {}"
+msgstr "{} juntou-se aos seus dispositivos, através de {}"
+
+msgid "{} wants to pair"
+msgstr "{} quer emparelhar"
+
+msgid "Check that it shows {}"
+msgstr "Verifique se mostra {}"
+
+msgid "Paired with {}"
+msgstr "Emparelhado com {}"
+
+msgid "Unlock"
+msgstr "Desbloquear"
+
+msgid "Lock"
+msgstr "Bloquear"
+
+msgid "Sleep"
+msgstr "Adormecer"
+
+msgid "Turn off"
+msgstr "Desligar"
+
+msgid "Light"
+msgstr "Lanterna"
+
+msgid "Allow \"All files\" in Wunoo's settings on {} first"
+msgstr "Permita primeiro “Todos os ficheiros” nas definições do Wunoo em {}"
+
+msgid "Choose a folder to share in Wunoo's settings on {} first"
+msgstr "Escolha primeiro uma pasta para partilhar nas definições do Wunoo em {}"
+
+msgid "Continuing {} on {}"
+msgstr "A continuar {} em {}"
+
+msgid "Continuing on {}"
+msgstr "A continuar em {}"
+
+msgid "{} could not open it"
+msgstr "{} não conseguiu abrir"
+
+msgid "Nothing is playing on {}"
+msgstr "Nada está a tocar em {}"
+
+msgid "Nothing is playing here"
+msgstr "Nada está a tocar aqui"
+
+msgid "Add the Wunoo extension to the browser on {} to continue this"
+msgstr "Adicione a extensão do Wunoo ao navegador em {} para continuar isto"
+
+msgid "Add the Wunoo extension to your browser to continue this"
+msgstr "Adicione a extensão do Wunoo ao seu navegador para continuar isto"
+
+msgid "This app does not say what it is playing, so it cannot be continued elsewhere"
+msgstr "Esta aplicação não diz o que está a tocar, por isso não pode continuar noutro lado"
+
+msgid "{} could not open the link: {}"
+msgstr "{} não conseguiu abrir o link: {}"
+
+msgid "Continuing {} from {}"
+msgstr "A continuar {} de {}"
+
+msgid "{} refused to open that kind of link"
+msgstr "{} recusou abrir esse tipo de link"
+
+msgid "Only web pages can be sent"
+msgstr "Só páginas web podem ser enviadas"
+
+msgid "{} did not answer, so the reply may not have been sent"
+msgstr "{} não respondeu, por isso a resposta pode não ter sido enviada"
+
+msgid "Write something first"
+msgstr "Escreva algo primeiro"
+
+msgid "That conversation is gone"
+msgstr "Essa conversa já não existe"
+
+msgid "{} is not reachable, so the reply was not sent"
+msgstr "Não é possível chegar a {}, por isso a resposta não foi enviada"
+
+msgid "Turn on Bluetooth on {}, and the call comes here by itself"
+msgstr "Ligue o Bluetooth em {}, e a chamada vem sozinha para aqui"
+
+msgid "{} is calling"
+msgstr "{} está a ligar"
+
+msgid "{}, on {}"
+msgstr "{}, em {}"
+
+msgid "Answer"
+msgstr "Atender"
+
+msgid "There is no call"
+msgstr "Não há nenhuma chamada"
+
+msgid "Here I am"
+msgstr "Estou aqui"
+
+msgid "{} is looking for this computer"
+msgstr "{} está à procura deste computador"
+
+msgid "Turn on \"Unlock with a phone\" in Wunoo's settings on {} first"
+msgstr "Ligue primeiro “Desbloquear com um telemóvel” nas definições do Wunoo em {}"
+
+msgid "{} starts on {}"
+msgstr "{} está a abrir em {}"
+
+msgid "{} asks its programs to end and turns off in a minute"
+msgstr "{} pede aos seus programas que terminem e desliga-se dentro de um minuto"
+
+msgid "{} arrived"
+msgstr "{} chegou"
+
+msgid "From {}"
+msgstr "De {}"
+
+msgid "Show"
+msgstr "Mostrar"
+
+msgid "There is no such photo, or the phone does not allow it"
+msgstr "Não existe essa foto, ou o telemóvel não o permite"
+
+msgid "Send to {}"
+msgstr "Enviar para {}"
+
+msgid "Send with Wunoo"
+msgstr "Enviar com o Wunoo"
+
+msgid "There is nothing to send"
+msgstr "Não há nada para enviar"
+
+msgid "It is gone"
+msgstr "Já não existe"
+
+msgid "Waiting for somebody at {}"
+msgstr "À espera de alguém em {}"
+
+msgid "The call is not on this computer"
+msgstr "A chamada não está neste computador"
+
+msgid "The microphone of this computer could not be muted"
+msgstr "Não foi possível silenciar o microfone deste computador"
+
+msgid "The microphone of this computer could not be unmuted"
+msgstr "Não foi possível voltar a ligar o microfone deste computador"
+
+msgid "There is no link to copy"
+msgstr "Não há link para copiar"
+
+msgid "The clipboard is not available"
+msgstr "A área de transferência não está disponível"
+
+msgid "Copied. Paste it in Wunoo on the other computer."
+msgstr "Copiado. Cole-o no Wunoo do outro computador."
+
+msgid "There is nothing to confirm"
+msgstr "Não há nada para confirmar"
+
+msgid "Nothing was saved"
+msgstr "Nada foi guardado"
+
+msgid "No folder is open"
+msgstr "Nenhuma pasta está aberta"
+
+msgid "Let your devices look through"
+msgstr "Deixe os seus dispositivos ver"
+
+msgid "Bluetooth is off on {}"
+msgstr "O Bluetooth está desligado em {}"
+
+msgid "Now turn on Bluetooth on {}"
+msgstr "Agora ligue o Bluetooth em {}"
+
+msgid "Calls can come to this computer now"
+msgstr "As chamadas já podem vir para este computador"
+
+msgid "No phone is reachable right now"
+msgstr "Nenhum telemóvel está ao alcance de momento"
+
+msgid "Save received files in"
+msgstr "Guardar os ficheiros recebidos em"
+
+msgid "Only web links can be opened on another device"
+msgstr "Só links da web podem ser abertos noutro dispositivo"
+
+msgid "Use play-pause, next, previous or a number of seconds"
+msgstr "Use play-pause, next, previous ou um número de segundos"
+
+msgid "Nothing is playing"
+msgstr "Nada está a tocar"
+
+msgid "No device is reachable right now"
+msgstr "Nenhum dispositivo está ao alcance de momento"
+
+msgid "With {} one can do this: {}"
+msgstr "Com {} pode fazer-se isto: {}"
+
+msgid "Your devices could not start {} anyway"
+msgstr "Os seus dispositivos já não podiam iniciar {}"
+
+msgid "There is no program called {}. Is it a command? Then add --command"
+msgstr "Não há nenhum programa chamado {}. É um comando? Então junte --command"
+
+msgid "Send {} to"
+msgstr "Enviar {} para"
+
+msgid "Send {} files to"
+msgstr "Enviar {} ficheiros para"
+
+msgid "Open {} on"
+msgstr "Abrir {} em"
+
+msgid "Open the page on"
+msgstr "Abrir a página em"
+
+msgid "Show this screen on"
+msgstr "Mostrar este ecrã em"
+
+msgid "Continue {} on"
+msgstr "Continuar {} em"
+
+msgid "Continue on"
+msgstr "Continuar em"
+
+msgid "Starts when {} is back"
+msgstr "Começa quando {} voltar"
+
+msgid "Paused at {} of {}, resumes by itself"
+msgstr "Parado em {} de {}, continua sozinho"
+
+msgid "{} of {}"
+msgstr "{} de {}"
+
+msgid ", {} left"
+msgstr ", ainda {}"
+
+msgid "{} sent to {}"
+msgstr "{} enviados para {}"
+
+msgid "{} from {}"
+msgstr "{} de {}"
+
+msgid "It did not work"
+msgstr "Não funcionou"
+
+msgid "Cancelled"
+msgstr "Cancelado"
+
+msgid "Say which device: {}"
+msgstr "Diga que dispositivo: {}"
+
+msgid "No paired device is called {}"
+msgstr "Nenhum dispositivo emparelhado se chama {}"
+
+msgid "It does not start: {}"
+msgstr "Não abre: {}"
+
+msgid "It is not there any more: {}"
+msgstr "Já não está lá: {}"
+
+msgid "Enter a phone number"
+msgstr "Escreva um número de telefone"
+
+msgid "{} seconds"
+msgstr "{} segundos"
+
+msgid "a minute"
+msgstr "um minuto"
+
+msgid "{} minutes"
+msgstr "{} minutos"
+
+msgid "{} h {} min"
+msgstr "{} h {} min"
+
+#: crates/wunoo-desktop/src/film/mod.rs
+msgid "It is not reachable right now"
+msgstr "Não está ao alcance de momento"
+
+#: crates/wunoo-desktop/src/goods.rs
+msgid "Picture"
+msgstr "Imagem"
+
+#: crates/wunoo-desktop/src/input.rs
+msgid "It has to be allowed on that computer first, which asks for it now"
+msgstr "Tem de ser permitido primeiro nesse computador, que o está a perguntar agora"
+
+#: crates/wunoo-desktop/src/linux/display/link.rs
+msgid "This computer has no way to start it (pkexec)"
+msgstr "Este computador não tem forma de o iniciar (pkexec)"
+
+msgid "This computer did not allow it"
+msgstr "Este computador não o permitiu"
+
+msgid "{} is missing. It belongs to Wunoo"
+msgstr "Falta {}. Faz parte do Wunoo"
+
+msgid "This computer has no way to ask for an administrator's password (pkexec)"
+msgstr "Este computador não tem forma de pedir a palavra-passe de um administrador (pkexec)"
+
+msgid "Not set up, as nobody agreed"
+msgstr "Não foi configurado, pois ninguém aceitou"
+
+msgid "That did not work: {}"
+msgstr "Isso não funcionou: {}"
+
+#: crates/wunoo-desktop/src/linux/display/mod.rs
+msgid "Another program is a wireless display already"
+msgstr "Outro programa já é um ecrã sem fios"
+
+msgid "The phone is linked, but does not show anything"
+msgstr "O telemóvel está ligado, mas não mostra nada"
+
+msgid "The phone is out of reach"
+msgstr "O telemóvel está fora de alcance"
+
+#: crates/wunoo-desktop/src/linux/handsfree.rs
+msgid "Pair {} with this computer in the Bluetooth settings first, just once"
+msgstr "Emparelhe primeiro {} com este computador nas definições de Bluetooth, só uma vez"
+
+msgid "Several phones are paired by Bluetooth. Name the right one {} in the Bluetooth settings"
+msgstr "Vários telemóveis estão emparelhados por Bluetooth. Dê ao certo o nome {} nas definições de Bluetooth"
+
+msgid "This computer has no Bluetooth"
+msgstr "Este computador não tem Bluetooth"
+
+msgid "Turn on Bluetooth on this computer first"
+msgstr "Ligue primeiro o Bluetooth neste computador"
+
+msgid "The sound system of this computer cannot take calls. PipeWire can"
+msgstr "O sistema de som deste computador não aceita chamadas. O PipeWire aceita"
+
+msgid "Open the sound settings of this computer yourself"
+msgstr "Abra as definições de som deste computador"
+
+msgid "Open the Bluetooth settings of this computer yourself"
+msgstr "Abra as definições de Bluetooth deste computador"
+
+msgid "{} did not answer by Bluetooth. Check that it is on there, and close by"
+msgstr "{} não respondeu por Bluetooth. Verifique se está ligado lá, e perto"
+
+#: crates/wunoo-desktop/src/linux/paste.rs
+msgid "{} does not have them any more"
+msgstr "{} já não os tem"
+
+#: crates/wunoo-desktop/src/linux/pipewire.rs
+msgid "This computer lacks PipeWire"
+msgstr "Falta o PipeWire neste computador"
+
+msgid "PipeWire does not start"
+msgstr "O PipeWire não arranca"
+
+msgid "PipeWire does not answer"
+msgstr "O PipeWire não responde"
+
+msgid "PipeWire opens no stream"
+msgstr "O PipeWire não abre nenhum fluxo"
+
+#: crates/wunoo-desktop/src/linux/portal.rs
+msgid "This desktop does not let other devices use it"
+msgstr "Este ambiente de trabalho não deixa outros dispositivos usá-lo"
+
+msgid "This desktop does not let programs show the screen"
+msgstr "Este ambiente de trabalho não deixa programas mostrar o ecrã"
+
+msgid "It can be seen, but not used: that was not allowed on that computer"
+msgstr "Pode ser visto, mas não usado: isso não foi permitido nesse computador"
+
+msgid "It can be seen, but not used: the desktop of that computer has no way for that"
+msgstr "Pode ser visto, mas não usado: o ambiente de trabalho desse computador não tem forma de o fazer"
+
+#: crates/wunoo-desktop/src/linux/screen/cast.rs
+msgid "The screen cannot be shown under Wayland"
+msgstr "O ecrã não pode ser mostrado em Wayland"
+
+msgid "PipeWire does not give away the screen ({})"
+msgstr "O PipeWire não entrega o ecrã ({})"
+
+#: crates/wunoo-desktop/src/linux/screen/grab.rs
+msgid "This computer cannot show its screen with so few colours"
+msgstr "Este computador não pode mostrar o seu ecrã com tão poucas cores"
+
+#: crates/wunoo-desktop/src/linux/screen/lens.rs
+msgid "Camera"
+msgstr "Câmara"
+
+msgid "PipeWire does not tell what there is"
+msgstr "O PipeWire não diz o que existe"
+
+#: crates/wunoo-desktop/src/linux/session.rs
+msgid "Nobody is at its screen"
+msgstr "Ninguém está no seu ecrã"
+
+msgid "Its desktop does not lock"
+msgstr "O seu ambiente de trabalho não bloqueia"
+
+msgid "Its desktop does not unlock"
+msgstr "O seu ambiente de trabalho não desbloqueia"
+
+msgid "It does not go to sleep"
+msgstr "Não adormece"
+
+msgid "It does not turn off"
+msgstr "Não se desliga"
+
+#: crates/wunoo-desktop/src/linux/sound.rs
+msgid "This computer has no sound system that Wunoo knows"
+msgstr "Este computador não tem um sistema de som que o Wunoo conheça"
+
+#: crates/wunoo-desktop/src/linux/volume.rs
+msgid "This computer has no microphone, so callers would not hear you"
+msgstr "Este computador não tem microfone, por isso não o iam ouvir"
+
+msgid "The microphone of this computer is at 0%, so callers would not hear you"
+msgstr "O microfone deste computador está a 0%, por isso não o iam ouvir"
+
+#: crates/wunoo-desktop/src/linux/webcam.rs
+msgid "The camera was set up, but cannot be used yet. Restart the computer"
+msgstr "A câmara foi configurada, mas ainda não pode ser usada. Reinicie o computador"
+
+msgid "This computer needs v4l2loopback first. It is in the package v4l2loopback-dkms"
+msgstr "Este computador precisa primeiro do v4l2loopback. Está no pacote v4l2loopback-dkms"
+
+msgid "Another program uses a virtual camera. Close it, such as OBS, and try again"
+msgstr "Outro programa usa uma câmara virtual. Feche-o, por exemplo o OBS, e tente de novo"
+
+msgid "Another program has set up v4l2loopback already, in /etc/modprobe.d. Add \"{}\" to its card_label"
+msgstr "Outro programa já configurou o v4l2loopback, em /etc/modprobe.d. Junte “{}” ao seu card_label"
+
+#: crates/wunoo-desktop/src/mac/input.rs
+msgid "This computer has no monitor"
+msgstr "Este computador não tem monitor"
+
+msgid "That Mac has to allow it first: Wunoo in System Settings, Privacy & Security, Accessibility"
+msgstr "Esse Mac tem de o permitir primeiro: Wunoo em Definições do Sistema, Privacidade e segurança, Acessibilidade"
+
+#: crates/wunoo-desktop/src/mac/install.rs
+msgid "Move Wunoo to the folder Applications first, and open it there"
+msgstr "Passe primeiro o Wunoo para a pasta Aplicações, e abra-o lá"
+
+#: crates/wunoo-desktop/src/mac/media.rs
+msgid "{} does not do it: {}"
+msgstr "{} não o faz: {}"
+
+#: crates/wunoo-desktop/src/mac/screen/mod.rs
+msgid "The camera of a Mac cannot be lent yet"
+msgstr "A câmara de um Mac ainda não pode ser emprestada"
+
+#: crates/wunoo-desktop/src/mac/screen/stream.rs
+msgid "That Mac has to allow it first: Wunoo in System Settings, Privacy & Security, Screen Recording"
+msgstr "Esse Mac tem de o permitir primeiro: Wunoo em Definições do Sistema, Privacidade e segurança, Gravação do ecrã"
+
+#: crates/wunoo-desktop/src/mac/session.rs
+msgid "It cannot be unlocked from elsewhere, as a Mac does not allow it"
+msgstr "Não pode ser desbloqueado de outro lado, pois um Mac não o permite"
+
+msgid "It does not lock"
+msgstr "Não bloqueia"
+
+#: crates/wunoo-desktop/src/status.rs
+msgid "No device connected"
+msgstr "Nenhum dispositivo ligado"
+
+msgid "Send files to {}…"
+msgstr "Enviar ficheiros para {}…"
+
+msgid "Send files…"
+msgstr "Enviar ficheiros…"
+
+msgid "Open Wunoo"
+msgstr "Abrir o Wunoo"
+
+msgid "Stop showing this screen on {}"
+msgstr "Parar de mostrar este ecrã em {}"
+
+msgid "Stop lending the camera to {}"
+msgstr "Parar de emprestar a câmara a {}"
+
+msgid "{}, paused on {}"
+msgstr "{}, em pausa em {}"
+
+msgid "Quit"
+msgstr "Sair"
+
+#: crates/wunoo-desktop/src/ui/tray.rs
+msgid "Send it"
+msgstr "Enviar"
+
+msgid "On its way"
+msgstr "A caminho"
+
+msgid "Send all {}"
+msgstr "Enviar todos os {}"
+
+msgid "On their way"
+msgstr "A caminho"
+
+msgid "Open it there"
+msgstr "Abrir lá"
+
+msgid "Opens there"
+msgstr "Abre lá"
+
+msgid "Copy it there"
+msgstr "Copiar para lá"
+
+msgid "Copied there"
+msgstr "Copiado lá"
+
+#: crates/wunoo-desktop/src/ui.rs
+msgid "{} can see this computer"
+msgstr "{} pode ver este computador"
+
+msgid "{} can see and hear this computer"
+msgstr "{} pode ver e ouvir este computador"
+
+msgid "{} can see and use this computer"
+msgstr "{} pode ver e usar este computador"
+
+msgid "{} can see, hear and use this computer"
+msgstr "{} pode ver, ouvir e usar este computador"
+
+msgid "{} can see and hear what goes on here"
+msgstr "{} pode ver e ouvir o que se passa aqui"
+
+msgid "{} can see through this camera"
+msgstr "{} pode ver por esta câmara"
+
+msgid "Waiting for {} to come back"
+msgstr "À espera que {} volte"
+
+msgid "{} and {}"
+msgstr "{} e {}"
+
+msgid "Yesterday {}"
+msgstr "Ontem {}"
+
+msgid "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec"
+msgstr "jan fev mar abr mai jun jul ago set out nov dez"
+
+msgid "Out of reach"
+msgstr "Fora de alcance"
+
+msgid "{}% charging"
+msgstr "{}%, a carregar"
+
+msgid "You: {}"
+msgstr "Você: {}"
+
+#: crates/wunoo-desktop/src/windows/display/link.rs
+msgid "Windows says that this computer cannot be a wireless display. Is its Wi-Fi on?"
+msgstr "O Windows diz que este computador não pode ser um ecrã sem fios. O Wi-Fi está ligado?"
+
+msgid "Windows does not let this computer be a wireless display ({}, {})"
+msgstr "O Windows não deixa este computador ser um ecrã sem fios ({}, {})"
+
+msgid "This Windows cannot be a wireless display"
+msgstr "Este Windows não pode ser um ecrã sem fios"
+
+msgid "The Wi-Fi of this computer cannot be a wireless display, or it is off"
+msgstr "O Wi-Fi deste computador não pode ser um ecrã sem fios, ou está desligado"
+
+msgid "Windows does not begin to be a wireless display ({}, {})"
+msgstr "O Windows não começa a ser um ecrã sem fios ({}, {})"
+
+msgid "A phone"
+msgstr "Um telemóvel"
+
+msgid "{}, F11 fills the screen"
+msgstr "{}, F11 enche o ecrã"
+
+#: crates/wunoo-desktop/src/windows/display/window.rs
+msgid "Windows has no player for video. The Media Feature Pack brings it"
+msgstr "O Windows não tem leitor de vídeo. O Media Feature Pack traz um"
+
+#: crates/wunoo-desktop/src/windows/handsfree.rs
+msgid "A part of Wunoo is missing here. Install it again to talk in calls on this computer"
+msgstr "Falta aqui uma parte do Wunoo. Instale-o de novo para falar em chamadas neste computador"
+
+msgid "Windows does not start the part of Wunoo for calls"
+msgstr "O Windows não inicia a parte do Wunoo para chamadas"
+
+msgid "Windows does not answer"
+msgstr "O Windows não responde"
+
+msgid "The part of Wunoo for calls has ended"
+msgstr "A parte do Wunoo para chamadas terminou"
+
+msgid "Windows lets a program take calls once an administrator has agreed. It asks you one time"
+msgstr "O Windows deixa um programa receber chamadas depois de um administrador aceitar. Pergunta-lhe uma só vez"
+
+msgid "Windows did not set up calls: {}"
+msgstr "O Windows não configurou as chamadas: {}"
+
+msgid "Calls stay on the phone, as Windows was not allowed to set them up here"
+msgstr "As chamadas ficam no telemóvel, pois não foi permitido ao Windows configurá-las aqui"
+
+msgid "Windows does not ask for an administrator"
+msgstr "O Windows não pede um administrador"
+
+msgid "Windows could not set up calls on this computer"
+msgstr "O Windows não conseguiu configurar as chamadas neste computador"
+
+#: crates/wunoo-desktop/src/windows/input.rs
+msgid "Windows does not let other devices use a program that runs as administrator"
+msgstr "O Windows não deixa outros dispositivos usar um programa que corre como administrador"
+
+msgid "Windows is locked, or asks something that can only be answered there"
+msgstr "O Windows está bloqueado, ou pergunta algo que só pode ser respondido lá"
+
+msgid "Windows took only {} of {}"
+msgstr "O Windows só aceitou {} de {}"
+
+#: crates/wunoo-desktop/src/windows/screen/grab.rs
+msgid "Windows does not hand out its pictures"
+msgstr "O Windows não entrega as suas imagens"
+
+#: crates/wunoo-desktop/src/windows/screen/mod.rs
+msgid "Cameras of a computer with Windows cannot be lent yet"
+msgstr "As câmaras de um computador com Windows ainda não podem ser emprestadas"
+
+#: crates/wunoo-desktop/src/windows/session.rs
+msgid "It cannot be unlocked from elsewhere, as Windows does not allow it"
+msgstr "Não pode ser desbloqueado de outro lado, pois o Windows não o permite"
+
+#: crates/wunoo-desktop/src/windows/sound.rs
+msgid "This computer has nothing to play sound with"
+msgstr "Este computador não tem nada com que tocar som"
+
+msgid "Windows does not play this"
+msgstr "O Windows não toca isto"
+
+msgid "Windows does not hand over its sound"
+msgstr "O Windows não entrega o seu som"
+
+#: crates/wunoo-desktop/src/windows/webcam.rs
+msgid "Windows makes no such camera"
+msgstr "O Windows não cria essa câmara"
+
+msgid "Windows does not begin with the camera"
+msgstr "O Windows não arranca com a câmara"
+
+msgid "Edge"
+msgstr "Edge"
+
+msgid "Teams"
+msgstr "Teams"
+
+msgid "This needs Windows 11"
+msgstr "Isto precisa do Windows 11"
+
+msgid "Windows does not know the camera yet. Restart the computer"
+msgstr "O Windows ainda não conhece a câmara. Reinicie o computador"
+
+msgid "Windows could not set up the camera"
+msgstr "O Windows não conseguiu configurar a câmara"
+
+msgid "Windows has no place for programs"
+msgstr "O Windows não tem lugar para programas"
+
+msgid "{} is missing"
+msgstr "Falta {}"

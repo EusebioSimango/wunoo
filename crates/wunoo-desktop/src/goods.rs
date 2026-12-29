@@ -2,6 +2,8 @@
 
 use std::{fs::File, path::PathBuf, sync::Arc};
 
+use wunoo_core::say;
+
 /// Nobody means to send a longer text.
 pub const MOST: usize = 4 << 20;
 
@@ -53,7 +55,7 @@ pub fn name(said: &str) -> String {
     let (stem, end) = own.rsplit_once('.').filter(|(s, e)| !s.is_empty() && e.len() < 12).unwrap_or((own, ""));
     let stem: String = stem.char_indices().take_while(|(i, c)| i + c.len_utf8() <= 200).map(|(_, c)| c).collect();
     match (stem.trim(), end) {
-        ("", _) => "Picture".into(),
+        ("", _) => say!("Picture"),
         (s, "") => s.into(),
         (s, e) => format!("{s}.{e}"),
     }

@@ -4,6 +4,7 @@
 //! The API is synchronous and never blocks on the network, so it can be called
 //! from any UI thread and through bindings. Results arrive as [`Event`]s.
 
+use crate::say;
 use std::{
     collections::{HashMap, HashSet},
     net::{IpAddr, SocketAddr},
@@ -981,16 +982,22 @@ impl Inner {
         let mut attempts = JoinSet::new();
         for a in addrs {
             let connecting = self.endpoint.connect_with(config.clone(), a, "wunoo")?;
-            attempts.spawn(async move { anyhow::Ok(timeout(HANDSHAKE, connecting).await??) });
+            attempts.spawn(async move {
+                let r = async { anyhow::Ok(timeout(HANDSHAKE, connecting).await??) }.await;
+                r.with_context(|| format!("at {a}"))
+            });
         }
         let mut last = anyhow!("could not reach the device");
         while let Some(r) = attempts.join_next().await {
             match r? {
                 Ok(conn) => return self.clone().establish(conn, true, by_hand).await,
-                Err(e) => last = e,
+                Err(e) => {
+                    tracing::debug!("no answer {e:#}");
+                    last = e;
+                }
             }
         }
-        Err(last.context("Could not reach the device. Check that both are on the same network, and that no firewall blocks UDP port 47474"))
+        Err(last.context(say!("Could not reach the device. Check that both are on the same network, and that no firewall blocks UDP port 47474")))
     }
 
     pub(crate) async fn through(self: Arc<Self>, stream: impl AsyncRead + AsyncWrite, to: Option<DeviceId>) -> Result<()> {
@@ -1835,7 +1842,7 @@ impl Inner {
                         let name = l.name.clone();
                         drop(s);
                         if was {
-                            let e = anyhow!("{name} did not accept");
+                            let e = anyhow!(say!("{} did not accept", name));
                             self.pair_failed(id, &name, &e);
                         }
                         return Ok(());
@@ -1889,5 +1896,5 @@ fn now_ms() -> u64 {
 fn display_name(raw: &str) -> String {
     let s: String = raw.chars().filter(|c| !c.is_control()).take(40).collect();
     let s = s.trim();
-    if s.is_empty() { "Unnamed device".into() } else { s.into() }
+    if s.is_empty() { say!("Unnamed device") } else { s.into() }
 }

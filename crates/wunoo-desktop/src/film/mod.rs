@@ -17,7 +17,7 @@ use std::{
 
 use anyhow::{Context, Result};
 use parking_lot::Mutex;
-use wunoo_core::{Node, Picture, Room, Show, Voice, Watched};
+use wunoo_core::{Node, Picture, Room, Show, Voice, Watched, say};
 
 use crate::system::screen::{Film, Taken};
 #[cfg(all(test, target_os = "linux"))]
@@ -117,7 +117,7 @@ impl Showing {
     ) -> Result<Self> {
         let (key, over) = (Arc::new(AtomicBool::new(true)), Arc::new(AtomicBool::new(false)));
         let told = Told { key: key.clone(), over: over.clone(), tell: Box::new(tell) };
-        let show = node.show_screen(peer.into(), id.into(), true, Arc::new(told)).context("It is not reachable right now")?;
+        let show = node.show_screen(peer.into(), id.into(), true, Arc::new(told)).with_context(|| say!("It is not reachable right now"))?;
         let area = Arc::new(Mutex::new(source.area()));
         if pointer {
             let (show, area, over) = (show.clone(), area.clone(), over.clone());

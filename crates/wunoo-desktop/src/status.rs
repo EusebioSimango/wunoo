@@ -2,6 +2,7 @@
 
 use tokio::sync::mpsc::UnboundedSender;
 use wunoo_core::proto::MediaAction;
+use wunoo_core::say;
 
 use crate::app::{Action, Input};
 
@@ -67,9 +68,9 @@ impl Icon {
     /// What there is to say without opening anything, the most important line first.
     pub fn about(&self) -> Vec<String> {
         let mut lines: Vec<String> = self.devices.iter().map(|(_, name, b)| b.map_or(name.clone(), |b| format!("{name}, {b}%"))).collect();
-        lines.extend(self.playing.iter().filter(|p| p.playing).map(|p| format!("{} on {}", p.title, p.name)));
+        lines.extend(self.playing.iter().filter(|p| p.playing).map(|p| say!("{} on {}", p.title, p.name)));
         if lines.is_empty() {
-            lines.push("No device connected".into());
+            lines.push(say!("No device connected"));
         }
         lines
     }
@@ -78,17 +79,17 @@ impl Icon {
         let on = !self.devices.is_empty();
         // With several, the window asks which one.
         let (files, go) = match self.devices.as_slice() {
-            [(_, name, _)] => (format!("Send files to {name}…"), format!("Continue on {name}")),
-            _ => ("Send files…".into(), "Continue on…".into()),
+            [(_, name, _)] => (say!("Send files to {}…", name), say!("Continue on {}", name)),
+            _ => (say!("Send files…"), say!("Continue on…")),
         };
         let ring = self.devices.iter().map(|(id, name, _)| Line::Do(name.clone(), true, Action::Ring { peer: Some(id.clone()) })).collect();
-        let mut menu = vec![Line::Do("Open Wunoo".into(), true, Action::Show), Line::Between];
+        let mut menu = vec![Line::Do(say!("Open Wunoo"), true, Action::Show), Line::Between];
         let (screen, camera) = (&self.shown.0, &self.shown.1);
         if !screen.is_empty() {
-            menu.push(Line::Do(format!("Stop showing this screen on {}", screen.join(", ")), true, Action::StopShowing));
+            menu.push(Line::Do(say!("Stop showing this screen on {}", screen.join(", ")), true, Action::StopShowing));
         }
         if !camera.is_empty() {
-            menu.push(Line::Do(format!("Stop lending the camera to {}", camera.join(", ")), true, Action::StopLending));
+            menu.push(Line::Do(say!("Stop lending the camera to {}", camera.join(", ")), true, Action::StopLending));
         }
         if !screen.is_empty() || !camera.is_empty() {
             menu.push(Line::Between);
@@ -98,9 +99,9 @@ impl Icon {
             let here = Action::ContinueHere { from: p.on.clone(), player: Some(p.player.clone()) };
             let turn = Action::Media { on: Some(p.on.clone()), player: p.player.clone(), action: MediaAction::PlayPause };
             menu.push(Line::More(
-                format!("{title}, {} {}", if p.playing { "on" } else { "paused on" }, p.name),
+                if p.playing { say!("{}, on {}", title, p.name) } else { say!("{}, paused on {}", title, p.name) },
                 true,
-                vec![Line::Do("Continue here".into(), true, here), Line::Do(if p.playing { "Pause" } else { "Play" }.into(), true, turn)],
+                vec![Line::Do(say!("Continue here"), true, here), Line::Do(if p.playing { say!("Pause") } else { say!("Play") }, true, turn)],
             ));
         }
         if !self.playing.is_empty() {
@@ -109,9 +110,9 @@ impl Icon {
         menu.extend([
             Line::Do(files, on, Action::PickFiles { to: None }),
             Line::Do(go, on, Action::ContinueThere { player: None, to: None }),
-            Line::More("Ring".into(), on, ring),
+            Line::More(say!("Ring"), on, ring),
             Line::Between,
-            Line::Do("Quit".into(), true, Action::Quit),
+            Line::Do(say!("Quit"), true, Action::Quit),
         ]);
         menu
     }

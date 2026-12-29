@@ -7,6 +7,7 @@ use windows::Win32::{
     Media::Audio::{EDataFlow, Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eConsole, eRender},
     System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree},
 };
+use wunoo_core::say;
 
 /// Of the one that Windows uses.
 fn of(which: EDataFlow) -> Result<IAudioEndpointVolume> {
@@ -48,8 +49,8 @@ pub async fn set(percent: u8) {
 pub async fn microphone_problem() -> Option<String> {
     // SAFETY: only asks.
     match ask(|| Ok(unsafe { of(eCapture)?.GetMasterVolumeLevelScalar() }?)).await {
-        None => Some("This computer has no microphone, so callers would not hear you".into()),
-        Some(0.0) => Some("The microphone of this computer is at 0%, so callers would not hear you".into()),
+        None => Some(say!("This computer has no microphone, so callers would not hear you")),
+        Some(0.0) => Some(say!("The microphone of this computer is at 0%, so callers would not hear you")),
         Some(_) => None,
     }
 }

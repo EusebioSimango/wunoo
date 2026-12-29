@@ -2,6 +2,8 @@
 //! because something keeps looking for networks, or because it sleeps between two pictures. Nobody
 //! would come to think of either, so it is said, together with a way out.
 
+use wunoo_core::say;
+
 use super::{screens::Until, *};
 use crate::system::radio::{self, Who};
 
@@ -142,11 +144,9 @@ impl App {
                     self.radio.asked = Some(times);
                     self.hint(Popup {
                         tag: SLEEPS.into(),
-                        title: "Your Wi-Fi keeps falling asleep".into(),
-                        body: "It does that to save power, and everything between your devices waits meanwhile. \
-                               To keep it awake, the connection drops for a few seconds."
-                            .into(),
-                        actions: vec![("awake".into(), "Keep it awake".into()), ("leave".into(), "Leave it".into())],
+                        title: say!("Your Wi-Fi keeps falling asleep"),
+                        body: say!("It does that to save power, and everything between your devices waits meanwhile. To keep it awake, the connection drops for a few seconds."),
+                        actions: vec![("awake".into(), say!("Keep it awake")), ("leave".into(), say!("Leave it"))],
                         ..Default::default()
                     });
                 }
@@ -157,19 +157,19 @@ impl App {
                 let (title, body) = if times * 2 > before {
                     self.let_wifi_sleep();
                     self.keep_awake(false);
-                    ("It made no difference".into(), "So your Wi-Fi may sleep again from the next connection on.".into())
+                    (say!("It made no difference"), say!("So your Wi-Fi may sleep again from the next connection on."))
                 } else {
                     let now = match times {
-                        0 => "Now it didn't.".into(),
-                        1 => "Now it was once.".into(),
-                        n => format!("Now it was {n} times."),
+                        0 => say!("Now it didn't."),
+                        1 => say!("Now it was once."),
+                        n => say!("Now it was {} times.", n),
                     };
-                    ("That helped".into(), format!("Before, everything got stuck {before} times in ten seconds. {now}"))
+                    (say!("That helped"), say!("Before, everything got stuck {} times in ten seconds. {}", before, now))
                 };
                 self.hint(Popup { tag: SLEEPS.into(), title, body, ..Default::default() });
             }
             News::Told { awake, error: None } if awake => {
-                self.toast("Wi-Fi stays awake in this network now");
+                self.toast(say!("Wi-Fi stays awake in this network now"));
                 // Listens anew, also if the link has survived that.
                 self.radio.with = None;
             }
@@ -177,7 +177,7 @@ impl App {
             News::Told { error: Some(e), .. } => {
                 self.radio.before = None;
                 self.look_at_radio();
-                self.toast(format!("Wi-Fi could not be changed: {e}"));
+                self.toast(say!("Wi-Fi could not be changed: {}", e));
             }
         }
     }
@@ -243,21 +243,21 @@ impl App {
         self.radio.told = Some(Instant::now());
         let (title, body, close) = match who {
             Who::Settings => (
-                "Settings slows Wunoo down",
-                "Its Wi-Fi page keeps searching for networks, and everything between your devices waits meanwhile.",
+                say!("Settings slows Wunoo down"),
+                say!("Its Wi-Fi page keeps searching for networks, and everything between your devices waits meanwhile."),
                 true,
             ),
             Who::Somebody => (
-                "A Wi-Fi search slows Wunoo down",
-                "This computer keeps searching for networks, and everything between your devices waits meanwhile. If a list of networks is open, close it.",
+                say!("A Wi-Fi search slows Wunoo down"),
+                say!("This computer keeps searching for networks, and everything between your devices waits meanwhile. If a list of networks is open, close it."),
                 false,
             ),
         };
         self.hint(Popup {
             tag: SEARCHES.into(),
-            title: title.into(),
-            body: body.into(),
-            actions: if close { vec![("close".into(), "Close Settings".into())] } else { vec![] },
+            title,
+            body,
+            actions: if close { vec![("close".into(), say!("Close Settings"))] } else { vec![] },
             ..Default::default()
         });
     }
@@ -267,7 +267,7 @@ impl App {
         let tx = self.tx.clone();
         tokio::spawn(async move {
             if let Err(e) = radio::close_settings().await {
-                let _ = tx.send(Input::Say(format!("Settings could not be closed: {e:#}")));
+                let _ = tx.send(Input::Say(say!("Settings could not be closed: {}", format!("{:#}", e))));
             }
         });
     }
