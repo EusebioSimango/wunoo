@@ -200,6 +200,13 @@ the new ones, for every emoji, so such a library is enough:
 
 The numbers are glyphs, and some emoji have several. Only where no graphics chip draws, Wunoo shows them as outlines.
 
+## What it takes to be there all day
+
+Something that is always there may not cost anything while nothing happens. On a laptop with Linux in daily use, Wunoo
+had taken 117 seconds of its processor after 39 hours, with a phone that came and went: 0.08 % of one core. It woke up
+about four times a second. It held 72 MB of memory, of which the system had put 45 aside, as they were not needed. This is
+one computer, read from `/proc`, and neither a screen nor a camera was shown at that time.
+
 ## What we do not know yet
 
 - How this does on 2.4 GHz with many others around, day after day, and not only on links that a program makes slow.
