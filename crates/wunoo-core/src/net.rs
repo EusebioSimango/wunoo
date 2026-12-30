@@ -30,19 +30,41 @@ fn is_useful(ip: &IpAddr) -> bool {
     }
 }
 
-/// Addresses worth telling other devices about; IPv4 first, as it is the one
-/// most likely to work on a home network.
+/// Addresses worth telling other devices about, the most likely ones first.
 pub fn local_addrs() -> Vec<IpAddr> {
-    let mut v: Vec<IpAddr> = if_addrs::get_if_addrs()
+    // Any address out there will do.
+    let way = own_address((Ipv4Addr::new(1, 1, 1, 1), 53).into());
+    let mut v: Vec<_> = if_addrs::get_if_addrs()
         .unwrap_or_default()
         .into_iter()
-        .filter(|i| !is_virtual_interface(&i.name))
-        .map(|i| i.ip())
-        .filter(is_useful)
+        .filter(|i| !is_virtual_interface(&i.name) && is_useful(&i.ip()))
+        .map(|i| (unlikely(&i.name, i.is_p2p, i.ip(), way), i.ip()))
         .collect();
-    v.sort_by_key(|ip| ip.is_ipv6());
+    v.sort_by_key(|(n, _)| *n);
+    let mut v: Vec<IpAddr> = v.into_iter().map(|(_, ip)| ip).collect();
     v.dedup();
     v
+}
+
+/// The larger, the less likely somebody beside gets here through it. A computer with virtual machines has many
+/// networks that lead nowhere, and on Windows no name tells them for sure: one of them may even be the way to the
+/// real one. So what counts first is where this device itself goes out.
+fn unlikely(name: &str, tunnel: bool, ip: IpAddr, way: Option<IpAddr>) -> u8 {
+    const TUNNELS: &[&str] = &["tun", "tap", "wg", "ppp", "utun", "ipsec", "tailscale", "zt"];
+    const MACHINES: &[&str] = &["vEthernet", "VMware", "VirtualBox"];
+    let IpAddr::V4(v4) = ip else { return 5 };
+    if tunnel || TUNNELS.iter().any(|t| name.starts_with(t)) {
+        4
+    } else if Some(ip) == way {
+        0
+    } else if MACHINES.iter().any(|m| name.starts_with(m)) {
+        3
+    } else if v4.octets()[0] == 192 {
+        // Hotspots and most homes.
+        1
+    } else {
+        2
+    }
 }
 
 /// The address of this device that is used on the way to that one.
@@ -103,6 +125,29 @@ mod tests {
         assert_eq!(parse_addr("10.0.0.2:9").unwrap().port(), 9);
         assert!(parse_addr("fe80::1").is_some());
         assert!(parse_addr("nonsense").is_none());
+    }
+
+    #[test]
+    fn networks_that_lead_nowhere_come_last() {
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        let first = |way: Option<&str>| {
+            let mut all = [
+                ("vEthernet (WSL)", false, "172.20.0.1"),
+                ("OpenVPN", true, "10.8.0.6"),
+                ("Ethernet 2", false, "192.168.56.1"),
+                ("Wi-Fi", false, "10.0.0.7"),
+                ("Wi-Fi", false, "fd00::7"),
+            ];
+            all.sort_by_key(|(name, tunnel, a)| unlikely(name, *tunnel, ip(a), way.map(ip)));
+            all.map(|(_, _, a)| a)
+        };
+        assert_eq!(first(Some("10.0.0.7")), ["10.0.0.7", "192.168.56.1", "172.20.0.1", "10.8.0.6", "fd00::7"]);
+        // A computer whose own network goes through the switch of its virtual machines.
+        assert_eq!(first(Some("172.20.0.1"))[0], "172.20.0.1");
+        // Whoever is in a VPN has the others at home.
+        assert_eq!(first(Some("10.8.0.6"))[0], "192.168.56.1");
+        // A hotspot without a network behind it.
+        assert_eq!(first(None)[0], "192.168.56.1");
     }
 
     #[test]

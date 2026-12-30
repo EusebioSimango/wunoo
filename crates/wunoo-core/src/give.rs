@@ -100,8 +100,6 @@ impl Giving {
         let mut all: Vec<Ipv4Addr> = net::local_addrs().into_iter().filter_map(|ip| if let IpAddr::V4(ip) = ip { Some(ip) } else { None }).collect();
         // Nobody beside gets to the others, such as that of a mobile network.
         all.retain(Ipv4Addr::is_private);
-        // Hotspots and most homes.
-        all.sort_by_key(|ip| ip.octets()[0] != 192);
         all.iter().map(|ip| format!("http://{ip}:{}/{}", self.port, self.shop.word)).collect()
     }
 

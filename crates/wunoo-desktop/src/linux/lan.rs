@@ -2,6 +2,7 @@
 //! answer any more, and nobody has to wait until that is noticed.
 
 use std::{
+    collections::BTreeSet,
     io,
     os::fd::{AsRawFd, FromRawFd, OwnedFd},
     time::Duration,
@@ -12,10 +13,12 @@ use wunoo_core::net;
 /// Blocks until `tell` says that it is enough.
 pub fn watch(tell: impl Fn() -> bool) -> io::Result<()> {
     let news = listen()?;
-    let mut before = net::local_addrs();
+    // In which order does not matter here.
+    let all = || net::local_addrs().into_iter().collect::<BTreeSet<_>>();
+    let mut before = all();
     loop {
         wait(&news)?;
-        let now = net::local_addrs();
+        let now = all();
         if now != before {
             before = now;
             if !tell() {
