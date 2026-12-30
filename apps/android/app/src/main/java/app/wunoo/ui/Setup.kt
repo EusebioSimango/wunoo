@@ -421,8 +421,8 @@ private fun Choice(title: String, what: String, on: Boolean, set: (Boolean) -> U
             // With something in it, it is as large as when it is on.
             thumbContent = {},
             colors = SwitchDefaults.colors(
-                checkedTrackColor = p.here, checkedThumbColor = p.onHere, uncheckedTrackColor = p.edge, uncheckedBorderColor = p.edge,
-                uncheckedThumbColor = Color.White,
+                checkedTrackColor = p.here, checkedThumbColor = p.onHere, uncheckedTrackColor = if (p.strong) Color.Transparent else p.edge, uncheckedBorderColor = p.edge,
+                uncheckedThumbColor = if (p.strong) p.ink else Color.White,
             ),
         )
     }

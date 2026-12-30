@@ -24,7 +24,7 @@ import SwiftUI
 
 /// The bar below has the colours and letters of the app, too. Those of iOS are too pale to read on ours.
 private func dressTabs() {
-    func colour(_ of: @escaping (Palette) -> Color) -> UIColor { UIColor { UIColor(of(Palette(dark: $0.userInterfaceStyle == .dark))) } }
+    func colour(_ of: @escaping (Palette) -> Color) -> UIColor { UIColor { UIColor(of(Palette(dark: $0.userInterfaceStyle == .dark, strong: $0.accessibilityContrast == .high))) } }
     let bar = UITabBarAppearance()
     bar.configureWithOpaqueBackground()
     bar.backgroundColor = colour(\.ground)

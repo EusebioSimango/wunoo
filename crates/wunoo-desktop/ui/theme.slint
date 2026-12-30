@@ -45,15 +45,17 @@ export global Theme {
     // The processor draws this, as there is no graphics chip for it. It can round only what has one
     // colour, and nothing that is cut out.
     in property <bool> flat;
+    // Somebody needs what is written, and where things end, to stand out more.
+    in property <bool> strong;
     property <Colours> now: dark ? night : day;
     out property <color> ground-here: now.ground-here;
     out property <color> ground-there: now.ground-there;
     out property <color> surface: now.surface;
     out property <color> raised: now.raised;
     out property <color> ink: now.ink;
-    out property <color> muted: now.muted;
-    out property <color> line: now.line;
-    out property <color> edge: now.edge;
+    out property <color> muted: strong ? now.ink : now.muted;
+    out property <color> line: strong ? now.ink : now.line;
+    out property <color> edge: strong ? now.ink : now.edge;
     out property <color> danger: now.danger;
     out property <color> here: now.here;
     out property <color> on-here: now.on-here;
@@ -177,6 +179,8 @@ export component Icon inherits Image {
 
 export component Btn inherits Rectangle {
     in property <string> text;
+    // For those who hear it, if the text alone does not tell.
+    in property <string> says: text;
     in property <image> icon;
     in property <color> fill: Theme.raised;
     in property <color> ink: Theme.ink;
@@ -188,6 +192,8 @@ export component Btn inherits Rectangle {
     min-width: 40px;
     horizontal-stretch: 0;
     border-radius: 12px;
+    border-width: Theme.strong ? 1px : 0px;
+    border-color: root.ink;
     background: touch.pressed ? fill.darker(12%) : touch.has-hover && enabled ? fill.darker(5%) : fill;
     animate background { duration: Theme.quick; }
     transform-scale: touch.pressed && enabled ? 0.97 : 1;
@@ -195,7 +201,7 @@ export component Btn inherits Rectangle {
     opacity: enabled ? 1 : 0.45;
     forward-focus: focus;
     accessible-role: button;
-    accessible-label: text;
+    accessible-label: says;
     accessible-action-default => { if (enabled) { clicked(); } }
 
     HorizontalLayout {
@@ -357,14 +363,18 @@ export component Switch inherits Rectangle {
     width: 46px;
     height: 28px;
     border-radius: 14px;
-    background: root.on ? Theme.here : Theme.edge;
+    // Where everything has to stand out, only the one that is on is filled.
+    property <bool> hollow: Theme.strong && !root.on;
+    background: hollow ? transparent : root.on ? Theme.here : Theme.edge;
+    border-width: hollow ? 2px : 0px;
+    border-color: Theme.ink;
     animate background { duration: Theme.quick; }
     Rectangle {
         x: root.on ? 21px : 3px;
         width: 22px;
         height: 22px;
         border-radius: 11px;
-        background: #ffffff;
+        background: root.hollow ? Theme.ink : #ffffff;
         animate x { duration: Theme.quick; easing: ease-out; }
     }
     if root.focused: Rectangle {
@@ -434,6 +444,8 @@ export component RoundBtn inherits Rectangle {
     width: large ? 52px : 40px;
     height: self.width;
     border-radius: self.width / 2;
+    border-width: Theme.strong ? 1px : 0px;
+    border-color: root.ink;
     background: solid ? ink.with-alpha(touch.has-hover ? 0.86 : 1) : large ? ink.with-alpha(touch.has-hover ? 0.28 : 0.18) : ink.with-alpha(touch.has-hover && enabled ? 0.14 : filled ? 0.08 : 0);
     animate background { duration: Theme.quick; }
     transform-scale: touch.pressed && enabled ? 0.92 : 1;

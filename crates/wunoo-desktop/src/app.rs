@@ -28,7 +28,7 @@ use crate::{
     ipc::{self, Reply, Request},
     kept::Still,
     system::{
-        clipboard::{self, Clipboard}, elsewhere::Elsewhere, handsfree, lan, media, motion, news, notify::Notifier, paste::{Pasted, There}, power, portal, programs, screen::{Found, Lens, has_camera, watch_cameras}, session, thumbs, tray,
+        clipboard::{self, Clipboard}, elsewhere::Elsewhere, handsfree, lan, media, news, notify::Notifier, paste::{Pasted, There}, power, portal, programs, screen::{Found, Lens, has_camera, watch_cameras}, sees, session, thumbs, tray,
         volume,
     },
     popup::Popup,
@@ -206,6 +206,8 @@ pub enum Action {
     NoLongerStart { id: String },
     TogglePhoneSpeaker,
     ToggleCoverColors,
+    /// How large everything is, in percent.
+    Size(u16),
     /// Turns the microphone off or on during a call that is talked through here.
     Mute,
     /// Asks to see the screen of another device.
@@ -753,8 +755,8 @@ impl App {
         });
         if let Some(ui) = self.ui.clone() {
             tokio::spawn(async move {
-                if let Err(e) = motion::watch(|on| ui.set_moves(on)).await {
-                    tracing::debug!("no word on animations: {e:#}");
+                if let Err(e) = sees::watch(|s| ui.set_sees(s)).await {
+                    tracing::debug!("no word on how somebody sees best: {e:#}");
                 }
             });
         }
@@ -3206,6 +3208,10 @@ impl App {
                 self.keep_sound_on_phones();
             }
             Action::ToggleCoverColors => self.toggle(|s| &mut s.cover_colors),
+            Action::Size(percent) => {
+                self.settings.size = percent;
+                self.settings.save(&data_dir());
+            }
             Action::SeeScreen { on } => self.see_screen(on)?,
             Action::SeeCamera { on } => self.see_camera(on)?,
             Action::PutBeside { id, side } => self.put_beside(&id, side),
@@ -3603,6 +3609,7 @@ impl App {
                 unlock_by_phone: self.settings.unlock_by_phone,
                 phone_speaker: self.settings.phone_speaker,
                 cover_colors: self.settings.cover_colors,
+                size: self.settings.size,
                 wifi_awake: self.radio.awake,
                 shared_folder: self.settings.shared_folder.as_ref().map(|d| d.display().to_string()),
                 shared_changes: self.settings.shared_changes,

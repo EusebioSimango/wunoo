@@ -125,6 +125,7 @@ pub(super) fn open(main: &MainWindow) {
     api.set_wishing(false);
     let theme = w.global::<Theme>();
     theme.set_moves(main.global::<Theme>().get_moves());
+    theme.set_strong(main.global::<Theme>().get_strong());
     theme.set_dark(main.global::<Theme>().get_dark());
     SCREEN.with_borrow(|s| dress(&theme, s.lends));
     let round = HERE.with_borrow_mut(|h| {
@@ -149,6 +150,7 @@ pub(super) fn open(main: &MainWindow) {
     Timer::single_shot(Duration::from_millis(16), move || {
         let Some(w) = weak.upgrade().filter(|_| HERE.with_borrow(|h| h.open && h.round == round)) else { return };
         tracing::debug!("the field for everything comes");
+        size::settle_small(w.window());
         place(&w);
         front(w.window());
         #[cfg(target_os = "linux")]

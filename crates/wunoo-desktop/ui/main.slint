@@ -202,6 +202,9 @@ export global Api {
     in property <bool> unlock-by-phone;
     in property <bool> phone-speaker;
     in property <bool> cover-colors;
+    in property <bool> is-mac;
+    // Of everything, in percent.
+    in property <int> size: 100;
     in property <bool> browser-connected;
     in-out property <Page> page: Page.now;
     // Pages come from the side they are on in the menu.
@@ -365,6 +368,8 @@ export global Api {
     callback no-longer-start(string);
     callback toggle-phone-speaker();
     callback toggle-cover-colors();
+    callback resize(bool);
+    callback usual-size();
     callback dismiss-toast();
 }
 
@@ -1315,7 +1320,7 @@ component TransferItem inherits Row {
             if root.busy: Rectangle {
                 height: 6px;
                 border-radius: 3px;
-                background: Theme.line;
+                background: Theme.strong ? Theme.raised : Theme.line;
                 Rectangle { x: 0; height: 6px; border-radius: 3px; width: parent.width * t.progress; background: t.outgoing ? Theme.there-words : Theme.here-words; animate width { duration: Theme.calm; } }
             }
             Txt { text: t.detail; font-size: Theme.small; color: t.state == "failed" ? Theme.danger : Theme.muted; }
@@ -2217,6 +2222,8 @@ component BeDisplay inherits Btn {
 
 component PairPanel inherits Rectangle {
     border-radius: 28px;
+    // One below the other.
+    property <bool> stacked: self.width < 640px;
     background: Theme.surface;
     if Api.code != "": VerticalLayout {
         padding: 36px;
@@ -2240,15 +2247,15 @@ component PairPanel inherits Rectangle {
     // Beside each other, or one below the other where that does not fit.
     if Api.code == "": flick := Flickable {
         Follow { pane: flick.absolute-position; wide: flick.width; tall: flick.height; content: flick.content-height; moves <=> flick.content-y; }
-        content-height: max(self.height, Room.slim ? code.height + words.preferred-height : 0px);
+        content-height: max(self.height, root.stacked ? code.height + words.preferred-height : words.preferred-height + 40px);
         code := VerticalLayout {
-            x: Room.slim ? (parent.width - self.width) / 2 : 0px;
+            x: root.stacked ? (parent.width - self.width) / 2 : 0px;
             y: 0;
             width: 328px;
-            height: Room.slim ? 316px : parent.height;
+            height: root.stacked ? 316px : parent.height;
             padding-left: 32px;
             padding-right: 32px;
-            padding-top: Room.slim ? 26px : 0px;
+            padding-top: root.stacked ? 26px : 0px;
             alignment: center;
             Rectangle {
                 width: 264px; height: 264px;
@@ -2262,13 +2269,13 @@ component PairPanel inherits Rectangle {
         words := VerticalLayout {
             // Two buttons beside each other, in all languages.
             property <bool> fits: self.width > 590px;
-            x: Room.slim ? 0px : code.width;
-            y: Room.slim ? code.height : 0px;
+            x: root.stacked ? 0px : code.width;
+            y: root.stacked ? code.height : 0px;
             width: parent.width - self.x;
-            height: Room.slim ? self.preferred-height : parent.height;
-            padding-left: Room.slim ? 24px : 0px;
-            padding-right: Room.slim ? 24px : 32px;
-            padding-bottom: Room.slim ? 24px : 0px;
+            height: root.stacked ? self.preferred-height : parent.height;
+            padding-left: root.stacked ? 24px : 0px;
+            padding-right: root.stacked ? 24px : 32px;
+            padding-bottom: root.stacked ? 24px : 0px;
             alignment: center;
             spacing: 12px;
             Txt { text: @tr("Scan with your phone"); font-size: 26px; font-weight: 700; wrap: word-wrap; overflow: clip; }
@@ -2822,6 +2829,8 @@ component Group inherits Rectangle {
     in property <string> title;
     height: all.y + all.preferred-height + 14px;
     border-radius: 24px;
+    border-width: Theme.strong ? 1px : 0px;
+    border-color: Theme.edge;
     background: Theme.surface;
     accessible-role: groupbox;
     accessible-label: title;
@@ -2899,6 +2908,19 @@ component SettingsPage inherits Rectangle {
                     Btn { text: @tr("Change"); clicked => { Api.pick-download-dir(); } }
                 }
                 Rectangle { height: 10px; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        horizontal-stretch: 1;
+                        Txt { text: @tr("Size of everything"); font-weight: 600; }
+                        Txt { text: Api.is-mac ? @tr("Also with ⌘ and + or −.") : @tr("Also with Ctrl and + or −."); font-size: Theme.small; color: Theme.muted; wrap: word-wrap; overflow: clip; }
+                    }
+                    VerticalLayout { alignment: center; Btn { text: "−"; says: @tr("Smaller"); enabled: Api.size > 80; clicked => { Api.resize(false); } } }
+                    VerticalLayout { alignment: center; Btn { text: Api.size + " %"; says: @tr("As usual"); clicked => { Api.usual-size(); } } }
+                    VerticalLayout { alignment: center; Btn { text: "+"; says: @tr("Larger"); enabled: Api.size < 200; clicked => { Api.resize(true); } } }
+                }
                 Toggle { label: @tr("Colors from the cover"); hint: @tr("What plays gives its color to the card, instead of blue for this computer and yellow for other devices."); on: Api.cover-colors; toggled => { Api.toggle-cover-colors(); } }
                 if Api.has-wifi: Toggle { label: @tr("Keep Wi-Fi awake"); hint: @tr("Nothing gets stuck on its way to your other devices. Takes a little more of the battery."); on: Api.wifi-awake; toggled => { Api.toggle-wifi-awake(); } }
             }
@@ -3023,6 +3045,8 @@ component CallSide inherits Rectangle {
     in property <string> name;
     in property <string> hint;
     in property <bool> on;
+    // Many of them share the width, and the name needs all of its own.
+    in property <bool> small;
     in property <color> fill;
     in property <color> ink;
     callback clicked();
@@ -3031,7 +3055,15 @@ component CallSide inherits Rectangle {
     accessible-role: button;
     accessible-label: name + ", " + hint;
     accessible-action-default => { clicked(); }
-    HorizontalLayout {
+    if root.small: VerticalLayout {
+        alignment: center;
+        padding-left: 6px;
+        padding-right: 6px;
+        spacing: 4px;
+        HorizontalLayout { alignment: center; KindIcon { kind: root.kind; tint: root.ink; width: 24px; height: 24px; } }
+        Txt { text: root.name; color: root.ink; font-weight: 700; font-size: Theme.small; horizontal-alignment: center; }
+    }
+    if !root.small: HorizontalLayout {
         padding-left: 20px;
         padding-right: 16px;
         spacing: 14px;
@@ -3122,8 +3154,9 @@ component CallStage inherits CallInk {
         Rectangle { vertical-stretch: 1; }
         // The photo takes the room there is, up to a point.
         slot := Rectangle {
-            property <length> face: self.height - 40px;
-            min-height: 120px;
+            // Without room it gives way to what can be done.
+            property <length> face: self.height < 90px ? 0px : self.height - 40px;
+            min-height: root.height < 600px ? 0px : 120px;
             max-height: 216px;
             vertical-stretch: 1000;
             // Rings while the phone does.
@@ -3141,11 +3174,15 @@ component CallStage inherits CallInk {
             color: root.ink; font-size: 17px; horizontal-alignment: center; height: 30px;
         }
         Rectangle { vertical-stretch: 1; min-height: 12px; }
-        if !Api.ringing: Rectangle {
+        if !Api.ringing: sides := Rectangle {
             // In a narrow window one below the other.
             property <int> many: 2 + Api.call-others.length;
-            property <bool> beside: self.width >= 170px * many;
-            height: beside ? 72px : 58px * many;
+            property <bool> beside: self.width >= (root.height < 600px ? 144px : 170px) * many;
+            // What the name, the buttons and the space around them leave.
+            property <bool> small: beside && self.width < 190px * many;
+            property <length> free: max(88px, root.height - 260px);
+            property <length> each: max(44px, min(58px, free / many));
+            height: beside ? 72px : min(free, each * many);
             Rectangle {
                 x: (parent.width - self.width) / 2;
                 width: min(parent.beside ? 560px + 200px * Api.call-others.length : 460px, parent.width);
@@ -3155,15 +3192,18 @@ component CallStage inherits CallInk {
                 // Where you talk stands out from the card; the other side has its own colour.
                 if parent.beside: HorizontalLayout {
                     spacing: 4px;
-                    PhoneSide { horizontal-stretch: 1; preferred-width: 0; }
-                    for o in Api.call-others: OtherSide { o: o; horizontal-stretch: 1; preferred-width: 0; }
-                    ComputerSide { phone-first: root.phone-first; can-talk-here: root.can-talk-here; horizontal-stretch: 1; preferred-width: 0; }
+                    PhoneSide { small: sides.small; horizontal-stretch: 1; preferred-width: 0; }
+                    for o in Api.call-others: OtherSide { o: o; small: sides.small; horizontal-stretch: 1; preferred-width: 0; }
+                    ComputerSide { small: sides.small; phone-first: root.phone-first; can-talk-here: root.can-talk-here; horizontal-stretch: 1; preferred-width: 0; }
                 }
-                if !parent.beside: VerticalLayout {
-                    spacing: 3px;
-                    PhoneSide { vertical-stretch: 1; }
-                    for o in Api.call-others: OtherSide { o: o; vertical-stretch: 1; }
-                    ComputerSide { phone-first: root.phone-first; can-talk-here: root.can-talk-here; vertical-stretch: 1; }
+                if !parent.beside: Flickable {
+                    content-height: sides.each * sides.many;
+                    VerticalLayout {
+                        spacing: 3px;
+                        PhoneSide { vertical-stretch: 1; }
+                        for o in Api.call-others: OtherSide { o: o; vertical-stretch: 1; }
+                        ComputerSide { phone-first: root.phone-first; can-talk-here: root.can-talk-here; vertical-stretch: 1; }
+                    }
                 }
             }
         }
@@ -3325,7 +3365,9 @@ export component MainWindow inherits Window {
     property <color> left: Theme.ground-here;
     property <color> right: Theme.ground-there;
     animate left, right { duration: Theme.grand; }
-    background: @linear-gradient(90deg, left 0%, right 100%);
+    // One colour, as only then all is wiped before each picture. Without that, lines vanish here and there
+    // once the window has got another size. What goes from one to the other lies on it.
+    background: left;
     default-font-family: Theme.font;
     // The bar that the system puts above it goes with it, where it may.
     out property <color> bar: Theme.ground-here.mix(Theme.ground-there, 0.5);
@@ -3342,6 +3384,8 @@ export component MainWindow inherits Window {
         Room.height = self.height;
         Api.art-size = max(96px, min(300px, self.height * (Room.wide ? 0.26 : 0.2)));
     }
+
+    Rectangle { background: @linear-gradient(90deg, root.left 0%, root.right 100%); }
 
     // Whatever is typed while no field has the keys is a wish.
     typed := FocusScope {

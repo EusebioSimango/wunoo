@@ -22,7 +22,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use wunoo_core::{Hand, MediaAction, MouseButton, Viewer, screen::hand, words, say};
 
 use crate::{
-    app::{Action, Input}, kept::Still, popup::Popup, settings::Start, side::Side,
+    app::{Action, Input}, kept::Still, popup::Popup, settings::{Settings, Start, data_dir}, side::Side,
     system::{display::Way, pinch, portal, reach::{self, May}, screen::{Eyes, Glass, Shot}},
     view::{self, Needs, View},
 };
@@ -33,6 +33,7 @@ mod flights;
 pub mod gallery;
 mod keys;
 mod programs;
+mod size;
 mod tray;
 mod usb;
 mod wishes;
@@ -124,9 +125,15 @@ impl Handle {
         let _ = self.0.upgrade_in_event_loop(move |w| SCREEN.with_borrow_mut(|s| s.cross(&w, c)));
     }
 
-    /// Whether things move, or are simply there.
-    pub fn set_moves(&self, on: bool) {
-        let _ = self.0.upgrade_in_event_loop(move |w| w.global::<Theme>().set_moves(on));
+    /// How somebody sees best.
+    pub fn set_sees(&self, s: view::Sees) {
+        let _ = self.0.upgrade_in_event_loop(move |w| {
+            let theme = w.global::<Theme>();
+            (theme.set_moves(s.moves), theme.set_strong(s.strong));
+            if size::text(s.text) {
+                size::settle_main(w.window());
+            }
+        });
     }
 
     pub fn show(&self) {
@@ -555,10 +562,12 @@ impl Viewer for Look {
 /// There is a new picture.
 fn look(Open { win: w, glass, held }: &Open, latest: &Latest) {
     let Some((wide, high)) = latest.lock().as_ref().map(|s| (s.width as i32, s.height as i32)) else { return };
+    size::settle(w.window());
     // The window has the shape of that screen, also when it is turned.
     let turned = (w.get_wide() > w.get_high()) != (wide > high);
     if !w.get_seen() || turned {
-        let room = w.window().with_winit_window(|w| w.current_monitor().map(|m| m.size().to_logical::<f32>(m.scale_factor())));
+        let one = f64::from(w.window().scale_factor());
+        let room = w.window().with_winit_window(|w| w.current_monitor().map(|m| m.size().to_logical::<f32>(one)));
         let room = room.flatten().map_or((1280.0, 720.0), |r| (r.width, r.height));
         let (pw, ph) = (wide as f32, high as f32);
         let scale = (room.0 * 0.8 / pw).min(room.1 * 0.84 / ph).min(1.0);
@@ -655,6 +664,7 @@ fn show_shown(who: Option<String>, tx: &UnboundedSender<Input>) {
         // Its size is known once it is there.
         Timer::single_shot(Duration::from_millis(60), move || {
             let Some(w) = weak.upgrade() else { return };
+            size::settle_small(w.window());
             let size = w.window().size();
             let room = w.window().with_winit_window(|w| w.current_monitor().map(|m| (m.position(), m.size())));
             if let Some((at, room)) = room.flatten() {
@@ -679,6 +689,7 @@ impl Window {
         slint::BackendSelector::new().with_winit_window_attributes_hook(tray::attributes).select()?;
         let _ = slint::set_xdg_app_id("wunoo");
         let win = MainWindow::new()?;
+        size::own(Settings::load(&data_dir()).size);
         #[cfg(target_os = "macos")]
         fit_before(&win);
         speak(words::spoken());
@@ -693,6 +704,7 @@ impl Window {
             let all = words::languages().into_iter().map(|(id, title)| Act { id: id.into(), title: title.into() });
             api.set_languages(slint::ModelRc::new(all.collect::<VecModel<_>>()));
             // Neither works on a Mac yet.
+            api.set_is_mac(cfg!(target_os = "macos"));
             api.set_can_take(!portal::is_needed() && !cfg!(target_os = "macos"));
             api.set_can_be_display(!cfg!(target_os = "macos"));
             api.set_is_gnome(portal::is_gnome());
@@ -711,7 +723,7 @@ impl Window {
         });
         let (weak, focus) = (win.as_weak(), win.as_weak());
         let held = Cell::new(winit::keyboard::ModifiersState::empty());
-        let framed = win.as_weak();
+        let (framed, sized) = (win.as_weak(), tx.clone());
         win.on_barred(move || if let Some(w) = framed.upgrade() { frame(&w) });
         accept_drops(
             win.window(), None, tx,
@@ -726,8 +738,12 @@ impl Window {
                     }
                     WindowEvent::ModifiersChanged(m) => held.set(m.state()),
                     WindowEvent::KeyboardInput { event, .. } if wishes::is_for_it(event, held.get()) => w.global::<Api>().invoke_wish(SharedString::new()),
+                    WindowEvent::KeyboardInput { event, .. } => if let Some(to) = size::wanted(event, held.get()) {
+                        let _ = sized.send(Input::Ui(Action::Size(to)));
+                    },
                     _ => {}
                 }
+                size::heard(&focus, e);
             },
         );
         // Closing the window keeps Wunoo connected; the status icon brings it back.
@@ -779,6 +795,11 @@ fn fit_before(win: &MainWindow) {
 
 const FRAME: (f32, f32) = (24.0, 96.0);
 
+thread_local! {
+    /// The window has become as large as its text wants it to be.
+    static GROWN: Cell<bool> = const { Cell::new(false) };
+}
+
 /// A screen may be smaller than what the window would like. Then it takes what there is, with room for
 /// the bar of the desktop and for its own frame.
 fn fit(win: &MainWindow) {
@@ -786,6 +807,12 @@ fn fit(win: &MainWindow) {
     // Where it is and how large is known only once it is there.
     Timer::single_shot(Duration::from_millis(50), move || {
         let Some(w) = weak.upgrade() else { return };
+        let by = size::settle(w.window());
+        // Once, as it stays as it is from then on.
+        if !GROWN.replace(true) && by > 1.0 {
+            let s = w.window().size();
+            w.window().set_size(slint::PhysicalSize::new((s.width as f32 * by) as u32, (s.height as f32 * by) as u32));
+        }
         let room = w.window().with_winit_window(|w| {
             let m = w.current_monitor().filter(|_| !w.is_maximized() && w.fullscreen().is_none())?;
             Some((m.position(), m.size(), m.scale_factor() as f32))
@@ -797,6 +824,7 @@ fn fit(win: &MainWindow) {
         if size.width > wide || size.height > high {
             let size = slint::PhysicalSize::new(size.width.min(wide), size.height.min(high));
             w.window().set_size(size);
+            size::settle(w.window());
             // Other desktops see to that themselves.
             if cfg!(windows) {
                 let x = at.x + (room.width as i32 - size.width as i32) / 2;
@@ -1027,6 +1055,8 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     });
     on!(on_toggle_phone_speaker, || Action::TogglePhoneSpeaker);
     on!(on_toggle_cover_colors, || Action::ToggleCoverColors);
+    on!(on_resize, |larger| Action::Size(size::step(size::now(), larger)));
+    on!(on_usual_size, || Action::Size(100));
     on!(on_add_monitor, |id| Action::AddMonitor { on: id.into() });
     on!(on_see_screen, |id| Action::SeeScreen { on: id.into() });
     on!(on_be_display, || Action::BeDisplay);
@@ -1939,6 +1969,10 @@ impl Screen {
         api.set_unlock_by_phone(s.unlock_by_phone);
         api.set_phone_speaker(s.phone_speaker);
         api.set_cover_colors(s.cover_colors);
+        api.set_size(i32::from(if s.size == 0 { 100 } else { s.size }));
+        if size::own(s.size) {
+            size::settle_main(w.window());
+        }
         api.set_shared_folder(s.shared_folder.clone().unwrap_or_default().into());
         api.set_shared_changes(s.shared_changes);
         api.set_may(match s.may {

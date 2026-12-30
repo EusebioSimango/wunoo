@@ -778,6 +778,24 @@ msgstr "Ficheiros recebidos"
 msgid "Change"
 msgstr "Mudar"
 
+msgid "Size of everything"
+msgstr "Tamanho de tudo"
+
+msgid "Also with ⌘ and + or −."
+msgstr "Também com ⌘ e + ou −."
+
+msgid "Also with Ctrl and + or −."
+msgstr "Também com Ctrl e + ou −."
+
+msgid "Smaller"
+msgstr "Mais pequeno"
+
+msgid "As usual"
+msgstr "Como de costume"
+
+msgid "Larger"
+msgstr "Maior"
+
 msgid "Colors from the cover"
 msgstr "Cores da capa"
 

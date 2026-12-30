@@ -445,6 +445,8 @@ pub struct SettingsView {
     pub unlock_by_phone: bool,
     pub phone_speaker: bool,
     pub cover_colors: bool,
+    /// How large everything is, in percent.
+    pub size: u16,
     /// Whether the Wi-Fi radio stays awake, if there is one.
     pub wifi_awake: Option<bool>,
     pub shared_folder: Option<String>,
@@ -456,4 +458,21 @@ pub struct SettingsView {
     /// Programs here can choose the camera of a phone.
     pub camera_ready: bool,
     pub camera_busy: bool,
+}
+
+/// What somebody has told this computer about how they see best.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sees {
+    /// Things move to where they go, and are not simply there.
+    pub moves: bool,
+    /// All that is written is so much larger.
+    pub text: f32,
+    /// What is hard to tell apart is not good enough.
+    pub strong: bool,
+}
+
+impl Default for Sees {
+    fn default() -> Self {
+        Self { moves: true, text: 1.0, strong: false }
+    }
 }

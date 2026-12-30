@@ -1,12 +1,16 @@
 package app.wunoo.ui
 
-import app.wunoo.say
+import android.app.UiModeManager
+import android.content.Context
+import android.os.Build
+import android.provider.Settings
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -16,10 +20,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -28,7 +32,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -38,25 +44,28 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.IntrinsicMeasureScope
 import androidx.compose.ui.layout.LayoutModifier
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.wunoo.R
+import app.wunoo.say
 import uniffi.wunoo.colours
 
 /**
@@ -91,13 +100,18 @@ data class Palette(
     val onToHere: Color,
     val toThere: Color,
     val onToThere: Color,
-)
+    /** Somebody needs what is written, and where things end, to stand out more. */
+    val strong: Boolean,
+) {
+    /** Around what can be pressed, for them. */
+    fun rim(ink: Color) = if (strong) Modifier.border(1.dp, ink, CircleShape) else Modifier
+}
 
 /**
  * All colours of the app. They are counted in the core, see colours.rs there, so that every app has the
  * same ones and all of them can be read. [here] and [there]: what the covers lend, as 0xRRGGBB.
  */
-fun paletteOf(here: UInt?, there: UInt?, dark: Boolean): Palette {
+fun paletteOf(here: UInt?, there: UInt?, dark: Boolean, strong: Boolean): Palette {
     val c = colours(here, there, dark)
     fun of(rgb: UInt) = Color(0xFF000000 or rgb.toLong())
     return Palette(
@@ -106,9 +120,9 @@ fun paletteOf(here: UInt?, there: UInt?, dark: Boolean): Palette {
         surface = of(c.surface),
         raised = of(c.raised),
         ink = of(c.ink),
-        muted = of(c.muted),
-        line = of(c.line),
-        edge = of(c.edge),
+        muted = of(if (strong) c.ink else c.muted),
+        line = of(if (strong) c.ink else c.line),
+        edge = of(if (strong) c.ink else c.edge),
         danger = of(c.danger),
         here = of(c.here),
         onHere = of(c.onHere),
@@ -126,7 +140,15 @@ fun paletteOf(here: UInt?, there: UInt?, dark: Boolean): Palette {
         onToHere = of(c.onToHere),
         toThere = of(c.toThere),
         onToThere = of(c.onToThere),
+        strong = strong,
     )
+}
+
+/** Whether somebody has asked Android for more contrast, by either of its two ways. */
+private fun wantsContrast(c: Context): Boolean {
+    val more = Build.VERSION.SDK_INT >= 34 && (c.getSystemService(UiModeManager::class.java)?.contrast ?: 0f) >= .5f
+    // It has no name for apps, and some phones may refuse to tell.
+    return more || runCatching { Settings.Secure.getInt(c.contentResolver, "high_text_contrast_enabled", 0) == 1 }.getOrDefault(false)
 }
 
 val LocalPalette = compositionLocalOf<Palette> { error("no theme around this") }
@@ -150,7 +172,14 @@ object Type {
 @Composable
 fun WunooTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
-    val p = remember(dark) { paletteOf(null, null, dark) }
+    val context = LocalContext.current
+    // It may have been changed while the app was away.
+    var strong by remember { mutableStateOf(wantsContrast(context)) }
+    LifecycleResumeEffect(Unit) {
+        strong = wantsContrast(context)
+        onPauseOrDispose {}
+    }
+    val p = remember(dark, strong) { paletteOf(null, null, dark, strong) }
     val scheme = (if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()).copy(
         primary = p.here, onPrimary = p.onHere, background = p.ground, surface = p.surface, onSurface = p.ink,
         surfaceVariant = p.raised, outline = p.line, error = p.danger,
@@ -201,6 +230,7 @@ fun Pill(
             .alpha(if (enabled) 1f else .45f)
             .clip(CircleShape)
             .background(fill)
+            .then(palette.rim(ink))
             .clickable(enabled, role = Role.Button, onClick = onClick)
             .heightIn(min = 48.dp)
             .padding(horizontal = 20.dp, vertical = 10.dp),
@@ -268,6 +298,7 @@ private fun Round(
             .size(if (large) 56.dp else 48.dp)
             .clip(CircleShape)
             .background(solid ?: if (large) ink.copy(alpha = .18f) else Color.Transparent)
+            .then(palette.rim(ink))
             .clickable(enabled, onClickLabel = label, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { content() }

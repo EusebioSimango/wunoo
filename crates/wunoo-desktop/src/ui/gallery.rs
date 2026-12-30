@@ -87,7 +87,7 @@ const SCENES: &[(&str, Page, bool, Fill)] = &[
 ];
 
 /// Narrow as half a small screen, a tablet, what it opens with, and a large screen.
-const SIZES: &[(f32, f32)] = &[(400., 720.), (720., 640.), (1080., 740.), (1920., 1080.)];
+const SIZES: &[(f32, f32)] = &[(400., 720.), (720., 640.), (800., 480.), (1080., 740.), (1920., 1080.)];
 
 fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
@@ -192,6 +192,7 @@ pub fn take(dir: &Path, only: &str) -> Result<()> {
     let (tx, _rx) = unbounded_channel();
     let w = Window::new(tx)?;
     w.win.global::<Theme>().set_moves(false);
+    w.win.global::<Theme>().set_strong(std::env::var_os("WUNOO_STRONG").is_some());
     w.win.show()?;
     let mut all = vec![];
     for &size in SIZES {

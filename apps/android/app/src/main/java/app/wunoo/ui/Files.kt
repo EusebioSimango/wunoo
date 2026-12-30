@@ -363,7 +363,7 @@ private fun Transfer(t: TransferUpdate) {
         Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
             Txt(t.title, style = Type.strong, lines = 1)
             if (!t.finished) {
-                Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(p.line)) {
+                Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(if (p.strong) p.raised else p.line)) {
                     val f = if (t.totalBytes == 0uL) 0f else t.doneBytes.toFloat() / t.totalBytes.toFloat()
                     Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(if (t.outgoing) p.thereWords else p.hereWords))
                 }

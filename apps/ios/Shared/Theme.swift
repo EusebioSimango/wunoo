@@ -4,15 +4,20 @@ import SwiftUI
 /// same ones and all of them can be read. Cobalt is this device, marigold any other.
 struct Palette {
     private let c: Colours
+    /// Somebody needs what is written, and where things end, to stand out more.
+    let strong: Bool
 
-    init(here: UInt32? = nil, there: UInt32? = nil, dark: Bool) { c = colours(here: here, there: there, dark: dark) }
+    init(here: UInt32? = nil, there: UInt32? = nil, dark: Bool, strong: Bool = false) {
+        c = colours(here: here, there: there, dark: dark)
+        self.strong = strong
+    }
 
     var ground: Color { Color(rgb: c.groundHere) }
     var surface: Color { Color(rgb: c.surface) }
     var raised: Color { Color(rgb: c.raised) }
     var ink: Color { Color(rgb: c.ink) }
-    var muted: Color { Color(rgb: c.muted) }
-    var line: Color { Color(rgb: c.line) }
+    var muted: Color { Color(rgb: strong ? c.ink : c.muted) }
+    var line: Color { Color(rgb: strong ? c.ink : c.line) }
     var danger: Color { Color(rgb: c.danger) }
     var here: Color { Color(rgb: c.here) }
     var onHere: Color { Color(rgb: c.onHere) }
@@ -55,9 +60,10 @@ extension Font {
 /// Gives all below it the colours, for light and dark.
 struct Themed: ViewModifier {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
-        let p = Palette(dark: scheme == .dark)
+        let p = Palette(dark: scheme == .dark, strong: contrast == .increased)
         content.environment(\.palette, p).font(.plain).foregroundStyle(p.ink).tint(p.hereWords)
     }
 }
@@ -68,12 +74,14 @@ struct PillStyle: ButtonStyle {
     var ink: Color
     var wide = false
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.palette) private var p
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.strong).lineLimit(1).minimumScaleFactor(0.8)
             .padding(.horizontal, 20).padding(.vertical, 10)
             .frame(maxWidth: wide ? .infinity : nil, minHeight: 48)
             .background(fill, in: Capsule()).foregroundStyle(ink)
+            .overlay { if p.strong { Capsule().strokeBorder(ink, lineWidth: 1) } }
             .contentShape(Capsule())
             .opacity(enabled ? 1 : 0.45)
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
@@ -89,12 +97,14 @@ struct Round: View {
     var solid: Color?
     var large = false
     let does: () -> Void
+    @Environment(\.palette) private var p
 
     var body: some View {
         Button(action: does) {
             Image(systemName: icon).font(.system(size: large ? 24 : 19, weight: .semibold))
                 .frame(width: large ? 56 : 46, height: large ? 56 : 46)
                 .background(solid ?? .clear, in: Circle()).foregroundStyle(ink).contentShape(Circle())
+                .overlay { if p.strong { Circle().strokeBorder(ink, lineWidth: 1) } }
         }
         .buttonStyle(Gives()).accessibilityLabel(label)
     }

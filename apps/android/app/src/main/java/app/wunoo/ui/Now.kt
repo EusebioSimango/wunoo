@@ -784,7 +784,8 @@ fun tintsOf(s: WunooState): Tints {
 @Composable
 fun Ambient(t: Tints, content: @Composable BoxScope.() -> Unit) {
     val dark = isSystemInDarkTheme()
-    val p = remember(t.here?.lent, t.there?.lent, dark) { paletteOf(t.here?.lent, t.there?.lent, dark) }
+    val strong = palette.strong
+    val p = remember(t.here?.lent, t.there?.lent, dark, strong) { paletteOf(t.here?.lent, t.there?.lent, dark, strong) }
     val top by animateColorAsState(p.groundThere, tween(400))
     val end by animateColorAsState(p.ground, tween(400))
     CompositionLocalProvider(LocalPalette provides p) {

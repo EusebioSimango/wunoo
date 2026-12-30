@@ -153,6 +153,7 @@ impl Tray {
                 }
             };
             w.global::<Theme>().set_moves(main.global::<Theme>().get_moves());
+            w.global::<Theme>().set_strong(main.global::<Theme>().get_strong());
             w.set_side(e.side.name().into());
             w.set_gap(GAP);
             (w.set_here(false), w.set_near(false), w.set_over(-1), w.set_got(-1));

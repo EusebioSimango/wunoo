@@ -266,7 +266,9 @@ mod tests {
         // Without the other device nobody waits for ever.
         b.shutdown();
         let start = Instant::now();
-        assert!(!run("/bin/cat", &["DCIM/Camera/IMG_0001.jpg"]).0);
+        // It may not even get into that folder any more.
+        let o = Command::new("/bin/cat").arg("DCIM/Camera/IMG_0001.jpg").current_dir(&at).output();
+        assert!(o.map_or_else(|e| e.kind() == io::ErrorKind::TimedOut, |o| !o.status.success()));
         println!("given up after {:?}", start.elapsed());
         let start = Instant::now();
         drop(m);
