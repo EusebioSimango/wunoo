@@ -29,7 +29,7 @@ const CLICK: f32 = 120.0;
 /// Nobody wants to be told the same again and again.
 const NOT_AGAIN: Duration = Duration::from_secs(20);
 
-pub fn everybody() -> Result<Box<dyn Fake>> {
+pub fn everybody(_: Lend) -> Result<Box<dyn Fake>> {
     Ok(Box::new(Hands { out: vec![], moves: Steps::default(), clicks: Steps::default(), at: None, refused: None, told: None }))
 }
 

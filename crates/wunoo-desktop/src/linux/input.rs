@@ -1,12 +1,39 @@
 //! How others use the pointer and the keyboard of this computer: X11 does it for everybody, through
 //! XTEST, and with Wayland the desktop does it for those that somebody has allowed to.
 
-use std::{collections::HashMap, sync::Arc, thread, time::Duration};
+use std::{
+    collections::HashMap,
+    ffi::CStr,
+    io::{Seek, Write},
+    os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd},
+    os::unix::fs::FileExt,
+    sync::Arc,
+    thread,
+    time::{Duration, Instant},
+};
 
 use anyhow::{Context, Result};
-use wunoo_core::MouseButton;
+use wayland_client::{
+    Connection, Dispatch, EventQueue, QueueHandle, WEnum,
+    globals::{GlobalListContents, registry_queue_init},
+    protocol::{
+        wl_keyboard::{self, KeyState, KeymapFormat, WlKeyboard},
+        wl_pointer::{Axis, AxisSource, ButtonState},
+        wl_registry::WlRegistry,
+        wl_seat::WlSeat,
+    },
+};
+use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::{
+    zwp_virtual_keyboard_manager_v1::ZwpVirtualKeyboardManagerV1,
+    zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1,
+};
+use wayland_protocols_wlr::virtual_pointer::v1::client::{
+    zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1,
+    zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1,
+};
+use wunoo_core::{MouseButton, say};
 use x11rb::{
-    connection::Connection,
+    connection::Connection as _,
     protocol::{
         xproto::{ConnectionExt as _, KEY_PRESS_EVENT, KEY_RELEASE_EVENT},
         xtest::ConnectionExt as _,
@@ -14,7 +41,7 @@ use x11rb::{
     rust_connection::RustConnection,
 };
 
-use super::{letters::Letters, portal::{self, Allowed}};
+use super::{keyboard::Keyboard, letters::Letters, portal::{self, Allowed}, straight::Keys};
 use crate::{film::Area, input::{Fake, Lend, PULL_STEP, SHIFT, Steps, keysym}};
 
 const BUTTON_PRESS: u8 = 4;
@@ -23,8 +50,12 @@ const MOTION: u8 = 6;
 const INSERT: u32 = 0xff63;
 
 /// Whoever has nothing of their own.
-pub fn everybody() -> Result<Box<dyn Fake>> {
-    Ok(Box::new(Display::new()?))
+pub fn everybody(lend: Lend) -> Result<Box<dyn Fake>> {
+    if portal::is_needed() {
+        Ok(Box::new(Wayland::new(lend)?))
+    } else {
+        Ok(Box::new(Display::new()?))
+    }
 }
 
 /// With what the desktop gave away.
@@ -264,4 +295,298 @@ impl Fake for Desktop {
         }
         text.chars().try_for_each(|c| self.stroke(keysym(c), &[]))
     }
+}
+
+/// Wayland virtual pointer and keyboard for wlroots compositors (Hyprland, Sway, etc.) when
+/// `RemoteDesktop` is absent.
+struct Wayland {
+    conn: Connection,
+    queue: EventQueue<WaylandState>,
+    state: WaylandState,
+    pointer: ZwlrVirtualPointerV1,
+    keyboard: ZwpVirtualKeyboardV1,
+    seat_keyboard: WlKeyboard,
+    seat: WlSeat,
+    keys: Keys,
+    letters: Letters,
+    lend: Lend,
+    clicks: Steps,
+    mods: (u32, u32, u32, u32),
+    since: Instant,
+}
+
+#[derive(Default)]
+struct WaylandState {
+    keymap: Option<Vec<u8>>,
+    group: u32,
+}
+
+impl Wayland {
+    fn new(lend: Lend) -> Result<Self> {
+        let missing = || say!("This desktop does not let other devices use it");
+        let conn = Connection::connect_to_env().with_context(missing)?;
+        let (globals, mut queue) = registry_queue_init::<WaylandState>(&conn).with_context(missing)?;
+        let qh = queue.handle();
+        let seat: WlSeat = globals.bind(&qh, 1..=9, ()).with_context(missing)?;
+        let pointer_mgr: ZwlrVirtualPointerManagerV1 = globals.bind(&qh, 1..=2, ()).with_context(missing)?;
+        let keyboard_mgr: ZwpVirtualKeyboardManagerV1 = globals.bind(&qh, 1..=1, ()).with_context(missing)?;
+        let seat_keyboard = seat.get_keyboard(&qh, ());
+        let mut state = WaylandState::default();
+        queue.roundtrip(&mut state)?;
+
+        let (raw, board) = match state.keymap.take().and_then(|b| Keyboard::from_text(&b).ok().map(|k| (b, k))) {
+            Some(pair) => pair,
+            None => {
+                let raw = Keyboard::default_text()?;
+                let board = Keyboard::from_text(&raw)?;
+                (raw, board)
+            }
+        };
+        let pointer = pointer_mgr.create_virtual_pointer(Some(&seat), &qh, ());
+        let keyboard = keyboard_mgr.create_virtual_keyboard(&seat, &qh, ());
+        let mut me = Self {
+            conn,
+            queue,
+            state,
+            pointer,
+            keyboard,
+            seat_keyboard,
+            seat,
+            keys: Keys::new(board),
+            letters: Letters::default(),
+            lend,
+            clicks: Steps::default(),
+            mods: (0, 0, 0, 0),
+            since: Instant::now(),
+        };
+        me.install_keymap(raw)?;
+        me.conn.flush()?;
+        Ok(me)
+    }
+
+    fn now(&self) -> u32 {
+        self.since.elapsed().as_millis() as u32
+    }
+
+    fn install_keymap(&mut self, raw: Vec<u8>) -> Result<()> {
+        let raw = nul_terminated(raw);
+        let mut board = Keyboard::from_text(&raw)?;
+        let group = self.state.group;
+        board.told(0, 0, 0, group);
+        self.keys = Keys::new(board);
+        self.keys.look((0, group));
+        self.letters.set(self.keys.syms());
+        let fd = memfd(&raw)?;
+        self.keyboard.keymap(KeymapFormat::XkbV1.into(), fd.as_fd(), raw.len() as u32);
+        self.mods = (0, 0, 0, group);
+        if group != 0 {
+            self.keyboard.modifiers(0, 0, 0, group);
+        }
+        Ok(())
+    }
+
+    /// Reads any compositor events (keymap or layout changes) without blocking.
+    fn sync(&mut self) -> Result<()> {
+        let _ = self.queue.dispatch_pending(&mut self.state);
+        if let Some(guard) = self.conn.prepare_read() {
+            let mut pfd = libc::pollfd { fd: self.conn.as_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 };
+            // SAFETY: `pfd` points to a single valid `pollfd` with a live socket fd.
+            let ready = unsafe { libc::poll(&mut pfd, 1, 0) } > 0 && (pfd.revents & libc::POLLIN) != 0;
+            if ready {
+                let _ = guard.read();
+                let _ = self.queue.dispatch_pending(&mut self.state);
+            } else {
+                drop(guard);
+            }
+        }
+        if let Some(raw) = self.state.keymap.take() {
+            if let Err(e) = self.install_keymap(raw) {
+                tracing::debug!("ignoring invalid compositor keymap update: {e:#}");
+            }
+        } else if self.state.group != self.mods.3 && self.mods.0 == 0 && self.mods.1 == 0 {
+            self.keys.board().told(0, 0, self.mods.2, self.state.group);
+            self.keys.look((self.mods.2 as u16, self.state.group));
+            self.letters.set(self.keys.syms());
+            self.mods.3 = self.state.group;
+            self.keyboard.modifiers(self.mods.0, self.mods.1, self.mods.2, self.mods.3);
+        }
+        Ok(())
+    }
+
+    fn send_key(&mut self, code: u32, down: bool) {
+        let Some(evdev) = code.checked_sub(8) else { return };
+        self.keyboard.key(self.now(), evdev, if down { KeyState::Pressed } else { KeyState::Released }.into());
+        let next = self.keys.board().step(code, down);
+        if next != self.mods {
+            self.mods = next;
+            self.keyboard.modifiers(next.0, next.1, next.2, next.3);
+        }
+    }
+
+    fn press_raw(&mut self, sym: u32, down: bool) {
+        for (code, d) in self.keys.strokes(sym, down) {
+            self.send_key(code, d);
+        }
+    }
+}
+
+impl Fake for Wayland {
+    fn to(&mut self, _: Area, x: f32, y: f32) -> Result<()> {
+        const EXTENT: u32 = 10_000;
+        let at = |v: f32| ((v.clamp(0.0, 1.0) * EXTENT as f32) as u32).min(EXTENT - 1);
+        self.pointer.motion_absolute(self.now(), at(x), at(y), EXTENT, EXTENT);
+        self.pointer.frame();
+        Ok(())
+    }
+
+    fn by(&mut self, dx: f32, dy: f32) -> Result<()> {
+        self.pointer.motion(self.now(), dx.into(), dy.into());
+        self.pointer.frame();
+        Ok(())
+    }
+
+    fn button(&mut self, button: MouseButton, down: bool) -> Result<()> {
+        let b = match button {
+            MouseButton::Left => portal::LEFT,
+            MouseButton::Middle => portal::MIDDLE,
+            MouseButton::Right => portal::RIGHT,
+        } as u32;
+        self.pointer.button(self.now(), b, if down { ButtonState::Pressed } else { ButtonState::Released });
+        self.pointer.frame();
+        Ok(())
+    }
+
+    fn wheel(&mut self, right: f32, down: f32, fingers: bool) -> Result<()> {
+        if fingers {
+            let (r, d) = (right * PULL_STEP, down * PULL_STEP);
+            if r != 0.0 || d != 0.0 {
+                self.pointer.axis_source(AxisSource::Finger);
+                if d != 0.0 {
+                    self.pointer.axis(self.now(), Axis::VerticalScroll, d.into());
+                }
+                if r != 0.0 {
+                    self.pointer.axis(self.now(), Axis::HorizontalScroll, r.into());
+                }
+                self.pointer.frame();
+            }
+            return Ok(());
+        }
+        let (x, y) = self.clicks.add(right, down);
+        if x != 0 || y != 0 {
+            self.pointer.axis_source(AxisSource::Wheel);
+            if y != 0 {
+                self.pointer.axis_discrete(self.now(), Axis::VerticalScroll, f64::from(y) * 15.0, y);
+            }
+            if x != 0 {
+                self.pointer.axis_discrete(self.now(), Axis::HorizontalScroll, f64::from(x) * 15.0, x);
+            }
+            self.pointer.frame();
+        }
+        Ok(())
+    }
+
+    fn hold(&mut self, sym: u32, down: bool) -> Result<()> {
+        self.sync()?;
+        self.press_raw(sym, down);
+        Ok(())
+    }
+
+    fn stroke(&mut self, sym: u32, with: &[u32]) -> Result<()> {
+        self.sync()?;
+        for k in with {
+            self.press_raw(*k, true);
+        }
+        for s in self.letters.strokes(sym) {
+            self.press_raw(s, true);
+            self.press_raw(s, false);
+        }
+        for k in with.iter().rev() {
+            self.press_raw(*k, false);
+        }
+        Ok(())
+    }
+
+    fn text(&mut self, text: &str) -> Result<()> {
+        self.sync()?;
+        if !self.letters.can(text)
+            && let Some(lent) = (self.lend)(text)
+        {
+            self.stroke(INSERT, &[SHIFT])?;
+            lent.wait();
+            return Ok(());
+        }
+        text.chars().try_for_each(|c| self.stroke(keysym(c), &[]))
+    }
+
+    fn done(&mut self) -> Result<()> {
+        self.conn.flush()?;
+        Ok(())
+    }
+}
+
+impl Drop for Wayland {
+    fn drop(&mut self) {
+        self.pointer.destroy();
+        self.keyboard.destroy();
+        self.seat_keyboard.release();
+        self.seat.release();
+        let _ = self.conn.flush();
+    }
+}
+
+fn nul_terminated(mut bytes: Vec<u8>) -> Vec<u8> {
+    if bytes.last() != Some(&0) {
+        bytes.push(0);
+    }
+    bytes
+}
+
+fn memfd(bytes: &[u8]) -> Result<OwnedFd> {
+    // SAFETY: valid static C string name and flags.
+    let raw = unsafe { libc::memfd_create(CStr::from_bytes_with_nul_unchecked(b"wunoo-keymap\0").as_ptr(), libc::MFD_CLOEXEC) };
+    anyhow::ensure!(raw >= 0, "memfd_create failed: {}", std::io::Error::last_os_error());
+    // SAFETY: `raw` is a newly created, owned file descriptor.
+    let mut file = unsafe { std::fs::File::from_raw_fd(raw) };
+    file.write_all(bytes)?;
+    file.rewind()?;
+    Ok(file.into())
+}
+
+impl Dispatch<WlRegistry, GlobalListContents> for WaylandState {
+    fn event(_: &mut Self, _: &WlRegistry, _: wayland_client::protocol::wl_registry::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
+}
+
+impl Dispatch<WlSeat, ()> for WaylandState {
+    fn event(_: &mut Self, _: &WlSeat, _: wayland_client::protocol::wl_seat::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+}
+
+impl Dispatch<WlKeyboard, ()> for WaylandState {
+    fn event(state: &mut Self, _: &WlKeyboard, event: wl_keyboard::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        match event {
+            wl_keyboard::Event::Keymap { format: WEnum::Value(KeymapFormat::XkbV1), fd, size } if size > 0 => {
+                let mut buf = vec![0; size as usize];
+                if std::fs::File::from(fd).read_exact_at(&mut buf, 0).is_ok() {
+                    state.keymap = Some(buf);
+                }
+            }
+            wl_keyboard::Event::Modifiers { group, .. } => state.group = group,
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<ZwlrVirtualPointerManagerV1, ()> for WaylandState {
+    fn event(_: &mut Self, _: &ZwlrVirtualPointerManagerV1, _: <ZwlrVirtualPointerManagerV1 as wayland_client::Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+}
+
+impl Dispatch<ZwlrVirtualPointerV1, ()> for WaylandState {
+    fn event(_: &mut Self, _: &ZwlrVirtualPointerV1, _: <ZwlrVirtualPointerV1 as wayland_client::Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+}
+
+impl Dispatch<ZwpVirtualKeyboardManagerV1, ()> for WaylandState {
+    fn event(_: &mut Self, _: &ZwpVirtualKeyboardManagerV1, _: <ZwpVirtualKeyboardManagerV1 as wayland_client::Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+}
+
+impl Dispatch<ZwpVirtualKeyboardV1, ()> for WaylandState {
+    fn event(_: &mut Self, _: &ZwpVirtualKeyboardV1, _: <ZwpVirtualKeyboardV1 as wayland_client::Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
 }

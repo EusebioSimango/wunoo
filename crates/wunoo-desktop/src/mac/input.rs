@@ -27,7 +27,7 @@ unsafe extern "C" {
     fn AXIsProcessTrustedWithOptions(how: *const NSDictionary<NSString, NSObject>) -> u8;
 }
 
-pub fn everybody() -> Result<Box<dyn Fake>> {
+pub fn everybody(_: Lend) -> Result<Box<dyn Fake>> {
     keys::learn();
     Ok(Box::new(Hands { wheel: Steps::default(), at: None, held: vec![], with: CGEventFlags(0), click: None, refused: None, told: None }))
 }

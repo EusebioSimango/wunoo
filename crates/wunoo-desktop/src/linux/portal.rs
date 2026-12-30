@@ -130,16 +130,30 @@ pub async fn added(apart: bool) -> Result<Allowed> {
 }
 
 static ADDS: AtomicBool = AtomicBool::new(false);
+/// 0: unknown, 1: no RemoteDesktop hands, 2: RemoteDesktop has keyboard and pointer.
+static HANDS_PORTAL: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 /// Whether this desktop can add a monitor, as far as is known. See [`look`].
 pub fn adds() -> bool {
     ADDS.load(Relaxed)
 }
 
+/// Whether `org.freedesktop.portal.RemoteDesktop` can inject pointer and keyboard events.
+/// Returns `None` until [`look`] or [`hands`] checks.
+pub fn has_hands() -> Option<bool> {
+    match HANDS_PORTAL.load(Relaxed) {
+        1 => Some(false),
+        2 => Some(true),
+        _ => None,
+    }
+}
+
 /// Asks the desktop what it can do.
 pub async fn look() {
     if is_needed() && let Ok(bus) = Connection::session().await {
         ADDS.store(number(&bus, SCREEN, "AvailableSourceTypes").await.unwrap_or(0) & NEW_MONITOR != 0, Relaxed);
+        let hands = number(&bus, HANDS, "AvailableDeviceTypes").await.unwrap_or(0) & (KEYBOARD | POINTER);
+        HANDS_PORTAL.store(if hands != 0 { 2 } else { 1 }, Relaxed);
     }
 }
 
@@ -167,6 +181,16 @@ impl std::fmt::Display for Refused {
     }
 }
 impl std::error::Error for Refused {}
+
+/// The desktop portal has no `RemoteDesktop` interface for pointer and keyboard.
+#[derive(Debug)]
+pub struct NoHands;
+impl std::fmt::Display for NoHands {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&say!("This desktop does not let other devices use it"))
+    }
+}
+impl std::error::Error for NoHands {}
 
 fn token() -> String {
     static N: AtomicU32 = AtomicU32::new(0);
@@ -231,9 +255,10 @@ async fn ask_for(screen: Option<(u32, bool)>, again: Option<String>) -> Result<A
     let bus = Connection::session().await?;
     // Not every desktop lets others use it.
     let hands = number(&bus, HANDS, "AvailableDeviceTypes").await.unwrap_or(0) & (KEYBOARD | POINTER);
+    HANDS_PORTAL.store(if hands != 0 { 2 } else { 1 }, Relaxed);
     let through = if hands != 0 { HANDS } else { SCREEN };
     if screen.is_none() && hands == 0 {
-        bail!(say!("This desktop does not let other devices use it"));
+        return Err(NoHands.into());
     }
     let kinds = number(&bus, SCREEN, "AvailableSourceTypes").await.unwrap_or(0);
     if screen.is_some_and(|(kind, _)| kinds & kind == 0) {
@@ -297,12 +322,11 @@ async fn ask_for(screen: Option<(u32, bool)>, again: Option<String>) -> Result<A
 
 impl Allowed {
     /// Why it cannot be used, if that is so. For whoever sees it.
+    ///
+    /// When the portal lacks `RemoteDesktop` (`!self.could`), returns `None` so callers can fall
+    /// back to compositor virtual-input protocols.
     pub fn only_seen(&self) -> Option<String> {
-        (!self.hands).then(|| if self.could {
-            say!("It can be seen, but not used: that was not allowed on that computer")
-        } else {
-            say!("It can be seen, but not used: the desktop of that computer has no way for that")
-        })
+        (!self.hands && self.could).then(|| say!("It can be seen, but not used: that was not allowed on that computer"))
     }
 
     /// The way to PipeWire on which only this monitor is to be seen.

@@ -181,7 +181,10 @@ impl<F: Fn(News)> Work<F> {
                     let usable = s.own.is_some() || s.only_seen.is_none() && match self.ready(&s.peer) {
                         Ok(r) => r.map(|r| r.fake.begin()).is_some(),
                         Err(e) => {
-                            tracing::info!("this screen can only be seen: {e:#}");
+                            let why = format!("{e:#}");
+                            tracing::info!("this screen can only be seen: {why}");
+                            self.common = Common::Refused(Instant::now(), why.clone());
+                            self.cannot(s.peer.clone(), why);
                             false
                         }
                     };
@@ -217,6 +220,15 @@ impl<F: Fn(News)> Work<F> {
                     }
                 }
                 Do::Said(peer, Err(e)) => {
+                    if e.is::<portal::NoHands>()
+                        && let Ok(fake) = system::everybody(self.lend.clone())
+                    {
+                        self.common = Common::Ready(Remote::new(fake));
+                        for s in self.screens.iter().filter(|s| s.is_common()) {
+                            (self.news)(News::Usable { peer: s.peer.clone(), id: s.id.clone() });
+                        }
+                        return;
+                    }
                     let why = format!("{e:#}");
                     self.common = Common::Refused(Instant::now(), why.clone());
                     self.cannot(peer, why);
@@ -236,7 +248,7 @@ impl<F: Fn(News)> Work<F> {
             Common::Refused(since, _) => since.elapsed() > NOT_AGAIN,
             _ => false,
         };
-        if begin && portal::is_needed() {
+        if begin && portal::is_needed() && portal::has_hands() != Some(false) {
             let (tx, peer) = (self.tx.clone(), peer.to_string());
             self.rt.spawn(async move {
                 let mut asks = std::pin::pin!(portal::hands());
@@ -251,7 +263,7 @@ impl<F: Fn(News)> Work<F> {
             });
             self.common = Common::Asks;
         } else if begin {
-            self.common = Common::Ready(Remote::new(system::everybody()?));
+            self.common = Common::Ready(Remote::new(system::everybody(self.lend.clone())?));
         }
         Ok(if let Common::Ready(r) = &mut self.common { Some(r) } else { None })
     }
