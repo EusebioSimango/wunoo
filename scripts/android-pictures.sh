@@ -1,6 +1,7 @@
 #!/bin/sh
 # Pictures of the pages with made-up devices, on the emulator that runs, into the folder $2. $1 is the
 # APK for trying out (assembleDebug), as only that one has them. $3: only those whose names contain it.
+# HEARD is a folder for what a screen reader finds on each.
 set -eu
 apk=$1 to=$2 only=${3:-}
 mkdir -p "$to"
@@ -24,12 +25,19 @@ take() {
         adb exec-out screencap -p > "$to/$1.png"
         [ "$(wc -c < "$to/$1.png")" -gt 25000 ] && break
     done
+    # What a screen reader finds there, for android-heard.py.
+    if [ -n "${HEARD:-}" ]; then
+        mkdir -p "$HEARD"
+        adb shell uiautomator dump /data/local/tmp/heard.xml >/dev/null 2>&1 && adb exec-out cat /data/local/tmp/heard.xml > "$HEARD/$1.xml" && echo "$dpi" > "$HEARD/$1.dpi" || echo "$1: not heard"
+        adb shell rm -f /data/local/tmp/heard.xml
+    fi
     if ! adb shell pidof app.wunoo >/dev/null; then adb logcat -d -b crash | tail -n 40; echo "$1: it is gone" >&2; exit 1; fi
 }
 
 # A phone of today, a small one with large letters, a tablet on its side.
 for size in "phone 1080x2400 420 1.0" "small 720x1280 320 1.3" "tablet 2000x1200 240 1.0"; do
     set -- $size
+    dpi=$3
     adb shell wm size "$2"; adb shell wm density "$3"; adb shell settings put system font_scale "$4"
     sleep 2
     take "$1-now" several 0 no
@@ -47,6 +55,7 @@ for size in "phone 1080x2400 420 1.0" "small 720x1280 320 1.3" "tablet 2000x1200
 done
 # French has the longest words: once more on the small one with large letters. Android 13 knows how.
 if adb shell cmd locale set-app-locales app.wunoo --locales fr-FR >/dev/null 2>&1; then
+    dpi=320
     adb shell wm size 720x1280; adb shell wm density 320; adb shell settings put system font_scale 1.3
     sleep 2
     take small-fr-now several 0 no

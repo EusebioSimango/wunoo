@@ -64,6 +64,10 @@ try {
     Start-Sleep 2
     Shot 'paired'
     Note 'paired'
+    foreach ($who in 'Anna', 'Ben') {
+        powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot/windows-heard.ps1" -Id $all[$who].Id -List "$PWD/seen/heard-$who.txt"
+        if ($LASTEXITCODE) { Shot 'failed'; throw 'a screen reader does not find everything' }
+    }
 
     # A shortcut, a few letters and Enter, with the keys of the keyboard, over what is in front.
     $heard = { Select-String -Quiet 'wished for: Ring' "$PWD/seen/Anna.log", "$PWD/seen/Ben.log" }
