@@ -229,7 +229,15 @@ mod tests {
         let is = s.TryGetMediaPropertiesAsync().unwrap().await.unwrap();
         assert_eq!((is.Artist().unwrap(), is.AlbumTitle().unwrap()), ("Marta".into(), "Spotify on Ana's phone".into()));
         assert!(is.Thumbnail().is_ok(), "no cover");
-        assert_eq!(s.GetTimelineProperties().unwrap().EndTime().unwrap().Duration, 254_000 * 10_000);
+        // Windows passes on the times on their own, and a little later.
+        let ends = || s.GetTimelineProperties().unwrap().EndTime().unwrap().Duration;
+        for _ in 0..50 {
+            if ends() != 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert_eq!(ends(), 254_000 * 10_000);
         println!("it comes from {}", s.SourceAppUserModelId().unwrap());
 
         // As a key or somebody in the flyout does it.
