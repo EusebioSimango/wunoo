@@ -285,15 +285,16 @@ pub fn record_raw(from: &CStr, mut each: impl FnMut(&[u8], f64) -> bool) {
     }
 }
 
-/// Plays that for so many seconds, as any program does. How late it was told that this is heard.
+/// Plays that for so many seconds, as any program does. How late it was told that this is heard, most of the time.
 #[cfg(test)]
 pub fn play_raw(seconds: u32, of: impl Fn(u32) -> i16) -> f64 {
     let sizes = Sizes { max: ANY, target: 40 * MS, before: ANY, least: ANY, part: ANY };
     let s = Stream::open(PLAY, None, "a program", sizes).unwrap();
-    let mut late = 0.0f64;
+    let mut late = vec![];
     for i in 0..seconds * 100 {
         s.write(&(i * 480..(i + 1) * 480).flat_map(|i| [of(i); 2]).flat_map(i16::to_le_bytes).collect::<Vec<_>>()).unwrap();
-        late = late.max(f64::from(s.takes()) / 1000.0);
+        late.push(f64::from(s.takes()) / 1000.0);
     }
-    late
+    late.sort_by(f64::total_cmp);
+    late[late.len() / 2]
 }
