@@ -201,12 +201,13 @@ impl Tray {
             for e in &mut self.edges {
                 let Some(w) = self.windows.get(&e.side) else { continue };
                 for _ in 0..3 {
+                    size::settle(w.window());
                     e.scale = w.window().scale_factor();
                     let of = |v: u16| f32::from(v) / e.scale;
                     let (size, all) = layout(e.side, &e.kinds, (of(room.2), of(room.3)));
                     let one = self.last.as_ref().and_then(|l| e.ids.iter().position(|id| id == l)).unwrap_or(0);
                     let (at, dots) = place(e.side, size, room, e.scale, e.wanted.map(|w| w - (middle(e.side, all[one]) * e.scale) as i32));
-                    w.window().set_size(LogicalSize::new(size.0, size.1));
+                    w.window().set_size(size::dots(size.0, size.1, e.scale));
                     w.window().set_position(PhysicalPosition::new(at.0, at.1));
                     let name = |id: &String| s.view.devices.iter().find(|d| d.id == *id).map(|d| (&d.name).into()).unwrap_or_default();
                     let berth = |(i, b): (usize, &Berth4)| Berth { name: name(&e.ids[i]), kind: (&e.kinds[i]).into(), x: b.0, y: b.1, w: b.2, h: b.3 };
@@ -214,7 +215,9 @@ impl Tray {
                     e.at = all.iter().map(|b| dots(*b)).collect();
                     e.takes = takes(e.side, &e.at, room);
                     // How large a dot is may be known only once the window is there.
-                    if w.show().is_err() || w.window().scale_factor() == e.scale {
+                    let there = w.show().is_ok();
+                    size::settle(w.window());
+                    if !there || w.window().scale_factor() == e.scale {
                         break;
                     }
                 }

@@ -3,7 +3,7 @@
 //! a small window, and finds its place there in the same way.
 
 use slint::{
-    ComponentHandle, LogicalSize, PhysicalSize, Timer, Window, platform,
+    ComponentHandle, PhysicalSize, Timer, Window, platform,
     winit_030::{
         WinitWindowAccessor,
         winit::{
@@ -113,8 +113,14 @@ pub(super) fn settle_small(w: &Window) {
     let was = w.scale_factor();
     settle(w);
     if (w.scale_factor() - was).abs() > 0.001 {
-        w.set_size(LogicalSize::new(size.width, size.height));
+        w.set_size(dots(size.width, size.height, w.scale_factor()));
     }
+}
+
+/// A size in points as a window has to be told: what it makes of points itself, it makes as if nothing
+/// had been made larger.
+pub(super) fn dots(width: f32, height: f32, one: f32) -> PhysicalSize {
+    PhysicalSize::new((width * one).round() as u32, (height * one).round() as u32)
 }
 
 /// Whatever the system says about the size, it says it without knowing of this.

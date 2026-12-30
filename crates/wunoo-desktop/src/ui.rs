@@ -571,7 +571,7 @@ fn look(Open { win: w, glass, held }: &Open, latest: &Latest) {
         let room = room.flatten().map_or((1280.0, 720.0), |r| (r.width, r.height));
         let (pw, ph) = (wide as f32, high as f32);
         let scale = (room.0 * 0.8 / pw).min(room.1 * 0.84 / ph).min(1.0);
-        w.window().set_size(LogicalSize::new(pw * scale, ph * scale));
+        w.window().set_size(size::dots(pw * scale, ph * scale, one as f32));
     }
     (w.set_wide(wide), w.set_high(high));
     if glass.get() {
