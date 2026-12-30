@@ -3,7 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Asks for photos or files, and sends them to that device.
-private struct Giving: ViewModifier {
+private struct HandsOver: ViewModifier {
     @EnvironmentObject private var w: Wunoo
     @Binding var asks: Bool
     let to: String
@@ -41,7 +41,7 @@ private struct Giving: ViewModifier {
 }
 
 extension View {
-    func giving(when: Binding<Bool>, to: String) -> some View { modifier(Giving(asks: when, to: to)) }
+    func giving(when: Binding<Bool>, to: String) -> some View { modifier(HandsOver(asks: when, to: to)) }
 }
 
 /// A photo or a video as it is, and not made smaller.
