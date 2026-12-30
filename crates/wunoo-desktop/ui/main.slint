@@ -607,6 +607,22 @@ component Loudness inherits Rectangle {
     if keys.has-focus: Rectangle { border-radius: 20px; border-width: 2px; border-color: root.ink; }
 }
 
+// Without a graphics chip nothing cuts a picture round. Then its corners are covered with what is around it.
+component Corners inherits Rectangle {
+    in property <length> radius;
+    in property <color> around;
+    property <length> edge: radius * 0.45;
+    Rectangle {
+        x: -root.edge;
+        y: -root.edge;
+        width: root.width + 2 * root.edge;
+        height: root.height + 2 * root.edge;
+        border-radius: root.radius + root.edge;
+        border-width: root.edge;
+        border-color: root.around;
+    }
+}
+
 component Cover inherits Rectangle {
     in property <Media> media;
     in property <color> ink;
@@ -635,17 +651,7 @@ component Cover inherits Rectangle {
         Image { width: 100%; height: 100%; source: root.over; image-fit: cover; opacity: root.on-top ? 1 : 0; animate opacity { duration: Theme.grand; } }
         if !root.media.has-art: Icon { source: @image-url("icons/play.svg"); tint: root.ink; width: parent.width / 3; height: self.width; opacity: 0.7; }
     }
-    // Then its corners are covered instead of cut off.
-    if Theme.flat: Rectangle {
-        property <length> edge: root.radius / 2;
-        x: -edge;
-        y: -edge;
-        width: parent.width + 2 * edge;
-        height: parent.height + 2 * edge;
-        border-radius: root.radius + edge;
-        border-width: edge;
-        border-color: root.around;
-    }
+    if Theme.flat: Corners { radius: root.radius; around: root.around; }
 }
 
 // How a device is doing: its battery, how well it hears its mobile network, and whether it is only
@@ -1780,8 +1786,11 @@ component MessagesPage inherits Rectangle {
                         for l in Api.lines: Bubble { line: l; }
                     }
                 }
+                // As wide as the bubbles, and no wider: without a graphics chip it would lie over the round corners.
                 Rectangle {
+                    x: 16px;
                     y: 0;
+                    width: parent.width - 32px;
                     height: 132px;
                     background: @linear-gradient(180deg, Theme.surface 0%, Theme.surface.with-alpha(0.92) 62%, Theme.surface.with-alpha(0) 100%);
                 }
@@ -1814,7 +1823,9 @@ component MessagesPage inherits Rectangle {
                     clicked => { Api.open-chat-on-web(Api.chat.id); }
                 }
                 Rectangle {
+                    x: 16px;
                     y: parent.height - self.height;
+                    width: parent.width - 32px;
                     height: foot.height + 44px;
                     background: @linear-gradient(0deg, Theme.surface 0%, Theme.surface.with-alpha(0.92) 70%, Theme.surface.with-alpha(0) 100%);
                 }
@@ -2190,6 +2201,7 @@ component FilesPage inherits Rectangle {
                         accessible-label: @tr("Open {} from {}", p.name, p.device);
                         accessible-action-default => { Api.fetch-photo(p.on, p.id); }
                         Image { width: 100%; height: 100%; source: p.thumb; image-fit: cover; }
+                        if Theme.flat: Corners { radius: 18px; around: Theme.ground-here.mix(Theme.ground-there, 0.5); }
                         keys := FocusScope {
                             changed has-focus => { if (self.has-focus) { photos.content-x = Seen.into(photos.content-x, self.absolute-position.x, self.width, photos.absolute-position.x, photos.width, photos.content-width); } }
                             key-pressed(e) => {
@@ -3079,7 +3091,15 @@ component CallSide inherits Rectangle {
     in property <bool> small;
     in property <color> fill;
     in property <color> ink;
+    // The first and the last one have the round corners of the whole.
+    in property <bool> begins;
+    in property <bool> ends;
+    in property <bool> below;
     callback clicked();
+    border-top-left-radius: begins ? 24px : 6px;
+    border-bottom-right-radius: ends ? 24px : 6px;
+    border-top-right-radius: (below ? begins : ends) ? 24px : 6px;
+    border-bottom-left-radius: (below ? ends : begins) ? 24px : 6px;
     background: touch.has-hover && !on ? fill.brighter(8%) : fill;
     animate background { duration: 250ms; }
     accessible-role: button;
@@ -3112,11 +3132,12 @@ component CallSide inherits Rectangle {
         }
     }
     touch := TouchArea { mouse-cursor: root.on ? default : pointer; clicked => { root.clicked(); } }
-    if keys.has-focus: Rectangle { border-radius: 14px; border-width: 2px; border-color: root.ink; }
+    if keys.has-focus: Rectangle { x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px; border-radius: 14px; border-width: 2px; border-color: root.ink; }
 }
 
 // Where a call can be: on its phone, on another device through this computer, or here.
 component PhoneSide inherits CallSide {
+    begins: true;
     kind: "phone";
     name: Api.caller-device;
     hint: Api.call-at != "" ? (Api.call-mine ? @tr("Give it back") : @tr("You are talking on {}", Api.call-at)) : !Api.call-here ? (Api.call-moving ? @tr("It is on its way") : @tr("You are talking here")) : Api.call-moving ? @tr("Moving it over") : @tr("Move the call here");
@@ -3138,6 +3159,7 @@ component OtherSide inherits CallSide {
 }
 
 component ComputerSide inherits CallSide {
+    ends: true;
     in property <bool> phone-first;
     in property <bool> can-talk-here;
     kind: Api.kind;
@@ -3217,8 +3239,6 @@ component CallStage inherits CallInk {
                 x: (parent.width - self.width) / 2;
                 width: min(parent.beside ? 560px + 200px * Api.call-others.length : 460px, parent.width);
                 height: parent.height;
-                border-radius: 24px;
-                clip: true;
                 // Where you talk stands out from the card; the other side has its own colour.
                 if parent.beside: HorizontalLayout {
                     spacing: 4px;
@@ -3230,9 +3250,9 @@ component CallStage inherits CallInk {
                     content-height: sides.each * sides.many;
                     VerticalLayout {
                         spacing: 3px;
-                        PhoneSide { vertical-stretch: 1; }
-                        for o in Api.call-others: OtherSide { o: o; vertical-stretch: 1; }
-                        ComputerSide { phone-first: root.phone-first; can-talk-here: root.can-talk-here; vertical-stretch: 1; }
+                        PhoneSide { below: true; vertical-stretch: 1; }
+                        for o in Api.call-others: OtherSide { below: true; o: o; vertical-stretch: 1; }
+                        ComputerSide { below: true; phone-first: root.phone-first; can-talk-here: root.can-talk-here; vertical-stretch: 1; }
                     }
                 }
             }
