@@ -34,6 +34,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -59,8 +60,12 @@ fun GiveScreen(modifier: Modifier = Modifier, onDone: () -> Unit) {
     val giving = remember { ownApp(context)?.let(Wunoo::giveApp) }
     var links by remember { mutableStateOf(giving?.links().orEmpty()) }
     var taken by remember { mutableStateOf(giving?.taken()) }
+    val view = LocalView.current
     DisposableEffect(giving) {
+        // Nobody can read the code from a screen that is off.
+        view.keepScreenOn = true
         onDispose {
+            view.keepScreenOn = false
             giving?.stop()
             giving?.close()
         }
