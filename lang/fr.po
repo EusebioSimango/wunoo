@@ -3296,6 +3296,12 @@ msgstr "Démarrage automatique"
 msgid "Without it, this {} stops Wunoo in the background."
 msgstr "Sans cela, cet appareil arrête Wunoo en arrière-plan."
 
+msgid "Keep Wunoo running"
+msgstr "Garder Wunoo actif"
+
+msgid "This {} has stopped Wunoo several times this week, and nobody reaches it then. Let it start by itself, or run in the background without limits."
+msgstr "Cet appareil a arrêté Wunoo plusieurs fois cette semaine, et personne ne peut alors le joindre. Laissez-le démarrer tout seul, ou fonctionner en arrière-plan sans limites."
+
 msgid "Show alerts"
 msgstr "Afficher les alertes"
 

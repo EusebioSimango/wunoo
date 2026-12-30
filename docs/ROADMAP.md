@@ -6,7 +6,9 @@
 - How warm phones get. On the Xiaomi, three minutes of lending the camera while it charged and was
   the hotspot were enough for HyperOS to switch the hotspot off. Since then a warm phone does less,
   see `Heat.kt`; whether that is enough for a call of an hour is still to be tried.
-- Guide people through the extra switches of manufacturers other than Xiaomi.
+- The switches with which many makers stop apps in the background: Wunoo now notices when it was stopped, and opens the
+  place where the switch is on phones of Tecno, Infinix, itel, Oppo, Realme, OnePlus, Vivo and Huawei, or else what
+  Android says about the app. To be tried on real ones, as no maker documents where it is.
 - Move real calls between real phones and computers, and see how each manufacturer behaves. A
   WhatsApp call on a Xiaomi works, with sound both ways; a call of the phone itself is still to do.
 - Try the messaging apps people use, WhatsApp first, with real accounts.

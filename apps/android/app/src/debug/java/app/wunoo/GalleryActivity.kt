@@ -38,6 +38,8 @@ class GalleryActivity : ComponentActivity() {
         super.onCreate(state)
         val what = intent.getStringExtra("what").orEmpty()
         val made = day(what)
+        // The script that takes the pictures stops it each time.
+        if (what != "stopped") app.wunoo.device.Stopped.known = 0
         setContent {
             WunooTheme {
                 if (what == "give") GivePage(

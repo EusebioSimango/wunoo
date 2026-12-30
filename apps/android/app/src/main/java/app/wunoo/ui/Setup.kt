@@ -76,6 +76,7 @@ import com.journeyapps.barcodescanner.BarcodeView
 import com.journeyapps.barcodescanner.DefaultDecoderFactory
 import app.wunoo.HomeWidget
 import app.wunoo.device.Autostart
+import app.wunoo.device.Stopped
 import app.wunoo.device.Folders
 import app.wunoo.device.Hands
 import app.wunoo.device.Near
@@ -261,6 +262,10 @@ private val abilities: List<Ability> = buildList {
     add(
         Ability(say("Autostart"), say("Without it, this {} stops Wunoo in the background.", mine), { Autostart.on(it) },
             Ask.Screen { Autostart.intent }, exists = { Autostart.exists(it) }),
+    )
+    add(
+        Ability(say("Keep Wunoo running"), say("This {} has stopped Wunoo several times this week, and nobody reaches it then. Let it start by itself, or run in the background without limits.", mine),
+            { false }, Ask.Screen { Stopped.way(it) }, exists = { Stopped.times(it) > 1 }),
     )
     if (Build.VERSION.SDK_INT >= 33) {
         add(Ability(say("Show alerts"), say("Tells you about arriving files and videos."), { granted(it, permission.POST_NOTIFICATIONS) }, Ask.Permissions(permission.POST_NOTIFICATIONS)))

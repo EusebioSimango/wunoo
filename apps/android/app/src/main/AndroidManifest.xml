@@ -60,6 +60,11 @@
         <intent>
             <action android:name="miui.intent.action.OP_AUTO_START" />
         </intent>
+        <!-- That of other makers, see Stopped.kt -->
+        <package android:name="com.transsion.phonemaster" />
+        <package android:name="com.coloros.safecenter" />
+        <package android:name="com.vivo.permissionmanager" />
+        <package android:name="com.huawei.systemmanager" />
         <!-- Names of the apps whose notifications are shown on the computer -->
         <intent>
             <action android:name="android.intent.action.MAIN" />
