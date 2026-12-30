@@ -352,6 +352,17 @@ mod tests {
         std::mem::take(&mut *said.lock())
     }
 
+    /// What has been said once `all` of it is there. A busy computer may take a while.
+    async fn until(said: &Said, all: impl Fn(&[Msg]) -> bool) -> Vec<Msg> {
+        for _ in 0..500 {
+            if all(&said.lock()) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        std::mem::take(&mut *said.lock())
+    }
+
     fn at(n: u32, x: f32) -> Msg {
         Msg::ScreenMove { id: "s".into(), n, x, y: 0.5 }
     }
@@ -484,7 +495,10 @@ mod tests {
         // Only the last place counts, and it is said twice, as it may have got lost.
         (61..=80).for_each(|i| h.both(0.4, 0.5, i as f32 / 100.0, 0.5));
         // A busy computer may have said one or two others on the way.
-        let all = after(150, &said).await;
+        let last = |m: &Msg| matches!(m, Msg::ScreenFingers { x2, .. } if *x2 == 0.8);
+        let mut all = until(&said, |all| all.iter().filter(|m| last(m)).count() >= 2).await;
+        // And not a third time.
+        all.extend(after(100, &said).await);
         let n = all.len() as u32 + 2;
         assert!((4..8).contains(&n) && all.ends_with(&[two(n - 1, 0.8, true), two(n, 0.8, true)]), "{all:?}");
         h.both_up();
