@@ -23,6 +23,10 @@ Must "it says its version: $($version.Trim())" ($version -match '^wunoo \d')
 Start-Process "$app\wunoo.exe" -ArgumentList '--hidden'
 Start-Sleep 5
 Must 'it runs' (Get-Process wunoo -ErrorAction SilentlyContinue)
+if (Test-Path target/wunoo.apk) {
+    $says = & "$app\wunoo.exe" status | Out-String | ConvertFrom-Json
+    Must 'it has the app for phones' ($says.pairing.can_give -eq $true)
+}
 # Over the one that runs, as an update does.
 Run (Resolve-Path $Setup).Path '/VERYSILENT', '/SUPPRESSMSGBOXES'
 Run "$app\unins000.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES'
