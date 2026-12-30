@@ -2260,6 +2260,8 @@ component PairPanel inherits Rectangle {
             }
         }
         words := VerticalLayout {
+            // Two buttons beside each other, in all languages.
+            property <bool> fits: self.width > 590px;
             x: Room.slim ? 0px : code.width;
             y: Room.slim ? code.height : 0px;
             width: parent.width - self.x;
@@ -2280,11 +2282,11 @@ component PairPanel inherits Rectangle {
             Txt { text: @tr("Pairing with another computer? Enter its address or paste its link."); color: Theme.muted; wrap: word-wrap; overflow: clip; }
             HorizontalLayout {
                 spacing: 8px;
-                target := Field { placeholder: "192.168.1.20 or wunoo://…"; accepted(t) => { Api.pair-text(t); } }
+                target := Field { placeholder: "192.168.1.20, wunoo://…"; accepted(t) => { Api.pair-text(t); } }
                 VerticalLayout { alignment: center; Btn { height: 44px; text: @tr("Connect"); enabled: target.text != ""; clicked => { Api.pair-text(target.text); } } }
             }
-            HorizontalLayout { alignment: start; spacing: 8px; Btn { text: @tr("Copy this computer's link"); clicked => { Api.copy-link(); } } if !Room.narrow && Api.can-be-display: BeDisplay { } }
-            if Room.narrow && Api.can-be-display: HorizontalLayout { alignment: start; BeDisplay { } }
+            HorizontalLayout { alignment: start; spacing: 8px; Btn { text: @tr("Copy this computer's link"); clicked => { Api.copy-link(); } } if words.fits && Api.can-be-display: BeDisplay { } }
+            if !words.fits && Api.can-be-display: HorizontalLayout { alignment: start; BeDisplay { } }
             if Api.pair-error != "": Txt { text: Api.pair-error; color: Theme.danger; wrap: word-wrap; overflow: clip; }
         }
     }
