@@ -35,7 +35,9 @@ struct Tint {
         ) else { return nil }
         on.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
         guard let dots = on.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
-        return Data((0..<side * side).flatMap { [dots[$0 * 4], dots[$0 * 4 + 1], dots[$0 * 4 + 2]] })
+        var rgb = Data(capacity: side * side * 3)
+        for i in 0..<side * side { rgb.append(dots + i * 4, count: 3) }
+        return rgb
     }
 }
 
