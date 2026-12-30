@@ -186,6 +186,20 @@ We would rather wait than lose the end of a photo, so all of a file is fetched n
 device takes a while to open in the Explorer. Test: `copies_are_whole` in
 [`mount.rs`](../crates/wunoo-desktop/src/windows/mount.rs).
 
+## New emoji of Windows still have the old ones inside
+
+Newer versions of Windows draw their emoji with gradients, in a format (`COLR` version 1) that many small libraries cannot
+read. We feared that messages would show black shapes there. But the font keeps the older layers in plain colours beside
+the new ones, for every emoji, so such a library is enough:
+
+| Windows | `seguiemj.ttf` | Emoji with gradients | The same with plain layers |
+| --- | --- | --- | --- |
+| Server 2022 | 1.29 | 0 | 2,786 |
+| Server 2025 | 1.60 | 3,372 | 3,372 |
+| 11 on ARM | 1.70 | 3,487 | 3,487 |
+
+The numbers are glyphs, and some emoji have several. Only where no graphics chip draws, Wunoo shows them as outlines.
+
 ## What we do not know yet
 
 - How this does on 2.4 GHz with many others around, day after day, and not only on links that a program makes slow.
