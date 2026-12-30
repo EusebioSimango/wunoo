@@ -18,6 +18,8 @@ REPO = "Tnsor-Labs/wunoo"
 ALL = [
     ("Build", "Windows", "wunoo-windows-setup", "*.exe", "Wunoo-{v}-windows.exe", "Windows 10 and 11",
      "Nobody has signed it yet, so Windows warns: \"More info\", then \"Run anyway\"."),
+    ("Build", "Windows on ARM", "wunoo-windows-arm-setup", "*.exe", "Wunoo-{v}-windows-arm.exe", "Windows 11 on ARM",
+     "Windows warns here, too: \"More info\", then \"Run anyway\"."),
     ("Build", "Android", "wunoo-android-apk", "*.apk", "Wunoo-{v}-android.apk", "Android 11 and later", "Android asks whether it may install apps from there."),
     ("Build", "Linux, package", "wunoo-linux-deb", "*.deb", "wunoo_{v}_amd64.deb", "Debian, Ubuntu, Mint", "`sudo apt install ./wunoo_{v}_amd64.deb`"),
     ("Build", "Linux, package", "wunoo-linux-rpm", "*.rpm", "wunoo-{v}.x86_64.rpm", "Fedora, openSUSE", "`sudo dnf install ./wunoo-{v}.x86_64.rpm`, or with `zypper`."),

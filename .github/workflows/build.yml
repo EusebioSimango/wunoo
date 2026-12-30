@@ -145,6 +145,35 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: wunoo-windows-setup, path: target/installer/*.exe, retention-days: 14, if-no-files-found: error }
 
+  # The one above runs there too, only slower, and Windows takes no camera from it.
+  windows-arm-setup:
+    name: Windows on ARM
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: rustup toolchain install ${{ env.RUST }} --profile minimal && rustup default ${{ env.RUST }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { cache-on-failure: true }
+      - run: cargo build --release --locked -p wunoo-desktop -p wunoo-calls --bin wunoo --bin wunoo-calls
+      - run: cargo build --release --locked -p wunoo-camera
+      - run: scripts/windows-calls.ps1 -For arm64
+        shell: pwsh
+      - name: Installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y | Out-Null }
+          $version = (Select-String '^version = "(.*)"' Cargo.toml | Select-Object -First 1).Matches.Groups[1].Value
+          & $iscc /Qp /DArm "/DVersion=$version" packaging/windows/wunoo.iss
+          exit $LASTEXITCODE
+      - run: scripts/windows-installs.ps1 (Get-Item target/installer/*.exe).FullName
+        shell: pwsh
+        timeout-minutes: 8
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: wunoo-windows-arm-setup, path: target/installer/*.exe, retention-days: 14, if-no-files-found: error }
+
   # The only Windows 11 there is here. It can have a camera that is none.
   windows-arm:
     name: Windows 11 on ARM

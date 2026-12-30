@@ -1,5 +1,6 @@
 ; Makes the installer for Windows with Inno Setup: iscc /DVersion=0.1.0 packaging\windows\wunoo.iss
-; It is only for the user who runs it, so it needs no administrator.
+; With /DArm it is the one for computers with ARM. The other one runs there too, but Windows takes no camera
+; from it. It is only for the user who runs it, so it needs no administrator.
 #ifndef Version
   #error Say the version: iscc /DVersion=0.1.0
 #endif
@@ -15,8 +16,15 @@ PrivilegesRequired=lowest
 DefaultDirName={autopf}\Wunoo
 DisableProgramGroupPage=yes
 DisableDirPage=auto
+#ifdef Arm
+ArchitecturesAllowed=arm64
+ArchitecturesInstallIn64BitMode=arm64
+OutputBaseFilename=wunoo-setup-{#Version}-arm
+#else
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+OutputBaseFilename=wunoo-setup-{#Version}
+#endif
 MinVersion=10.0.19041
 SetupIconFile=..\..\assets\wunoo.ico
 UninstallDisplayIcon={app}\wunoo.exe
@@ -25,7 +33,6 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 OutputDir=..\..\target\installer
-OutputBaseFilename=wunoo-setup-{#Version}
 CloseApplications=yes
 RestartApplications=no
 

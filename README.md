@@ -88,8 +88,9 @@ Or as a package for Debian, Ubuntu and Mint: `scripts/deb.sh`, then `sudo apt in
 and `./target/wunoo-*.rpm`, with `dnf install` or `zypper install`.
 
 On Windows the first two lines are the same, with the build tools of Visual Studio. There is an installer
-with every [build](https://github.com/Tnsor-Labs/wunoo/actions/workflows/build.yml) under *wunoo-windows-setup*. It
-needs no administrator. As it is not signed yet, Windows warns about it.
+with every [build](https://github.com/Tnsor-Labs/wunoo/actions/workflows/build.yml) under *wunoo-windows-setup*,
+and one for computers with ARM under *wunoo-windows-arm-setup*. They need no administrator. As they are not signed yet,
+Windows warns about them.
 
 On a Mac, `scripts/mac-app.sh` makes `target/Wunoo.app` and a disk image, which is also with every
 [build](https://github.com/Tnsor-Labs/wunoo/actions/workflows/apple.yml) under *wunoo-mac* or, for Macs with Intel,
