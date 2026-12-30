@@ -67,7 +67,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -193,7 +197,9 @@ internal fun App(made: WunooState? = null, first: Int = 0, wish: String? = null)
     CompositionLocalProvider(LocalAir provides air) { Ambient(tintsOf(s)) {
         // Again, for what it changed.
         val p = palette
-        BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+        // Whoever hears the page instead of seeing it does not get to what lies behind a sheet.
+        val behind = if (wishing || s.sending != null) Modifier.clearAndSetSemantics { } else Modifier
+        BoxWithConstraints(Modifier.fillMaxSize().then(behind).statusBarsPadding().navigationBarsPadding().imePadding()) {
         // On a tablet, or a phone that lies on its side, the pages are named beside them.
         val wide = maxWidth >= 600.dp
         Row(Modifier.fillMaxSize()) {
@@ -248,7 +254,8 @@ internal fun App(made: WunooState? = null, first: Int = 0, wish: String? = null)
             s.toast?.let { text.value = it }
             Txt(
                 text.value,
-                Modifier.clip(RoundedCornerShape(24.dp)).background(p.ink).padding(horizontal = 22.dp, vertical = 14.dp),
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    .clip(RoundedCornerShape(24.dp)).background(p.ink).padding(horizontal = 22.dp, vertical = 14.dp),
                 color = p.ground,
             )
         }

@@ -38,6 +38,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.wunoo.Parcel
 import app.wunoo.R
@@ -96,6 +98,7 @@ fun SendSheet(s: WunooState) {
         Column(
             Modifier.statusBarsPadding().padding(top = 24.dp).fillMaxWidth()
                 .graphicsLayer { translationY = rise.value * size.height }
+                .semantics { paneTitle = question(parcel) }
                 .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                 .background(p.ground)
                 .pointerInput(Unit) { detectTapGestures { } }

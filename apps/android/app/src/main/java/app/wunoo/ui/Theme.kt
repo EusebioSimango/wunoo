@@ -262,8 +262,9 @@ fun Round(
 
 /** Play and pause, and all that is in between: the two halves of the one are the bars of the other. */
 @Composable
-fun PlayPause(playing: Boolean, ink: Color, fill: Color, large: Boolean, onClick: () -> Unit) {
-    val word = if (playing) say("Pause") else say("Play")
+fun PlayPause(playing: Boolean, on: String, ink: Color, fill: Color, large: Boolean, onClick: () -> Unit) {
+    // More than one device may be playing.
+    val word = (if (playing) say("Pause") else say("Play")) + ", " + on
     Round(word, fill, large = large, solid = ink, onClick = onClick) {
         val t by animateFloatAsState(if (playing) 1f else 0f, tween(240), label = "play")
         val path = remember { Path() }

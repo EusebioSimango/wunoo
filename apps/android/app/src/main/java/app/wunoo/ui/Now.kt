@@ -15,6 +15,7 @@ import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -673,7 +674,7 @@ private fun On(
             Txt(player.title, style = if (compact) Type.strong else Type.title, color = ink, lines = if (compact) 1 else 2)
             Txt(credit, style = Type.small, color = ink, lines = 1)
         }
-        if (compact) Box(words) { PlayPause(player.playing, ink, fill, large = false) { act(MediaAction.PlayPause) } }
+        if (compact) Box(words) { PlayPause(player.playing, device, ink, fill, large = false) { act(MediaAction.PlayPause) } }
     }
     Column(below) {
         Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
@@ -684,7 +685,7 @@ private fun On(
             val held = remember(player.id, player.title) { mutableStateOf<Long?>(null) }
             val running = position(player, if (on != null) readAt else null)
             val position = held.value ?: running
-            Timeline(player, position, held, ink, act)
+            Timeline(player, device, position, held, ink, act)
             Transport(player, position, held, ink, fill, on, device, volume, act)
         }
         Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
@@ -846,7 +847,7 @@ private fun position(player: Player, readAt: Long?): Long {
 }
 
 @Composable
-private fun Timeline(player: Player, position: Long, hold: MutableState<Long?>, ink: Color, act: (MediaAction) -> Unit) {
+private fun Timeline(player: Player, device: String, position: Long, hold: MutableState<Long?>, ink: Color, act: (MediaAction) -> Unit) {
     var held by hold
     var dragging by remember { mutableStateOf(false) }
     LaunchedEffect(held, dragging) {
@@ -864,6 +865,13 @@ private fun Timeline(player: Player, position: Long, hold: MutableState<Long?>, 
     Column {
         Box(
             Modifier.fillMaxWidth().height(28.dp)
+                .semantics {
+                    contentDescription = player.title + ", " + device
+                    // The time instead of a part in a hundred.
+                    stateDescription = say("{} of {}", time(position), time(total))
+                    progressBarRangeInfo = ProgressBarRangeInfo(position.toFloat().coerceIn(0f, total.toFloat()), 0f..total.toFloat().coerceAtLeast(1f))
+                    if (player.canSeek) setProgress { go(it.toLong().coerceIn(0, total)); true }
+                }
                 .pointerInput(player.id, total, player.canSeek) {
                     if (player.canSeek) detectTapGestures { go((it.x / size.width * total).toLong().coerceIn(0, total)) }
                 }
@@ -907,10 +915,10 @@ private fun Transport(
         Arrangement.spacedBy(if (loud) 4.dp else 16.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
     ) {
         if (skips) Round(R.drawable.ic_back10, say("Back 10 seconds"), ink) { skip(-10_000) }
-        else Round(R.drawable.ic_previous, say("Previous"), ink, enabled = player.canPrevious) { act(MediaAction.Previous) }
-        PlayPause(player.playing, ink, fill, large = true) { act(MediaAction.PlayPause) }
+        else Round(R.drawable.ic_previous, say("Previous") + ", " + device, ink, enabled = player.canPrevious) { act(MediaAction.Previous) }
+        PlayPause(player.playing, device, ink, fill, large = true) { act(MediaAction.PlayPause) }
         if (skips) Round(R.drawable.ic_ahead10, say("Ahead 10 seconds"), ink) { skip(10_000) }
-        else Round(R.drawable.ic_next, say("Next"), ink, enabled = player.canNext) { act(MediaAction.Next) }
+        else Round(R.drawable.ic_next, say("Next") + ", " + device, ink, enabled = player.canNext) { act(MediaAction.Next) }
         if (loud) Volume(on!!, device, volume!!, ink, Modifier.weight(1f).padding(start = 8.dp).height(48.dp))
     }
 }

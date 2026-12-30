@@ -48,6 +48,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.wunoo.Parcel
 import app.wunoo.R
@@ -181,6 +183,7 @@ fun WishSheet(s: WunooState, open: Boolean, pages: List<Can>, begins: String = "
         Column(
             Modifier.widthIn(max = 560.dp).fillMaxWidth()
                 .graphicsLayer { translationY = -rise.value * 24.dp.toPx(); alpha = 1 - rise.value }
+                .semantics { paneTitle = say("Just type") }
                 .clip(RoundedCornerShape(28.dp)).background(p.ground)
                 .pointerInput(Unit) { detectTapGestures { } }
                 .padding(10.dp),

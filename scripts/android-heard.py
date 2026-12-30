@@ -36,10 +36,12 @@ for f in sorted(pathlib.Path(sys.argv[1]).glob("*.xml")):
         name = ", ".join(words(n))
         names[name] += 1
         what = n.get("class").rsplit(".", 1)[-1]
-        if not name:
+        # The edge of something that goes on below or above the screen.
+        cut = min(w, h) < 20
+        if not name and not cut:
             bad += 1
             out.append(f"  NO NAME {what} of {w:.0f} x {h:.0f} at {x / scale:.0f}, {y / scale:.0f}")
-        elif min(w, h) < LEAST:
+        elif name and not cut and min(w, h) < LEAST:
             out.append(f"  small {what} of {w:.0f} x {h:.0f}: {name}")
     out += [f"  {n} times: {name}" for name, n in names.items() if n > 1 and name]
     print(f"{f.stem}: {len(nodes)} to press")
