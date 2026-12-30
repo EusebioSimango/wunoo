@@ -240,7 +240,7 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         val big = busy == 1 && maxHeight >= (560 + 82 * others.size).dp * LocalDensity.current.fontScale
         // At the bottom, where the thumb is, unless the screen is too low to give up a line.
-        val stays = maxHeight >= 420.dp
+        val stays = maxHeight >= 420.dp && !largeLetters
         val tall = maxHeight
         // Room for both beside each other, as they are on a computer.
         if (maxWidth >= 560.dp) Column(Modifier.fillMaxSize().padding(bottom = 12.dp), Arrangement.spacedBy(6.dp)) {
@@ -331,7 +331,7 @@ private fun Network(n: Signal, ink: Color) = Row(Modifier, Arrangement.spacedBy(
             )
         }
     }
-    Txt(n.kind, style = Type.small, color = ink, lines = 1)
+    Txt(n.kind, style = Type.small, color = ink, one = true)
 }
 
 /** One device: what it plays, and the button that moves it. [on] is null for this phone. */
@@ -507,10 +507,10 @@ private fun Slab(
             .animateContentSize(tween(ROOM))
             .padding(20.dp, if (compact) 10.dp else 14.dp, 20.dp, if (!fills && player == null) (if (compact) 10.dp else 14.dp) else if (compact) 14.dp else 20.dp),
     ) {
-        Row(Modifier.heightIn(min = 48.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            val press = remember { MutableInteractionSource() }
+        val press = remember { MutableInteractionSource() }
+        val names = @Composable { modifier: Modifier ->
             Row(
-                Modifier.weight(1f).heightIn(min = 48.dp).then(
+                modifier.heightIn(min = 48.dp).then(
                     if (more) Modifier.clickable(press, Ringed(12.dp), onClickLabel = say("More for {}", device), role = Role.Button) { opens = !opens } else Modifier,
                 ),
                 Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
@@ -538,8 +538,9 @@ private fun Slab(
                 }
                 if (more) Icon(painterResource(R.drawable.ic_opens), null, Modifier.size(20.dp).graphicsLayer { rotationZ = 180 * tray }, ink)
             }
-            // The edge of the buttons reaches to the edge of the card.
-            Row(Modifier.offset(x = 8.dp)) {
+        }
+        val does = @Composable { modifier: Modifier ->
+            Row(modifier) {
                 if (onAlong != null && !there) Round(
                     R.drawable.ic_everywhere, if (along) say("Play it only here") else say("Play it on all devices"),
                     if (along) fill else ink, solid = if (along) ink else null, onClick = onAlong,
@@ -551,6 +552,15 @@ private fun Slab(
                 )
                 if (onFiles != null) Round(R.drawable.ic_up, say("Send files to {}", device), ink, onClick = onFiles)
             }
+        }
+        // Below the name, and as far in as that. A single one has room beside it.
+        if (largeLetters && listOfNotNull(onAlong.takeIf { !there }, onScreen, onFiles).size > 1) Column {
+            names(Modifier.fillMaxWidth())
+            does(Modifier.offset(x = 24.dp))
+        } else Row(Modifier.heightIn(min = 48.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            names(Modifier.weight(1f))
+            // The edge of the buttons reaches to the edge of the card.
+            does(Modifier.offset(x = 8.dp))
         }
         if (on != null && (holds || (opens && more))) Tray(
             on, device, can, ink, fill, onCamera?.let { see -> { see(opening()) } }, along, onAlong,
@@ -665,6 +675,12 @@ private fun On(
     } else if (big) {
         Art(art, ink, Modifier.fillMaxWidth(if (wide) 1f else .6f).aspectRatio(if (wide) 16 / 9f else 1f).then(cover))
         Spacer(Modifier.height(14.dp))
+        Txt(player.title, words, Type.title, ink, 2)
+        Txt(credit, words, Type.small, ink, 1)
+    } else if (largeLetters && !compact) {
+        // They need all of the width, and what one presses is not to be far down.
+        Art(art, ink, Modifier.size(if (wide) 76.dp * 16 / 9 else 76.dp, 76.dp).then(cover))
+        Spacer(Modifier.height(10.dp))
         Txt(player.title, words, Type.title, ink, 2)
         Txt(credit, words, Type.small, ink, 1)
     } else Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {

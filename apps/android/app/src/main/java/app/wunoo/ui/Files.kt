@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -143,8 +144,12 @@ fun FilesScreen(s: WunooState, modifier: Modifier = Modifier) {
             item { Txt(say("Files you receive are saved in Downloads, in the Wunoo folder."), Modifier.padding(20.dp), color = p.muted) }
         } else {
             item {
-                Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Txt(say("Transfers"), Modifier.weight(1f), Type.title)
+                // With large letters the button goes below the word.
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(start = 8.dp, top = 16.dp), Arrangement.SpaceBetween,
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Txt(say("Transfers"), Modifier.padding(end = 12.dp), Type.title)
                     if (s.transfers.any { it.finished }) Pill(say("Clear finished")) { Wunoo.clearTransfers() }
                 }
             }

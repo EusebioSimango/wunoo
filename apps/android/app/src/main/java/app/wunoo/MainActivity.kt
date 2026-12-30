@@ -287,7 +287,7 @@ private fun Tabs(tab: Tab, side: Boolean, wish: () -> Unit, choose: (Tab) -> Uni
     val room = LocalConfiguration.current.screenWidthDp.dp
     val much = with(LocalDensity.current) { if (side) 76.dp.toPx() else ((room - 88.dp) / Tab.entries.size - 4.dp).toPx() }
     val longest = Tab.entries.maxOf { measure.measure(it.label, Type.small, maxLines = 1, softWrap = false).size.width }
-    val style = Type.small.copy(fontSize = Type.small.fontSize * (much / longest).coerceIn(.6f, 1f))
+    val style = Type.small.copy(fontSize = Type.small.fontSize * (much / longest).coerceIn(.45f, 1f))
 
     @Composable
     fun One(t: Tab, modifier: Modifier) = Column(
@@ -296,7 +296,7 @@ private fun Tabs(tab: Tab, side: Boolean, wish: () -> Unit, choose: (Tab) -> Uni
     ) {
         val ink = if (t == tab) p.ink else p.muted
         Icon(painterResource(t.icon), null, Modifier.size(22.dp), ink)
-        Txt(t.label, style = style, color = ink, lines = 1)
+        Txt(t.label, style = style, color = ink, one = true)
     }
     @Composable
     fun Wish(modifier: Modifier) = Box(modifier.clip(RoundedCornerShape(18.dp)).background(p.here).clickable(role = Role.Button) { wish() }, Alignment.Center) {

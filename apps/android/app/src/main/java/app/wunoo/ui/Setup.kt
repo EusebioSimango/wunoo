@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -408,9 +409,19 @@ fun SettingsScreen(s: WunooState, modifier: Modifier = Modifier, onPair: () -> U
 
 /** What it is and what it is good for. On small screens only the name has to share its line, so there is room for all of it. */
 @Composable
-private fun Line(title: String, what: String, modifier: Modifier = Modifier, end: @Composable () -> Unit) = BoxWithConstraints(modifier.fillMaxWidth()) {
+private fun Line(
+    title: String, what: String, modifier: Modifier = Modifier,
+    /** With large letters a button goes below the words, or it would break the long ones. */
+    beside: Boolean = !largeLetters,
+    end: @Composable () -> Unit,
+) = BoxWithConstraints(modifier.fillMaxWidth()) {
     val wide = maxWidth > 480.dp
-    Column(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(2.dp)) {
+    if (!beside && !wide) Column(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(2.dp)) {
+        Txt(title, style = Type.strong)
+        Txt(what, style = Type.small, color = palette.muted)
+        Spacer(Modifier.height(4.dp))
+        end()
+    } else Column(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(2.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Txt(title, style = Type.strong)
@@ -427,7 +438,7 @@ private fun Line(title: String, what: String, modifier: Modifier = Modifier, end
 private fun Choice(title: String, what: String, on: Boolean, set: (Boolean) -> Unit) {
     val p = palette
     val keys = remember { MutableInteractionSource() }
-    Line(title, what, Modifier.toggleable(on, keys, null, role = Role.Switch, onValueChange = set)) {
+    Line(title, what, Modifier.toggleable(on, keys, null, role = Role.Switch, onValueChange = set), beside = true) {
         Switch(
             on, null, Modifier.indication(keys, Ringed()),
             // With something in it, it is as large as when it is on.

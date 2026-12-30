@@ -35,6 +35,7 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +65,7 @@ import androidx.compose.ui.node.DelegatingNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -254,6 +256,10 @@ private class Ring(
     }
 }
 
+/** So large that a line holds two or three words. Then names get all of its width, and more lines instead of an end cut off. */
+val largeLetters: Boolean
+    @Composable @ReadOnlyComposable get() = LocalDensity.current.fontScale >= 1.5f
+
 @Composable
 fun Txt(
     text: String,
@@ -263,10 +269,15 @@ fun Txt(
     lines: Int = Int.MAX_VALUE,
     /** It is rather a little smaller than cut off, for names and such on small screens with large letters. */
     fits: Boolean = false,
-) = Text(
-    text, modifier, color = color, style = style, maxLines = lines, overflow = TextOverflow.Ellipsis, softWrap = lines > 1,
-    autoSize = if (fits) TextAutoSize.StepBased(style.fontSize * .7f, style.fontSize, .5.sp) else null,
-)
+    /** Its place is for one line, however large the letters are. */
+    one: Boolean = false,
+) {
+    val most = if (one) 1 else if (lines <= 4 && largeLetters) lines + 2 else lines
+    Text(
+        text, modifier, color = color, style = style, maxLines = most, overflow = TextOverflow.Ellipsis, softWrap = most > 1,
+        autoSize = if (fits) TextAutoSize.StepBased(style.fontSize * .7f, style.fontSize, .5.sp) else null,
+    )
+}
 
 /** In a row that breaks, it goes to the next line rather than being cut off. */
 object Whole : LayoutModifier {
@@ -304,7 +315,9 @@ fun Pill(
     ) {
         if (picture != null) Image(picture, null, Modifier.size(22.dp))
         else if (icon != null) Icon(painterResource(icon), null, Modifier.size(20.dp), ink)
-        Txt(text, style = Type.strong, color = ink, lines = 1)
+        // One word is rather a little smaller than broken in two.
+        val word = ' ' !in text
+        Txt(text, style = Type.strong, color = ink, lines = 1, fits = word && largeLetters, one = word)
     }
 }
 

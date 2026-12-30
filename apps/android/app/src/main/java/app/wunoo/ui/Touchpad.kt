@@ -105,13 +105,20 @@ fun TouchpadScreen(s: WunooState, modifier: Modifier = Modifier) {
                 Txt(say("Tap to click, two fingers to right-click or scroll. Hold, then move, to drag."), color = p.onIdle)
             }
         }
-        Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), Arrangement.spacedBy(8.dp)) {
+        val typing = @Composable { modifier: Modifier ->
             Typing(
-                say("Type on the computer"), Modifier.weight(1f), online, { Wunoo.toComputer(Msg.TypeText(it)) },
+                say("Type on the computer"), modifier, online, { Wunoo.toComputer(Msg.TypeText(it)) },
                 { Wunoo.toComputer(Msg.KeyPress(SpecialKey.BACKSPACE)) }, { Wunoo.toComputer(Msg.KeyPress(SpecialKey.ENTER)) },
             )
-            Pill("Esc", enabled = online) { Wunoo.toComputer(Msg.KeyPress(SpecialKey.ESCAPE)) }
-            Pill("Tab", enabled = online) { Wunoo.toComputer(Msg.KeyPress(SpecialKey.TAB)) }
+        }
+        val large = largeLetters
+        // Large letters have a line of their own.
+        if (large) typing(Modifier.fillMaxWidth())
+        Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), Arrangement.spacedBy(8.dp)) {
+            val key = if (large) Modifier.weight(1f) else Modifier
+            if (!large) typing(Modifier.weight(1f))
+            Pill("Esc", key, enabled = online) { Wunoo.toComputer(Msg.KeyPress(SpecialKey.ESCAPE)) }
+            Pill("Tab", key, enabled = online) { Wunoo.toComputer(Msg.KeyPress(SpecialKey.TAB)) }
         }
     }
 }
@@ -256,7 +263,7 @@ fun Typing(hint: String, modifier: Modifier, enabled: Boolean, write: (String) -
                 Modifier.clip(RoundedCornerShape(24.dp)).background(p.surface).padding(horizontal = 18.dp, vertical = 13.dp),
                 Alignment.CenterStart,
             ) {
-                if (value.text == guard) Txt(hint, color = p.muted, lines = 1)
+                if (value.text == guard) Txt(hint, color = p.muted, fits = true, one = true)
                 field()
             }
         },

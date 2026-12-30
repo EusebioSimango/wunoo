@@ -120,5 +120,5 @@ private fun Key(name: String, held: Boolean = false, onClick: () -> Unit) {
             .clickable(role = Role.Button, onClick = onClick).defaultMinSize(48.dp, 40.dp).padding(horizontal = 12.dp)
             .semantics { if (held) stateDescription = "held" },
         Alignment.Center,
-    ) { Txt(name, style = Type.strong, color = if (held) p.onThere else Color.White, lines = 1) }
+    ) { Txt(name, style = Type.strong, color = if (held) p.onThere else Color.White, one = true) }
 }
