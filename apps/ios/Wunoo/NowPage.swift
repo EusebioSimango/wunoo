@@ -39,8 +39,9 @@ private struct DeviceCard: View {
     @State private var asks: Ability?
 
     private var player: Player? { device.isOnline ? w.there[device.id]?.first : nil }
-    private var fill: Color { device.isOnline ? p.idle : p.surface }
-    private var ink: Color { device.isOnline ? p.onIdle : p.ink }
+    private var tint: Tint? { w.lendsColours ? Tint.of(player?.art) : nil }
+    private var fill: Color { tint?.card ?? (device.isOnline ? p.idle : p.surface) }
+    private var ink: Color { tint != nil ? .white : device.isOnline ? p.onIdle : p.ink }
 
     var body: some View {
         // With very large letters a name needs all of the width.
@@ -78,7 +79,7 @@ private struct DeviceCard: View {
             }
             if let player { Playing(on: device.id, player: player, at: w.there[device.id]?.at ?? .now, ink: ink, fill: fill).transition(.opacity) }
         }
-        .padding(.vertical, 12).padding(.leading, 18).padding(.trailing, 12).slab(fill, ink)
+        .padding(.vertical, 12).padding(.leading, 18).padding(.trailing, 12).slab(tint.map { AnyShapeStyle($0.fill) } ?? AnyShapeStyle(fill), ink)
         .giving(when: $picks, to: device.id)
         .confirmationDialog(asks.map { "\($0.name) \(device.name)?" } ?? "", isPresented: Binding(get: { asks != nil }, set: { if !$0 { asks = nil } }), titleVisibility: .visible, presenting: asks) { a in
             Button(a.name, role: .destructive) { w.act(device.id, a) }

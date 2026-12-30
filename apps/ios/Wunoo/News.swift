@@ -253,7 +253,7 @@ private struct ChatView: View {
             }
             if chat.reply != nil {
                 HStack(alignment: .bottom, spacing: 8) {
-                    TextField(say("Message"), text: $text, axis: .vertical).lineLimit(1...5)
+                    TextField(say("Message"), text: $text, prompt: p.hint(say("Message")), axis: .vertical).lineLimit(1...5)
                         .padding(.horizontal, 18).padding(.vertical, 12).background(p.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                     Round(icon: "arrow.up", label: say("Send"), ink: p.onHere, solid: p.here) {
                         w.news.answer(chat, text.trimmingCharacters(in: .whitespacesAndNewlines))

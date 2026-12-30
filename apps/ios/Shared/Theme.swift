@@ -12,7 +12,11 @@ struct Palette {
         self.strong = strong
     }
 
+    /// At the side of this device, and at that of the others.
     var ground: Color { Color(rgb: c.groundHere) }
+    var groundThere: Color { Color(rgb: c.groundThere) }
+    /// What a hint in an empty field looks like: that of iOS is too pale to read.
+    func hint(_ text: String) -> Text { Text(text).foregroundColor(muted) }
     var surface: Color { Color(rgb: c.surface) }
     var raised: Color { Color(rgb: c.raised) }
     var ink: Color { Color(rgb: c.ink) }
@@ -59,11 +63,13 @@ extension Font {
 
 /// Gives all below it the colours, for light and dark.
 struct Themed: ViewModifier {
+    /// What the cover of something elsewhere lends to all.
+    var there: UInt32?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
-        let p = Palette(dark: scheme == .dark, strong: contrast == .increased)
+        let p = Palette(there: there, dark: scheme == .dark, strong: contrast == .increased)
         content.environment(\.palette, p).font(.plain).foregroundStyle(p.ink).tint(p.hereWords)
     }
 }
@@ -104,7 +110,7 @@ struct Round: View {
             Image(systemName: icon).font(.system(size: large ? 24 : 19, weight: .semibold))
                 .frame(width: large ? 56 : 46, height: large ? 56 : 46)
                 .background(solid ?? .clear, in: Circle()).foregroundStyle(ink).contentShape(Circle())
-                .overlay { if p.strong { Circle().strokeBorder(ink, lineWidth: 1) } }
+                .overlay { if p.strong { Circle().strokeBorder(ink, lineWidth: 1).padding(2) } }
         }
         .buttonStyle(Gives()).accessibilityLabel(label)
     }

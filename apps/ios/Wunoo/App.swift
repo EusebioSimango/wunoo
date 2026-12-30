@@ -7,7 +7,7 @@ import SwiftUI
 
     var body: some Scene {
         WindowGroup {
-            Root().environmentObject(Wunoo.shared).modifier(Themed())
+            Dressed().environmentObject(Wunoo.shared)
                 .onOpenURL { Wunoo.shared.open($0) }
                 .onReceive(NotificationCenter.default.publisher(for: UIDevice.batteryLevelDidChangeNotification)) { _ in Wunoo.shared.tellBattery() }
                 .onReceive(NotificationCenter.default.publisher(for: UIDevice.batteryStateDidChangeNotification)) { _ in Wunoo.shared.tellBattery() }
@@ -40,6 +40,13 @@ private func dressTabs() {
     }
     UITabBar.appearance().standardAppearance = bar
     UITabBar.appearance().scrollEdgeAppearance = bar
+}
+
+/// All of it, in the colours of the app or in those that a cover lends.
+private struct Dressed: View {
+    @EnvironmentObject private var w: Wunoo
+
+    var body: some View { Root().modifier(Themed(there: w.cover?.lent)).animation(.easeInOut(duration: 0.4), value: w.cover?.lent) }
 }
 
 struct Root: View {
@@ -119,7 +126,9 @@ struct Paper<Content: View>: View {
     init(@ViewBuilder content: () -> Content) { self.content = content() }
 
     var body: some View {
-        content.frame(maxWidth: .infinity, maxHeight: .infinity).background(p.ground.ignoresSafeArea())
+        content.frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(LinearGradient(colors: [p.groundThere, p.ground], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
+            .toolbarBackground(p.ground, for: .tabBar)
     }
 }
 

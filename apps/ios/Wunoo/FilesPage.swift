@@ -121,7 +121,7 @@ private struct FolderPage: View {
                 Spacer()
             }
             .padding(.horizontal, 8)
-            TextField(say("Find a file or folder"), text: $find).submitLabel(.search).autocorrectionDisabled()
+            TextField(say("Find a file or folder"), text: $find, prompt: p.hint(say("Find a file or folder"))).submitLabel(.search).autocorrectionDisabled()
                 .padding(.horizontal, 18).frame(minHeight: 46).background(p.surface, in: Capsule()).padding(.horizontal, 16).padding(.vertical, 8)
                 .task(id: find) {
                     // Not for each letter.

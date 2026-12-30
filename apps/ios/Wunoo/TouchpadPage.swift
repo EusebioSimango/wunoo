@@ -44,7 +44,7 @@ struct TouchpadPage: View {
         }
         HStack(spacing: 8) {
             // It is typed there at once, and here it can still be seen.
-            TextField(say("Type on the computer"), text: $typed).focused($types).autocorrectionDisabled().textInputAutocapitalization(.never)
+            TextField(say("Type on the computer"), text: $typed, prompt: p.hint(say("Type on the computer"))).focused($types).autocorrectionDisabled().textInputAutocapitalization(.never)
                 .padding(.horizontal, 18).frame(minHeight: 48).background(p.surface, in: Capsule())
                 .onChange(of: typed) { [typed] now in changed(typed, now, pc) }
                 .onSubmit {

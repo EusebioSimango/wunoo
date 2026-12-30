@@ -298,7 +298,8 @@ private fun Round(
             .size(if (large) 56.dp else 48.dp)
             .clip(CircleShape)
             .background(solid ?: if (large) ink.copy(alpha = .18f) else Color.Transparent)
-            .then(palette.rim(ink))
+            // So that two beside each other do not touch.
+            .then(if (palette.strong) Modifier.padding(2.dp).then(palette.rim(ink)) else Modifier)
             .clickable(enabled, onClickLabel = label, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { content() }

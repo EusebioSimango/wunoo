@@ -12,11 +12,11 @@ one() {
     local what=$1 kind=$2 id words page
     shift 2
     id=$(xcrun simctl create "wunoo $what" "$kind" "$runtime") || { echo "no $kind here"; return 0; }
-    time xcrun simctl bootstatus "$id" -b > /dev/null
-    xcrun simctl status_bar "$id" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
-    xcrun simctl install "$id" $app
+    time within 300 xcrun simctl bootstatus "$id" -b > /dev/null || { echo "$kind does not start"; return 0; }
+    within 60 xcrun simctl status_bar "$id" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+    within 180 xcrun simctl install "$id" $app || { echo "$kind does not take it"; return 0; }
     # Something that can be given to another device.
-    echo "https://wunoo.app" | xcrun simctl pbcopy "$id" || true
+    echo "https://wunoo.app" | within 60 xcrun simctl pbcopy "$id" || true
     # It has a lot to do at first.
     sleep 10
     shot() {
@@ -39,6 +39,11 @@ one() {
                 within 60 xcrun simctl ui "$id" appearance dark || true
                 shot "$page" SIMCTL_CHILD_WUNOO_PAGE="${page#dark-}"
                 within 60 xcrun simctl ui "$id" appearance light || true ;;
+            cover-*) shot "$page" SIMCTL_CHILD_WUNOO_COVER=1 SIMCTL_CHILD_WUNOO_PAGE="${page#cover-}" ;;
+            strong-*)
+                within 60 xcrun simctl ui "$id" increase_contrast enabled || true
+                shot "$page" SIMCTL_CHILD_WUNOO_PAGE="${page#strong-}"
+                within 60 xcrun simctl ui "$id" increase_contrast disabled || true ;;
             large-*)
                 words=(-AppleLanguages '(fr)')
                 within 60 xcrun simctl ui "$id" content_size accessibility-extra-large || true
@@ -53,7 +58,7 @@ one() {
     within 90 xcrun simctl shutdown "$id" || true
     rm -f "$dir/seen.log"
 }
-one phone "iPhone 16 Pro" now dark-now first messages chat touchpad files settings fr-now
+one phone "iPhone 16 Pro" now cover-now dark-now first messages chat touchpad files settings fr-now strong-now strong-messages
 one small "iPhone SE (3rd generation)" now fr-files large-now large-files
 one tablet "iPad Air 11-inch (M2)" now chat dark-files settings
 # One that is missing is no reason to stop, but many are.

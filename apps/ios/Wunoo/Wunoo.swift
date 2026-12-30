@@ -73,6 +73,8 @@ import UserNotifications
     @AppStorage("name", store: Home.settings) private var kept = ""
     @AppStorage("clipboard") var takesClipboard = true
     @AppStorage("files") var showsFiles = false
+    /// Cards take the colour of the cover, not of where it plays.
+    @AppStorage("coverColours") var coverColours = false
     @AppStorage("computer") private var chosen = ""
 
     let news = News()
@@ -594,6 +596,15 @@ extension TransferUpdate: Identifiable {
 extension Wunoo {
     static let pretends = ProcessInfo.processInfo.environment["WUNOO_PRETEND"] != nil
 
+    /// A cover, from one colour to another.
+    private func drawn() -> Data {
+        UIGraphicsImageRenderer(size: CGSize(width: 320, height: 180)).jpegData(withCompressionQuality: 0.9) { c in
+            let of = [UIColor(red: 0.08, green: 0.42, blue: 0.5, alpha: 1), UIColor(red: 0.9, green: 0.78, blue: 0.42, alpha: 1)].map(\.cgColor)
+            guard let g = CGGradient(colorsSpace: nil, colors: of as CFArray, locations: nil) else { return }
+            c.cgContext.drawLinearGradient(g, start: .zero, end: CGPoint(x: 320, y: 180), options: [])
+        }
+    }
+
     func pretend() {
         known = true
         func one(_ id: String, _ name: String, _ kind: DeviceKind, _ status: PeerStatus, _ battery: UInt8?, _ signal: Signal? = nil) -> Peer {
@@ -609,7 +620,7 @@ extension Wunoo {
         ]
         there["b"] = Remote(players: [Player(
             id: "1", app: "YouTube", title: "How a lighthouse lens is made", artist: "Workshop films", album: "", playing: true, positionMs: 87_000,
-            durationMs: 254_000, canSeek: true, canNext: true, canPrevious: true, url: nil, art: nil
+            durationMs: 254_000, canSeek: true, canNext: true, canPrevious: true, url: nil, art: ProcessInfo.processInfo.environment["WUNOO_COVER"].map { _ in drawn() }
         )], at: Date())
         volumes["b"] = 60
         if ProcessInfo.processInfo.environment["WUNOO_PAGE"] == "messages" { news.pretend() }
