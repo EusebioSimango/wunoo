@@ -750,7 +750,7 @@ struct DevicesPage {
           }, (d: Peer) => d.id + d.name)
         }
         Text(say("Pairing with another computer? Enter its address or paste its link.")).plain().fontColor($r('app.color.muted'))
-        TextInput({ text: $$this.typed, placeholder: '192.168.1.20 or wunoo://…' })
+        TextInput({ text: $$this.typed, placeholder: '192.168.1.20, wunoo://…' })
           .fontFamily(FONT).height(52).backgroundColor($r('app.color.surface')).fontColor($r('app.color.ink'))
           .onSubmit(() => this.w.pairWith(this.typed))
         Pill({ text: say("Connect"), can: this.typed.trim() !== '', wide: true, does: () => this.w.pairWith(this.typed) })
