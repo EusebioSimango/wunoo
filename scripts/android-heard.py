@@ -36,8 +36,8 @@ for f in sorted(pathlib.Path(sys.argv[1]).glob("*.xml")):
         name = ", ".join(words(n))
         names[name] += 1
         what = n.get("class").rsplit(".", 1)[-1]
-        # The edge of something that goes on below or above the screen.
-        cut = min(w, h) < 20
+        # The edge of something that goes on below or above, where its words are. Whole ones are larger.
+        cut = min(w, h) < (20 if name else LEAST)
         if not name and not cut:
             bad += 1
             out.append(f"  NO NAME {what} of {w:.0f} x {h:.0f} at {x / scale:.0f}, {y / scale:.0f}")
