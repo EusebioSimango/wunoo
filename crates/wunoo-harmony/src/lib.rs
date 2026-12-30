@@ -186,6 +186,16 @@ enum Ask {
     /// its end, as with a screen, and `close` ends it.
     Along { peer: String, id: String },
     Close { id: String },
+    /// What the card of something with this cover looks like: its colour, and that at its foot. `null` if the
+    /// cover has none to lend.
+    Card { art: String },
+}
+
+/// Both in one, as `#0a1b2c #0a1b2c`.
+fn card(art: &str) -> Option<String> {
+    let small = image::load_from_memory(&BASE64.decode(art.as_bytes()).ok()?).ok()?.thumbnail_exact(32, 32).to_rgb8();
+    let (card, low) = wunoo_core::colours::card(wunoo_core::tint::of_cover(&small)?);
+    Some(format!("#{card:06x} #{low:06x}"))
 }
 
 /// Does it, and answers in JSON: `null` where there is nothing to say.
@@ -222,6 +232,7 @@ pub fn ask(core: &Core, what: &str) -> Result<String> {
         Ask::Hear { id, on } => json!(core.sights.hear(node, &id, on)?),
         Ask::Along { peer, id } => json!(core.sights.along(node, &core.tell, peer, id)),
         Ask::Close { id } => json!(core.sights.close(node, &id)),
+        Ask::Card { art } => json!(card(&art)),
     };
     Ok(answer.to_string())
 }

@@ -174,6 +174,7 @@ export interface Ask {
   surface?: string;
   on?: boolean;
   act?: Act;
+  art?: string;
 }
 
 export interface Config {

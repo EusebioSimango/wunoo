@@ -69,9 +69,15 @@ struct DeviceCard {
     return this.here ? this.w.plays.get(this.device.id)?.[0] : undefined;
   }
 
+  /** What its cover lends. */
   @Computed
-  get ink(): Resource {
-    return this.here ? $r('app.color.on_there') : $r('app.color.ink');
+  get card(): string[] {
+    return this.w.cardOf(this.player?.art);
+  }
+
+  @Computed
+  get ink(): ResourceColor {
+    return this.card.length > 0 ? Color.White : this.here ? $r('app.color.on_there') : $r('app.color.ink');
   }
 
   @Builder
@@ -92,8 +98,8 @@ struct DeviceCard {
       Round({
         icon: p.playing ? $r('app.media.pause') : $r('app.media.play'),
         label: p.playing ? say("Pause") : say("Play"),
-        ink: $r('app.color.there'),
-        fill: $r('app.color.on_there'),
+        ink: this.card.length > 0 ? this.card[0] : $r('app.color.there'),
+        fill: this.ink,
         does: () => this.w.control(this.device.id, p, 'play_pause')
       })
     }
@@ -157,7 +163,11 @@ struct DeviceCard {
     .width('100%')
     .padding({ left: 18, right: 12, top: 12, bottom: 12 })
     .borderRadius(28)
-    .backgroundColor(this.here ? $r('app.color.there') : $r('app.color.surface'))
+    .linearGradient({ angle: 180, colors: [[this.fill(0), 0], [this.fill(1), 1]] })
+  }
+
+  private fill(at: number): ResourceColor {
+    return this.card.length > 1 ? this.card[at] : this.here ? $r('app.color.there') : $r('app.color.surface');
   }
 }
 
@@ -797,6 +807,11 @@ struct DevicesPage {
         Row() {
           Text(say("What is copied elsewhere can be pasted here")).plain().layoutWeight(1)
           Toggle({ type: ToggleType.Switch, isOn: this.w.pastes }).selectedColor($r('app.color.here')).onChange((on: boolean) => this.w.setPastes(on))
+        }
+        .width('100%')
+        Row() {
+          Text(say("Colors from the cover")).plain().layoutWeight(1)
+          Toggle({ type: ToggleType.Switch, isOn: this.w.covers }).selectedColor($r('app.color.here')).onChange((on: boolean) => this.w.setCovers(on))
         }
         .width('100%')
       }

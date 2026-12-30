@@ -86,6 +86,8 @@ export class Wunoo {
   @Trace link: string = '';
   /** What others copy can be pasted here. */
   @Trace pastes: boolean = true;
+  /** Cards take the colour of the cover. */
+  @Trace covers: boolean = false;
   @Trace calls: Call[] = [];
   /** What is looked at. */
   @Trace sight: Sight | null = null;
@@ -108,6 +110,7 @@ export class Wunoo {
   private net: connection.NetConnection | null = null;
   private clears: number = 0;
   private waiting: string = '';
+  private cards: Map<string, string[]> = new Map();
 
   get paired(): Peer[] {
     return this.peers.filter(p => p.status !== 'nearby');
@@ -141,6 +144,7 @@ export class Wunoo {
       this.kept = preferences.getPreferencesSync(context, { name: 'settings' });
       this.name = this.kept.getSync('name', this.name) as string;
       this.pastes = this.kept.getSync('pastes', true) as boolean;
+      this.covers = this.kept.getSync('covers', false) as boolean;
       this.chats.on = this.kept.getSync('news', false) as boolean;
       if (!fs.accessSync(gets)) {
         fs.mkdirSync(gets);
@@ -273,6 +277,28 @@ export class Wunoo {
     this.name = name;
     this.keep('name', name);
     this.ask({ do: 'set_name', name: name });
+  }
+
+  setCovers(on: boolean): void {
+    this.covers = on;
+    this.keep('covers', on);
+  }
+
+  /** The colour of a card with this cover, and that at its foot. Nothing if it has none, or if nobody wants that. */
+  cardOf(art: string | null | undefined): string[] {
+    if (!this.covers || !art) {
+      return [];
+    }
+    let card = this.cards.get(art);
+    if (card === undefined) {
+      const said = this.ask({ do: 'card', art: art }) as string | null;
+      card = said === null ? [] : said.split(' ');
+      if (this.cards.size > 50) {
+        this.cards.clear();
+      }
+      this.cards.set(art, card);
+    }
+    return card;
   }
 
   setPastes(on: boolean): void {

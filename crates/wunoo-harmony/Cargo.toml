@@ -17,6 +17,8 @@ serde.workspace = true
 serde_json.workspace = true
 data-encoding = "2"
 serde_bytes = "0.11"
+# For the colour of a cover.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 
 # Only there is what it calls.
 [target.'cfg(target_env = "ohos")'.dependencies]

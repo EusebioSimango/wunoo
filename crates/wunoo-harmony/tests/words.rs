@@ -254,3 +254,22 @@ fn all_that_the_app_asks_is_understood() {
         }
     }
 }
+
+#[test]
+fn a_cover_lends_its_colour_to_a_card() {
+    use image::{ImageFormat, Rgb, RgbImage};
+    let d = Device::new("Phone");
+    let card = |c: [u8; 3], how| {
+        let mut b = std::io::Cursor::new(vec![]);
+        RgbImage::from_pixel(300, 200, Rgb(c)).write_to(&mut b, how).unwrap();
+        d.ask(json!({ "do": "card", "art": data_encoding::BASE64.encode(b.get_ref()) }))
+    };
+    for how in [ImageFormat::Png, ImageFormat::Jpeg] {
+        let all = card([20, 90, 200], how);
+        let all: Vec<_> = all.as_str().unwrap().split(' ').map(|c| u32::from_str_radix(c.strip_prefix('#').unwrap(), 16).unwrap()).collect();
+        assert_eq!(all.len(), 2);
+        // Blue, and darker below.
+        assert!(all.iter().all(|c| c & 0xff > c >> 16) && all[1] & 0xff < all[0] & 0xff, "{all:x?}");
+    }
+    assert_eq!(d.ask(json!({ "do": "card", "art": "bm8gcGljdHVyZQ==" })), Value::Null);
+}

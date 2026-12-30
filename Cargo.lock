@@ -7322,6 +7322,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "data-encoding",
+ "image",
  "napi-derive-ohos",
  "napi-ohos",
  "serde",
