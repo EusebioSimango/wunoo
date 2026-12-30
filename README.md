@@ -12,7 +12,8 @@ and no server.
 
 Today that means computers with Linux and phones with Android, as many of each as you like, and
 since December 2026 a first version for Windows. There are first apps for the Mac, the iPhone and HarmonyOS,
-too, which nobody has used on a real one yet; see [the roadmap](docs/ROADMAP.md). What we measured on the way, above all on slow links, is in
+too, which nobody has used on a real one yet; see [the roadmap](docs/ROADMAP.md). Would you like to help?
+[Here is how](CONTRIBUTING.md). What we measured on the way, above all on slow links, is in
 [what we found out](docs/RESEARCH.md).
 
 | Just type what you want | Answer from any device | Files, wherever they are |
@@ -162,17 +163,18 @@ With several devices, say which: `wunoo send photo.jpg --to "Pixel 9"`,
 `wunoo take --from "Pixel 9"`, `wunoo ring "Pixel 9"`. From one device to another:
 `wunoo take --from "Pixel 9" --to "Work laptop"`.
 
-## Layout
+## Help build it
 
-    crates/wunoo-core       identity, encryption, discovery, transfers, handoff (Rust, all platforms)
-    crates/wunoo-desktop    desktop app and command line (Rust, Slint)
-    apps/android           Android app (Kotlin, Compose) on top of wunoo-core
-    apps/browser-extension
-    tools/wireless-display  the wireless display alone, as two Python programs
-    docs                   architecture, protocol, roadmap
+Wunoo is made in public, and there is room for you, whether you write code or not. What helps most is a device we do not
+have: [try Wunoo on yours, and tell us how it went](https://github.com/Tnsor-Labs/wunoo/issues/new?template=device_report.yml).
 
-Every push builds and tests all of it, see `.github/workflows`: the packages for Linux, the
-APK for Android and the browser extension can be fetched there for two weeks.
+- [CONTRIBUTING.md](CONTRIBUTING.md): where to start, how to get it running, where things are, and what we look at
+- [Good first issues](https://github.com/Tnsor-Labs/wunoo/contribute), and
+  [all where help is wanted](https://github.com/Tnsor-Labs/wunoo/issues?q=is%3Aopen+label%3A%22help+wanted%22)
+- [docs/ROADMAP.md](docs/ROADMAP.md): where it goes, and in which order
+
+Every push and every pull request builds and tests all of it, see `.github/workflows`: the packages for Linux, the
+installers for Windows, the APK for Android and the browser extension can be fetched there for two weeks.
 
 Tests: `cargo test`. `cargo test -- --ignored` adds one that searches YouTube.
 

@@ -1,0 +1,57 @@
+name: I tried it on my device
+description: The most useful thing of all, also if everything was fine
+title: "Tried on: "
+labels: ["device report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Nearly everything in Wunoo is tried on GitHub's computers and in emulators. You have what we lack: real devices.
+        Try as much or as little as you like. Please leave out messages, names, phone numbers and pairing codes, in pictures, too.
+  - type: textarea
+    id: devices
+    attributes:
+      label: Your devices
+      description: Each with its maker, model and system.
+      placeholder: |
+        Infinix Hot 40, Android 13
+        HP laptop, Windows 11, Intel graphics
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: What `wunoo --version` says, or the page at GitHub that you have it from.
+    validations:
+      required: true
+  - type: checkboxes
+    id: worked
+    attributes:
+      label: What worked
+      options:
+        - label: Installing it
+        - label: Pairing
+        - label: Files, both ways
+        - label: What plays on the other device, and "Continue here"
+        - label: The clipboard
+        - label: Messages, and answering them
+        - label: Seeing the screen of the other device
+        - label: Using it with mouse and keyboard
+        - label: Calls
+        - label: The phone as camera or microphone
+        - label: Still connected after the phone lay there for an hour
+  - type: textarea
+    id: wrong
+    attributes:
+      label: What did not
+      description: What happened instead? Nothing at all is an answer, too.
+    validations:
+      required: false
+  - type: textarea
+    id: feel
+    attributes:
+      label: How it felt
+      description: Quick or slow, clear or confusing? Did a phone get warm, or its battery go down?
+    validations:
+      required: false

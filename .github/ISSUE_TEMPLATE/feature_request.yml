@@ -1,0 +1,42 @@
+name: An idea
+description: Something that Wunoo should do, or do better
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do
+      description: And what is in the way today? That helps more than a finished solution.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: How it could be
+      description: Rough is fine. If another program does it well, name it.
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where
+      multiple: true
+      options:
+        - Not sure
+        - Windows
+        - Android
+        - Linux
+        - macOS
+        - iPhone and iPad
+        - HarmonyOS
+        - Browser extension
+        - Core (finding, pairing, sending)
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: I looked through the issues and did not find it there.
+          required: true

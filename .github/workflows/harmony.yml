@@ -6,6 +6,8 @@ on:
   push:
     branches: [main, windows, harmony]
     paths: ["apps/harmony/**", "crates/wunoo-core/**", "crates/wunoo-harmony/**", "lang/**", "scripts/harmony-app.sh", ".github/workflows/harmony.yml", "Cargo.lock"]
+  pull_request:
+    paths: ["apps/harmony/**", "crates/wunoo-core/**", "crates/wunoo-harmony/**", "lang/**", "scripts/harmony-app.sh", ".github/workflows/harmony.yml", "Cargo.lock"]
   workflow_dispatch:
 
 permissions:

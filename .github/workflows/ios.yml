@@ -5,6 +5,8 @@ on:
   push:
     branches: [main, ios]
     paths: ["apps/ios/**", "crates/wunoo-core/**", "lang/**", "scripts/*ios*", ".github/workflows/ios.yml", "Cargo.lock"]
+  pull_request:
+    paths: ["apps/ios/**", "crates/wunoo-core/**", "lang/**", "scripts/*ios*", ".github/workflows/ios.yml", "Cargo.lock"]
   workflow_dispatch:
 
 permissions:

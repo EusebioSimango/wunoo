@@ -1,0 +1,79 @@
+name: Something does not work
+description: Tell us what went wrong, so that we can see it, too
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. Please leave out what is private: messages, names, phone numbers and pairing codes, in pictures, too.
+        A weakness that others could use does not belong here, see [SECURITY.md](https://github.com/Tnsor-Labs/wunoo/blob/main/SECURITY.md).
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where is it wrong
+      multiple: true
+      options:
+        - Not sure
+        - Windows
+        - Android
+        - Linux
+        - macOS
+        - iPhone and iPad
+        - HarmonyOS
+        - Browser extension
+        - Core (finding, pairing, sending)
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: And what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to see it
+      description: Step by step, from where both devices are connected. Does it happen every time?
+    validations:
+      required: true
+  - type: textarea
+    id: devices
+    attributes:
+      label: The devices
+      description: Each with its maker, model and system.
+      placeholder: |
+        Tecno Spark 20, Android 14
+        Laptop, Ubuntu 24.04, GNOME on Wayland
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: What `wunoo --version` says, or the commit, or the page at GitHub that you have it from.
+    validations:
+      required: true
+  - type: dropdown
+    id: link
+    attributes:
+      label: What connects them
+      options:
+        - Not sure
+        - Wi-Fi, 5 GHz
+        - Wi-Fi, 2.4 GHz
+        - The hotspot of a phone
+        - Cable
+        - Bluetooth only
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: I looked through the issues and did not find it there.
+          required: true
+        - label: There are no messages, names, phone numbers or pairing codes of anybody in it.
+          required: true

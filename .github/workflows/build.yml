@@ -409,3 +409,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: python3 -m py_compile tools/wireless-display/*.py scripts/*.py
+
+  # One name for all of the above, which a change has to have before it goes to main.
+  passed:
+    name: Build passed
+    needs: [linux, deb, deb-installs, rpm-installs, windows, windows-arm-setup, windows-arm, windows-tests, android, android-starts, android-pages, core, browser, script]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: |
+          echo "$RESULTS"
+          ! grep -qE '"result": "(failure|cancelled|skipped)"' <<< "$RESULTS"
+        env:
+          RESULTS: ${{ toJSON(needs) }}

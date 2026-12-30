@@ -34,8 +34,8 @@ take() {
     if ! adb shell pidof app.wunoo >/dev/null; then adb logcat -d -b crash | tail -n 40; echo "$1: it is gone" >&2; exit 1; fi
 }
 
-# A phone of today, a small one with large letters, a tablet on its side.
-for size in "phone 1080x2400 420 1.0" "small 720x1280 320 1.3" "tablet 2000x1200 240 1.0"; do
+# A phone of today, a small one with large letters, one with the largest that Android has, a tablet on its side.
+for size in "phone 1080x2400 420 1.0" "small 720x1280 320 1.3" "large 720x1600 320 2.0" "tablet 2000x1200 240 1.0"; do
     set -- $size
     dpi=$3
     adb shell wm size "$2"; adb shell wm density "$3"; adb shell settings put system font_scale "$4"
