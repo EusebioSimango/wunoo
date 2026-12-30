@@ -75,7 +75,9 @@ struct Root: View {
         .onAppear {
             ways.onChange = { w.networkChanged() }
             // The machine that takes pictures waits for this.
+            #if DEBUG
             if Wunoo.pretends { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { FileHandle.standardError.write(Data("seen\n".utf8)) } }
+            #endif
         }
     }
 

@@ -25,12 +25,12 @@ struct FilesPage: View {
                             asks = true
                         } label: {
                             HStack(spacing: 12) {
-                                Image(systemName: kindIcon(d.kind)).frame(width: 28)
-                                Text(d.name).lineLimit(1)
+                                Image(systemName: kindIcon(d.kind)).font(.system(size: 18)).frame(width: 28)
+                                Text(d.name).lineLimit(2).multilineTextAlignment(.leading)
                                 Spacer()
-                                Image(systemName: "arrow.up.to.line")
+                                Image(systemName: "arrow.up.to.line").font(.system(size: 18))
                             }
-                            .font(.strong).padding(.horizontal, 16).frame(minHeight: 48)
+                            .font(.strong).padding(.horizontal, 16).padding(.vertical, 6).frame(minHeight: 48)
                             .background(p.onIdle.opacity(0.1), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                         }
                         .buttonStyle(Gives())
