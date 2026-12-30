@@ -1,5 +1,5 @@
 # What a screen reader finds on each page of the window of Wunoo with this process id. Fails if something that
-# can be pressed or typed into has no name, or if a page cannot be opened that way.
+# can be pressed or typed into has no name or cannot be used, or if a page cannot be opened that way.
 param([Parameter(Mandatory)][int]$Id, [string]$List = 'heard.txt')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
@@ -13,6 +13,7 @@ function Parts {
 }
 $nameless = 0
 $unreachable = @()
+$dead = @()
 foreach ($page in 'Now', 'Messages', 'Calls', 'Files', 'Devices', 'Settings') {
     # With something new on it, its name says how much.
     $tab = Parts | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::TabItem -and $_.Current.Name -match "^$page(, |$)" } | Select-Object -First 1
@@ -27,6 +28,7 @@ foreach ($page in 'Now', 'Messages', 'Calls', 'Files', 'Devices', 'Settings') {
         # The buttons that Windows itself puts at the top of a window are reached in its own way.
         $does = $e.GetSupportedPatterns().ProgrammaticName -join ' '
         if (-not $c.Name) { $nameless++ }
+        if (-not $does) { $dead += "$page, $kind $($c.Name)" }
         if (-not $c.IsKeyboardFocusable -and $c.IsEnabled -and $c.FrameworkId -ne 'Win32' -and -not $c.AutomationId.Contains('-')) { $unreachable += "$page, $kind $($c.Name)" }
         $on = $null
         $state = if ($e.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$on)) { $on.Current.ToggleState } elseif ($e.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$on)) { if ($on.Current.IsSelected) { 'chosen' } }
@@ -36,5 +38,6 @@ foreach ($page in 'Now', 'Messages', 'Calls', 'Files', 'Devices', 'Settings') {
     "$page", $lines | Out-File -Append -Encoding utf8 $List
 }
 if ($unreachable) { "without the keys: $(($unreachable | Select-Object -Unique) -join '; ')" }
+if ($dead) { throw "cannot be used: $($dead -join '; ')" }
 if ($nameless) { throw "$nameless without a name, see $List" }
 'ok: a screen reader finds a name for everything'

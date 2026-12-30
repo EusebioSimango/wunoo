@@ -181,9 +181,6 @@ export component Btn inherits Rectangle {
     in property <string> text;
     // For those who hear it, if the text alone does not tell.
     in property <string> says: text;
-    // One of several, of which one is chosen.
-    in property <bool> choice;
-    in property <bool> chosen;
     in property <image> icon;
     in property <color> fill: Theme.raised;
     in property <color> ink: Theme.ink;
@@ -205,8 +202,6 @@ export component Btn inherits Rectangle {
     forward-focus: focus;
     accessible-role: button;
     accessible-label: says;
-    accessible-item-selectable: choice;
-    accessible-item-selected: chosen;
     accessible-action-default => { if (enabled) { clicked(); } }
 
     HorizontalLayout {
@@ -245,6 +240,14 @@ export component Btn inherits Rectangle {
         border-width: 2px;
         border-color: Theme.here-words;
     }
+}
+
+// One of several, of which one is chosen. Windows does not press a button that says so.
+export component Choice inherits Btn {
+    in property <bool> chosen;
+    accessible-role: list-item;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.chosen;
 }
 
 export component Field inherits Rectangle {

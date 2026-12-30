@@ -1,5 +1,5 @@
 import { ScrollView, ListView } from "std-widgets.slint";
-import { Theme, Colours, Room, Seen, Follow, Reach, Txt, Icon, Btn, Field, Writer, Switch, Toggle, RoundBtn, PlayBtn, KindIcon } from "theme.slint";
+import { Theme, Colours, Room, Seen, Follow, Reach, Txt, Icon, Btn, Choice, Field, Writer, Switch, Toggle, RoundBtn, PlayBtn, KindIcon } from "theme.slint";
 import { ScreenWindow, ShownWindow } from "screen.slint";
 import { TrayWindow, Berth, Sign } from "tray.slint";
 import { Air, Flyer, Dock, Card, Row } from "air.slint";
@@ -1763,7 +1763,7 @@ component MessagesPage inherits Rectangle {
                         }
                     }
                 }
-                accessible-role: button;
+                accessible-role: list-item;
                 accessible-label: c.title + (c.unread ? ", " + @tr("New") : "") + ", " + c.preview + ", " + c.time;
                 accessible-item-selectable: true;
                 accessible-item-selected: Api.chat-open && Api.chat.id == c.id;
@@ -1911,8 +1911,9 @@ component CallsPage inherits Rectangle {
         if Api.phones.length > 1: HorizontalLayout {
             alignment: start;
             spacing: 8px;
-            for d in Api.phones: Btn {
+            for d in Api.phones: Choice {
                 text: d.name;
+                chosen: d.id == Api.phone.id;
                 enabled: d.online;
                 fill: d.id == Api.phone.id ? Theme.there : Theme.surface;
                 ink: d.id == Api.phone.id ? Theme.on-there : Theme.ink;
@@ -2930,25 +2931,23 @@ component SettingsPage inherits Rectangle {
                     property <int> many: max(2, floor(self.width / 150px));
                     property <length> each: (self.width + 8px) / self.many;
                     height: ceil((Api.languages.length + 1) / self.many) * 48px - 8px;
-                    Btn {
+                    Choice {
                         x: 0;
                         y: 0;
                         width: tongues.each - 8px;
                         height: 40px;
                         text: tongues.each < 230px ? @tr("Automatic") : @tr("As this computer");
-                        choice: true;
                         chosen: Api.language == "";
                         fill: Api.language == "" ? Theme.here : Theme.raised;
                         ink: Api.language == "" ? Theme.on-here : Theme.ink;
                         clicked => { Api.speak(""); }
                     }
-                    for l[i] in Api.languages: Btn {
+                    for l[i] in Api.languages: Choice {
                         x: mod(i + 1, tongues.many) * tongues.each;
                         y: floor((i + 1) / tongues.many) * 48px;
                         width: tongues.each - 8px;
                         height: 40px;
                         text: l.title;
-                        choice: true;
                         chosen: Api.language == l.id;
                         fill: Api.language == l.id ? Theme.here : Theme.raised;
                         ink: Api.language == l.id ? Theme.on-here : Theme.ink;
