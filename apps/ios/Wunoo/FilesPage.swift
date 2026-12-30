@@ -26,7 +26,7 @@ struct FilesPage: View {
                         } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: kindIcon(d.kind)).font(.system(size: 18)).frame(width: 28)
-                                Text(d.name).lineLimit(2).multilineTextAlignment(.leading)
+                                Text(d.name).lineLimit(4).multilineTextAlignment(.leading)
                                 Spacer()
                                 Image(systemName: "arrow.up.to.line").font(.system(size: 18))
                             }

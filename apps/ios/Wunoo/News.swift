@@ -173,7 +173,8 @@ struct MessagesPage: View {
         List {
             ForEach(news.chats) { c in
                 Button { withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) { news.open = c.id } } label: { row(c) }
-                    .listRowBackground(c.id == news.open ? p.surface : p.ground).listRowSeparator(.hidden)
+                    .listRowBackground(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(c.id == news.open ? p.surface : .clear).padding(.horizontal, 8))
+                    .listRowSeparator(.hidden)
                     .swipeActions { Button(say("Dismiss"), role: .destructive) { news.dismiss(c) } }
             }
         }
@@ -189,10 +190,13 @@ struct MessagesPage: View {
                     Spacer(minLength: 8)
                     Text(Date(timeIntervalSince1970: Double(c.news.timeMs) / 1000), style: .time).font(.little).foregroundStyle(p.muted)
                 }
-                Text(c.lost.map { say("Not sent") + ": " + $0 } ?? c.last).font(c.new ? .strong : .plain).foregroundStyle(c.lost != nil ? p.danger : c.new ? p.ink : p.muted).lineLimit(2)
+                HStack(spacing: 8) {
+                    Text(c.lost.map { say("Not sent") + ": " + $0 } ?? c.last).font(c.new ? .strong : .plain).foregroundStyle(c.lost != nil ? p.danger : c.new ? p.ink : p.muted).lineLimit(2)
+                    Spacer(minLength: 0)
+                    if c.new { Circle().fill(p.mark).frame(width: 10, height: 10).accessibilityLabel(say("New")) }
+                }
                 Text(say("{} on {}", c.news.app, w.nameOf(c.peer))).font(.little).foregroundStyle(p.muted).lineLimit(1)
             }
-            if c.new { Circle().fill(p.mark).frame(width: 10, height: 10).accessibilityLabel(say("New")) }
         }
         .padding(.vertical, 4).contentShape(Rectangle())
     }
