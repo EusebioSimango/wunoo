@@ -8,6 +8,7 @@ import { notificationManager } from '@kit.NotificationKit';
 import { preferences } from '@kit.ArkData';
 import { util } from '@kit.ArkTS';
 import core from 'libwunoo_harmony.so';
+import { Along } from './Along';
 import { Call, callOf, Chats } from './News';
 import { Ringer } from './Ringer';
 import { say } from './Say';
@@ -88,6 +89,8 @@ export class Wunoo {
   @Trace calls: Call[] = [];
   /** What is looked at. */
   @Trace sight: Sight | null = null;
+  /** It plays what another device does. */
+  @Trace along: Along | null = null;
   /** Another device would like to show its screen here: that device, and the number of it. */
   @Trace offered: Msg | null = null;
   @Trace offeredBy: string = '';
@@ -98,6 +101,7 @@ export class Wunoo {
 
   private context: common.UIAbilityContext | null = null;
   private seen: boolean = false;
+  private stays: boolean = false;
   private runs: boolean = false;
   private kept: preferences.Preferences | null = null;
   private ringer: Ringer = new Ringer();
@@ -199,7 +203,17 @@ export class Wunoo {
         actionType: wantAgent.OperationType.START_ABILITY,
         requestCode: 0
       });
-      await backgroundTaskManager.startBackgroundRunning(context, backgroundTaskManager.BackgroundMode.MULTI_DEVICE_CONNECTION, agent);
+      const modes = this.along === null ? ['multiDeviceConnection'] : ['multiDeviceConnection', 'audioPlayback'];
+      if (this.stays) {
+        try {
+          await backgroundTaskManager.updateBackgroundRunning(context, modes);
+          return;
+        } catch (e) {
+          // It was ended meanwhile, so it begins again.
+        }
+      }
+      await backgroundTaskManager.startBackgroundRunning(context, modes, agent);
+      this.stays = true;
     } catch (e) {
       console.warn(`it sleeps while it is not seen: ${(e as Error).message}`);
     }
@@ -207,6 +221,8 @@ export class Wunoo {
 
   end(): void {
     this.ringer.stop();
+    this.along?.end();
+    this.along = null;
     if (this.runs) {
       core.stop();
       this.runs = false;
@@ -422,6 +438,40 @@ export class Wunoo {
     }
   }
 
+  // One sound on several devices
+
+  private playAlong(id: string, peer: string): void {
+    this.noLongerAlong();
+    if (this.ask({ do: 'along', peer: peer, id: id }) !== true) {
+      return;
+    }
+    const a = new Along(id, peer);
+    this.along = a;
+    if (this.context !== null) {
+      a.show(this.context, this.nameOf(peer), () => {
+        if (this.along === a) {
+          this.noLongerAlong();
+        }
+      });
+    }
+    if (!this.seen) {
+      this.stay();
+    }
+  }
+
+  noLongerAlong(): void {
+    const a = this.along;
+    if (a === null) {
+      return;
+    }
+    this.along = null;
+    this.ask({ do: 'close', id: a.id });
+    a.end();
+    if (!this.seen) {
+      this.stay();
+    }
+  }
+
   // Seeing its screen
 
   /** The screen of that device, or what its camera sees. `offer`: it wants to show it. */
@@ -548,6 +598,9 @@ export class Wunoo {
         }
         break;
       case 'sight':
+        if (t.over === true && this.along?.id === t.id) {
+          this.noLongerAlong();
+        }
         if (this.sight?.id === t.id) {
           this.sight?.told(t);
         }
@@ -688,7 +741,13 @@ export class Wunoo {
           this.sight?.sound(m.may === true, m.on === true);
         }
         break;
+      case 'play_along':
+        this.playAlong(m.id ?? '', peer);
+        break;
       case 'screen_end':
+        if (this.along?.id === m.id && this.along?.peer === peer) {
+          this.noLongerAlong();
+        }
         if (this.offered?.id === m.id) {
           this.offered = null;
         }

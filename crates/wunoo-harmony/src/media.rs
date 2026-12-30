@@ -12,6 +12,8 @@ use std::{
 use anyhow::{Context, Result, bail};
 use wunoo_core::Ear;
 
+use crate::late::{Heard, takes};
+
 /// Things of the system that are only passed on.
 macro_rules! things {
     ($($name:ident)*) => { $(#[repr(C)] struct $name { _nothing: [u8; 0] })* };
@@ -96,14 +98,27 @@ unsafe extern "C" {
     fn OH_AudioStreamBuilder_SetRendererInfo(b: *mut Builder, usage: c_int) -> c_int;
     fn OH_AudioStreamBuilder_SetRendererWriteDataCallback(b: *mut Builder, to: Fills, with: *mut c_void) -> c_int;
     fn OH_AudioStreamBuilder_GenerateRenderer(b: *mut Builder, to: *mut *mut Renderer) -> c_int;
+    fn OH_AudioRenderer_GetTimestamp(r: *mut Renderer, clock: c_int, sample: *mut i64, at: *mut i64) -> c_int;
     fn OH_AudioRenderer_Start(r: *mut Renderer) -> c_int;
     fn OH_AudioRenderer_Stop(r: *mut Renderer) -> c_int;
     fn OH_AudioRenderer_Release(r: *mut Renderer) -> c_int;
 }
+unsafe extern "C" {
+    fn clock_gettime(clock: c_int, to: *mut [i64; 2]) -> c_int;
+}
+const SINCE_START: c_int = 1;
 const PLAYS: c_int = 1;
 const BITS_16: c_int = 1;
 const FAST: c_int = 1;
 const MOVIE: c_int = 10;
+
+/// In billionths of a second, by the clock that the sound goes by.
+fn now() -> i64 {
+    let mut t = [0; 2];
+    // SAFETY: seconds, and what is left of one. Both take 64 bits on all devices that there are.
+    unsafe { clock_gettime(SINCE_START, &raw mut t) };
+    t[0] * 1_000_000_000 + t[1]
+}
 
 fn done(what: &str, code: c_int) -> Result<()> {
     if code != 0 {
@@ -304,9 +319,17 @@ struct Plays {
     /// What was heard, and how much of it was played.
     part: Vec<u8>,
     at: usize,
+    /// So many samples were handed over so far.
+    given: i64,
+    heard: Option<Heard>,
+    /// When that was asked. It is another program that answers.
+    asked: i64,
 }
 
-extern "C" fn on_room(_: *mut Renderer, with: *mut c_void, to: *mut c_void, size: i32) -> c_int {
+/// In billionths of a second.
+const ASKS_EVERY: i64 = 200_000_000;
+
+extern "C" fn on_room(r: *mut Renderer, with: *mut c_void, to: *mut c_void, size: i32) -> c_int {
     // SAFETY: what `Speaker::open` gave away for good.
     let plays = unsafe { &*with.cast::<Mutex<Option<Plays>>>() };
     let Ok(size) = usize::try_from(size) else { return -1 };
@@ -317,9 +340,17 @@ extern "C" fn on_room(_: *mut Renderer, with: *mut c_void, to: *mut c_void, size
         to.fill(0);
         return 0;
     };
+    let now = now();
+    if now - p.asked > ASKS_EVERY {
+        p.asked = now;
+        let mut h = Heard { sample: 0, at: 0 };
+        // SAFETY: it is there, as it asks for this.
+        p.heard = (unsafe { OH_AudioRenderer_GetTimestamp(r, SINCE_START, &raw mut h.sample, &raw mut h.at) } == 0).then_some(h);
+    }
+    let all = to.len();
     while !to.is_empty() {
         if p.at >= p.part.len() {
-            (p.part, p.at) = (p.ear.next(), 0);
+            (p.part, p.at) = (p.ear.next_in(takes(p.heard, p.given + ((all - to.len()) / 4) as i64, now)), 0);
             if p.part.is_empty() {
                 to.fill(0);
                 break;
@@ -330,6 +361,7 @@ extern "C" fn on_room(_: *mut Renderer, with: *mut c_void, to: *mut c_void, size
         p.at += n;
         to = &mut to[n..];
     }
+    p.given += (all / 4) as i64;
     0
 }
 
@@ -343,7 +375,7 @@ unsafe impl Send for Speaker {}
 
 impl Speaker {
     pub fn open(ear: Arc<Ear>) -> Result<Self> {
-        let plays: &'static Mutex<Option<Plays>> = Box::leak(Box::new(Mutex::new(Some(Plays { ear, part: vec![], at: 0 }))));
+        let plays: &'static Mutex<Option<Plays>> = Box::leak(Box::new(Mutex::new(Some(Plays { ear, part: vec![], at: 0, given: 0, heard: None, asked: 0 }))));
         let mut s = Self { renderer: ptr::null_mut(), plays };
         let mut b = ptr::null_mut();
         // SAFETY: all of it is there, and in the order that the system wants.

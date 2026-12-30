@@ -160,6 +160,20 @@ impl Sights {
         asked
     }
 
+    /// Plays what that device does, at the same moment as all others that do. There is nothing to see.
+    pub fn along(&self, node: &Node, tell: &Tell, peer: String, id: String) -> bool {
+        let eyes = Arc::new(Eyes { id: id.clone(), tell: tell.clone(), now: Mutex::new(Now { surface: None, decoder: None, size: (0, 0) }) });
+        node.watch_screen(peer.clone(), id.clone(), eyes.clone());
+        let speaker = Speaker::open(node.play_along(peer.clone())).ok();
+        let plays = speaker.is_some();
+        self.all().insert(id.clone(), Sight { peer: peer.clone(), eyes, hand: None, speaker });
+        let ready = plays && node.send(peer, Msg::PlaysAlong { id: id.clone() });
+        if !ready {
+            self.close(node, &id);
+        }
+        ready
+    }
+
     /// Where to show it, or nowhere for now. After that nothing is drawn on the old one any more.
     pub fn surface(&self, node: &Node, id: &str, surface: Option<u64>) {
         let Some(eyes) = self.all().get(id).map(|s| s.eyes.clone()) else { return };

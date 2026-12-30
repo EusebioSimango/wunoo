@@ -139,6 +139,13 @@ On Linux the device that plays joins in. Programs play to a loudspeaker that Wun
 is, and a player that asks, such as one for films, holds its pictures back by as much. In our trial the
 program was told 285 ms.
 
+Windows lets nobody make a loudspeaker without a driver, and a program that is silenced there hands nothing over either. But it
+can hand over the sound of all programs but our own, as numbers with a point that floats, after they were multiplied with the volume
+of each program. So we turn all others down to a ten-thousandth, where nobody hears them, and make what we get ten thousand times
+louder again. Nothing gets lost by that: a tone at 0.25 of full volume came as 0.00025000 at a thousandth, with as little noise beside it as
+before, and our own sound was not in it. Windows remembers the volumes of programs, so Wunoo writes down whom it owes theirs, and
+gives them back even if one of the two ended meanwhile.
+
 | Tried with | Apart |
 | --- | --- |
 | Three devices in one program, loudspeakers that take 25, 40 and 180 ms, clocks 90 millionths too fast and too slow | about 0.2 ms |

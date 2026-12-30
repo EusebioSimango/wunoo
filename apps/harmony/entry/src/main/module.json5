@@ -19,7 +19,7 @@
         "startWindowBackground": "$color:ground",
         "exported": true,
         // The others may talk to it while it is not seen, and it says so.
-        "backgroundModes": ["multiDeviceConnection"],
+        "backgroundModes": ["multiDeviceConnection", "audioPlayback"],
         "skills": [
           { "entities": ["entity.system.home"], "actions": ["action.system.home"] },
           // The code that a computer shows.

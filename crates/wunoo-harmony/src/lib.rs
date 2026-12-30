@@ -14,6 +14,8 @@ use wunoo_core::{
     Handoff,
 };
 
+#[cfg_attr(not(target_env = "ohos"), allow(dead_code))]
+mod late;
 #[cfg_attr(not(target_env = "ohos"), path = "no_media.rs")]
 pub mod media;
 #[cfg(target_env = "ohos")]
@@ -136,7 +138,7 @@ pub fn start(config: &str, on: impl Fn(String) + Send + Sync + 'static) -> Resul
     let c: Config = serde_json::from_str(config).context("this is no configuration")?;
     let cfg = NodeConfig {
         data_dir: c.data_dir, download_dir: c.download_dir, name: c.name, kind: c.kind, os: c.os, port: c.port,
-        discovery: true, on_battery: true, camera: false, microphone: false, along: false,
+        discovery: true, on_battery: true, camera: false, microphone: false, along: true,
     };
     let tell: Tell = Arc::new(on);
     Ok(Core { node: Node::start(cfg, Arc::new(Sink(tell.clone())))?, tell, sights: Sights::default() })
@@ -180,6 +182,9 @@ enum Ask {
     Hands { id: String, on: bool },
     Act { id: String, act: Act },
     Hear { id: String, on: bool },
+    /// Plays what that device does, together with all others. Answers whether it does. `sight` tells of
+    /// its end, as with a screen, and `close` ends it.
+    Along { peer: String, id: String },
     Close { id: String },
 }
 
@@ -215,6 +220,7 @@ pub fn ask(core: &Core, what: &str) -> Result<String> {
         Ask::Hands { id, on } => json!(core.sights.hands(node, &id, on)),
         Ask::Act { id, act } => json!(core.sights.act(&id, act)),
         Ask::Hear { id, on } => json!(core.sights.hear(node, &id, on)?),
+        Ask::Along { peer, id } => json!(core.sights.along(node, &core.tell, peer, id)),
         Ask::Close { id } => json!(core.sights.close(node, &id)),
     };
     Ok(answer.to_string())

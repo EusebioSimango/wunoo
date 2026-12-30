@@ -44,7 +44,7 @@ const SILENCE: u64 = Ear::HZ as u64 / 25;
 /// What is on its way when a loudspeaker falls silent is over by then.
 const SETTLES: Duration = Duration::from_millis(250);
 
-struct Event(HANDLE);
+pub(super) struct Event(pub(super) HANDLE);
 
 impl Drop for Event {
     fn drop(&mut self) {
@@ -182,7 +182,7 @@ pub fn hear(ear: Arc<Ear>, device: &str, failed: impl FnOnce(String) + Send + 's
 
 /// `each` goes on for as long as it is wanted, and says whether that is all. If it fails again and
 /// again, `failed` hears why.
-fn start(each: impl Fn(&AtomicBool) -> Result<bool> + Send + 'static, failed: impl FnOnce(String) + Send + 'static) -> Going {
+pub(super) fn start(each: impl Fn(&AtomicBool) -> Result<bool> + Send + 'static, failed: impl FnOnce(String) + Send + 'static) -> Going {
     let on = Arc::new(AtomicBool::new(true));
     let going = on.clone();
     let run = move || {
@@ -386,6 +386,10 @@ fn record(voice: Arc<dyn Says>, mic: bool, failed: impl FnOnce(String) + Send + 
     Said { _going: going, hush }
 }
 
+/// Held by tests that listen to what this computer plays.
+#[cfg(test)]
+pub(super) static ALONE: Mutex<()> = Mutex::new(());
+
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc;
@@ -411,6 +415,7 @@ mod tests {
     #[test]
     fn what_plays_here_is_heard_elsewhere() {
         super::super::driver::keep_pictures_whole();
+        let _alone = ALONE.lock();
         const TONE: f32 = 480.0;
         let on = AtomicBool::new(true);
         let hush = Mutex::new(Some(Silent::default()));

@@ -37,7 +37,7 @@ impl Keeper for Keeps {
     }
 }
 
-fn device(dir: &Path, name: &str) -> (Arc<Node>, mpsc::Receiver<Event>) {
+pub fn device(dir: &Path, name: &str) -> (Arc<Node>, mpsc::Receiver<Event>) {
     let (tx, rx) = mpsc::channel();
     let p = |s: &str| dir.join(name).join(s).display().to_string();
     let cfg = NodeConfig {
@@ -50,7 +50,8 @@ fn device(dir: &Path, name: &str) -> (Arc<Node>, mpsc::Receiver<Event>) {
         discovery: false,
         on_battery: false,
         camera: false,
-        microphone: false, along: false,
+        microphone: false,
+        along: false,
     };
     (Node::start(cfg, Arc::new(Sink(Mutex::new(tx)))).unwrap(), rx)
 }

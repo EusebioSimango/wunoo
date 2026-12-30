@@ -219,6 +219,13 @@ struct NowPage {
 
       Text(this.w.paired.length === 0 ? say("Add your phone, your computer or a tablet, and they are one.") : say("What plays on your other devices can go on here."))
         .plain().fontColor($r('app.color.on_here'))
+      if (this.w.along !== null) {
+        Row({ space: 12 }) {
+          Text(say("Playing along with {}", this.w.nameOf(this.w.along.peer))).plain().fontColor($r('app.color.on_here')).layoutWeight(1)
+          Pill({ text: say("Stop"), fill: $r('app.color.on_here'), ink: $r('app.color.here'), does: () => this.w.noLongerAlong() })
+        }
+        .width('100%')
+      }
       if (this.w.paired.length === 0) {
         Pill({ text: say("Add a device"), fill: $r('app.color.on_here'), ink: $r('app.color.here'), wide: true, does: () => this.adds() })
       } else {

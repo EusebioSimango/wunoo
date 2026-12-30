@@ -32,7 +32,6 @@ pub mod shortcut;
 pub mod sound;
 pub mod thumbs;
 pub mod tray;
-#[path = "../windows/together.rs"]
 pub mod together;
 pub mod volume;
 

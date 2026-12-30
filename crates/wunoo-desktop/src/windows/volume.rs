@@ -72,7 +72,10 @@ pub async fn use_microphone(_: &str) -> bool {
 
 pub async fn usual_microphone() {}
 
-pub fn usual_loudspeaker() {}
+/// All programs are as loud as they were, should Wunoo not have got to see to that.
+pub fn usual_loudspeaker() {
+    super::low::give_back();
+}
 
 /// A loudspeaker that Wunoo has silenced.
 pub struct Silenced(IAudioEndpointVolume);

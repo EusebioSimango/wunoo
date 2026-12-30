@@ -203,6 +203,20 @@ fn it_sees_the_screen_of_another_device() {
     assert_eq!(a.ask(gone), json!(false));
 }
 
+#[test]
+fn it_plays_along() {
+    let (a, b) = (Device::new("Huawei"), Device::new("Laptop"));
+    a.ask(json!({ "do": "pair_with", "text": b.ask(json!({ "do": "link" })) }));
+    let bt = b.ask(json!({ "do": "id" }));
+    a.hear("b is there", |v| v["e"] == "connected");
+    b.hear("a is there", |v| v["e"] == "connected");
+    assert_eq!(a.ask(json!({ "do": "along", "peer": bt, "id": "abc" })), json!(true));
+    b.hear("that it is ready", |v| v["msg"]["t"] == "plays_along" && v["msg"]["id"] == "abc");
+    a.ask(json!({ "do": "close", "id": "abc" }));
+    b.hear("that it is over", |v| v["msg"]["t"] == "screen_end" && v["msg"]["id"] == "abc");
+    assert_eq!(a.ask(json!({ "do": "along", "peer": "nobody", "id": "x" })), json!(false));
+}
+
 /// The same for what is done on a screen, and for all questions.
 #[test]
 fn all_that_the_app_asks_is_understood() {
