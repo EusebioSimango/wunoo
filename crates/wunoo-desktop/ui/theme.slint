@@ -1,0 +1,521 @@
+import { Palette } from "std-widgets.slint";
+import "../../../assets/fonts/FamiljenGrotesk-Regular.ttf";
+import "../../../assets/fonts/FamiljenGrotesk-Medium.ttf";
+import "../../../assets/fonts/FamiljenGrotesk-SemiBold.ttf";
+import "../../../assets/fonts/FamiljenGrotesk-Bold.ttf";
+
+// All the colours of the app. They are counted in the core, see colours.rs there, so that every app has
+// the same ones and all of them can be read.
+export struct Colours {
+    ground-here: color,
+    ground-there: color,
+    surface: color,
+    raised: color,
+    ink: color,
+    muted: color,
+    line: color,
+    edge: color,
+    danger: color,
+    here: color,
+    on-here: color,
+    here-low: color,
+    here-words: color,
+    there: color,
+    on-there: color,
+    there-low: color,
+    there-words: color,
+    mark: color,
+    on-mark: color,
+    idle: color,
+    on-idle: color,
+    to-here: color,
+    on-to-here: color,
+    to-there: color,
+    on-to-there: color,
+}
+
+// Colour says where things are. Cobalt is this device, marigold is the other one;
+// neither is ever used as decoration.
+export global Theme {
+    in-out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    in property <Colours> day;
+    in property <Colours> night;
+    // The covers lend their colours.
+    in property <bool> tinted;
+    // The processor draws this, as there is no graphics chip for it. It can round only what has one
+    // colour, and nothing that is cut out.
+    in property <bool> flat;
+    // Somebody needs what is written, and where things end, to stand out more.
+    in property <bool> strong;
+    property <Colours> now: dark ? night : day;
+    out property <color> ground-here: now.ground-here;
+    out property <color> ground-there: now.ground-there;
+    out property <color> surface: now.surface;
+    out property <color> raised: now.raised;
+    out property <color> ink: now.ink;
+    out property <color> muted: strong ? now.ink : now.muted;
+    out property <color> line: strong ? now.ink : now.line;
+    out property <color> edge: strong ? now.ink : now.edge;
+    out property <color> danger: now.danger;
+    out property <color> here: now.here;
+    out property <color> on-here: now.on-here;
+    out property <color> here-low: now.here-low;
+    out property <color> here-words: now.here-words;
+    out property <color> there: now.there;
+    out property <color> on-there: now.on-there;
+    out property <color> there-low: now.there-low;
+    out property <color> there-words: now.there-words;
+    out property <color> mark: now.mark;
+    out property <color> on-mark: now.on-mark;
+    out property <color> idle: now.idle;
+    out property <color> on-idle: now.on-idle;
+    out property <color> to-here: now.to-here;
+    out property <color> on-to-here: now.on-to-here;
+    out property <color> to-there: now.to-there;
+    out property <color> on-to-there: now.on-to-there;
+    // The page one is on, in the menu.
+    out property <color> lifted: dark ? #ffffff.with-alpha(0.13) : surface;
+    out property <color> ground: ground-here;
+    // Behind what asks something.
+    out property <color> shade: #0a0c1a;
+
+    // How long things take to get where they go. Not at all, for those who turned that off.
+    in property <bool> moves: true;
+    out property <duration> quick: moves ? 110ms : 0ms;
+    out property <duration> calm: moves ? 240ms : 0ms;
+    out property <duration> grand: moves ? 340ms : 0ms;
+    // From one device to another.
+    out property <duration> flight: moves ? 520ms : 0ms;
+
+    out property <string> font: "Familjen Grotesk";
+    out property <length> display: 30px;
+    out property <length> title: 20px;
+    out property <length> body: 15px;
+    out property <length> small: 13px;
+}
+
+// How much room the window has. Every page follows it.
+export global Room {
+    in-out property <length> width: 1080px;
+    in-out property <length> height: 740px;
+    // As on a phone: one thing below the other, and the menu at the foot.
+    out property <bool> narrow: width < 680px;
+    // The menu is a slim one.
+    out property <bool> slim: width < 960px;
+    // Two cards beside each other, and no room for all their buttons beside the names.
+    out property <bool> tight: width < 800px && !narrow;
+    // Room for a third column.
+    out property <bool> wide: width >= 1440px;
+    out property <length> edge: narrow ? 12px : 20px;
+    // Of a sheet that would like to be so wide.
+    pure public function sheet(wants: length) -> length { return min(wants, width - 24px); }
+}
+
+// What the next key is for. Its page scrolls there.
+export global Seen {
+    out property <Point> at;
+    out property <length> high;
+    out property <int> times;
+    public function show(where: Point, tall: length) { at = where; high = tall; times += 1; }
+    // Where something that scrolls has to be, now at `is`, for all of this to be seen, and a bit of what comes next.
+    pure public function into(is: length, from: length, long: length, pane: length, room: length, all: length) -> length {
+        return from < pane + 12px ? min(0px, is + pane + 12px - from)
+            : from + long > pane + room - 12px ? min(0px, max(room - all, is - (from + long - pane - room + 12px))) : is;
+    }
+}
+
+// What can be clicked can be reached with the keys, too. It fills what it belongs to, and says so.
+export component Reach inherits FocusScope {
+    in property <length> corner: 20px;
+    in property <color> ring: Theme.here-words;
+    callback does();
+    // The keys are here now: a list goes there.
+    callback came();
+    focus-on-click: false;
+    changed has-focus => { if (self.has-focus) { Seen.show(root.absolute-position, root.height); root.came(); } }
+    key-pressed(e) => {
+        if (e.text == Key.Return || e.text == Key.Space) { root.does(); return accept; }
+        reject
+    }
+    if root.has-focus: Rectangle { border-radius: root.corner; border-width: 2px; border-color: root.ring; }
+}
+
+// Belongs to what scrolls: it goes along with whoever uses the keys, so that they see where they are.
+export component Follow inherits Rectangle {
+    in property <Point> pane;
+    in property <length> wide;
+    in property <length> tall;
+    in property <length> content;
+    in-out property <length> moves;
+    property <int> seen: Seen.times;
+    // As far down as there is something.
+    property <length> lowest: min(0px, tall - content);
+    width: 0;
+    height: 0;
+    // The window has become larger, or there is less in it.
+    changed lowest => { if (root.moves < root.lowest) { root.moves = root.lowest; } }
+    changed seen => {
+        // There may be more than one side by side.
+        if (Seen.at.x >= root.pane.x && Seen.at.x < root.pane.x + root.wide) {
+            root.moves = Seen.into(root.moves, Seen.at.y, Seen.high, root.pane.y, root.tall, root.content);
+        }
+    }
+}
+
+export component Txt inherits Text {
+    font-family: Theme.font;
+    font-size: Theme.body;
+    color: Theme.ink;
+    overflow: elide;
+    vertical-alignment: center;
+}
+
+export component Icon inherits Image {
+    in property <color> tint: Theme.ink;
+    colorize: tint;
+    width: 20px;
+    height: 20px;
+}
+
+export component Btn inherits Rectangle {
+    in property <string> text;
+    // For those who hear it, if the text alone does not tell.
+    in property <string> says: text;
+    in property <image> icon;
+    in property <color> fill: Theme.raised;
+    in property <color> ink: Theme.ink;
+    in property <bool> enabled: true;
+    callback clicked();
+    // The keys are here now: a list goes there.
+    callback came();
+    height: 40px;
+    min-width: 40px;
+    horizontal-stretch: 0;
+    border-radius: 12px;
+    border-width: Theme.strong ? 1px : 0px;
+    border-color: root.ink;
+    background: touch.pressed ? fill.darker(12%) : touch.has-hover && enabled ? fill.darker(5%) : fill;
+    animate background { duration: Theme.quick; }
+    transform-scale: touch.pressed && enabled ? 0.97 : 1;
+    animate transform-scale { duration: Theme.quick; easing: ease-out; }
+    opacity: enabled ? 1 : 0.45;
+    forward-focus: focus;
+    accessible-role: button;
+    accessible-label: says;
+    accessible-action-default => { if (enabled) { clicked(); } }
+
+    HorizontalLayout {
+        padding-left: root.text == "" ? 10px : 16px;
+        padding-right: root.text == "" ? 10px : 16px;
+        spacing: 8px;
+        alignment: center;
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Icon { source: root.icon; tint: root.ink; }
+        }
+        if root.text != "": Txt {
+            text: root.text;
+            color: root.ink;
+            font-weight: 600;
+        }
+    }
+    focus := FocusScope {
+        enabled: root.enabled;
+        changed has-focus => { if (self.has-focus) { Seen.show(root.absolute-position, root.height); root.came(); } }
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { root.clicked(); }
+    }
+    Rectangle {
+        visible: focus.has-focus;
+        x: -3px; y: -3px;
+        width: parent.width + 6px; height: parent.height + 6px;
+        border-radius: 15px;
+        border-width: 2px;
+        border-color: Theme.here-words;
+    }
+}
+
+// One of several, of which one is chosen. Windows does not press a button that says so.
+export component Choice inherits Btn {
+    in property <bool> chosen;
+    accessible-role: list-item;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.chosen;
+}
+
+export component Field inherits Rectangle {
+    in property <string> placeholder;
+    // For those who hear it, if there is nothing in it to tell what it is for.
+    in property <string> says: placeholder;
+    in-out property <string> text <=> input.text;
+    callback accepted(string);
+    callback edited(string);
+    public function clear() { input.text = ""; }
+    public function take-focus() { input.focus(); }
+    // One goes on after what is there already.
+    public function begin(with: string) { input.text = with; input.focus(); input.set-selection-offsets(9999, 9999); }
+    height: 44px;
+    horizontal-stretch: 1;
+    border-radius: 12px;
+    background: Theme.surface;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.here-words : Theme.edge;
+    // The edge of the box is part of it.
+    TouchArea { mouse-cursor: MouseCursor.text; clicked => { input.focus(); } }
+    // Not in a layout: the box would grow with what is typed.
+    Rectangle {
+        x: 14px;
+        width: parent.width - 28px;
+        clip: true;
+        input := TextInput {
+            property <length> shift;
+            x: min(0px, max(parent.width - self.width - self.text-cursor-width, shift));
+            width: max(parent.width - self.text-cursor-width, self.preferred-width);
+            height: 100%;
+            font-family: Theme.font;
+            font-size: Theme.body;
+            color: Theme.ink;
+            selection-background-color: Theme.here;
+            selection-foreground-color: Theme.on-here;
+            vertical-alignment: center;
+            single-line: true;
+            accessible-label: root.says;
+            accepted => { root.accepted(self.text); }
+            edited => { root.edited(self.text); }
+            cursor-position-changed(at) => {
+                if (at.x + shift < 0) { shift = -at.x; }
+                else if (at.x + shift > parent.width - self.text-cursor-width) { shift = parent.width - self.text-cursor-width - at.x; }
+            }
+        }
+    }
+    if input.text == "" && input.preedit-text == "": Txt {
+        x: 14px;
+        width: parent.width - 28px;
+        text: root.placeholder;
+        color: Theme.muted;
+    }
+}
+
+// For messages: grows with them, up to five lines. Enter sends, Shift+Enter begins a line.
+export component Writer inherits Rectangle {
+    in property <string> placeholder;
+    in property <bool> enabled: true;
+    in-out property <string> text <=> input.text;
+    callback accepted(string);
+    callback edited(string);
+    // What sits inside, at the end of the last line.
+    in property <length> button: 0px;
+    public function clear() { input.text = ""; input.shift = 0px; }
+    public function take-focus() { input.focus(); }
+    min-height: 50px;
+    preferred-height: min(30px + input.preferred-height, 130px);
+    max-height: self.preferred-height;
+    vertical-stretch: 0;
+    horizontal-stretch: 1;
+    border-radius: min(25px, self.height / 2);
+    background: Theme.raised;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.here-words : Theme.edge;
+    // The edge of the box is part of it.
+    TouchArea { mouse-cursor: MouseCursor.text; clicked => { input.focus(); } }
+    Rectangle {
+        x: 20px;
+        y: 15px;
+        width: parent.width - 36px - root.button;
+        height: parent.height - 30px;
+        clip: true;
+        input := TextInput {
+            property <length> shift;
+            x: 0;
+            y: min(0px, max(parent.height - self.height, shift));
+            width: parent.width - self.text-cursor-width;
+            height: max(parent.height, self.preferred-height);
+            enabled: root.enabled;
+            font-family: Theme.font;
+            font-size: Theme.body;
+            color: Theme.ink;
+            selection-background-color: Theme.here;
+            selection-foreground-color: Theme.on-here;
+            single-line: false;
+            edited => { root.edited(self.text); }
+            wrap: word-wrap;
+            accessible-label: root.placeholder;
+            key-pressed(e) => {
+                if (e.text == Key.Return && !e.modifiers.shift) { root.accepted(self.text); return accept; }
+                reject
+            }
+            cursor-position-changed(at) => {
+                if (at.y + shift < 0) { shift = -at.y; }
+                else if (at.y + 20px + shift > parent.height) { shift = parent.height - 20px - at.y; }
+            }
+        }
+    }
+    if input.text == "" && input.preedit-text == "": Txt {
+        x: 20px;
+        width: parent.width - 36px - root.button;
+        text: root.placeholder;
+        color: Theme.muted;
+    }
+}
+
+// What moves on a switch.
+export component Switch inherits Rectangle {
+    in property <bool> on;
+    // The next key is for it.
+    in property <bool> focused;
+    width: 46px;
+    height: 28px;
+    border-radius: 14px;
+    // Where everything has to stand out, only the one that is on is filled.
+    property <bool> hollow: Theme.strong && !root.on;
+    background: hollow ? transparent : root.on ? Theme.here : Theme.edge;
+    border-width: hollow ? 2px : 0px;
+    border-color: Theme.ink;
+    animate background { duration: Theme.quick; }
+    Rectangle {
+        x: root.on ? 21px : 3px;
+        width: 22px;
+        height: 22px;
+        border-radius: 11px;
+        background: root.hollow ? Theme.ink : #ffffff;
+        animate x { duration: Theme.quick; easing: ease-out; }
+    }
+    if root.focused: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: 52px;
+        height: 34px;
+        border-radius: 17px;
+        border-width: 2px;
+        border-color: Theme.here-words;
+    }
+}
+
+export component Toggle inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    in property <bool> on;
+    callback toggled();
+    // The hint may take more than one line.
+    min-height: max(62px, row.min-height);
+    // Not `switch`: Slint does not tell of those that the keys get there.
+    accessible-role: checkbox;
+    accessible-label: label;
+    accessible-checkable: true;
+    accessible-checked: on;
+    accessible-action-default => { toggled(); }
+    row := HorizontalLayout {
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            padding-top: 6px;
+            padding-bottom: 6px;
+            Txt { text: root.label; font-weight: 600; }
+            Txt { text: root.hint; font-size: Theme.small; color: Theme.muted; wrap: word-wrap; overflow: clip; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Switch { on: root.on; focused: keys.has-focus; }
+        }
+    }
+    keys := FocusScope {
+        changed has-focus => { if (self.has-focus) { Seen.show(root.absolute-position, root.height); } }
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { root.toggled(); return accept; }
+            reject
+        }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.toggled(); } }
+}
+
+export component RoundBtn inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <color> ink;
+    in property <bool> enabled: true;
+    in property <bool> large;
+    // Filled with the ink, and the icon in this: the one thing to press.
+    in property <bool> solid;
+    in property <color> on-ink;
+    // Seen before it is pointed at.
+    in property <bool> filled;
+    // Somebody is about to press it, and may want to know what it does.
+    out property <bool> meant: touch.has-hover || keys.has-focus;
+    callback clicked();
+    // The keys are here now: a list goes there.
+    callback came();
+    width: large ? 52px : 40px;
+    height: self.width;
+    border-radius: self.width / 2;
+    border-width: Theme.strong ? 1px : 0px;
+    border-color: root.ink;
+    background: solid ? ink.with-alpha(touch.has-hover ? 0.86 : 1) : large ? ink.with-alpha(touch.has-hover ? 0.28 : 0.18) : ink.with-alpha(touch.has-hover && enabled ? 0.14 : filled ? 0.08 : 0);
+    animate background { duration: Theme.quick; }
+    transform-scale: touch.pressed && enabled ? 0.92 : 1;
+    animate transform-scale { duration: Theme.quick; easing: ease-out; }
+    opacity: enabled ? 1 : 0.35;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { clicked(); }
+    Icon { source: root.icon; tint: root.solid ? root.on-ink : root.ink; width: root.large ? 24px : 20px; height: self.width; }
+    keys := FocusScope {
+        enabled: root.enabled;
+        changed has-focus => { if (self.has-focus) { Seen.show(root.absolute-position, root.height); root.came(); } }
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+    if keys.has-focus: Rectangle { x: -4px; y: -4px; width: parent.width + 8px; height: self.width; border-radius: self.width / 2; border-width: 2px; border-color: root.ink; }
+}
+
+// Play and pause, and all that is in between: the two halves of the one are the bars of the other.
+component PlayIcon inherits Rectangle {
+    in property <bool> playing;
+    in property <color> tint;
+    property <float> t: playing ? 1 : 0;
+    animate t { duration: Theme.calm; easing: ease-in-out; }
+    pure function at(play: float, pause: float) -> float { return play + (pause - play) * t; }
+    Path {
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fill: root.tint;
+        stroke: root.tint;
+        stroke-width: root.width / 12;
+        stroke-line-join: round;
+        MoveTo { x: at(9, 7); y: 6; }
+        LineTo { x: at(14, 9.5); y: at(9, 6); }
+        LineTo { x: at(14, 9.5); y: at(15, 18); }
+        LineTo { x: at(9, 7); y: 18; }
+        Close { }
+        MoveTo { x: at(14, 14.5); y: at(9, 6); }
+        LineTo { x: at(19, 17); y: at(12, 6); }
+        LineTo { x: at(19, 17); y: at(12, 18); }
+        LineTo { x: at(14, 14.5); y: at(15, 18); }
+        Close { }
+    }
+}
+
+export component PlayBtn inherits RoundBtn {
+    in property <bool> playing;
+    // Where, if that is not plain to see.
+    in property <string> place;
+    label: place == "" ? (playing ? @tr("Pause") : @tr("Play")) : playing ? @tr("Pause on {}", place) : @tr("Play on {}", place);
+    solid: true;
+    PlayIcon { playing: root.playing; tint: root.on-ink; width: root.large ? 24px : 20px; height: self.width; }
+}
+
+export component KindIcon inherits Icon {
+    in property <string> kind;
+    source: kind == "phone" ? @image-url("icons/phone.svg") : kind == "tablet" ? @image-url("icons/tablet.svg")
+        : kind == "laptop" ? @image-url("icons/laptop.svg") : @image-url("icons/desktop.svg");
+}

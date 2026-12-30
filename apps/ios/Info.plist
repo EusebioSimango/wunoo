@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key><string>en</string>
+	<key>CFBundleLocalizations</key><array><string>en</string><string>es</string><string>fr</string><string>pt</string></array>
+	<key>CFBundleDisplayName</key><string>Wunoo</string>
+	<key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+	<key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>NSHumanReadableCopyright</key><string>Copyright 2026 Tnsor Labs, Lda. GPL-3.0</string>
+	<key>LSRequiresIPhoneOS</key><true/>
+	<key>ITSAppUsesNonExemptEncryption</key><false/>
+	<!-- iOS looks around on the network for Wunoo, and asks first. -->
+	<key>UIBackgroundModes</key><array><string>audio</string></array>
+	<key>NSLocalNetworkUsageDescription</key><string>To find your other devices on this network, and to talk to them.</string>
+	<key>NSBonjourServices</key><array><string>_wunoo._udp</string></array>
+	<key>NSCameraUsageDescription</key><string>To read the code that Wunoo shows on your other device.</string>
+	<key>NSFaceIDUsageDescription</key><string>To prove that it is you before one of your other devices is unlocked from here.</string>
+	<key>CFBundleURLTypes</key>
+	<array><dict>
+		<key>CFBundleURLName</key><string>app.wunoo</string>
+		<key>CFBundleURLSchemes</key><array><string>wunoo</string></array>
+	</dict></array>
+	<!-- What was received is in the app Files. -->
+	<key>WunooGroup</key><string>$(WUNOO_GROUP)</string>
+	<key>UIFileSharingEnabled</key><true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key><true/>
+	<key>UIAppFonts</key>
+	<array>
+		<string>FamiljenGrotesk-Regular.ttf</string>
+		<string>FamiljenGrotesk-Medium.ttf</string>
+		<string>FamiljenGrotesk-SemiBold.ttf</string>
+		<string>FamiljenGrotesk-Bold.ttf</string>
+	</array>
+	<!-- As the app itself, so that nothing flashes. -->
+	<key>UILaunchScreen</key><dict><key>UIColorName</key><string>Ground</string></dict>
+	<key>UIApplicationSceneManifest</key>
+	<dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+</dict>
+</plist>

@@ -1,0 +1,67 @@
+[package]
+name = "wunoo-core"
+description = "Identity, discovery, encrypted transport, transfers and handoff shared by every Wunoo app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[features]
+default = []
+# Generates the Kotlin/Swift bindings used by the mobile apps.
+ffi = ["dep:uniffi"]
+bindgen = ["ffi", "uniffi/cli"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi_bindgen.rs"
+required-features = ["bindgen"]
+
+[dependencies]
+icu_normalizer = "2"
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+blake3 = "1"
+bytes = "1"
+data-encoding = "2"
+flate2 = "1"
+if-addrs = "0.15"
+mdns-sd = "0.23"
+parking_lot = "0.12"
+percent-encoding = "2"
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs"] }
+quinn-proto = { version = "0.11", default-features = false }
+rand = "0.9"
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+rmp-serde = "1"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "prefer-post-quantum"] }
+rustls-webpki = { version = "0.103", default-features = false, features = ["aws-lc-rs", "std"] }
+serde_bytes = "0.11"
+sha2 = "0.10"
+socket2 = { version = "0.6", features = ["all"] }
+subtle = "2"
+thiserror = "2"
+tokio-util = "0.7"
+uniffi = { version = "0.33", optional = true }
+# Opus without a C compiler, so that every device has the same one.
+unsafe-libopus = "0.2"
+ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
+url = "2"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+tracing-android = "0.2"
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+tracing-subscriber.workspace = true

@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Wunoo",
+  "version": "0.1.0",
+  "description": "Continue what you are watching, hearing or reading on your other devices.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqLinmUtycOhG6Ku2g+E4NxnVYc6R6wznEDoR0M6kJDbJYgYQTJDFGamO1m1nXPGHDbiGz7MeS8YJg4XYoVQR1uhP/VOxDJuQPvmBkaqSfU6g4t/oTHOxuLwSfqXfKYv+Gj7m7WnQ/d83Dm7IjDbfewXFKZpoQ+V0QjJdiS4Le12DvpwFHXCN7yivmcbOYtR3n6eOIyIR9Vfn14nQ7MH07Mtl3YwULG/eJf18mjmbJT8f0OeAzimFCLClo+BMzHgR9bK3aq76McBqREA9mfFHe0ZC52kuMHZAjyGrKCdb/OLZpjSss7AUSAkfBhVIhCbd2KGGuW8QVzOjSHkCqVjxRQIDAQAB",
+  "minimum_chrome_version": "121",
+  "browser_specific_settings": { "gecko": { "id": "wunoo@wunoo.app", "strict_min_version": "128.0" } },
+  "permissions": ["nativeMessaging", "contextMenus", "alarms", "tabs", "scripting"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js", "scripts": ["background.js"] },
+  "content_scripts": [
+    { "matches": ["<all_urls>"], "js": ["content.js"], "all_frames": true, "run_at": "document_start" }
+  ],
+  "action": { "default_title": "Wunoo", "default_popup": "popup.html" },
+  "icons": { "128": "icon128.png", "48": "icon48.png" }
+}

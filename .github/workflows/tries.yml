@@ -1,0 +1,77 @@
+name: Trial
+on: { push: { branches: [tries] } }
+permissions: { contents: read }
+jobs:
+  calm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends nasm pkg-config libfontconfig-dev > /dev/null
+      - name: Build both
+        run: |
+          git fetch -q --depth 1 origin ios && git worktree add -q ../old FETCH_HEAD
+          cat > calm.rs <<'R'
+          use std::{sync::{Arc, Mutex, mpsc}, time::Duration};
+          use wunoo_core::{DeviceKind, Event, EventSink, Node, NodeConfig};
+          struct Sink(Mutex<mpsc::Sender<Event>>);
+          impl EventSink for Sink { fn on_event(&self, e: Event) { let _ = self.0.lock().unwrap().send(e); } }
+          fn main() {
+              let a: Vec<String> = std::env::args().collect();
+              let (tx, rx) = mpsc::channel();
+              let node = Node::start(NodeConfig {
+                  data_dir: format!("{}/data", a[1]), download_dir: format!("{}/gets", a[1]), name: a[1].clone(), kind: DeviceKind::Phone,
+                  os: "test".into(), port: 47474, discovery: true, on_battery: true, camera: false, microphone: false, along: false,
+              }, Arc::new(Sink(Mutex::new(tx)))).unwrap();
+              if a[2] == "link" { std::fs::write(&a[3], format!("{}&a=10.9.0.1:47474", node.create_pair_link())).unwrap(); }
+              else { node.pair_with_link(std::fs::read_to_string(&a[3]).unwrap()).unwrap(); }
+              loop {
+                  match rx.recv_timeout(Duration::from_secs(3600)) {
+                      Ok(Event::Connected { .. }) => println!("connected"),
+                      Ok(Event::Disconnected { .. }) => println!("gone"),
+                      _ => {}
+                  }
+              }
+          }
+          R
+          cp calm.rs crates/wunoo-core/examples/; cp calm.rs ../old/crates/wunoo-core/examples/
+          cargo build -q -p wunoo-core --example calm
+          (cd ../old && CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target/old cargo build -q -p wunoo-core --example calm)
+          mkdir -p /tmp/t; cp target/debug/examples/calm /tmp/t/new; cp target/old/debug/examples/calm /tmp/t/old
+      - name: Compare
+        run: |
+          cat > /tmp/t/go.sh <<'S'
+          cd /tmp/t
+          for v in old new; do
+            for s in 1 2; do ip netns add $v$s; ip -n $v$s link set lo up; done
+            ip -n ${v}1 link add eth0 type veth peer name eth0 netns ${v}2
+            for s in 1 2; do ip -n $v$s addr add 10.9.0.$s/24 dev eth0; ip -n $v$s link set eth0 up; ip -n $v$s route add default via 10.9.0.$s; done
+          done
+          sleep 3
+          for v in old new; do
+            ip netns exec ${v}1 ./$v $v-a link $v.link > $v-a.log 2>&1 & echo $! > $v-a.pid
+            sleep 3
+            ip netns exec ${v}2 ./$v $v-b use $v.link > $v-b.log 2>&1 & echo $! > $v-b.pid
+          done
+          count() { for v in old new; do for s in a b; do p=$(cat $v-$s.pid); for t in /proc/$p/task/*; do echo "$v-$s $(tr ' ' _ < $t/comm) $(awk '/^voluntary/{print $2}' $t/status)"; done; done; done; }
+          sleep 90; count > c1; sleep 300; count > c2
+          python3 - <<'P'
+          import collections
+          r=[collections.Counter(),collections.Counter()]
+          for k in (0,1):
+              for l in open(f'c{k+1}'):
+                  a,b,n=l.split(); r[k][a,b]+=int(n)
+          tot=collections.Counter()
+          for k in sorted(r[1]):
+              d=(r[1][k]-r[0][k])/5
+              tot[k[0]]+=d
+              if d>=.5: print(*k,round(d,1),'per minute')
+          print('all:',{k:round(v,1) for k,v in tot.items()})
+          P
+          tail -n 3 *.log
+          # Is one that comes back at another address found, though the other looks around less often?
+          for v in old new; do ip -n ${v}2 addr del 10.9.0.2/24 dev eth0; ip -n ${v}2 addr add 10.9.0.77/24 dev eth0; done
+          t=$(date +%s); for i in $(seq 120); do sleep 1; for v in old new; do [ -e $v.back ] || { [ "$(tail -n 1 $v-a.log)" = connected ] && [ "$(grep -c connected $v-a.log)" -gt 1 ] && echo "$v is back after $(($(date +%s)-t)) s" | tee $v.back; }; done; done
+          tail -n 4 *.log; kill $(cat *.pid)
+          S
+          sudo timeout 700 bash /tmp/t/go.sh

@@ -1,0 +1,11 @@
+<!-- Only what Android itself has to show. All else is in lang/. -->
+<resources>
+    <string name="share_label">Enviar a un dispositivo</string>
+    <string name="tile_continue">Continuar</string>
+    <string name="tile_files">Enviar archivos</string>
+    <string name="tile_clipboard">Enviar lo copiado</string>
+    <string name="tile_lock">Bloquear ordenador</string>
+    <string name="hands_summary">Usar este teléfono desde tus otros dispositivos</string>
+    <string name="hands_description">Mientras otro dispositivo tuyo ve esta pantalla, lo que tocas y escribes allí se toca y se escribe aquí. Wunoo no mira lo que hay en la pantalla, salvo en la lista de archivos de Android, para encontrar el que pulsas allí. No sabe lo que escribes en este teléfono, y no se guarda nada.\n\nTú decides cada vez si se muestra esta pantalla.</string>
+    <string name="widget_label">Lo que suena en tus dispositivos</string>
+</resources>

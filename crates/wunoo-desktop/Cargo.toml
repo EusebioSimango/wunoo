@@ -1,0 +1,137 @@
+[package]
+name = "wunoo-desktop"
+description = "Wunoo for the desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+default-run = "wunoo"
+
+[[bin]]
+name = "wunoo"
+path = "src/main.rs"
+
+# Makes this computer a wireless display. It has to be root for that, and Wunoo itself never is.
+[[bin]]
+name = "wunoo-display"
+path = "src/helper/display.rs"
+
+[dependencies]
+wunoo-core.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["io-std", "process"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+clap = { version = "4", features = ["derive"] }
+dirs = "6"
+hostname = "0.4"
+libc = "0.2"
+parking_lot = "0.12"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
+open = "5"
+qrcode = { version = "0.14", default-features = false }
+resvg = { version = "0.48", default-features = false }
+rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
+sys-locale = "0.3"
+slint = { version = "~1.18", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software", "accessibility", "unstable-winit-030", "unstable-fontique-011"] }
+openh264 = "0.9"
+openh264-sys2 = "0.9"
+yuv = "0.8"
+zune-jpeg = "0.5"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+arboard = { version = "3", default-features = false, features = ["image-data", "wayland-data-control"] }
+glow = "0.18"
+futures-util = { version = "0.3", default-features = false }
+ksni = { version = "0.3", features = ["tokio"] }
+libloading = "0.8"
+reis = { version = "0.7", features = ["tokio"] }
+x11rb = { version = "0.13", features = ["damage", "dri3", "randr", "screensaver", "shm", "sync", "xfixes", "xinput", "xtest"] }
+zbus = { version = "5", default-features = false, features = ["tokio"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+arboard = { version = "3", default-features = false, features = ["image-data"] }
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-core-graphics", "NSAccessibility", "NSApplication", "NSBitmapImageRep", "NSButton", "NSControl", "NSCell", "NSColor", "NSCursor", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSMenu", "NSMenuItem", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSRunningApplication", "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSView", "NSWindow", "NSWorkspace"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "CFCGTypes", "CFDictionary", "CFMachPort", "CFNumber", "CFRunLoop", "CFString"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "libc", "CGDirectDisplay", "CGDisplayConfiguration", "CGDisplayStream", "CGError", "CGEvent", "CGEventSource", "CGEventTypes", "CGImage", "CGRemoteOperation", "CGWindow"] }
+objc2-core-media = { version = "0.3", default-features = false, features = ["std", "bitflags", "CMSampleBuffer", "CMTime"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSDistributedNotificationCenter", "NSError", "NSFileManager", "NSGeometry", "NSNotification", "NSObject", "NSOperation", "NSProcessInfo", "NSSet", "NSString", "NSURL", "NSValue"] }
+objc2-quick-look-thumbnailing = "0.3"
+objc2-screen-capture-kit = { version = "0.3", default-features = false, features = ["std", "SCShareableContent", "SCStream", "bitflags", "block2", "dispatch2", "objc2-core-foundation", "objc2-core-graphics", "objc2-core-media"] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "bitflags", "UNNotification", "UNNotificationAction", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }
+
+[target.'cfg(windows)'.dependencies]
+arboard = { version = "3", default-features = false, features = ["image-data"] }
+windows-core = "0.62.2"
+windows-future = "0.3.2"
+windows-numerics = "0.3.1"
+windows = { version = "0.62.2", features = [
+    "ApplicationModel_Core",
+    "Data_Xml_Dom",
+    "Foundation_Collections",
+    "Foundation_Numerics",
+    "Graphics",
+    "Media_Control",
+    "Media_Core",
+    "Media_Miracast",
+    "Media_Playback",
+    "Security_Cryptography",
+    "Storage_Provider",
+    "Storage_Search",
+    "Storage_Streams",
+    "System",
+    "UI_Composition_Desktop",
+    "UI_Notifications",
+    "Win32_Devices_Bluetooth",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Direct3D_Fxc",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_Media_MediaFoundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_Networking_WinSock",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_CloudFilters",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_CorrelationVector",
+    "Win32_System_Console",
+    "Win32_System_DataExchange",
+    "Win32_System_IO",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Performance",
+    "Win32_System_Pipes",
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Shutdown",
+    "Win32_System_SystemInformation",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_System_WinRT_Composition",
+    "Win32_UI_Accessibility",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_WindowsAndMessaging",
+] }
+# Bluetooth is a kind of network there.
+socket2 = { version = "0.6", features = ["all"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[build-dependencies]
+slint-build = "1.17"

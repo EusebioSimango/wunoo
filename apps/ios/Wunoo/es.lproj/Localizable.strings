@@ -1,0 +1,8 @@
+/* Made by scripts/words.py */
+"Device" = "Dispositivo";
+"Ring a device" = "Hacer sonar un dispositivo";
+"Makes one of your other devices ring until somebody finds it." = "Hace sonar uno de tus otros dispositivos hasta que alguien lo encuentre.";
+"Pause everything" = "Pausar todo";
+"Pauses what plays on all your other devices." = "Pone en pausa lo que suena en todos tus otros dispositivos.";
+"Continue here" = "Continuar aquí";
+"Brings what plays on another device to this one." = "Trae a este dispositivo lo que suena en otro.";

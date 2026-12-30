@@ -1,0 +1,87 @@
+package app.wunoo
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import app.wunoo.device.Screens
+import app.wunoo.ui.Txt
+import app.wunoo.ui.Type
+import app.wunoo.ui.WunooTheme
+import app.wunoo.ui.palette
+
+/** Behind Android's own question, which speaks of recording and does not say what for. */
+class SoundActivity : ComponentActivity() {
+    private var asked: Asked? = null
+    private var answered = false
+
+    private val ask = registerForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
+        if (!yes) asked?.refused(say("Allow the microphone there. That is Android's word for all sound, and Wunoo only takes what this {} plays", mine))
+        answer(yes)
+        finish()
+    }
+
+    private fun answer(yes: Boolean) {
+        if (!answered) Screens.soundAnswered(this, intent.getStringExtra("id"), yes)
+        answered = true
+    }
+
+    override fun onCreate(state: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(state)
+        val name = intent.getStringExtra("peer")?.let(Wunoo::nameOf) ?: say("the other device")
+        setContent {
+            WunooTheme {
+                val p = palette
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .5f)).statusBarsPadding().padding(12.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(p.there).padding(18.dp, 16.dp),
+                        Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+                    ) {
+                        Icon(painterResource(R.drawable.ic_volume), null, Modifier.size(28.dp), p.onThere)
+                        Column {
+                            Txt(say("Let {} hear this {}?", name, mine), style = Type.title, color = p.onThere)
+                            Txt(say("What it plays is then heard there. Android calls that recording, but nothing listens to the microphone."), style = Type.small, color = p.onThere)
+                        }
+                    }
+                }
+            }
+        }
+        if (state != null) return
+        asked = Asked(this, Manifest.permission.RECORD_AUDIO)
+        ask.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    override fun onDestroy() {
+        // Swept away without an answer.
+        if (isFinishing) answer(false)
+        super.onDestroy()
+    }
+
+    companion object {
+        fun intent(c: Context, id: String, peer: String): Intent = Intent(c, SoundActivity::class.java).putExtra("id", id).putExtra("peer", peer)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+    }
+}

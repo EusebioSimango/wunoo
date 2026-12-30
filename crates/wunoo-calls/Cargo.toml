@@ -1,0 +1,29 @@
+[package]
+name = "wunoo-calls"
+description = "Talking in calls of a phone on a computer with Windows"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+anyhow.workspace = true
+windows-future = "0.3.2"
+windows = { version = "0.62.2", features = [
+    "ApplicationModel_Calls",
+    "Devices_Bluetooth",
+    "Devices_Enumeration",
+    "Devices_Radios",
+    "Foundation_Collections",
+    "Foundation_Metadata",
+    "Management_Deployment",
+    "System",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_Packaging_Appx",
+    "Win32_System_Com",
+    "Win32_System_SystemInformation",
+] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

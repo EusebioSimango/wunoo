@@ -1,0 +1,41 @@
+# A program of its own, so that it is built in a minute and without the rest of Wunoo.
+[workspace]
+
+[package]
+name = "wunoo-dex-test"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.93"
+license = "GPL-3.0-only"
+repository = "https://github.com/Tnsor-Labs/wunoo"
+publish = false
+
+[target.'cfg(windows)'.dependencies]
+anyhow = "1"
+windows-future = "0.3.2"
+windows-numerics = "0.3.1"
+windows = { version = "0.62.2", features = [
+    "ApplicationModel_Core",
+    "Foundation_Collections",
+    "Foundation_Numerics",
+    "Graphics",
+    "Media_Core",
+    "Media_Miracast",
+    "Media_Playback",
+    "System",
+    "UI_Composition_Desktop",
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_System_WinRT_Composition",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+[lints.clippy]
+type_complexity = "allow"

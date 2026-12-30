@@ -1,0 +1,190 @@
+import { Theme, Icon, KindIcon } from "theme.slint";
+
+export struct Place { x: length, y: length, width: length, height: length }
+
+// What goes from one device to another is seen to go there: it leaves its card, flies to the
+// other one and lands beside the name of that device. What is to play there waits in that place
+// until it does, and then grows out of it. A device without a name is this one.
+export global Air {
+    in property <bool> flies;
+    in property <string> from;
+    in property <string> to;
+    // It is the cover that flies, and leaves its place.
+    in property <bool> cover;
+    // Nothing came of it, and it goes back to that place.
+    in property <bool> turns;
+    in property <image> art;
+    in property <bool> has-art;
+    // What else it is.
+    in property <string> kind;
+    // The cards say where it begins and ends, as long as it flies.
+    in-out property <Place> start;
+    in-out property <Place> end;
+    callback landed();
+    // How many have, and where the last one did.
+    in property <int> landings;
+    in property <string> last;
+    // What waits to be played, and where.
+    in property <bool> waits;
+    in property <string> at;
+    in property <image> guest;
+    in property <bool> guest-has-art;
+}
+
+// Falls from 1 to 0, each time it is started.
+export component Fall inherits Rectangle {
+    in property <duration> lasts;
+    in property <easing> way: ease-out;
+    out property <float> t: 0;
+    property <bool> at-once;
+    width: 0px;
+    height: 0px;
+    animate t { duration: at-once ? 0ms : lasts; easing: at-once ? linear : way; }
+    public function start() {
+        at-once = true;
+        t = 1;
+        // It only gets there when somebody looks.
+        if (t > 0) { at-once = false; t = 0; }
+    }
+}
+
+// The place of a device's icon, where things come to it.
+export component Dock inherits Rectangle {
+    in property <string> id;
+    in property <string> kind;
+    in property <color> ink;
+    property <bool> waits: Air.waits && Air.at == id;
+    property <bool> begins: Air.flies && Air.from == id && !Air.cover;
+    property <bool> ends: Air.flies && Air.to == id;
+    // Cards may move meanwhile. Otherwise nobody asks.
+    property <length> left: begins || ends ? self.absolute-position.x : 0px;
+    property <length> top: begins || ends ? self.absolute-position.y : 0px;
+    width: 24px;
+    height: 24px;
+    function tell() {
+        if (begins) { Air.start = { x: left, y: top, width: self.width, height: self.height }; }
+        if (ends) { Air.end = { x: left, y: top, width: self.width, height: self.height }; }
+    }
+    changed begins => { tell(); }
+    changed ends => { tell(); }
+    changed left => { tell(); }
+    changed top => { tell(); }
+    if !waits: KindIcon { kind: root.kind; tint: root.ink; width: parent.width; height: parent.height; }
+    if waits: Rectangle {
+        property <float> breath: 1;
+        init => { if (Theme.moves) { breath = 0.7; } }
+        animate breath { duration: 640ms; easing: ease-in-out; iteration-count: -1; direction: alternate; }
+        width: 28px;
+        height: 28px;
+        border-radius: 6px;
+        clip: true;
+        background: root.ink.with-alpha(0.14);
+        opacity: breath;
+        if Air.guest-has-art: Image { width: 100%; height: 100%; source: Air.guest; image-fit: cover; }
+        if !Air.guest-has-art: Icon { source: @image-url("icons/play.svg"); tint: root.ink; width: 16px; height: 16px; }
+    }
+}
+
+// Over everything else.
+export component Flyer inherits Rectangle {
+    property <float> t: 0;
+    init => { t = 1; }
+    property <bool> turns: Air.turns;
+    changed turns => { if (turns) { t = 0; flight.restart(); } }
+    animate t { duration: Theme.flight; easing: cubic-bezier(0.45, 0, 0.15, 1); }
+    // Up from one card and down onto the other, which also makes it a little larger.
+    property <float> high: sin(t * 180deg);
+    property <float> grown: 1 + 0.12 * high;
+    pure function between(a: length, b: length) -> length { return a + (b - a) * t; }
+    width: between(Air.start.width, Air.end.width) * grown;
+    height: between(Air.start.height, Air.end.height) * grown;
+    x: between(Air.start.x + Air.start.width / 2, Air.end.x + Air.end.width / 2) - self.width / 2;
+    y: between(Air.start.y + Air.start.height / 2, Air.end.y + Air.end.height / 2) - self.height / 2 - 48px * high;
+    // Nobody sees it on a page without the cards.
+    visible: Air.start.width > 0px && Air.end.width > 0px;
+    border-radius: min(18px, min(self.width, self.height) / 5);
+    drop-shadow-blur: 22px;
+    drop-shadow-offset-y: 8px;
+    drop-shadow-color: #000000.with-alpha(0.35 * high);
+    // The colour of the device it is going to.
+    background: Air.to == "" ? Theme.here : Theme.there;
+    Rectangle {
+        clip: true;
+        border-radius: root.border-radius;
+        if Air.has-art: Image { width: 100%; height: 100%; source: Air.art; image-fit: cover; }
+        if !Air.has-art: Icon {
+            source: Air.kind == "files" ? @image-url("icons/file.svg") : Air.kind == "page" ? @image-url("icons/web.svg")
+                : Air.kind == "screen" ? @image-url("icons/see.svg") : @image-url("icons/play.svg");
+            tint: Air.to == "" ? Theme.on-here : Theme.on-there;
+            width: min(root.width, root.height) * 0.6;
+            height: self.width;
+        }
+    }
+    flight := Timer { interval: max(Theme.flight, 1ms); running: true; triggered => { self.running = false; Air.landed(); } }
+}
+
+// What every card of a device knows of what comes and goes.
+export component Card inherits Rectangle {
+    in property <string> id;
+    // Something is on it, and that runs.
+    in property <bool> filled;
+    in property <bool> runs;
+    // The cover is on its way to another device.
+    out property <bool> left: Air.flies && Air.cover && Air.from == id;
+    // Something came over, and does not play yet.
+    out property <bool> waits: Air.waits && Air.at == id;
+    // How far the cover still is from its place, as it grows out of the icon.
+    out property <float> far: arrival.t;
+    // The controls come with it, unless they are there already from what played before.
+    out property <float> near: stay ? 1 : min(1, 1 - far);
+    property <bool> stay;
+    // What is there matters less for a moment.
+    out property <float> dim: left || (waits && !runs) ? 0.35 : 1;
+    animate dim { duration: Theme.calm; }
+    // And its cover is gone for as long.
+    out property <float> back: left ? 0 : 1;
+    animate back { duration: left || Air.turns ? 0ms : Theme.grand; }
+    // It starts from this place on the card. What does not play stands back a little.
+    public function leave(at: Place) {
+        let by = runs ? 0 : 0.03;
+        Air.start = { x: at.x + at.width * by, y: at.y + at.height * by, width: at.width * (1 - 2 * by), height: at.height * (1 - 2 * by) };
+    }
+    // What was there is still to be seen while it leaves.
+    out property <float> has: filled ? 1 : 0;
+    animate has { duration: filled ? 0ms : Theme.calm; easing: ease-out; }
+    // Not what was there when the page opened.
+    property <bool> had;
+    property <int> landings: Air.landings;
+    init => { had = filled; }
+    changed filled => { if (!filled) { had = false; } }
+    changed waits => {
+        if (waits || !filled || !runs || arrival.t > 0.9) { return; }
+        stay = had;
+        arrival.start();
+    }
+    changed landings => { if (Air.last == id) { glow.start(); } }
+    public function come() {
+        if (!had) { stay = false; arrival.start(); }
+        had = true;
+    }
+    // It swings a little beyond, and settles.
+    arrival := Fall { lasts: Theme.grand; way: spring(0.25); }
+    glow := Fall { lasts: Theme.flight; }
+    if glow.t > 0: Rectangle { border-radius: root.border-radius; background: white; opacity: 0.3 * glow.t; }
+    @children
+}
+
+// A row of a list that comes and goes.
+export component Row inherits Rectangle {
+    in property <length> tall;
+    // It came while one was looking, or is about to go.
+    in property <bool> fresh;
+    in property <bool> leaves;
+    property <float> came: fresh ? 0 : 1;
+    property <float> stays: leaves ? 0 : 1;
+    init => { came = 1; }
+    animate came, stays { duration: Theme.calm; easing: ease-out; }
+    height: tall * came * stays;
+    opacity: came * stays;
+    clip: came * stays < 1;
+}

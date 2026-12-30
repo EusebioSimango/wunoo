@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key><string>en</string>
+	<key>CFBundleLocalizations</key><array><string>en</string><string>es</string><string>fr</string><string>pt</string></array>
+	<key>CFBundleDisplayName</key><string>Wunoo</string>
+	<key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+	<key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+	<key>CFBundlePackageType</key><string>XPC!</string>
+	<key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>WunooGroup</key><string>$(WUNOO_GROUP)</string>
+	<key>NSLocalNetworkUsageDescription</key><string>To find your other devices on this network, and to talk to them.</string>
+	<key>NSBonjourServices</key><array><string>_wunoo._udp</string></array>
+	<key>UIAppFonts</key><array><string>FamiljenGrotesk-Regular.ttf</string><string>FamiljenGrotesk-Medium.ttf</string><string>FamiljenGrotesk-SemiBold.ttf</string><string>FamiljenGrotesk-Bold.ttf</string></array>
+	<key>NSExtension</key>
+	<dict>
+		<key>NSExtensionPointIdentifier</key><string>com.apple.share-services</string>
+		<key>NSExtensionPrincipalClass</key><string>ShareController</string>
+		<key>NSExtensionAttributes</key>
+		<dict><key>NSExtensionActivationRule</key><dict>
+			<key>NSExtensionActivationSupportsText</key><true/>
+			<key>NSExtensionActivationSupportsWebURLWithMaxCount</key><integer>1</integer>
+			<key>NSExtensionActivationSupportsImageWithMaxCount</key><integer>100</integer>
+			<key>NSExtensionActivationSupportsMovieWithMaxCount</key><integer>100</integer>
+			<key>NSExtensionActivationSupportsFileWithMaxCount</key><integer>100</integer>
+		</dict></dict>
+	</dict>
+</dict>
+</plist>
