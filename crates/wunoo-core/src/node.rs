@@ -45,6 +45,10 @@ const HANDSHAKE: Duration = Duration::from_secs(8);
 /// How long an unpaired device may stay connected.
 const UNPAIRED_LIMIT: Duration = Duration::from_secs(180);
 const MAX_UNPAIRED: usize = 8;
+/// As long as this after a change of the network, others may follow.
+const UNSETTLED: Duration = Duration::from_secs(30);
+/// After so many tries a device is rather switched off, or somewhere else.
+const HOPEFUL: u32 = 5;
 /// So many links without a network at a time.
 const MAX_PIPES: usize = 8;
 /// Two connections this close together mean both sides dialled at once.
@@ -368,6 +372,8 @@ pub(crate) struct Inner {
     wake: Notify,
     seq: AtomicU64,
     discovery: Mutex<Option<Discovery>>,
+    /// Something has changed on the network, and more may follow until then.
+    unsettled: Mutex<Instant>,
     /// The ports here by which others come in without a network.
     pipes: Mutex<HashSet<u16>>,
     stop: CancellationToken,
@@ -574,6 +580,7 @@ impl Node {
         for c in conns {
             c.close(0u32.into(), b"network changed");
         }
+        *self.inner.unsettled.lock() = Instant::now() + UNSETTLED;
         self.reconnect();
         self.inner.say_where(None);
     }
@@ -715,6 +722,7 @@ impl Node {
             wake: Notify::new(),
             seq: AtomicU64::new(0),
             discovery: Mutex::new(None),
+            unsettled: Mutex::new(Instant::now() + UNSETTLED),
             pipes: Mutex::default(),
             stop: CancellationToken::new(),
             cfg,
@@ -924,12 +932,17 @@ impl Inner {
             let now = Instant::now();
             let mut soonest = now + Duration::from_secs(300);
             let mut due = vec![];
+            // Somebody has just gone, or this device is on its own yet.
+            let mut eager = false;
             {
                 let awaited = self.awaited.lock().clone();
                 let mut s = self.state.lock();
                 let State { store, nearby, live, redial, .. } = &mut *s;
+                eager |= redial.is_empty();
                 for (id, r) in redial.iter_mut() {
-                    if r.busy || live.get(id).is_some_and(|l| l.active && !l.pipe) {
+                    let there = live.get(id).is_some_and(|l| l.active && !l.pipe);
+                    eager |= !there && r.attempts <= HOPEFUL;
+                    if r.busy || there {
                         continue;
                     }
                     if r.next > now {
@@ -951,6 +964,20 @@ impl Inner {
                         due.push((id.clone(), addrs));
                     }
                 }
+            }
+            let unsettled = *self.unsettled.lock();
+            if unsettled > now {
+                eager = true;
+                soonest = soonest.min(unsettled);
+            }
+            match self.discovery.try_lock() {
+                Some(mut d) => {
+                    if let Some(d) = &mut *d {
+                        d.pace(eager);
+                    }
+                }
+                // It is just starting anew.
+                None => soonest = soonest.min(now + Duration::from_secs(2)),
             }
             for (id, addrs) in due {
                 let me = self.clone();

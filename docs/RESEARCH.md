@@ -207,6 +207,16 @@ had taken 117 seconds of its processor after 39 hours, with a phone that came an
 about four times a second. It held 72 MB of memory, of which the system had put 45 aside, as they were not needed. This is
 one computer, read from `/proc`, and neither a screen nor a camera was shown at that time.
 
+Then we asked what wakes it. Two Wunoos on a network of their own, paired and with nothing to do, for five minutes: the
+part that looks for devices woke 27 times a minute. It looked every 5 seconds whether this device had another address,
+though the systems tell us of that, and it also sent each question to the device itself, which then had to read it. Now
+it looks once a minute while all are there, and every 5 seconds only where somebody has just gone or the network has just
+changed. That makes 10 times a minute, and for the whole core 57 and 68 instead of 77 and 88. Most of the rest are the
+signs of life of the connection.
+
+A warning for those who measure the same: in Android's emulator it seemed to be far more. Its router changes the port that
+questions come from, and mDNS then answers with addresses that are good for only 10 seconds instead of 120.
+
 ## What we do not know yet
 
 - How this does on 2.4 GHz with many others around, day after day, and not only on links that a program makes slow.

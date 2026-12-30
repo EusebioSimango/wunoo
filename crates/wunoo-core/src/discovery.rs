@@ -23,7 +23,12 @@ pub struct Found {
 pub struct Discovery {
     daemon: ServiceDaemon,
     fullname: String,
+    eager: bool,
 }
+
+/// So often it looks whether this device has other addresses, in seconds: while somebody is missing, and while nobody is.
+/// The systems tell of most changes themselves, and each look wakes the processor several times.
+const LOOKS: (u32, u32) = (5, 60);
 
 fn kind_str(k: DeviceKind) -> &'static str {
     match k {
@@ -54,7 +59,8 @@ impl Discovery {
     ) -> Result<Self> {
         let daemon = ServiceDaemon::new()?;
         daemon.disable_interface(IfKind::Predicate(IfPredicate::new(|i| {
-            is_virtual_interface(&i.name)
+            // What goes to this device itself only comes back, and wakes it.
+            i.is_loopback() || is_virtual_interface(&i.name)
         })))?;
         let label = &id[..20];
         let host = format!("wunoo-{label}.local.");
@@ -97,7 +103,15 @@ impl Discovery {
                 }
             }
         })?;
-        Ok(Self { daemon, fullname })
+        daemon.set_ip_check_interval(LOOKS.0)?;
+        Ok(Self { daemon, fullname, eager: true })
+    }
+
+    pub fn pace(&mut self, eager: bool) {
+        if eager != self.eager && self.daemon.set_ip_check_interval(if eager { LOOKS.0 } else { LOOKS.1 }).is_ok() {
+            tracing::debug!("looks around {}", if eager { "often" } else { "at times" });
+            self.eager = eager;
+        }
     }
 }
 
