@@ -239,7 +239,7 @@ private struct HereCard: View {
             Text(say("Copy a link or a text in any app, and send it from here to another device."))
             if has, !w.online.isEmpty {
                 PasteButton(payloadType: String.self) { all in DispatchQueue.main.async { give(all.first) } }
-                    .buttonBorderShape(.capsule).tint(p.mark).foregroundStyle(p.onMark)
+                    .buttonBorderShape(.capsule).tint(p.onMark) // Its words are always white.
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in look() }

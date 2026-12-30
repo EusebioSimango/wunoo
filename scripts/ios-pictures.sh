@@ -1,16 +1,20 @@
 #!/bin/bash
 # Pictures of all pages of the app for iPhones and iPads, with devices that are not there, in the simulator.
-#     scripts/ios-pictures.sh DIR        after scripts/ios-app.sh try
+#     scripts/ios-pictures.sh DIR [phone|small|tablet]       after scripts/ios-app.sh try
+# On the computers of GitHub a second simulator hardly answers, so each has one of its own there.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-dir=$1; mkdir -p "$dir"; dir=$(cd "$dir" && pwd)
+dir=$1; only=${2:-}; mkdir -p "$dir"; dir=$(cd "$dir" && pwd)
 app=target/ios/Wunoo.app
 runtime=$(scripts/ios-runtime.sh)
 # At most so many seconds. A simulator can stop to answer, and then it never does again.
 within() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+wanted=0
 one() {
     local what=$1 kind=$2 id words page
     shift 2
+    [ -z "$only" ] || [ "$only" = "$what" ] || return 0
+    wanted=$((wanted + $#))
     id=$(xcrun simctl create "wunoo $what" "$kind" "$runtime") || { echo "no $kind here"; return 0; }
     time within 300 xcrun simctl bootstatus "$id" -b > /dev/null || { echo "$kind does not start"; return 0; }
     within 60 xcrun simctl status_bar "$id" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
@@ -63,4 +67,4 @@ one small "iPhone SE (3rd generation)" now fr-files large-now large-files
 one tablet "iPad Air 11-inch (M2)" now chat dark-files settings
 # One that is missing is no reason to stop, but many are.
 n=$(ls "$dir" | grep -c '^\(phone\|small\|tablet\)-')
-[ "$n" -ge 14 ] || { echo "only $n pictures"; exit 1; }
+[ "$n" -ge $((wanted * 3 / 4)) ] || { echo "only $n pictures of $wanted"; exit 1; }

@@ -3,8 +3,6 @@ import SwiftUI
 @main struct WunooApp: App {
     @Environment(\.scenePhase) private var phase
 
-    init() { dressTabs() }
-
     var body: some Scene {
         WindowGroup {
             Dressed().environmentObject(Wunoo.shared)
@@ -22,24 +20,54 @@ import SwiftUI
     }
 }
 
-/// The bar below has the colours and letters of the app, too. Those of iOS are too pale to read on ours.
-private func dressTabs() {
-    func colour(_ of: @escaping (Palette) -> Color) -> UIColor { UIColor { UIColor(of(Palette(dark: $0.userInterfaceStyle == .dark, strong: $0.accessibilityContrast == .high))) } }
+/// The bar below has the colours and letters of the app, too. Those of iOS are too pale to read on ours. SwiftUI
+/// can only change what is behind it, and then forgets all the rest, so this goes to the bar itself.
+private struct Bar: UIViewControllerRepresentable {
+    let p: Palette
+
+    final class Finder: UIViewController {
+        var dress: UITabBarAppearance?
+
+        func put() {
+            guard let dress, let bar = tabBarController?.tabBar else { return }
+            bar.standardAppearance = dress
+            bar.scrollEdgeAppearance = dress
+        }
+
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            put()
+        }
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            put()
+        }
+    }
+
+    func makeUIViewController(context: Context) -> Finder { Finder() }
+
+    func updateUIViewController(_ it: Finder, context: Context) {
+        it.dress = dressed(p)
+        it.put()
+    }
+}
+
+private func dressed(_ p: Palette) -> UITabBarAppearance {
     let bar = UITabBarAppearance()
     bar.configureWithOpaqueBackground()
-    bar.backgroundColor = colour(\.ground)
+    bar.backgroundColor = UIColor(p.ground)
     bar.shadowColor = .clear
     let letters = UIFont(name: "FamiljenGroteskRoman-Medium", size: 11) ?? .systemFont(ofSize: 11)
     for item in [bar.stackedLayoutAppearance, bar.inlineLayoutAppearance, bar.compactInlineLayoutAppearance] {
-        for (state, of) in [(item.normal, colour(\.muted)), (item.selected, colour(\.hereWords))] {
+        for (state, of) in [(item.normal, UIColor(p.muted)), (item.selected, UIColor(p.hereWords))] {
             state.iconColor = of
             state.titleTextAttributes = [.foregroundColor: of, .font: letters]
-            state.badgeBackgroundColor = colour(\.there)
-            state.badgeTextAttributes = [.foregroundColor: colour(\.onThere), .font: letters]
+            state.badgeBackgroundColor = UIColor(p.there)
+            state.badgeTextAttributes = [.foregroundColor: UIColor(p.onThere), .font: letters]
         }
     }
-    UITabBar.appearance().standardAppearance = bar
-    UITabBar.appearance().scrollEdgeAppearance = bar
+    return bar
 }
 
 /// All of it, in the colours of the app or in those that a cover lends.
@@ -128,7 +156,7 @@ struct Paper<Content: View>: View {
     var body: some View {
         content.frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(LinearGradient(colors: [p.groundThere, p.ground], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
-            .toolbarBackground(p.ground, for: .tabBar)
+            .background(Bar(p: p).frame(width: 0, height: 0).accessibilityHidden(true))
     }
 }
 
