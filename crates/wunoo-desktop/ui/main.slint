@@ -408,6 +408,8 @@ component NavItem inherits Rectangle {
     background: touch.has-hover && !current ? Theme.ink.with-alpha(0.06) : transparent;
     animate background { duration: Theme.quick; }
     accessible-role: tab;
+    accessible-item-selectable: true;
+    accessible-item-selected: current;
     accessible-label: badge > 0 ? text + ", " + badge : text;
     accessible-action-default => { Api.go(root.page); }
     if root.tall: VerticalLayout {
@@ -839,7 +841,7 @@ component SendSheet inherits Rectangle {
                 border-radius: 20px;
                 background: d.online ? (touch.has-hover ? Theme.there.darker(6%) : Theme.there) : Theme.raised;
                 accessible-role: button;
-                accessible-label: d.name;
+                accessible-label: d.name + ", " + (d.online ? d.status : @tr("When it is back"));
                 accessible-action-default => { pick.it(); }
                 HorizontalLayout {
                     padding-left: 18px;
@@ -874,10 +876,12 @@ component LensChoice inherits Rectangle {
     height: 44px;
     border-radius: 14px;
     background: lens.used || touch.has-hover ? Theme.raised : transparent;
-    accessible-role: radio-button;
+    accessible-role: checkbox;
+    accessible-checkable: true;
     accessible-label: lens.name;
     accessible-checked: lens.used;
     accessible-action-default => { Api.lend-camera(lens.id); }
+    Reach { corner: 14px; does => { Api.lend-camera(lens.id); } }
     touch := TouchArea { mouse-cursor: pointer; clicked => { Api.lend-camera(lens.id); } }
     HorizontalLayout {
         padding-left: 14px; padding-right: 12px;
@@ -1004,6 +1008,8 @@ component Credits inherits VerticalLayout {
 component ActTile inherits Rectangle {
     in property <image> icon;
     in property <string> text;
+    // The device, for those who do not see on whose card it is.
+    in property <string> of;
     in property <color> ink;
     callback clicked();
     horizontal-stretch: 1;
@@ -1013,7 +1019,7 @@ component ActTile inherits Rectangle {
     background: ink.with-alpha(touch.pressed ? 0.24 : touch.has-hover ? 0.18 : 0.1);
     animate background { duration: Theme.quick; }
     accessible-role: button;
-    accessible-label: text;
+    accessible-label: of == "" ? text : text + ", " + of;
     accessible-action-default => { clicked(); }
     keys := FocusScope {
         key-pressed(e) => { if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; } reject }
@@ -1213,14 +1219,14 @@ component Slab inherits Card {
             if root.remote && root.online: HorizontalLayout {
                 height: empty.tile;
                 spacing: 6px;
-                ActTile { icon: @image-url("icons/up.svg"); text: @tr("Send files"); ink: root.ink; clicked => { Api.pick-files(root.id); } }
-                ActTile { icon: @image-url("icons/files.svg"); text: @tr("Open its files"); ink: root.ink; clicked => { Api.browse(root.id); Api.go(Page.files); } }
+                ActTile { icon: @image-url("icons/up.svg"); text: @tr("Send files"); of: root.device; ink: root.ink; clicked => { Api.pick-files(root.id); } }
+                ActTile { icon: @image-url("icons/files.svg"); text: @tr("Open its files"); of: root.device; ink: root.ink; clicked => { Api.browse(root.id); Api.go(Page.files); } }
             }
             if root.remote && root.online: HorizontalLayout {
                 height: empty.tile;
                 spacing: 6px;
-                ActTile { icon: @image-url("icons/see.svg"); text: @tr("See its screen"); ink: root.ink; clicked => { Api.see-screen(root.id); } }
-                ActTile { icon: @image-url("icons/bell.svg"); text: @tr("Make it ring"); ink: root.ink; clicked => { Api.ring(root.id); } }
+                ActTile { icon: @image-url("icons/see.svg"); text: @tr("See its screen"); of: root.device; ink: root.ink; clicked => { Api.see-screen(root.id); } }
+                ActTile { icon: @image-url("icons/bell.svg"); text: @tr("Make it ring"); of: root.device; ink: root.ink; clicked => { Api.ring(root.id); } }
             }
             if !root.remote: HorizontalLayout {
                 height: empty.tile;
@@ -1758,7 +1764,9 @@ component MessagesPage inherits Rectangle {
                     }
                 }
                 accessible-role: button;
-                accessible-label: c.title;
+                accessible-label: c.title + (c.unread ? ", " + @tr("New") : "") + ", " + c.preview + ", " + c.time;
+                accessible-item-selectable: true;
+                accessible-item-selected: Api.chat-open && Api.chat.id == c.id;
                 accessible-action-default => { Api.select-chat(c.id); }
                 Reach { does => { Api.select-chat(c.id); } came => { chats.content-y = Seen.into(chats.content-y, self.absolute-position.y, self.height, chats.absolute-position.y, chats.height, chats.content-height); } }
                 row := TouchArea { mouse-cursor: pointer; clicked => { Api.select-chat(c.id); } }
@@ -2101,7 +2109,7 @@ component KeepNew inherits HorizontalLayout {
     Rectangle {
         height: 36px;
         horizontal-stretch: 0;
-        accessible-role: switch;
+        accessible-role: checkbox;
         accessible-label: words.text;
         accessible-checkable: true;
         accessible-checked: root.k.on;
@@ -2174,7 +2182,7 @@ component FilesPage inherits Rectangle {
                     width: d.online ? b.preferred-width : 0px;
                     height: d.online ? 40px : 0px;
                     visible: d.online;
-                    b := Btn { text: d.name; clicked => { Api.browse(d.id); } came => { chips.content-x = Seen.into(chips.content-x, self.absolute-position.x, self.width, chips.absolute-position.x, chips.width, chips.content-width); } }
+                    b := Btn { text: d.name; says: @tr("Look through") + ", " + d.name; clicked => { Api.browse(d.id); } came => { chips.content-x = Seen.into(chips.content-x, self.absolute-position.x, self.width, chips.absolute-position.x, chips.width, chips.content-width); } }
                 }
             }
         }
@@ -2326,7 +2334,7 @@ component PairPanel inherits Rectangle {
             for d in Api.giving ? [] : Api.nearby: HorizontalLayout {
                 spacing: 10px;
                 Txt { text: d.name; horizontal-stretch: 1; }
-                Btn { text: @tr("Pair"); clicked => { Api.pair-nearby(d.id); } }
+                Btn { text: @tr("Pair"); says: @tr("Pair") + ", " + d.name; clicked => { Api.pair-nearby(d.id); } }
             }
             if !Api.giving: Txt { text: @tr("Pairing with another computer? Enter its address or paste its link."); color: Theme.muted; wrap: word-wrap; overflow: clip; }
             if !Api.giving: HorizontalLayout {
@@ -2354,13 +2362,14 @@ component DeviceDoes inherits HorizontalLayout {
         alignment: center;
         Btn {
             text: d.side == "" ? @tr("Share mouse") : Api.may == "no" ? @tr("Allow the mouse") : d.side == "left" ? @tr("Mouse to the left") : d.side == "right" ? @tr("Mouse to the right") : d.side == "above" ? @tr("Mouse upwards") : @tr("Mouse downwards");
+            says: self.text + ", " + d.name;
             icon: root.plain ? @image-url("") : @image-url("icons/pointer.svg");
             clicked => { Api.put = d; Api.puts = true; }
             came => { root.came(self.absolute-position.x, self.width); }
         }
     }
-    VerticalLayout { alignment: center; Btn { text: @tr("Ring"); icon: root.plain ? @image-url("") : @image-url("icons/bell.svg"); enabled: d.online; clicked => { Api.ring(d.id); } came => { root.came(self.absolute-position.x, self.width); } } }
-    VerticalLayout { alignment: center; Btn { text: root.sure ? @tr("From all your devices?") : @tr("Remove"); ink: Theme.danger; clicked => { if (root.sure) { Api.unpair(d.id); } else { root.sure = true; } } came => { root.came(self.absolute-position.x, self.width); } } }
+    VerticalLayout { alignment: center; Btn { text: @tr("Ring"); says: @tr("Ring {}", d.name); icon: root.plain ? @image-url("") : @image-url("icons/bell.svg"); enabled: d.online; clicked => { Api.ring(d.id); } came => { root.came(self.absolute-position.x, self.width); } } }
+    VerticalLayout { alignment: center; Btn { text: root.sure ? @tr("From all your devices?") : @tr("Remove"); says: self.text + ", " + d.name; ink: Theme.danger; clicked => { if (root.sure) { Api.unpair(d.id); } else { root.sure = true; } } came => { root.came(self.absolute-position.x, self.width); } } }
 }
 
 component DevicesPage inherits Rectangle {
@@ -2911,7 +2920,7 @@ component SettingsPage inherits Rectangle {
                 Txt { text: @tr("Name shown on your other devices"); font-weight: 600; }
                 HorizontalLayout {
                     spacing: 8px;
-                    name := Field { text: Api.name; accepted(t) => { Api.set-name(t); } }
+                    name := Field { text: Api.name; says: @tr("Name shown on your other devices"); accepted(t) => { Api.set-name(t); } }
                     VerticalLayout { alignment: center; Btn { height: 44px; text: @tr("Save"); enabled: name.text != Api.name && name.text != ""; clicked => { Api.set-name(name.text); } } }
                 }
                 Rectangle { height: 10px; }
@@ -2927,6 +2936,8 @@ component SettingsPage inherits Rectangle {
                         width: tongues.each - 8px;
                         height: 40px;
                         text: tongues.each < 230px ? @tr("Automatic") : @tr("As this computer");
+                        choice: true;
+                        chosen: Api.language == "";
                         fill: Api.language == "" ? Theme.here : Theme.raised;
                         ink: Api.language == "" ? Theme.on-here : Theme.ink;
                         clicked => { Api.speak(""); }
@@ -2937,6 +2948,8 @@ component SettingsPage inherits Rectangle {
                         width: tongues.each - 8px;
                         height: 40px;
                         text: l.title;
+                        choice: true;
+                        chosen: Api.language == l.id;
                         fill: Api.language == l.id ? Theme.here : Theme.raised;
                         ink: Api.language == l.id ? Theme.on-here : Theme.ink;
                         clicked => { Api.speak(l.id); }
@@ -2947,7 +2960,7 @@ component SettingsPage inherits Rectangle {
                 HorizontalLayout {
                     spacing: 8px;
                     Txt { text: Api.download-dir; color: Theme.muted; horizontal-stretch: 1; }
-                    Btn { text: @tr("Change"); clicked => { Api.pick-download-dir(); } }
+                    Btn { text: @tr("Change"); says: @tr("Received files") + ", " + self.text; clicked => { Api.pick-download-dir(); } }
                 }
                 Rectangle { height: 10px; }
                 HorizontalLayout {
@@ -2993,7 +3006,7 @@ component SettingsPage inherits Rectangle {
                     spacing: 8px;
                     Txt { text: Api.shared-folder == "" ? @tr("None. They see nothing on this computer.") : Api.shared-folder; color: Theme.muted; horizontal-stretch: 1; wrap: Api.shared-folder == "" ? word-wrap : no-wrap; vertical-alignment: center; }
                     if Api.shared-folder != "": Btn { text: @tr("Stop sharing"); clicked => { Api.stop-sharing(); } }
-                    Btn { text: Api.shared-folder == "" ? @tr("Choose") : @tr("Change"); clicked => { Api.pick-shared-folder(); } }
+                    Btn { text: Api.shared-folder == "" ? @tr("Choose") : @tr("Change"); says: @tr("Folder your devices can look through") + ", " + self.text; clicked => { Api.pick-shared-folder(); } }
                 }
                 if Api.shared-folder != "": Toggle { label: @tr("They may change files in it"); hint: @tr("Save, rename and delete, from their own file manager. What they delete goes to the bin here."); on: Api.shared-changes; toggled => { Api.toggle-shared-changes(); } }
                 Rectangle { height: 10px; }
@@ -3001,7 +3014,7 @@ component SettingsPage inherits Rectangle {
                 HorizontalLayout {
                     spacing: 8px;
                     Txt { text: Api.starts.length == 0 ? @tr("None yet. Choose some, and they can be started from your phone.") : @tr("On your other devices they are behind the name of this computer."); color: Theme.muted; horizontal-stretch: 1; wrap: word-wrap; vertical-alignment: center; }
-                    Btn { text: @tr("Add"); clicked => { Api.picks-programs = true; } }
+                    Btn { text: @tr("Add"); says: @tr("Programs your devices can start") + ", " + self.text; clicked => { Api.picks-programs = true; } }
                 }
                 for p in Api.starts: HorizontalLayout {
                     height: 48px;

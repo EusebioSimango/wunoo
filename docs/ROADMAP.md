@@ -85,6 +85,8 @@ The installer needs a certificate, or Windows warns everybody who opens it.
   Wunoo is in front, characters that the keyboard does not have, and the mouse that goes over from there.
 - With Wayland, other windows can cover the one that says who sees this screen. So the window of Wunoo says it as well.
   Other desktops than GNOME may let it stay on top.
+- Emoji on a computer with Linux and no graphics chip: its font has only small pictures of them, which are not drawn there,
+  so a message that is nothing but one looks empty.
 - A second monitor on a phone, a tablet or another computer: done for GNOME on Wayland, tried with an emulated phone in a
   desktop without real monitors. To be tried with real ones. Windows takes a driver for it, X11 has no way to
   make a monitor that every graphics chip knows, and a Mac only one that Apple does not describe.

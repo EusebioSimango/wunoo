@@ -355,6 +355,9 @@ msgstr "Pas encore de conversations"
 msgid "Messages from any app on your phones show up here as they arrive, and you can answer them from this keyboard."
 msgstr "Les messages de toutes les applications de vos téléphones s’affichent ici à leur arrivée, et vous pouvez y répondre avec ce clavier."
 
+msgid "New"
+msgstr "Nouveau"
+
 msgid "Choose a conversation"
 msgstr "Choisissez une conversation"
 
@@ -687,6 +690,9 @@ msgstr "Souris vers le haut"
 
 msgid "Mouse downwards"
 msgstr "Souris vers le bas"
+
+msgid "Ring {}"
+msgstr "Faire sonner {}"
 
 msgid "From all your devices?"
 msgstr "De tous vos appareils ?"
@@ -1260,9 +1266,6 @@ msgstr "écrire message sms texto"
 
 msgid "send files share give photo video document"
 msgstr "envoyer fichiers partager donner photo vidéo document"
-
-msgid "Ring {}"
-msgstr "Faire sonner {}"
 
 msgid "ring find lost where sound"
 msgstr "sonner trouver perdu où son"
@@ -3439,9 +3442,6 @@ msgstr "Aucun de vos appareils n'est joignable pour le moment."
 
 msgid "What comes in on your other devices is shown here."
 msgstr "Ce qui arrive sur vos autres appareils s'affiche ici."
-
-msgid "New"
-msgstr "Nouveau"
 
 #: apps/ios/Wunoo/NowPage.swift
 msgid "Position"
