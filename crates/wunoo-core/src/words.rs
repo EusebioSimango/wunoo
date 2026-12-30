@@ -46,6 +46,11 @@ pub fn words(language: &str) -> HashMap<String, String> {
     LANGUAGES.iter().find(|l| l.0 == language).map(|l| read(l.2)).unwrap_or_default()
 }
 
+/// See [`fill`], in another language than that of this device: these are its [`words`].
+pub fn fill_from(of: &HashMap<String, String>, english: &str, with: &[&dyn Display]) -> String {
+    fill_in(of.get(english).map_or(english, String::as_str), with)
+}
+
 /// See [`say!`](crate::say).
 pub fn fill(english: &str, with: &[&dyn Display]) -> String {
     let now = NOW.read().unwrap();

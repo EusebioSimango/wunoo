@@ -1134,6 +1134,37 @@ msgstr "Pausar en {}"
 msgid "Play on {}"
 msgstr "Reproducir en {}"
 
+#: crates/wunoo-core/src/give.rs
+msgid "From {}"
+msgstr "De {}"
+
+msgid "Your phones and computers as one: files, messages, calls, music and screens go wherever you are. Free, and without an account."
+msgstr "Tus teléfonos y ordenadores como uno solo: archivos, mensajes, llamadas, música y pantallas van adonde estés. Gratis y sin cuenta."
+
+msgid "What is here is the app for Android. This device needs another one."
+msgstr "Lo que hay aquí es la aplicación para Android. Este dispositivo necesita otra."
+
+msgid "Get Wunoo"
+msgstr "Obtener Wunoo"
+
+msgid "It comes from the device beside you and uses no mobile data."
+msgstr "Viene del dispositivo que tienes al lado y no gasta datos móviles."
+
+msgid "For phones and tablets with Android 11 or newer."
+msgstr "Para teléfonos y tabletas con Android 11 o posterior."
+
+msgid "Open the file when it is here."
+msgstr "Abre el archivo cuando haya llegado."
+
+msgid "If your phone asks, let this browser install apps."
+msgstr "Si el teléfono pregunta, deja que este navegador instale aplicaciones."
+
+msgid "Open Wunoo, and pair it with your other devices."
+msgstr "Abre Wunoo y vincúlalo con tus otros dispositivos."
+
+msgid "Your phone may warn you, as this does not come from a store. Go on only if you know who gives it to you."
+msgstr "El teléfono puede avisarte, porque esto no viene de una tienda. Sigue solo si conoces a quien te lo da."
+
 #: crates/wunoo-core/src/node.rs
 msgid "Could not reach the device. Check that both are on the same network, and that no firewall blocks UDP port 47474"
 msgstr "No se pudo llegar al dispositivo. Comprueba que los dos están en la misma red, y que ningún cortafuegos bloquea el puerto UDP 47474"
@@ -1720,9 +1751,6 @@ msgstr "{} pide a sus programas que terminen y se apaga en un minuto"
 
 msgid "{} arrived"
 msgstr "{} ha llegado"
-
-msgid "From {}"
-msgstr "De {}"
 
 msgid "Show"
 msgstr "Mostrar"
@@ -3077,6 +3105,34 @@ msgstr "Restaurar"
 msgid "{} of {}, {}/s"
 msgstr "{} de {}, {}/s"
 
+#: apps/android/app/src/main/java/app/wunoo/ui/Give.kt
+msgid "Give Wunoo"
+msgstr "Dar Wunoo"
+
+msgid "Scan this with the camera of an Android phone on the same Wi-Fi, or on the hotspot of this {}. It gets the app from here and uses no mobile data."
+msgstr "Escanea esto con la cámara de un teléfono Android en la misma red Wi-Fi o conectado al punto de acceso de este {}. Recibe la aplicación desde aquí y no gasta datos móviles."
+
+msgid "This {} is on no Wi-Fi now. Connect it, or turn on its hotspot."
+msgstr "Este {} no está en ninguna red Wi-Fi. Conéctalo a una o activa su punto de acceso."
+
+msgid "Try another way"
+msgstr "Probar de otra forma"
+
+msgid "{}% is there"
+msgstr "Ya ha llegado el {}%"
+
+msgid "It is there. Now it has to be opened on the other phone."
+msgstr "Ya ha llegado. Ahora hay que abrirlo en el otro teléfono."
+
+msgid "The other phone has found it."
+msgstr "El otro teléfono lo ha encontrado."
+
+msgid "Waiting for the other phone"
+msgstr "Esperando al otro teléfono"
+
+msgid "The code for the other phone"
+msgstr "El código para el otro teléfono"
+
 #: apps/android/app/src/main/java/app/wunoo/ui/Now.kt
 msgid "Nothing playing there"
 msgstr "Allí no suena nada"
@@ -3145,6 +3201,15 @@ msgstr "Conectando"
 
 msgid "Scan the code"
 msgstr "Escanear el código"
+
+msgid "No Wunoo there yet?"
+msgstr "¿Aún no hay Wunoo allí?"
+
+msgid "Give it to an Android phone beside you, without a store and without mobile data."
+msgstr "Dáselo a un teléfono Android que tengas al lado, sin tienda y sin datos móviles."
+
+msgid "Give"
+msgstr "Dar"
 
 msgid "No camera, or nothing found? Enter the other device's address or link."
 msgstr "¿Sin cámara, o no se encuentra nada? Escribe la dirección o el enlace del otro dispositivo."

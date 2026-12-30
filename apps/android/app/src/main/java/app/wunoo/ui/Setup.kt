@@ -104,6 +104,8 @@ fun PairScreen(s: WunooState, modifier: Modifier = Modifier, onCancel: (() -> Un
         }
         return
     }
+    var giving by remember { mutableStateOf(false) }
+    if (giving) return GiveScreen(modifier) { giving = false }
     var scanning by remember { mutableStateOf(false) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { scanning = it }
     Column(
@@ -129,6 +131,9 @@ fun PairScreen(s: WunooState, modifier: Modifier = Modifier, onCancel: (() -> Un
                 Txt(d.name, Modifier.weight(1f), lines = 1)
                 Pill(say("Pair"), fill = p.surface, enabled = !s.pairing) { Wunoo.pairNearby(d.id) }
             }
+        }
+        if (ownApp(context) != null) Line(say("No Wunoo there yet?"), say("Give it to an Android phone beside you, without a store and without mobile data.")) {
+            Pill(say("Give"), fill = p.surface, icon = R.drawable.ic_send) { giving = true }
         }
         Txt(say("No camera, or nothing found? Enter the other device's address or link."), color = p.muted)
         var address by remember { mutableStateOf("") }

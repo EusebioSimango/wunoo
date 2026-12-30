@@ -37,6 +37,7 @@ for size in "phone 1080x2400 420 1.0" "small 720x1280 320 1.3" "tablet 2000x1200
     take "$1-one" one 0 no
     take "$1-plain" plain 0 no
     take "$1-first" first 0 no
+    take "$1-give" give 0 no
     take "$1-send" send 0 no
     take "$1-wish" several 0 no desk
     take "$1-touchpad" several 1 no
@@ -51,6 +52,7 @@ if adb shell cmd locale set-app-locales app.wunoo --locales fr-FR >/dev/null 2>&
     take small-fr-now several 0 no
     take small-fr-one one 0 no
     take small-fr-first first 0 no
+    take small-fr-give give 0 no
     take small-fr-send send 0 no
     take small-fr-touchpad several 1 no
     take small-fr-files several 2 no

@@ -196,6 +196,11 @@ struct Live {
 }
 
 impl Node {
+    /// What this device is called.
+    pub(crate) fn called(&self) -> String {
+        self.inner.state.lock().name.clone()
+    }
+
     pub(crate) fn inner(&self) -> &Arc<Inner> {
         &self.inner
     }

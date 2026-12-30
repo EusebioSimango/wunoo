@@ -25,6 +25,7 @@ These devices and people are made up, and the colours are those of the cover of 
 
 | | |
 |---|---|
+| **Hand it on** | No store and no mobile data needed: a phone with Wunoo gives it to an Android phone beside it. That one scans a code with its camera and gets the app straight from the first, over the Wi-Fi they share or its hotspot. Only while the code is shown. |
 | **All devices in one place** | Pair once: a new device joins all the ones you have. Every device shows what every other one plays, as it happens. |
 | **Also without a network** | If no network leads from one device to the other, because there is no Wi-Fi or each is in another one, they stay together by Bluetooth: messages, calls, the clipboard, even screens, only slower. It takes over by itself, and gives way as soon as there is a network again. The two have to be paired by Bluetooth once. |
 | **Where you already look** | What plays elsewhere sits in Android's control centre and notifications, in the sound menu and tray on Linux, and where Windows shows what is playing, under its media keys too, with its cover, play and pause, and "Continue here". A home screen widget does the same, with the cover across all of it. Cards are blue for the device you hold and yellow for the others or, if you prefer, take the colours of the cover, and the rest of the app blends in. Each device's card has its volume; on some phones, Xiaomi's for one, the volume keys set it too while the other device plays. |

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="{language}">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wunoo</title>
+<style>
+:root { color-scheme: light dark; --ground: #e8ebf5; --card: #fff; --ink: #14172e; --muted: #4b5173; --here: #2a46d8 }
+@media (prefers-color-scheme: dark) { :root { --ground: #101326; --card: #1b1f3a; --ink: #f2f3fb; --muted: #b9bedb; --here: #4560e8 } }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--ground); color: var(--ink); font: 1.0625rem/1.5 system-ui, sans-serif }
+main { box-sizing: border-box; width: min(100%, 30rem); padding: 1.5rem }
+header { display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem }
+svg { width: 3.5rem; height: 3.5rem; flex: none }
+h1 { margin: 0; font-size: 1.75rem; line-height: 1.15 }
+header p { margin: 0; color: var(--muted); overflow-wrap: anywhere }
+.get { display: flex; justify-content: space-between; align-items: center; padding: 1.1rem 1.6rem; border-radius: 2rem; background: var(--here); color: #fff; font-size: 1.25rem; font-weight: 700; text-decoration: none }
+.get:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px }
+.get small { font-size: 1rem; font-weight: 400 }
+.low { color: var(--muted); font-size: .9375rem }
+ol { padding: 1rem 1rem 1rem 2.4rem; border-radius: 1.5rem; background: var(--card) }
+li + li { margin-top: .4rem }
+</style>
+<main>
+<header>{logo}<div><h1>Wunoo</h1><p>{from}</p></div></header>
+<p>{what}</p>
+{rest}
+</main>
+</html>

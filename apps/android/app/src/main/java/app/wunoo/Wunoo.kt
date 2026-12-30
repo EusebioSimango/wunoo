@@ -784,6 +784,8 @@ object Wunoo {
 
     // Screens, see [Screens]
 
+    /** See [app.wunoo.ui.GiveScreen]. */
+    fun giveApp(file: String) = runCatching { node?.giveApp(file) }.getOrNull()
     fun watchScreen(peer: String, id: String, viewer: Viewer) = node?.watchScreen(peer, id, viewer)
     fun refreshScreen(id: String) = node?.refreshScreen(id)
     fun useScreen(peer: String, id: String): Hand? = node?.useScreen(peer, id)

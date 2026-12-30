@@ -14,6 +14,7 @@ mod far;
 #[cfg(feature = "ffi")]
 mod ffi;
 mod flow;
+mod give;
 pub mod folders;
 pub mod handoff;
 pub mod identity;

@@ -9,8 +9,13 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.ui.Modifier
 import app.wunoo.device.Media
+import app.wunoo.ui.GivePage
 import app.wunoo.ui.WunooTheme
+import app.wunoo.ui.palette
 import uniffi.wunoo.DeviceKind
 import uniffi.wunoo.Direction
 import uniffi.wunoo.Entry
@@ -18,6 +23,7 @@ import uniffi.wunoo.Peer
 import uniffi.wunoo.PeerStatus
 import uniffi.wunoo.Player
 import uniffi.wunoo.Signal
+import uniffi.wunoo.Taken
 import uniffi.wunoo.TransferState
 import uniffi.wunoo.TransferUpdate
 import java.io.ByteArrayOutputStream
@@ -30,8 +36,17 @@ class GalleryActivity : ComponentActivity() {
     override fun onCreate(state: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(state)
-        val made = day(intent.getStringExtra("what").orEmpty())
-        setContent { WunooTheme { App(made, intent.getIntExtra("tab", 0), intent.getStringExtra("wish")) } }
+        val what = intent.getStringExtra("what").orEmpty()
+        val made = day(what)
+        setContent {
+            WunooTheme {
+                if (what == "give") GivePage(
+                    listOf("http://192.168.1.20:47474/7tvasha7", "http://10.0.0.7:47474/7tvasha7"), Taken(1u, 0u, 9_800_000u, 24_000_000u),
+                    Modifier.background(palette.ground).systemBarsPadding(),
+                ) {}
+                else App(made, intent.getIntExtra("tab", 0), intent.getStringExtra("wish"))
+            }
+        }
     }
 
     private fun day(what: String): WunooState {
