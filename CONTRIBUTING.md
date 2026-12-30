@@ -6,6 +6,8 @@ the whole of it: most parts stand on their own.
 
 ## Where to start
 
+**Not sure what suits you?** [Start here: where help is needed](https://github.com/Tnsor-Labs/wunoo/issues/46) has a table for it.
+
 - **You have a device we do not have.** That is what we lack most. Nearly everything is tried on GitHub's computers, in
   emulators, and on very few real devices. Install Wunoo, use it, and
   [tell us how it went](https://github.com/Tnsor-Labs/wunoo/issues/new?template=device_report.yml), also if all was fine.
