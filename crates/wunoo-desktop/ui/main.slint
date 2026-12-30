@@ -1891,6 +1891,8 @@ component CallsPage inherits Rectangle {
     init => { Api.check-calls(); }
     Timer { interval: 3s; running: Api.has-phone; triggered => { Api.check-calls(); } }
     if Api.has-phone: VerticalLayout {
+        x: 0;
+        width: min(root.width, Room.row);
         spacing: 18px;
         if Api.calls-need != "": Rectangle {
             border-radius: 20px;
@@ -2232,13 +2234,14 @@ component FilesPage inherits Rectangle {
         }
         if Api.no-photos != "": Txt { text: @tr("To see the latest photos here, allow Photos in Wunoo's settings on {}.", Api.no-photos); color: Theme.muted; wrap: word-wrap; overflow: clip; }
         if Api.transfers.length > 0: HorizontalLayout {
+            max-width: Room.row;
             padding-right: 4px;
             Txt { text: @tr("Transfers"); font-size: Theme.title; font-weight: 700; horizontal-stretch: 1; }
             Btn { text: @tr("Clear finished"); clicked => { Api.clear-transfers(); } }
         }
         if Api.transfers.length > 0: list := ListView {
             vertical-stretch: 1;
-            for t in Api.transfers: TransferItem { width: parent.visible-width; t: t; came => { list.content-y = Seen.into(list.content-y, self.absolute-position.y, self.height, list.absolute-position.y, list.height, list.content-height); } }
+            for t in Api.transfers: TransferItem { x: 0; width: min(list.visible-width, Room.row); t: t; came => { list.content-y = Seen.into(list.content-y, self.absolute-position.y, self.height, list.absolute-position.y, list.height, list.content-height); } }
         }
         if Api.transfers.length == 0: Empty { vertical-stretch: 1; title: @tr("Nothing sent yet"); hint: @tr("Received files are saved in {}", Api.download-dir); }
     }
@@ -2385,6 +2388,8 @@ component DevicesPage inherits Rectangle {
         content-height: max(self.height, all.preferred-height);
         Follow { pane: flick.absolute-position; wide: flick.width; tall: flick.height; content: flick.content-height; moves <=> flick.content-y; }
         all := VerticalLayout {
+        x: 0;
+        width: min(flick.width, Room.row);
         spacing: 10px;
         for d in Api.devices: Rectangle {
             height: root.low ? 128px : 84px;

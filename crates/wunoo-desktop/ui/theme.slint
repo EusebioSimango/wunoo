@@ -107,6 +107,8 @@ export global Room {
     // Room for a third column.
     out property <bool> wide: width >= 1440px;
     out property <length> edge: narrow ? 12px : 20px;
+    // A row is no longer than that. Otherwise nobody sees on a large screen whose button it is, far away from the name.
+    out property <length> row: 880px;
     // Of a sheet that would like to be so wide.
     pure public function sheet(wants: length) -> length { return min(wants, width - 24px); }
 }
