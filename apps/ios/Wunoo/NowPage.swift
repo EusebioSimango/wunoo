@@ -228,9 +228,13 @@ private struct HereCard: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
                 Image(systemName: isPad ? "ipad" : "iphone").font(.system(size: 20, weight: .medium)).frame(width: 28)
-                Text(say("This {}", mine)).font(.heading)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(say("This {}", mine)).font(.heading)
+                    if let a = w.along { Text(say("Playing along with {}", w.nameOf(a.peer))).font(.little) }
+                }
             }
             .frame(minHeight: 46)
+            if w.along != nil { Button(say("Stop")) { w.noLongerAlong() }.buttonStyle(PillStyle(fill: p.onHere, ink: p.here)) }
             Text(say("Copy a link or a text in any app, and send it from here to another device."))
             if has, !w.online.isEmpty {
                 PasteButton(payloadType: String.self) { all in DispatchQueue.main.async { give(all.first) } }

@@ -65,6 +65,8 @@ import UserNotifications
     @Published var arrival: Arrival?
     /// The screen of another device that is looked at now.
     @Published var seen: Sight?
+    /// This one plays what another one does.
+    @Published private(set) var along: Along?
     /// Another device wants to show its screen here.
     @Published var offered: Sight.Request?
 
@@ -124,7 +126,7 @@ import UserNotifications
         work.async {
             // What is open under Share is this device now, and ends as soon as it is asked to.
             _ = turn.take(patience: 5)
-            let started = Result { try Home.start(name, kind, os, port: port, sink) }
+            let started = Result { try Home.start(name, kind, os, port: port, along: true, sink) }
             DispatchQueue.main.async { MainActor.assumeIsolated { self.begun(started) } }
         }
     }
@@ -164,13 +166,15 @@ import UserNotifications
         seen?.close()
         ringer.stop()
         ringing = nil
-        guard node != nil, rest == .invalid else { return }
+        // What is heard goes on, and as long as it does iOS lets the app be there.
+        guard node != nil, along == nil, rest == .invalid else { return }
         rest = UIApplication.shared.beginBackgroundTask(withName: "goodbye") { MainActor.assumeIsolated { self.leave() } }
         if rest == .invalid { leave() }
     }
 
     /// Says goodbye, so that the others know at once. Files go on from where they were.
     private func leave() {
+        quiet()
         near?.stop()
         near = nil
         let n = node
@@ -182,6 +186,32 @@ import UserNotifications
         }
         if rest != .invalid { UIApplication.shared.endBackgroundTask(rest) }
         rest = .invalid
+    }
+
+    private func playAlong(_ id: String, _ peer: String) {
+        quiet()
+        seen?.close()
+        guard let node, let a = Along(id, peer, on: node, over: { [weak self] in if self?.along?.id == id { self?.noLongerAlong() } }) else {
+            send(.screenEnd(id: id, reason: say("Something else is heard on {} now", name)), peer)
+            return
+        }
+        withAnimation { along = a }
+        send(.playsAlong(id: id), peer)
+    }
+
+    /// Whoever holds this device has heard enough, or it ended there.
+    func noLongerAlong() {
+        quiet()
+        // It was only there for that.
+        if UIApplication.shared.applicationState == .background { sleep() }
+    }
+
+    private func quiet() {
+        guard let a = along else { return }
+        withAnimation { along = nil }
+        a.stop()
+        node?.stopWatching(id: a.id)
+        send(.screenEnd(id: a.id, reason: ""), a.peer)
     }
 
     /// Another Wi-Fi, or none.
@@ -470,8 +500,13 @@ import UserNotifications
         case .screenOffer(let id, let monitor): offered = .init(id: id, peer: peer, camera: false, offered: true, monitor: monitor)
         case .screenHands(let id, let on): if seen?.request.id == id { seen?.usable = on }
         case .screenSound(let id, let may, let on): if seen?.request.id == id { seen?.sound(may: may, on: on) }
+        case .playAlong(let id): playAlong(id, peer)
         case .screenEnd(let id, let reason):
             if offered?.id == id { offered = nil }
+            if let a = along, a.id == id, a.peer == peer {
+                noLongerAlong()
+                if !reason.isEmpty { say(toast: reason) }
+            }
             if let s = seen, s.request.id == id, s.request.peer == peer {
                 s.close()
                 if !reason.isEmpty { say(toast: reason) }
@@ -562,7 +597,7 @@ extension Wunoo {
     func pretend() {
         known = true
         func one(_ id: String, _ name: String, _ kind: DeviceKind, _ status: PeerStatus, _ battery: UInt8?, _ signal: Signal? = nil) -> Peer {
-            Peer(id: id, name: name, kind: kind, os: "", status: status, battery: battery, charging: false, signal: signal, camera: kind == .phone, microphone: false, bluetooth: false)
+            Peer(id: id, name: name, kind: kind, os: "", status: status, battery: battery, charging: false, signal: signal, camera: kind == .phone, microphone: false, along: true, bluetooth: false)
         }
         if ProcessInfo.processInfo.environment["WUNOO_PRETEND"] == "first" {
             peers = [one("d", "Living room tablet", .tablet, .nearby, nil)]

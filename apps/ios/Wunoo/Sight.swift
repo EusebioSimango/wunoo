@@ -247,6 +247,9 @@ final class Ears: @unchecked Sendable {
     private let room = DispatchSemaphore(value: 4)
     private let lock = NSLock()
     private var on = true
+    /// Where the last part that was handed over ends, in samples of the player.
+    private var ends: Int64 = 0
+    private var watches: [NSObjectProtocol] = []
 
     init?(_ ear: Ear) {
         let s = AVAudioSession.sharedInstance()
@@ -259,15 +262,49 @@ final class Ears: @unchecked Sendable {
             try engine.start()
         } catch { return nil }
         player.play()
+        // After a call, and with headphones that were just put on, all of it begins anew.
+        let all = NotificationCenter.default
+        watches = [
+            all.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in self?.again() },
+            all.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
+                let what = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init)
+                if what == .ended { self?.again() }
+            },
+        ]
         Thread { [self] in
             Thread.current.qualityOfService = .userInteractive
             while lock.withLock({ on }) {
                 // Without a sound card nothing is ever played to its end.
                 guard room.wait(timeout: .now() + 1) == .success else { continue }
-                guard let part = buffer(ear.next()) else { room.signal(); continue }
+                guard let part = buffer(ear.nextIn(takes: takes())) else { room.signal(); continue }
+                lock.withLock { ends += Int64(part.frameLength) }
                 player.scheduleBuffer(part, completionCallbackType: .dataConsumed) { [room] _ in room.signal() }
             }
         }.start()
+    }
+
+    private func again() {
+        guard lock.withLock({ on }) else { return }
+        // What waits is given back by this.
+        player.stop()
+        lock.withLock { ends = 0 }
+        try? AVAudioSession.sharedInstance().setActive(true)
+        try? engine.start()
+        if engine.isRunning { player.play() }
+    }
+
+    /// How long it takes until the next part is heard, in microseconds. It matters where several devices play the same.
+    private func takes() -> UInt32 {
+        let after = AVAudioSession.sharedInstance().outputLatency
+        guard let then = player.lastRenderTime, then.isHostTimeValid, let at = player.playerTime(forNodeTime: then) else { return UInt32((after + 0.05) * 1e6) }
+        // The last piece that left is heard at that time, which may still be to come.
+        let away = AVAudioTime.seconds(forHostTime: then.hostTime) - AVAudioTime.seconds(forHostTime: mach_absolute_time())
+        let waits = lock.withLock {
+            // It ran dry, and goes on from where it is.
+            ends = max(ends, at.sampleTime)
+            return Double(ends - at.sampleTime) / at.sampleRate
+        }
+        return UInt32(min(max(waits + away + after, 0), 5) * 1e6)
     }
 
     private func buffer(_ d: Data) -> AVAudioPCMBuffer? {
@@ -284,6 +321,8 @@ final class Ears: @unchecked Sendable {
 
     func stop() {
         lock.withLock { on = false }
+        watches.forEach(NotificationCenter.default.removeObserver)
+        watches = []
         // What waits is given back by this.
         player.stop()
         engine.stop()
