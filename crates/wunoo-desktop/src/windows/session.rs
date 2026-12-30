@@ -51,7 +51,7 @@ pub struct State {
 pub struct System;
 
 pub async fn system() -> Result<System> {
-    bail!("nothing goes by Bluetooth on Windows yet")
+    Ok(System)
 }
 
 #[derive(Clone, Copy, Default)]

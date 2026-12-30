@@ -60,7 +60,8 @@ Its first version has what `README.md` says. What it does not have is in `src/wi
 2. Copied files, the bin and dragging to the edge of the screen are there. What comes in on the computer for
    the phone is not: Windows shows the messages of other programs only to apps that have a package.
 3. One mouse for several computers and the folders of other devices in the Explorer are there, and to be
-   tried with real ones, as is the phone as camera. Then its microphone, and Bluetooth.
+   tried with real ones, as are the phone as camera, and Bluetooth where there is no network. Then the
+   microphone of the phone.
 4. Talking on the computer in a call is there. To be tried with real phones and on different versions of
    Windows: nothing official says how far it lets other programs do that.
 

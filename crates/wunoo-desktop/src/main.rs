@@ -25,6 +25,8 @@ mod log;
 mod mac;
 #[cfg_attr(target_os = "macos", allow(dead_code, reason = "nothing goes over an edge there yet"))]
 mod mark;
+#[cfg_attr(target_os = "macos", allow(dead_code, reason = "nothing goes by Bluetooth there yet"))]
+mod nearby;
 #[cfg(any(target_os = "macos", all(test, target_os = "linux")))]
 mod nfs;
 #[cfg(test)]

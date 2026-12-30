@@ -88,6 +88,7 @@ windows = { version = "0.62.2", features = [
     "System",
     "UI_Composition_Desktop",
     "UI_Notifications",
+    "Win32_Devices_Bluetooth",
     "Win32_Graphics_Direct3D11",
     "Win32_Graphics_Direct3D_Fxc",
     "Win32_Graphics_Dwm",
@@ -96,6 +97,7 @@ windows = { version = "0.62.2", features = [
     "Win32_Media_Audio_Endpoints",
     "Win32_Media_MediaFoundation",
     "Win32_NetworkManagement_IpHelper",
+    "Win32_Networking_WinSock",
     "Win32_Security",
     "Win32_Security_Authorization",
     "Win32_Storage_CloudFilters",
@@ -125,6 +127,8 @@ windows = { version = "0.62.2", features = [
     "Win32_UI_Shell_PropertiesSystem",
     "Win32_UI_WindowsAndMessaging",
 ] }
+# Bluetooth is a kind of network there.
+socket2 = { version = "0.6", features = ["all"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

@@ -55,6 +55,9 @@ decide who belongs to the group.
   by it. Bluetooth finds only those that are paired by it, too.
   An app on Android does not get to know the address of its own phone, so devices go by their names.
   Where there is only one phone, or on a phone only one computer, that is the one.
+- **On Windows** Bluetooth is a kind of network with sockets of its own. Windows asks a device for the channel
+  of Wunoo by itself, and tells others which one it has here, for as long as Wunoo runs. No driver or package is
+  needed for that. So far it was tried without a radio only.
 - **Back to the network.** It is always better. So both go on looking for each other there, and each
   says at which addresses it is to be found, also when these change (`here`). As soon as there is a
   connection over a network it takes the place of the other one, like any that replaces another.

@@ -83,16 +83,16 @@ pub mod microphone {
     }
 }
 
-/// Devices without a network, by Bluetooth.
+/// Devices without a network, by Bluetooth. On Windows there is that.
+#[cfg(target_os = "macos")]
 pub mod near {
     use anyhow::{Result, bail};
     use wunoo_core::store::InBluetooth;
 
     use crate::system::{NAME, session::System};
 
-    pub type Address = [u8; 6];
+    pub use crate::nearby::{Address, Known, pick};
     pub type Stream = tokio::io::DuplexStream;
-    pub struct Known;
 
     pub async fn known(_: &System) -> Result<Vec<Known>> {
         Ok(vec![])
@@ -100,10 +100,6 @@ pub mod near {
 
     pub async fn me(_: &System) -> Result<InBluetooth> {
         bail!("not on {NAME} yet")
-    }
-
-    pub fn pick(_: &[Known], _: &str, _: Option<&InBluetooth>, _: &[InBluetooth], _: bool) -> Vec<Address> {
-        vec![]
     }
 
     pub async fn open(_: &System, _: impl Fn(Stream) + Send + Sync + 'static) -> Result<()> {

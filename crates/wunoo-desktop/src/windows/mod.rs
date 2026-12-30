@@ -19,6 +19,7 @@ pub mod lan;
 mod low;
 pub mod media;
 pub mod mount;
+pub mod near;
 pub mod news;
 pub mod notify;
 pub mod paste;
@@ -37,7 +38,7 @@ pub mod together;
 pub mod volume;
 pub mod webcam;
 
-pub use crate::later::{microphone, near, pinch, portal, radio, relay};
+pub use crate::later::{microphone, pinch, portal, radio, relay};
 
 use std::{
     thread,
