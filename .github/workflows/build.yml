@@ -39,7 +39,7 @@ jobs:
       # Every page in windows of many sizes, to look at.
       - run: env -u DBUS_SESSION_BUS_ADDRESS SLINT_BACKEND=winit-software xvfb-run -a -s "-screen 0 1920x1100x24" cargo run --locked -p wunoo-desktop --bin wunoo -- gallery pages
       # French has the longest words. They have to fit into the smallest window.
-      - run: env -u DBUS_SESSION_BUS_ADDRESS WUNOO_LANG=fr SLINT_BACKEND=winit-software xvfb-run -a -s "-screen 0 1920x1100x24" cargo run --locked -p wunoo-desktop --bin wunoo -- gallery pages/fr 400-light
+      - run: env -u DBUS_SESSION_BUS_ADDRESS WUNOO_LANG=fr SLINT_BACKEND=winit-software xvfb-run -a -s "-screen 0 1920x1100x24" cargo run --locked -p wunoo-desktop --bin wunoo -- gallery pages/fr 360-light
         timeout-minutes: 6
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: wunoo-linux-pages, path: pages, retention-days: 7 }

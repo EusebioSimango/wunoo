@@ -1,5 +1,5 @@
 import { ScrollView, ListView } from "std-widgets.slint";
-import { Theme, Colours, Room, Seen, Follow, Reach, Txt, Icon, Btn, Choice, Field, Writer, Switch, Toggle, RoundBtn, PlayBtn, KindIcon } from "theme.slint";
+import { Theme, Colours, Room, Seen, Follow, Reach, Txt, Fit, Icon, Btn, Choice, Field, Writer, Switch, Toggle, RoundBtn, PlayBtn, KindIcon } from "theme.slint";
 import { ScreenWindow, ShownWindow } from "screen.slint";
 import { TrayWindow, Berth, Sign } from "tray.slint";
 import { Air, Flyer, Dock, Card, Row } from "air.slint";
@@ -428,7 +428,7 @@ component NavItem inherits Rectangle {
                 count := Txt { width: 100%; height: 100%; text: root.badge > 99 ? "99+" : root.badge; color: Theme.on-mark; font-size: 11px; font-weight: 700; horizontal-alignment: center; }
             }
         }
-        Txt { text: root.text; color: root.current ? Theme.ink : Theme.muted; font-size: 12px; font-weight: root.current ? 600 : 500; horizontal-alignment: center; }
+        Fit { text: root.text; ink: root.current ? Theme.ink : Theme.muted; font-size: 12px; font-weight: root.current ? 600 : 500; horizontal-alignment: center; }
     }
     if !root.tall: HorizontalLayout {
         padding-left: 14px;
@@ -1025,7 +1025,7 @@ component ActTile inherits Rectangle {
         key-pressed(e) => { if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; } reject }
     }
     Icon { x: 14px; y: 11px; source: root.icon; tint: root.ink; }
-    Txt { x: 14px; y: parent.height - self.height - 9px; width: parent.width - 20px; text: root.text; color: root.ink; font-size: 14px; font-weight: 600; }
+    Fit { x: 14px; y: parent.height - self.height - 9px; width: parent.width - 20px; height: self.preferred-height; text: root.text; ink: root.ink; font-size: 14px; font-weight: 600; }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
     if keys.has-focus: Rectangle { border-radius: 18px; border-width: 2px; border-color: root.ink; }
 }
@@ -2134,116 +2134,124 @@ component KeepNew inherits HorizontalLayout {
 
 component FilesPage inherits Rectangle {
     if Api.browsing: Browser { }
-    if !Api.browsing: VerticalLayout {
-        spacing: 18px;
-        Rectangle {
-            height: 170px;
-            border-radius: 28px;
-            background: Theme.idle;
-            border-width: Api.dragging ? 4px : 0px;
-            border-color: Theme.on-idle;
-            if Room.narrow: HorizontalLayout {
-                y: parent.height - self.height;
-                height: 64px;
-                padding: 20px;
-                padding-top: 0px;
-                spacing: 8px;
-                Btn { height: 44px; border-radius: 22px; horizontal-stretch: 1; text: @tr("Choose files"); fill: Theme.on-idle; ink: Theme.idle; clicked => { Api.pick-files(""); } }
-                Btn { height: 44px; border-radius: 22px; horizontal-stretch: 1; text: @tr("Choose folder"); fill: Theme.on-idle.with-alpha(0.12); ink: Theme.on-idle; clicked => { Api.pick-folder(); } }
-            }
-            HorizontalLayout {
-                y: 0;
-                height: parent.height - (Room.narrow ? 64px : 0px);
-                padding: Room.narrow ? 20px : 28px;
-                padding-top: Room.narrow ? 14px : 28px;
-                padding-bottom: Room.narrow ? 6px : 28px;
-                spacing: 12px;
-                VerticalLayout {
-                    alignment: center;
-                    horizontal-stretch: 1;
-                    spacing: 6px;
-                    Txt { text: Api.dragging ? @tr("Drop to send") : @tr("Drop files or folders here"); color: Theme.on-idle; font-size: Room.narrow ? 20px : 22px; font-weight: 700; wrap: word-wrap; overflow: clip; }
-                    Txt { text: Api.several ? @tr("Then choose which device gets them.") : Api.device.online ? @tr("They go straight to {}.", Api.device.name) : @tr("They wait until {} is back.", Api.device.name); color: Theme.on-idle; wrap: word-wrap; overflow: clip; }
-                }
-                if !Room.narrow: VerticalLayout { alignment: center; Btn { height: 48px; border-radius: 24px; text: @tr("Choose files"); fill: Theme.on-idle; ink: Theme.idle; clicked => { Api.pick-files(""); } } }
-                if !Room.narrow: VerticalLayout { alignment: center; Btn { height: 48px; border-radius: 24px; text: @tr("Choose folder"); fill: Theme.on-idle.with-alpha(0.12); ink: Theme.on-idle; clicked => { Api.pick-folder(); } } }
-            }
-        }
-        // There may be more of them than fit.
-        if Api.online > 0: chips := Flickable {
-            height: 40px;
-            content-width: max(self.width, those.preferred-width);
-            content-height: self.height;
-            those := HorizontalLayout {
-                y: 0;
-                height: 40px;
-                spacing: 8px;
-                alignment: start;
-                Btn { icon: @image-url("icons/search.svg"); text: @tr("Find on all devices"); fill: Theme.here; ink: Theme.on-here; clicked => { Api.browse(""); } came => { chips.content-x = Seen.into(chips.content-x, self.absolute-position.x, self.width, chips.absolute-position.x, chips.width, chips.content-width); } }
-                VerticalLayout { alignment: center; padding-left: 8px; Txt { text: @tr("Look through"); color: Theme.muted; } }
-                for d in Api.devices: Rectangle {
-                    width: d.online ? b.preferred-width : 0px;
-                    height: d.online ? 40px : 0px;
-                    visible: d.online;
-                    b := Btn { text: d.name; says: @tr("Look through") + ", " + d.name; clicked => { Api.browse(d.id); } came => { chips.content-x = Seen.into(chips.content-x, self.absolute-position.x, self.width, chips.absolute-position.x, chips.width, chips.content-width); } }
-                }
-            }
-        }
-        if Api.photos.length > 0 || Api.keeps.length > 0: VerticalLayout {
-            spacing: 10px;
-            vertical-stretch: 0;
-            HorizontalLayout {
-                spacing: 18px;
-                Txt { text: @tr("Latest photos"); font-size: Theme.title; font-weight: 700; horizontal-stretch: 1; }
-                for k in Api.keeps: KeepNew { visible: !Room.narrow; width: Room.narrow ? 0px : self.preferred-width; k: k; several: Api.keeps.length > 1; }
-            }
-            if Room.narrow: VerticalLayout { spacing: 8px; for k in Api.keeps: HorizontalLayout { alignment: start; KeepNew { k: k; several: Api.keeps.length > 1; } } }
-            if Api.photos.length > 0: photos := Flickable {
-                height: 116px;
-                content-width: strip.preferred-width;
-                strip := HorizontalLayout {
+    if !Api.browsing: all := Flickable {
+        Follow { pane: all.absolute-position; wide: all.width; tall: all.height; content: all.content-height; moves <=> all.content-y; }
+        content-height: max(self.height, what.min-height);
+        what := VerticalLayout {
+            y: 0;
+            height: parent.content-height;
+            spacing: 18px;
+            Rectangle {
+                height: 170px;
+                border-radius: 28px;
+                background: Theme.idle;
+                border-width: Api.dragging ? 4px : 0px;
+                border-color: Theme.on-idle;
+                if Room.narrow: HorizontalLayout {
+                    y: parent.height - self.height;
+                    height: 64px;
+                    padding: 20px;
+                    padding-top: 0px;
                     spacing: 8px;
-                    for p in Api.photos: Rectangle {
-                        width: 116px;
-                        height: 116px;
-                        border-radius: 18px;
-                        clip: true;
-                        accessible-role: button;
-                        accessible-label: @tr("Open {} from {}", p.name, p.device);
-                        accessible-action-default => { Api.fetch-photo(p.on, p.id); }
-                        Image { width: 100%; height: 100%; source: p.thumb; image-fit: cover; }
-                        if Theme.flat: Corners { radius: 18px; around: Theme.ground-here.mix(Theme.ground-there, 0.5); }
-                        keys := FocusScope {
-                            changed has-focus => { if (self.has-focus) { photos.content-x = Seen.into(photos.content-x, self.absolute-position.x, self.width, photos.absolute-position.x, photos.width, photos.content-width); } }
-                            key-pressed(e) => {
-                                if (e.text == Key.Return || e.text == Key.Space) { Api.fetch-photo(p.on, p.id); return accept; }
-                                reject
+                    Btn { height: 44px; border-radius: 22px; horizontal-stretch: 1; text: @tr("Choose files"); fill: Theme.on-idle; ink: Theme.idle; clicked => { Api.pick-files(""); } }
+                    Btn { height: 44px; border-radius: 22px; horizontal-stretch: 1; text: @tr("Choose folder"); fill: Theme.on-idle.with-alpha(0.12); ink: Theme.on-idle; clicked => { Api.pick-folder(); } }
+                }
+                HorizontalLayout {
+                    y: 0;
+                    height: parent.height - (Room.narrow ? 64px : 0px);
+                    padding: Room.narrow ? 20px : 28px;
+                    padding-top: Room.narrow ? 14px : 28px;
+                    padding-bottom: Room.narrow ? 6px : 28px;
+                    spacing: 12px;
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        spacing: 6px;
+                        Txt { text: Api.dragging ? @tr("Drop to send") : @tr("Drop files or folders here"); color: Theme.on-idle; font-size: Room.narrow ? 20px : 22px; font-weight: 700; wrap: word-wrap; overflow: clip; }
+                        Txt { text: Api.several ? @tr("Then choose which device gets them.") : Api.device.online ? @tr("They go straight to {}.", Api.device.name) : @tr("They wait until {} is back.", Api.device.name); color: Theme.on-idle; wrap: word-wrap; overflow: clip; }
+                    }
+                    if !Room.narrow: VerticalLayout { alignment: center; Btn { height: 48px; border-radius: 24px; text: @tr("Choose files"); fill: Theme.on-idle; ink: Theme.idle; clicked => { Api.pick-files(""); } } }
+                    if !Room.narrow: VerticalLayout { alignment: center; Btn { height: 48px; border-radius: 24px; text: @tr("Choose folder"); fill: Theme.on-idle.with-alpha(0.12); ink: Theme.on-idle; clicked => { Api.pick-folder(); } } }
+                }
+            }
+            // There may be more of them than fit.
+            if Api.online > 0: chips := Flickable {
+                height: 40px;
+                content-width: max(self.width, those.preferred-width);
+                content-height: self.height;
+                those := HorizontalLayout {
+                    y: 0;
+                    height: 40px;
+                    spacing: 8px;
+                    alignment: start;
+                    Btn { icon: @image-url("icons/search.svg"); text: @tr("Find on all devices"); fill: Theme.here; ink: Theme.on-here; clicked => { Api.browse(""); } came => { chips.content-x = Seen.into(chips.content-x, self.absolute-position.x, self.width, chips.absolute-position.x, chips.width, chips.content-width); } }
+                    VerticalLayout { alignment: center; padding-left: 8px; Txt { text: @tr("Look through"); color: Theme.muted; } }
+                    for d in Api.devices: Rectangle {
+                        width: d.online ? b.preferred-width : 0px;
+                        height: d.online ? 40px : 0px;
+                        visible: d.online;
+                        b := Btn { text: d.name; says: @tr("Look through") + ", " + d.name; clicked => { Api.browse(d.id); } came => { chips.content-x = Seen.into(chips.content-x, self.absolute-position.x, self.width, chips.absolute-position.x, chips.width, chips.content-width); } }
+                    }
+                }
+            }
+            if Api.photos.length > 0 || Api.keeps.length > 0: VerticalLayout {
+                spacing: 10px;
+                vertical-stretch: 0;
+                HorizontalLayout {
+                    spacing: 18px;
+                    Txt { text: @tr("Latest photos"); font-size: Theme.title; font-weight: 700; horizontal-stretch: 1; }
+                    for k in Api.keeps: KeepNew { visible: !Room.narrow; width: Room.narrow ? 0px : self.preferred-width; k: k; several: Api.keeps.length > 1; }
+                }
+                if Room.narrow: VerticalLayout { spacing: 8px; for k in Api.keeps: HorizontalLayout { alignment: start; KeepNew { k: k; several: Api.keeps.length > 1; } } }
+                if Api.photos.length > 0: photos := Flickable {
+                    height: 116px;
+                    content-width: strip.preferred-width;
+                    strip := HorizontalLayout {
+                        spacing: 8px;
+                        for p in Api.photos: Rectangle {
+                            width: 116px;
+                            height: 116px;
+                            border-radius: 18px;
+                            clip: true;
+                            accessible-role: button;
+                            accessible-label: @tr("Open {} from {}", p.name, p.device);
+                            accessible-action-default => { Api.fetch-photo(p.on, p.id); }
+                            Image { width: 100%; height: 100%; source: p.thumb; image-fit: cover; }
+                            if Theme.flat: Corners { radius: 18px; around: Theme.ground-here.mix(Theme.ground-there, 0.5); }
+                            keys := FocusScope {
+                                changed has-focus => { if (self.has-focus) { photos.content-x = Seen.into(photos.content-x, self.absolute-position.x, self.width, photos.absolute-position.x, photos.width, photos.content-width); } }
+                                key-pressed(e) => {
+                                    if (e.text == Key.Return || e.text == Key.Space) { Api.fetch-photo(p.on, p.id); return accept; }
+                                    reject
+                                }
                             }
-                        }
-                        touch := TouchArea { mouse-cursor: pointer; clicked => { Api.fetch-photo(p.on, p.id); } }
-                        // Says what a click does, in the colour of where it goes.
-                        if touch.has-hover || keys.has-focus: Rectangle {
-                            y: parent.height - self.height;
-                            height: 34px;
-                            background: Theme.here;
-                            Txt { text: @tr("Open here"); color: Theme.on-here; font-weight: 600; font-size: Theme.small; horizontal-alignment: center; }
+                            touch := TouchArea { mouse-cursor: pointer; clicked => { Api.fetch-photo(p.on, p.id); } }
+                            // Says what a click does, in the colour of where it goes.
+                            if touch.has-hover || keys.has-focus: Rectangle {
+                                y: parent.height - self.height;
+                                height: 34px;
+                                background: Theme.here;
+                                Txt { text: @tr("Open here"); color: Theme.on-here; font-weight: 600; font-size: Theme.small; horizontal-alignment: center; }
+                            }
                         }
                     }
                 }
             }
+            if Api.no-photos != "": Txt { text: @tr("To see the latest photos here, allow Photos in Wunoo's settings on {}.", Api.no-photos); color: Theme.muted; wrap: word-wrap; overflow: clip; }
+            if Api.transfers.length > 0: HorizontalLayout {
+                max-width: Room.row;
+                padding-right: 4px;
+                Txt { text: @tr("Transfers"); font-size: Theme.title; font-weight: 700; horizontal-stretch: 1; }
+                Btn { text: @tr("Clear finished"); clicked => { Api.clear-transfers(); } }
+            }
+            if Api.transfers.length > 0: list := ListView {
+                vertical-stretch: 1;
+                // In a low window the page scrolls to them.
+                min-height: min(Api.transfers.length, 3) * 68px;
+                for t in Api.transfers: TransferItem { x: 0; width: min(list.visible-width, Room.row); t: t; came => { list.content-y = Seen.into(list.content-y, self.absolute-position.y, self.height, list.absolute-position.y, list.height, list.content-height); } }
+            }
+            if Api.transfers.length == 0: Empty { vertical-stretch: 1; title: @tr("Nothing sent yet"); hint: @tr("Received files are saved in {}", Api.download-dir); }
         }
-        if Api.no-photos != "": Txt { text: @tr("To see the latest photos here, allow Photos in Wunoo's settings on {}.", Api.no-photos); color: Theme.muted; wrap: word-wrap; overflow: clip; }
-        if Api.transfers.length > 0: HorizontalLayout {
-            max-width: Room.row;
-            padding-right: 4px;
-            Txt { text: @tr("Transfers"); font-size: Theme.title; font-weight: 700; horizontal-stretch: 1; }
-            Btn { text: @tr("Clear finished"); clicked => { Api.clear-transfers(); } }
-        }
-        if Api.transfers.length > 0: list := ListView {
-            vertical-stretch: 1;
-            for t in Api.transfers: TransferItem { x: 0; width: min(list.visible-width, Room.row); t: t; came => { list.content-y = Seen.into(list.content-y, self.absolute-position.y, self.height, list.absolute-position.y, list.height, list.content-height); } }
-        }
-        if Api.transfers.length == 0: Empty { vertical-stretch: 1; title: @tr("Nothing sent yet"); hint: @tr("Received files are saved in {}", Api.download-dir); }
     }
 }
 
@@ -2756,7 +2764,7 @@ component WishItem inherits Rectangle {
                 }
             }
         }
-        Txt { text: w.title; font-weight: 600; horizontal-stretch: 1; min-width: 0px; }
+        Txt { text: w.title; font-weight: 600; horizontal-stretch: 1; min-width: 0px; wrap: Room.narrow ? word-wrap : no-wrap; }
         if w.asks: Txt { text: @tr("Press again"); color: Theme.danger; font-weight: 600; horizontal-stretch: 0; }
     }
 }
@@ -3309,6 +3317,7 @@ component CallStage inherits CallInk {
 
 // The same in one line, above whichever page is open. It grows when it is clicked.
 component CallBanner inherits CallInk {
+    property <bool> small: Room.width < 480px;
     TouchArea { mouse-cursor: pointer; clicked => { Api.call-big = true; } }
     // With more room there is a button for it.
     if Room.narrow: Reach {
@@ -3346,7 +3355,21 @@ component CallBanner inherits CallInk {
             }
         }
         if Api.ringing && !Room.slim: VerticalLayout { alignment: center; Btn { height: 52px; border-radius: 26px; text: @tr("Answer on phone"); icon: @image-url("icons/call.svg"); fill: #0b6b3f; ink: white; clicked => { Api.answer(); } } }
-        if !Room.narrow || Api.ringing: VerticalLayout {
+        // The name of whoever calls is what matters there, and the words of a button would leave no room for it.
+        if root.small && Api.ringing: VerticalLayout {
+            alignment: center;
+            RoundBtn {
+                large: true;
+                solid: true;
+                enabled: !Api.call-moving && !Api.call-here;
+                icon: @image-url("icons/call.svg");
+                label: self.enabled ? @tr("Answer here") : @tr("Answering");
+                ink: Theme.here;
+                on-ink: Theme.on-here;
+                clicked => { Api.talk(true); }
+            }
+        }
+        if !Room.narrow || (Api.ringing && !root.small): VerticalLayout {
             alignment: center;
             Btn {
                 height: 52px;
@@ -3417,7 +3440,7 @@ component SeenBar inherits Rectangle {
         padding-left: 16px;
         spacing: 12px;
         VerticalLayout { alignment: center; Icon { source: @image-url("icons/see.svg"); tint: Theme.on-there; width: 22px; height: 22px; } }
-        Txt { text: root.said; color: Theme.on-there; font-weight: 600; horizontal-stretch: 1; min-width: 0px; }
+        Txt { text: root.said; color: Theme.on-there; font-size: Room.narrow ? Theme.small : Theme.body; font-weight: 600; horizontal-stretch: 1; min-width: 0px; wrap: word-wrap; }
         VerticalLayout { alignment: center; Btn { height: 36px; text: @tr("Stop"); fill: Theme.on-there; ink: Theme.there; clicked => { Api.stop-showing(); } } }
     }
 }

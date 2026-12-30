@@ -93,8 +93,9 @@ const SCENES: &[(&str, Page, bool, Fill)] = &[
     }),
 ];
 
-/// Narrow as half a small screen, a tablet, what it opens with, and a large screen.
-const SIZES: &[(f32, f32)] = &[(400., 720.), (720., 640.), (800., 480.), (1080., 740.), (1920., 1080.)];
+/// The smallest there is, which is what twice as large letters leave on a small laptop, half a small
+/// screen, a tablet, what it opens with, and a large screen.
+const SIZES: &[(f32, f32)] = &[(360., 480.), (400., 720.), (720., 640.), (800., 480.), (1080., 740.), (1920., 1080.)];
 
 fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
