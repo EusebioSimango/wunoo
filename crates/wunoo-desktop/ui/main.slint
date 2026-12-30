@@ -178,6 +178,13 @@ export global Api {
     in property <string> code-name;
     in property <bool> code-waiting;
     in property <string> pair-error;
+    // The app for a phone that does not have it.
+    in property <bool> can-give;
+    in property <bool> giving;
+    in property <string> give-link;
+    in property <bool> give-more;
+    in property <string> give-says;
+    in property <float> give-part;
     in property <string> toast;
     in property <string> name;
     in property <string> kind;
@@ -311,6 +318,9 @@ export global Api {
     callback clear-transfers();
     callback start-pairing();
     callback stop-pairing();
+    callback give-app();
+    callback give-other();
+    callback give-back();
     callback pair-nearby(string);
     callback pair-text(string);
     callback copy-link();
@@ -2278,22 +2288,42 @@ component PairPanel inherits Rectangle {
             padding-bottom: root.stacked ? 24px : 0px;
             alignment: center;
             spacing: 12px;
-            Txt { text: @tr("Scan with your phone"); font-size: 26px; font-weight: 700; wrap: word-wrap; overflow: clip; }
-            Txt { text: @tr("Open Wunoo on the phone and point it at this code. It joins all the devices you already have."); color: Theme.muted; wrap: word-wrap; overflow: clip; }
-            if Api.nearby.length > 0: Txt { text: @tr("On this network"); font-weight: 700; }
-            for d in Api.nearby: HorizontalLayout {
+            Txt { text: Api.giving ? @tr("Get Wunoo on the phone") : @tr("Scan with your phone"); font-size: 26px; font-weight: 700; wrap: word-wrap; overflow: clip; }
+            Txt {
+                text: !Api.giving ? @tr("Open Wunoo on the phone and point it at this code. It joins all the devices you already have.")
+                    : Api.give-link == "" ? @tr("This computer is on no network now. Connect it to the one that the phone is on.")
+                    : @tr("Scan this with the camera of an Android phone on the same network. It gets the app from this computer, without mobile data.");
+                color: Theme.muted; wrap: word-wrap; overflow: clip;
+            }
+            if Api.giving && Api.give-link != "": Txt { text: Api.give-link; font-weight: 700; wrap: word-wrap; overflow: clip; }
+            if Api.giving && Api.give-part > 0: Rectangle {
+                height: 6px;
+                border-radius: 3px;
+                background: Theme.raised;
+                Rectangle { x: 0; height: 6px; border-radius: 3px; width: parent.width * Api.give-part; background: Theme.there-words; animate width { duration: Theme.calm; } }
+            }
+            if Api.giving && Api.give-link != "": Txt { text: Api.give-says; wrap: word-wrap; overflow: clip; }
+            if Api.giving: HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                Btn { text: @tr("Back"); clicked => { Api.give-back(); } }
+                if Api.give-more: Btn { text: @tr("Try another way"); clicked => { Api.give-other(); } }
+            }
+            if !Api.giving && Api.can-give: HorizontalLayout { alignment: start; Btn { text: @tr("Get Wunoo on the phone"); icon: @image-url("icons/phone.svg"); clicked => { Api.give-app(); } } }
+            if !Api.giving && Api.nearby.length > 0: Txt { text: @tr("On this network"); font-weight: 700; }
+            for d in Api.giving ? [] : Api.nearby: HorizontalLayout {
                 spacing: 10px;
                 Txt { text: d.name; horizontal-stretch: 1; }
                 Btn { text: @tr("Pair"); clicked => { Api.pair-nearby(d.id); } }
             }
-            Txt { text: @tr("Pairing with another computer? Enter its address or paste its link."); color: Theme.muted; wrap: word-wrap; overflow: clip; }
-            HorizontalLayout {
+            if !Api.giving: Txt { text: @tr("Pairing with another computer? Enter its address or paste its link."); color: Theme.muted; wrap: word-wrap; overflow: clip; }
+            if !Api.giving: HorizontalLayout {
                 spacing: 8px;
                 target := Field { placeholder: "192.168.1.20, wunoo://…"; accepted(t) => { Api.pair-text(t); } }
                 VerticalLayout { alignment: center; Btn { height: 44px; text: @tr("Connect"); enabled: target.text != ""; clicked => { Api.pair-text(target.text); } } }
             }
-            HorizontalLayout { alignment: start; spacing: 8px; Btn { text: @tr("Copy this computer's link"); clicked => { Api.copy-link(); } } if words.fits && Api.can-be-display: BeDisplay { } }
-            if !words.fits && Api.can-be-display: HorizontalLayout { alignment: start; BeDisplay { } }
+            if !Api.giving: HorizontalLayout { alignment: start; spacing: 8px; Btn { text: @tr("Copy this computer's link"); clicked => { Api.copy-link(); } } if words.fits && Api.can-be-display: BeDisplay { } }
+            if !Api.giving && !words.fits && Api.can-be-display: HorizontalLayout { alignment: start; BeDisplay { } }
             if Api.pair-error != "": Txt { text: Api.pair-error; color: Theme.danger; wrap: word-wrap; overflow: clip; }
         }
     }

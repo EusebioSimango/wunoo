@@ -412,6 +412,21 @@ pub struct Pairing {
     /// We said yes and wait for the other side.
     pub waiting: bool,
     pub error: Option<String>,
+    /// The app for phones came with this one.
+    pub can_give: bool,
+    /// It is given to one, and that is what the code is for.
+    pub give: Option<Give>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct Give {
+    /// None without a network.
+    pub link: Option<String>,
+    /// There are other links.
+    pub more: bool,
+    pub says: String,
+    /// How much of it is there, up to 1.
+    pub part: f32,
 }
 
 /// Something that other devices may start here.

@@ -637,11 +637,26 @@ msgstr "São iguais"
 msgid "They don't"
 msgstr "Não são"
 
+msgid "Get Wunoo on the phone"
+msgstr "Pôr o Wunoo no telemóvel"
+
 msgid "Scan with your phone"
 msgstr "Leia com o seu telemóvel"
 
 msgid "Open Wunoo on the phone and point it at this code. It joins all the devices you already have."
 msgstr "Abra o Wunoo no telemóvel e aponte-o para este código. Junta-se a todos os dispositivos que já tem."
+
+msgid "This computer is on no network now. Connect it to the one that the phone is on."
+msgstr "Este computador não está em nenhuma rede. Ligue-o à mesma rede do telemóvel."
+
+msgid "Scan this with the camera of an Android phone on the same network. It gets the app from this computer, without mobile data."
+msgstr "Leia isto com a câmara de um telemóvel Android na mesma rede. Recebe a aplicação deste computador, sem gastar dados móveis."
+
+msgid "Back"
+msgstr "Voltar"
+
+msgid "Try another way"
+msgstr "Tentar de outra forma"
 
 msgid "On this network"
 msgstr "Nesta rede"
@@ -1088,9 +1103,6 @@ msgstr "Usar a partir daqui"
 msgid "Now allow it there"
 msgstr "Agora permita lá"
 
-msgid "Back"
-msgstr "Voltar"
-
 msgid "Home"
 msgstr "Início"
 
@@ -1402,6 +1414,19 @@ msgstr "O Wunoo está a correr sem janela"
 
 msgid "It wants to use this computer as a wireless display"
 msgstr "Quer usar este computador como ecrã sem fios"
+
+#: crates/wunoo-desktop/src/app/give.rs
+msgid "Wunoo is on the phone. Open it there, and point it at this code."
+msgstr "O Wunoo já está no telemóvel. Abra-o lá e aponte-o para este código."
+
+msgid "{}% is there"
+msgstr "{}% já lá está"
+
+msgid "The other phone has found it."
+msgstr "O outro telemóvel encontrou-o."
+
+msgid "Waiting for the other phone"
+msgstr "À espera do outro telemóvel"
 
 #: crates/wunoo-desktop/src/app/leaves.rs
 msgid "This computer locks in {} seconds. Touch anything to stay."
@@ -3115,20 +3140,8 @@ msgstr "Leia isto com a câmara de um telemóvel Android na mesma rede Wi-Fi ou 
 msgid "This {} is on no Wi-Fi now. Connect it, or turn on its hotspot."
 msgstr "Este {} não está em nenhuma rede Wi-Fi. Ligue-o a uma, ou ative o ponto de acesso."
 
-msgid "Try another way"
-msgstr "Tentar de outra forma"
-
-msgid "{}% is there"
-msgstr "{}% já lá está"
-
 msgid "It is there. Now it has to be opened on the other phone."
 msgstr "Já lá está. Agora é preciso abri-lo no outro telemóvel."
-
-msgid "The other phone has found it."
-msgstr "O outro telemóvel encontrou-o."
-
-msgid "Waiting for the other phone"
-msgstr "À espera do outro telemóvel"
 
 msgid "The code for the other phone"
 msgstr "O código para o outro telemóvel"

@@ -7,6 +7,8 @@ to=$1
 install -Dm755 target/release/wunoo "$to/usr/bin/wunoo"
 # Root starts it from there, so it is where only root can change it.
 install -Dm755 target/release/wunoo-display "$to/usr/lib/wunoo/wunoo-display"
+# For phones that do not have it yet.
+[ ! -f target/wunoo.apk ] || install -Dm644 target/wunoo.apk "$to/usr/share/wunoo/wunoo.apk"
 target/release/wunoo package "$to" > /dev/null
 mkdir -p "$to/usr/share/doc/wunoo"
 cat > "$to/usr/share/doc/wunoo/copyright" <<EOF

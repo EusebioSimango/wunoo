@@ -10,6 +10,8 @@ target/release/wunoo package target
 mkdir -p target/Wunoo.app/Contents/MacOS target/Wunoo.app/Contents/Resources
 install -m755 target/release/wunoo target/Wunoo.app/Contents/MacOS/wunoo
 cp assets/fonts/OFL.txt target/Wunoo.app/Contents/Resources/
+# For phones that do not have it yet.
+[ ! -f target/wunoo.apk ] || cp target/wunoo.apk target/Wunoo.app/Contents/Resources/
 plutil -lint target/Wunoo.app/Contents/Info.plist
 codesign --force --sign - target/Wunoo.app
 codesign --verify --strict target/Wunoo.app

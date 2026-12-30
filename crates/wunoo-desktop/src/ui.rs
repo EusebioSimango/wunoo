@@ -1021,6 +1021,9 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_clear_transfers, || Action::ClearTransfers);
     on!(on_start_pairing, || Action::StartPairing);
     on!(on_stop_pairing, || Action::StopPairing);
+    on!(on_give_app, || Action::GiveApp);
+    on!(on_give_other, || Action::GiveOther);
+    on!(on_give_back, || Action::GiveBack);
     on!(on_pair_nearby, |id| Action::PairNearby { id: id.into() });
     on!(on_pair_text, |t| Action::PairText { text: t.into() });
     on!(on_copy_link, || Action::CopyLink);
@@ -1928,8 +1931,19 @@ impl Screen {
             && let Some(l) = &v.pairing.link
         {
             api.set_link(l.into());
-            api.set_qr(qr(l));
         }
+        let code = |p: &view::Pairing| p.give.as_ref().map_or_else(|| p.link.clone(), |g| g.link.clone());
+        let now = code(&v.pairing);
+        if now != code(&old.pairing) {
+            api.set_qr(now.as_deref().map(qr).unwrap_or_default());
+        }
+        let give = v.pairing.give.clone().unwrap_or_default();
+        api.set_can_give(v.pairing.can_give);
+        api.set_giving(v.pairing.give.is_some());
+        api.set_give_link(give.link.as_deref().unwrap_or_default().trim_start_matches("http://").into());
+        api.set_give_more(give.more);
+        api.set_give_says(give.says.into());
+        api.set_give_part(give.part);
         api.set_pairing(v.pairing.link.is_some());
         api.set_code(v.pairing.code.clone().unwrap_or_default().into());
         api.set_code_name((&v.pairing.code_name).into());

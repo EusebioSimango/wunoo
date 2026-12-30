@@ -17,6 +17,13 @@ const SCENES: &[(&str, Page, bool, Fill)] = &[
         *v = View::default();
         v.pairing.link = Some("wunoo://pair/made-up-for-a-picture".into());
         v.nearby = vec![device("n", "Kitchen tablet", "tablet")];
+        v.pairing.can_give = true;
+    }),
+    ("give", Page::Now, false, |v| {
+        *v = View::default();
+        v.pairing.link = Some("wunoo://pair/made-up-for-a-picture".into());
+        let link = Some("http://192.168.1.20:47474/k3v9xq2m".into());
+        v.pairing.give = Some(Give { link, more: true, says: say!("{}% is there", 42), part: 0.42 });
     }),
     ("now", Page::Now, false, |v| v.devices.truncate(1)),
     ("quiet", Page::Now, false, |v| {

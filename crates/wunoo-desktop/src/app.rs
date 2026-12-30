@@ -44,6 +44,7 @@ mod along;
 mod camera;
 mod carry;
 mod display;
+mod give;
 mod leaves;
 mod microphone;
 mod near;
@@ -169,6 +170,11 @@ pub enum Action {
     Sms { number: String, text: String },
     StartPairing,
     StopPairing,
+    /// Gives the app to a phone that does not have it.
+    GiveApp,
+    /// By another network.
+    GiveOther,
+    GiveBack,
     CopyLink,
     PairNearby { id: String },
     PairText { text: String },
@@ -292,6 +298,8 @@ pub enum Input {
     Talking { peer: String, here: bool, error: Option<String> },
     /// Something connected by Bluetooth, or left.
     BluetoothNews,
+    /// Somebody may be getting the app.
+    Gives,
     /// That phone is out of reach of Bluetooth.
     SoundGone(String),
     BrowserSilent,
@@ -418,6 +426,7 @@ struct App {
     contact_query: u32,
     contact_reply: Option<Reply>,
     pairing: Pairing,
+    gives: Option<give::Gives>,
     screens: Screens,
     display: display::Display,
     camera: Camera,
@@ -590,6 +599,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         contact_query: 0,
         contact_reply: None,
         pairing: Pairing::default(),
+        gives: None,
         screens: Screens::default(),
         display: Default::default(),
         camera: Camera::default(),
@@ -1463,6 +1473,7 @@ impl App {
             Input::Microphone(of, n) => self.on_microphone(of, n),
             Input::Along(n) => self.on_along(n),
             Input::Say(text) => self.toast(text),
+            Input::Gives => self.look_who_takes(),
             Input::BluetoothNews => {
                 self.keep_sound_on_phones();
                 self.look_for_ways();
@@ -2902,6 +2913,9 @@ impl App {
                 }
                 self.pairing = Pairing::default();
             }
+            Action::GiveApp => self.give_app()?,
+            Action::GiveOther => self.give_another_way(),
+            Action::GiveBack => self.show_pair_code(),
             Action::CopyLink => {
                 let link = self.pairing.link.clone().with_context(|| say!("There is no link to copy"))?;
                 self.clipboard.as_ref().with_context(|| say!("The clipboard is not available"))?.set(link);
@@ -3574,7 +3588,7 @@ impl App {
             transfers: self.transfers.iter().map(|(t, _)| self.transfer_view(t)).collect(),
             call: self.call().map(|(phone, c)| Call { others: self.call_places(phone), ..c.clone() }),
             contacts: self.contacts.clone(),
-            pairing: self.pairing.clone(),
+            pairing: self.pairing_view(),
             toast: self.toast.as_ref().map(|t| t.1.clone()),
             screen_asked: self.screen_asked(),
             asked_for: self.asked_for(),
