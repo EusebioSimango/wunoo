@@ -7,7 +7,7 @@ name: Apple
 
 on:
   push:
-    branches: [main, all-devices, dex, windows]
+    branches: [main, windows]
   pull_request:
   workflow_dispatch:
 
