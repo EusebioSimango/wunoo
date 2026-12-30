@@ -187,6 +187,8 @@ impl Tray {
                     let _ = w.set_cursor_hittest(false);
                     #[cfg(windows)]
                     crate::system::drag::leave_alone(w);
+                    #[cfg(target_os = "macos")]
+                    crate::system::frame::bare(w);
                 });
                 w.set_here(true);
             }

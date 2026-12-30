@@ -5,6 +5,7 @@ use objc2_app_kit::{NSColor, NSView};
 use objc2_core_graphics::{CGDisplayBounds, CGMainDisplayID};
 use slint::winit_030::winit::{
     raw_window_handle::{HasWindowHandle, RawWindowHandle},
+    platform::macos::WindowExtMacOS,
     window::Window,
 };
 
@@ -27,4 +28,9 @@ pub fn colour(w: &Window, bar: [u8; 3], _words: [u8; 3]) {
     let [r, g, b] = bar.map(|c| f64::from(c) / 255.);
     window.setTitlebarAppearsTransparent(true);
     window.setBackgroundColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(r, g, b, 1.)));
+}
+
+/// A window that draws its own shadow. A Mac would put another around that one.
+pub fn bare(w: &Window) {
+    w.set_has_shadow(false);
 }

@@ -215,6 +215,10 @@ fn place(w: &WishWindow) {
     if w.global::<Theme>().get_flat() {
         w.window().with_winit_window(crate::system::frame::round);
     }
+    #[cfg(target_os = "macos")]
+    if !w.global::<Theme>().get_flat() {
+        w.window().with_winit_window(crate::system::frame::bare);
+    }
     let to = w.window().with_winit_window(|w| {
         let on = |m: &slint::winit_030::winit::monitor::MonitorHandle| {
             let (p, s) = (m.position(), m.size());
