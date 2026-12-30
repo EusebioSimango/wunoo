@@ -10,7 +10,7 @@ use parking_lot::Mutex;
 use wunoo_core::{Ear, Voice};
 
 use super::{screen::stream::Stream, volume};
-use crate::hush::Hush;
+use crate::hush::{Hush, Says};
 
 #[link(name = "CoreMedia", kind = "framework")]
 unsafe extern "C" {
@@ -58,6 +58,7 @@ unsafe extern "C" {
     ) -> i32;
     fn AudioQueueAllocateBuffer(q: Queue, room: u32, p: *mut *mut Piece) -> i32;
     fn AudioQueueEnqueueBuffer(q: Queue, p: *mut Piece, n: u32, about: *const c_void) -> i32;
+    fn AudioQueueGetCurrentTime(q: Queue, line: *const c_void, at: *mut Stamp, broke: *mut u8) -> i32;
     fn AudioQueueStart(q: Queue, at: *const c_void) -> i32;
     fn AudioQueueDispose(q: Queue, now: u8) -> i32;
 }
@@ -117,6 +118,27 @@ struct Plays {
     ear: Arc<Ear>,
     rest: Vec<u8>,
     parts: u32,
+    /// So many samples were handed over, and as long as this the loudspeaker takes by itself, in microseconds.
+    written: u64,
+    loud: u32,
+}
+
+/// When it is, in its own words. Only the first number is needed here.
+#[repr(C)]
+struct Stamp {
+    sample: f64,
+    rest: [u64; 7],
+}
+
+impl Plays {
+    /// How long it takes until something is heard that is handed over now, in microseconds.
+    fn takes(&self, q: Queue) -> u32 {
+        let mut t = Stamp { sample: 0.0, rest: [0; 7] };
+        // SAFETY: only asks. Before it begins, it does not know.
+        let known = unsafe { AudioQueueGetCurrentTime(q, std::ptr::null(), &mut t, std::ptr::null_mut()) } == 0;
+        let played = if known { t.sample.max(0.0) } else { 0.0 };
+        ((self.written as f64 - played).clamp(0.0, 240_000.0) / f64::from(Ear::HZ) * 1e6) as u32 + self.loud
+    }
 }
 
 /// There is room for the next piece.
@@ -129,12 +151,13 @@ extern "C" fn more(own: *mut c_void, q: Queue, p: *mut Piece) {
             tracing::debug!("sound: {}", own.ear.about());
         }
         if own.rest.is_empty() {
-            own.rest = own.ear.next();
+            own.rest = own.ear.next_in(own.takes(q));
         }
         let n = own.rest.len().min(p.room as usize) / SAMPLE as usize * SAMPLE as usize;
         p.data.copy_from_nonoverlapping(own.rest.as_ptr(), n);
         p.size = n as u32;
         own.rest.drain(..n);
+        own.written += (n / SAMPLE as usize) as u64;
         AudioQueueEnqueueBuffer(q, p, 0, std::ptr::null());
     }
 }
@@ -142,12 +165,18 @@ extern "C" fn more(own: *mut c_void, q: Queue, p: *mut Piece) {
 /// It is heard until this is dropped.
 pub struct Going(#[allow(dead_code, reason = "what counts is that it is there")] Option<Runs<Plays>>);
 
+/// Plays what is heard on `device`, at the moment at which all others play it, see
+/// [`wunoo_core::Node::play_along`].
+pub fn hear_along(ear: Arc<Ear>, device: &str, failed: impl FnOnce(String) + Send + 'static) -> Going {
+    hear(ear, device, failed)
+}
+
 /// Plays what is heard on `device`.
 pub fn hear(ear: Arc<Ear>, device: &str, failed: impl FnOnce(String) + Send + 'static) -> Going {
     let play = || {
-        volume::usual(u32::from_be_bytes(*b"outp")).map_err(|_| anyhow::anyhow!("This computer has nothing to play sound with"))?;
+        let on = volume::usual(u32::from_be_bytes(*b"outp")).map_err(|_| anyhow::anyhow!("This computer has nothing to play sound with"))?;
         // SAFETY: a form that is there until it returns, and a function of the kind that it wants.
-        Runs::new(Plays { ear, rest: vec![], parts: 0 }, |own, q| unsafe { AudioQueueNewOutput(&form(), more, own, std::ptr::null(), std::ptr::null(), 0, q) }, more)
+        Runs::new(Plays { ear, rest: vec![], parts: 0, written: 0, loud: volume::takes(on) }, |own, q| unsafe { AudioQueueNewOutput(&form(), more, own, std::ptr::null(), std::ptr::null(), 0, q) }, more)
     };
     Going(play().map_err(|e| { tracing::warn!("{device} is not heard here: {e:#}"); failed(format!("{e:#}")) }).ok())
 }
@@ -180,10 +209,11 @@ enum Who {
 }
 
 /// It is heard elsewhere until this is dropped.
-pub struct Said(#[allow(dead_code, reason = "what counts is that it is there")] Option<Who>);
+/// The lock is for the compiler: it goes from one thread to another.
+pub struct Said(#[allow(dead_code, reason = "what counts is that it is there")] Mutex<Option<Who>>);
 
 /// Lets others hear what this computer plays, which is then silent itself. What Wunoo plays is not in it.
-pub fn say(voice: Arc<Voice>, failed: impl FnOnce(String) + Send + 'static) -> Said {
+pub fn say(voice: Arc<dyn Says>, failed: impl FnOnce(String) + Send + 'static) -> Said {
     let speak = || {
         // SAFETY: only numbers. Pictures come with it, as few and as small as can be.
         let how = unsafe {
@@ -208,7 +238,7 @@ pub fn say(voice: Arc<Voice>, failed: impl FnOnce(String) + Send + 'static) -> S
         });
         Stream::open(super::input::monitor()?, &how, SCStreamOutputType::Audio, came, |why| tracing::warn!("this Mac is not heard any more: {why}"))
     };
-    Said(speak().map_err(|e| failed(format!("{e:#}"))).ok().map(Who::Mac))
+    Said(Mutex::new(speak().map_err(|e| failed(format!("{e:#}"))).ok().map(Who::Mac)))
 }
 
 /// The Mac has all of the left ones first, and then the right ones, as numbers from -1 to 1.
@@ -238,7 +268,7 @@ pub fn lend(voice: Arc<Voice>, failed: impl FnOnce(String) + Send + 'static) -> 
         // SAFETY: as above.
         Runs::new(Speaks { voice }, |own, q| unsafe { AudioQueueNewInput(&form(), heard, own, std::ptr::null(), std::ptr::null(), 0, q) }, listen)
     };
-    Said(speak().map_err(|e| failed(format!("{e:#}"))).ok().map(Who::Microphone))
+    Said(Mutex::new(speak().map_err(|e| failed(format!("{e:#}"))).ok().map(Who::Microphone)))
 }
 
 #[cfg(test)]

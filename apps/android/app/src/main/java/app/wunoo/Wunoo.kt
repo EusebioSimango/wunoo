@@ -15,6 +15,7 @@ import android.os.ParcelFileDescriptor
 import android.os.PersistableBundle
 import android.os.SystemClock
 import android.provider.Settings
+import app.wunoo.device.Along
 import app.wunoo.device.Abilities
 import app.wunoo.device.Bluetooth
 import app.wunoo.device.Calls
@@ -85,6 +86,7 @@ import uniffi.wunoo.Player
 import uniffi.wunoo.TransferState
 import uniffi.wunoo.TransferUpdate
 import uniffi.wunoo.Show
+import uniffi.wunoo.Choir
 import uniffi.wunoo.Viewer
 import uniffi.wunoo.Watched
 import uniffi.wunoo.WunooException
@@ -346,6 +348,7 @@ object Wunoo {
                         onBattery = true,
                         camera = Camera.any(context),
                         microphone = Microphones.any(context),
+                        along = true,
                     ),
                     object : EventSink {
                         override fun onEvent(event: Event) {
@@ -786,6 +789,8 @@ object Wunoo {
     fun useScreen(peer: String, id: String): Hand? = node?.useScreen(peer, id)
     fun hear(peer: String): Ear? = node?.hear(peer)
     fun listen(peer: String): Ear? = node?.listen(peer)
+    fun playAlong(peer: String): Ear? = node?.playAlong(peer)
+    fun choir(): Choir? = node?.choir()
     fun stopWatching(id: String) = node?.stopWatching(id)
     fun showScreen(peer: String, id: String, stays: Boolean, watched: Watched): Show? = node?.showScreen(peer, id, stays, watched)
     fun shownTo(peer: String?, away: Boolean = false) = _state.update { it.copy(shownTo = peer, shownAway = away) }
@@ -1178,7 +1183,10 @@ object Wunoo {
                 Cameras.onEnd(context, peer, msg.id)
                 Microphones.onEnd(context, peer, msg.id)
                 Screens.onEnd(context, peer, msg.id, msg.reason)
+                Along.onEnd(context, peer, msg.id, msg.reason)
             }
+            is Msg.PlayAlong -> Along.onAsk(context, peer, msg.id)
+            is Msg.PlaysAlong -> Along.onReady(context, peer, msg.id)
             is Msg.Problem -> {
                 // Something was to come from there, and does not.
                 crossBack(peer, passing.remove(peer)?.first)

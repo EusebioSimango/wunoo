@@ -284,6 +284,10 @@ fn is_false(b: &bool) -> bool {
     !b
 }
 
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 #[serde(tag = "t", rename_all = "snake_case")]
@@ -314,6 +318,9 @@ pub enum Msg {
         /// one hears from a third device that they belong together.
         #[serde(default)]
         pairing: bool,
+        /// It answers `PlayAlong`.
+        #[serde(default)]
+        along: bool,
     },
     /// Says nothing. That it gets there, and that this is confirmed, tells how the link is.
     Beat,
@@ -748,6 +755,33 @@ pub enum Msg {
         /// It is what the microphone hears, and not what the device plays.
         #[serde(default, skip_serializing_if = "is_false")]
         mic: bool,
+        /// When it is to be heard, in microseconds of the clock of the device it comes from. 0 is
+        /// as soon as it can be.
+        #[serde(default, skip_serializing_if = "is_zero")]
+        at: u64,
+    },
+
+    // One sound on several devices at the same moment, see `choir.rs`.
+    /// "Play along with me." It comes as a screen without a picture. Answered with `PlaysAlong`
+    /// or `ScreenEnd`, which also ends it later on, from either side.
+    PlayAlong {
+        id: String,
+    },
+    /// "I am ready to."
+    PlaysAlong {
+        id: String,
+    },
+    /// "What time is it?", with the one here, in microseconds. `spare`: so many milliseconds were
+    /// left when the sound came that had the least.
+    TimeAsk {
+        asked: u64,
+        #[serde(default)]
+        spare: Option<i32>,
+    },
+    /// What was asked, and the time of the one that answers.
+    Time {
+        asked: u64,
+        here: u64,
     },
     /// A finger, or a button of the mouse, goes down or up there.
     ScreenTouch {
@@ -916,6 +950,8 @@ impl Msg {
                 | Msg::ScreenMove { .. }
                 | Msg::ScreenFingers { down: true, .. }
                 | Msg::Sound { .. }
+                | Msg::TimeAsk { .. }
+                | Msg::Time { .. }
                 | Msg::Beat
         )
     }

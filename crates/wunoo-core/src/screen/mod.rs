@@ -15,12 +15,15 @@
 //! sides wait for the next link for a while, and the first one opens another stream there with the
 //! same id. Whoever agreed to be seen did so for this device, and is told all the time that it is so.
 
+mod choir;
+mod clock;
 mod coarse;
 pub mod hand;
 mod pace;
 mod queue;
 mod sight;
 mod sound;
+mod steps;
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -39,6 +42,9 @@ use crate::{
     node::{Inner, Node},
     proto::{DeviceKind, Msg, decode, encode, write_frame},
 };
+pub use choir::Choir;
+pub(crate) use choir::Choirs;
+pub(crate) use clock::here;
 pub use coarse::Turn;
 use coarse::Coarse;
 pub use hand::Hand;

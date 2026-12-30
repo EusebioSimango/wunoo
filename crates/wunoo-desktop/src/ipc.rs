@@ -45,6 +45,7 @@ pub enum Request {
     Microphone { device: Option<String>, off: bool },
     Allow { name: Option<String>, command: Option<String>, no: bool },
     Volume { percent: u8, on: Option<String> },
+    Everywhere { on: Option<String>, off: bool },
     Talk { back: bool },
     Mute,
     Contacts { query: String },

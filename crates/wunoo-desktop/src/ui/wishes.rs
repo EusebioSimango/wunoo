@@ -68,6 +68,7 @@ fn around(v: &View) -> Around {
         phone: v.phone.clone().filter(|p| there().any(|d| d.id == *p)),
         in_call: v.call.is_some(),
         adds_monitors: v.adds && !v.screen_added,
+        along: (v.along.on || !v.along.others.is_empty()).then_some(v.along.on),
         pages: PAGES.iter().map(|(id, p)| Can { id: (*id).into(), name: called(*p), sign: (*id).into(), sure: false }).collect(),
     }
 }
@@ -107,6 +108,7 @@ fn does(w: &Wish) -> Vec<Action> {
             Some((from, player)) => Action::ContinueHere { from: from.into(), player: Some(player.into()) },
             None => return vec![],
         },
+        Does::Everywhere => Action::PlayAlong { on: None, yes: what.is_empty() },
         Does::PlayPause => Action::Media { on: there, player: what, action: MediaAction::PlayPause },
         Does::Next => Action::Media { on: there, player: what, action: MediaAction::Next },
         Does::Call => Action::Dial { number: what },

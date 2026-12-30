@@ -73,6 +73,8 @@ pub struct NodeConfig {
     pub camera: bool,
     /// And a microphone.
     pub microphone: bool,
+    /// It can play what another device plays, at the same moment as that and all others.
+    pub along: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,6 +113,8 @@ pub struct Peer {
     pub camera: bool,
     /// The same with its microphone.
     pub microphone: bool,
+    /// It can play what others do, at the same moment.
+    pub along: bool,
     /// It is connected, but no network leads there, only something slower such as Bluetooth.
     pub bluetooth: bool,
 }
@@ -181,6 +185,7 @@ struct Live {
     callback: SocketAddr,
     camera: bool,
     microphone: bool,
+    along: bool,
     /// It knows pictures by their names.
     names: bool,
     battery: Option<(u8, bool)>,
@@ -344,6 +349,7 @@ pub(crate) struct Inner {
     /// Those that somebody waits for right now, once for each who does, see [`Inner::another_way`].
     awaited: Mutex<Vec<DeviceId>>,
     pub(crate) ears: crate::screen::Ears,
+    pub(crate) choirs: crate::screen::Choirs,
     pub(crate) pictures: Pictures,
     pub(crate) download_dir: Mutex<PathBuf>,
     /// The devices whose new photos are kept here, and where, see [`Msg::PhotosKeep`].
@@ -694,6 +700,7 @@ impl Node {
             came: Notify::new(),
             awaited: Mutex::default(),
             ears: Default::default(),
+            choirs: Default::default(),
             pictures: Default::default(),
             download_dir: Mutex::new(PathBuf::from(&cfg.download_dir)),
             photo_dirs: Mutex::default(),
@@ -754,6 +761,7 @@ impl Inner {
                     signal: live.and_then(|l| l.signal.clone()),
                     camera: live.is_some_and(|l| l.camera),
                     microphone: live.is_some_and(|l| l.microphone),
+                    along: live.is_some_and(|l| l.along),
                     bluetooth: live.is_some_and(|l| l.pipe),
                 }
             })
@@ -769,6 +777,7 @@ impl Inner {
             signal: None,
             camera: false,
             microphone: false,
+            along: false,
             bluetooth: false,
         }));
         let rank = |p: &Peer| match p.status {
@@ -1132,11 +1141,12 @@ impl Inner {
             port: self.port,
             camera: lends,
             microphone: self.cfg.microphone,
+            along: self.cfg.along,
             names: true,
             pairing: by_hand,
         };
         write_frame(&mut send, &hello).await?;
-        let Msg::Hello { name, kind, os, trusts_you, port, camera, microphone, names, pairing, .. } =
+        let Msg::Hello { name, kind, os, trusts_you, port, camera, microphone, names, pairing, along, .. } =
             timeout(HANDSHAKE, read_frame(&mut recv)).await??
         else {
             bail!("peer did not say hello");
@@ -1235,6 +1245,7 @@ impl Inner {
                     callback,
                     camera,
                     microphone,
+                    along,
                     names,
                     battery: known.0,
                     signal: known.1,
@@ -1426,7 +1437,12 @@ impl Inner {
             {
                 match msg {
                     Msg::ScreenPointer { n, x, y, shape } => self.pointed(&id, n, (x, y), shape),
-                    Msg::Sound { n, data, before, mic } => self.ears.heard(&id, mic, n, data, before),
+                    Msg::Sound { n, data, before, mic, at } => self.ears.heard(&id, mic, at, n, data, before),
+                    Msg::TimeAsk { asked, spare } => {
+                        self.send(&id, Msg::Time { asked, here: crate::screen::here(Instant::now()) as u64 });
+                        self.choirs.asked(&id, spare);
+                    }
+                    Msg::Time { asked, here } => self.choirs.answered(&id, asked, here),
                     // It was only there to be confirmed.
                     Msg::Beat => {}
                     msg => self.emit(Event::Message { peer: id.clone(), msg }),

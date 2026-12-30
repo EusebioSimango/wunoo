@@ -25,7 +25,7 @@ fn main() {
     let node = Node::start(
         NodeConfig {
             data_dir: format!("{dir}/data"), download_dir: format!("{dir}/gets"), name: "Friend".into(), kind: DeviceKind::Laptop,
-            os: "test".into(), port: 0, discovery: std::env::var_os("FRIEND_IS_SEEN").is_some(), on_battery: false, camera: false, microphone: false,
+            os: "test".into(), port: 0, discovery: std::env::var_os("FRIEND_IS_SEEN").is_some(), on_battery: false, camera: false, microphone: false, along: false,
         },
         Arc::new(Sink(Mutex::new(tx))),
     )

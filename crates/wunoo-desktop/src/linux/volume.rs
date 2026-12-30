@@ -89,6 +89,52 @@ pub async fn usual_microphone() {
     }
 }
 
+/// Where PipeWire keeps the loudspeaker that somebody has chosen for all programs, and the one that
+/// they use.
+const LOUD: &str = "default.configured.audio.sink";
+const LOUD_NOW: &str = "default.audio.sink";
+
+fn metadata(args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new("pw-metadata").args(args).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// What was chosen before, should Wunoo not get to undo it.
+fn loud_before() -> PathBuf {
+    crate::settings::data_dir().join("chosen-loudspeaker")
+}
+
+/// The loudspeaker that programs use, by the name that PipeWire knows it by. `None` without one, or
+/// with another sound system.
+pub fn loudspeaker() -> Option<String> {
+    if pipewire::only_tried() {
+        return None;
+    }
+    let s = metadata(&["0", LOUD_NOW])?;
+    let v: serde_json::Value = serde_json::from_str(value(&s)).ok()?;
+    v.get("name")?.as_str().filter(|n| !n.is_empty() && *n != super::together::NODE).map(Into::into)
+}
+
+/// All programs that have not chosen one themselves use this one from now on. Whether that worked.
+pub fn use_loudspeaker(node: &str) -> bool {
+    let Some(was) = metadata(&["0", LOUD]).map(|s| value(&s).to_string()).filter(|_| !pipewire::only_tried()) else { return false };
+    if !was.contains(super::together::NODE) && fs::write(loud_before(), was).is_err() {
+        return false;
+    }
+    metadata(&["0", LOUD, &format!("{{\"name\":\"{node}\"}}"), "Spa:String:JSON"]).is_some()
+}
+
+/// They use the one they had before again, unless somebody has chosen another one since.
+pub fn usual_loudspeaker() {
+    let Ok(was) = fs::read_to_string(loud_before()) else { return };
+    let Some(now) = metadata(&["0", LOUD]).filter(|_| !pipewire::only_tried()) else { return };
+    let ours = value(&now).contains(super::together::NODE);
+    let how: &[&str] = if was.is_empty() { &["-d", "0", LOUD] } else { &["0", LOUD, &was, "Spa:String:JSON"] };
+    if !ours || metadata(how).is_some() {
+        let _ = fs::remove_file(loud_before());
+    }
+}
+
 /// A loudspeaker that Wunoo has silenced, by its number.
 pub struct Silenced(String);
 

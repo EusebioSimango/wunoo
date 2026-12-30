@@ -32,6 +32,8 @@ pub mod shortcut;
 pub mod sound;
 pub mod thumbs;
 pub mod tray;
+#[path = "../windows/together.rs"]
+pub mod together;
 pub mod volume;
 
 pub use crate::later::{elsewhere, microphone, near, pinch, portal, radio, relay, webcam};

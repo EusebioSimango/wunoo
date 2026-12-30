@@ -55,6 +55,13 @@ pub(super) fn usual(way: u32) -> Result<u32> {
     }
 }
 
+/// How long a loudspeaker takes by itself, in microseconds: headphones without a cable need a while.
+pub(super) fn takes(loudspeaker: u32) -> u32 {
+    let samples: u32 = [b"ltnc", b"saft"].iter().filter_map(|w| ask_for::<u32>(loudspeaker, four(w), OUT).ok()).sum();
+    let hz = ask_for::<f64>(loudspeaker, four(b"nsrt"), ALL).unwrap_or(48_000.0).max(8000.0);
+    (f64::from(samples) / hz * 1e6).min(2e6) as u32
+}
+
 /// The Mac answers from another program, which can take a moment.
 async fn ask<T: Send + 'static>(what: impl FnOnce() -> Result<T> + Send + 'static) -> Option<T> {
     tokio::task::spawn_blocking(what).await.ok()?.inspect_err(|e| tracing::debug!("the sound of the Mac: {e:#}")).ok()
@@ -101,6 +108,8 @@ pub async fn use_microphone(_: &str) -> bool {
 }
 
 pub async fn usual_microphone() {}
+
+pub fn usual_loudspeaker() {}
 
 /// A loudspeaker that Wunoo has silenced.
 pub struct Silenced(u32);

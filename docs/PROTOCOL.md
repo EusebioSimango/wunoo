@@ -114,6 +114,15 @@ The code in `crates/wunoo-core/src/proto.rs` is the reference.
   each part comes twice for a while. How long parts wait until they are played is up to whoever
   plays them. The shown device is silent itself as long as somebody hears it: if nothing comes back
   for three seconds, it is heard there again, until something does.
+- **Several devices at the same moment:** those that can say `along` in `hello`. `play_along` with a new
+  `id` asks one to play what the asking device does. Nobody has to say yes there, as nothing of it is seen or
+  heard elsewhere, but it says so for as long as it lasts, and either side ends it with `screen_end`. Once
+  it is ready it says `plays_along`, and `sound` comes as above, but with `at`: when the first sample of that
+  part is to be heard, in microseconds of the clock of the device it comes from. To know that clock,
+  `time_ask` goes there in a datagram with the time `asked`, and `time` comes back at once with that
+  and with the time `here`. That is done often at first and then every few seconds. `spare` in `time_ask` says by
+  how many milliseconds the last parts came early enough. If that gets short for one of them, the device that
+  plays gives all parts a later `at` from then on.
 - **What can be done with a device:** each says so in `abilities`, once it is connected and
   whenever that changes: an `id`, the `name` for the button, a `sign` for its picture (`lock`,
   `unlock`, `sleep`, `off`, `light`, `app`; those that do not know one take that of `app`) or a

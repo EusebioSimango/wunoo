@@ -679,6 +679,8 @@ impl Window {
         slint::BackendSelector::new().with_winit_window_attributes_hook(tray::attributes).select()?;
         let _ = slint::set_xdg_app_id("wunoo");
         let win = MainWindow::new()?;
+        #[cfg(target_os = "macos")]
+        fit_before(&win);
         speak(words::spoken());
         dress(&win.global::<Theme>(), (None, None));
         // Only a graphics chip would tell. Without one it is the processor that draws.
@@ -763,10 +765,23 @@ impl Window {
     }
 }
 
+/// The same as [`fit`], where it has to be known before the window is there.
+#[cfg(target_os = "macos")]
+fn fit_before(win: &MainWindow) {
+    // As it is in the window itself.
+    const LIKES: (f32, f32) = (1080.0, 740.0);
+    let room = crate::system::frame::room();
+    let most = (room.0 - FRAME.0, room.1 - FRAME.1);
+    if room.0 > 1.0 && (most.0 < LIKES.0 || most.1 < LIKES.1) {
+        win.window().set_size(LogicalSize::new(LIKES.0.min(most.0), LIKES.1.min(most.1)));
+    }
+}
+
+const FRAME: (f32, f32) = (24.0, 96.0);
+
 /// A screen may be smaller than what the window would like. Then it takes what there is, with room for
 /// the bar of the desktop and for its own frame.
 fn fit(win: &MainWindow) {
-    const FRAME: (f32, f32) = (24.0, 96.0);
     let weak = win.as_weak();
     // Where it is and how large is known only once it is there.
     Timer::single_shot(Duration::from_millis(50), move || {
@@ -1022,6 +1037,8 @@ fn wire(win: &MainWindow, tx: UnboundedSender<Input>) {
     on!(on_set_up_camera, |off| Action::SetUpCamera { off });
     on!(on_turn_camera, |on| if on { Action::CameraOn } else { Action::CameraOff });
     on!(on_use_microphone, |of, on| Action::UseMicrophone { of: of.into(), on });
+    on!(on_play_along, |on, yes| Action::PlayAlong { on: Some(on.to_string()).filter(|o| !o.is_empty()), yes });
+    on!(on_no_longer_along, || Action::NoLongerAlong);
     on!(on_turn_microphone, |on| if on { Action::MicrophoneOn } else { Action::MicrophoneOff });
     on!(on_show_screen, || Action::ShowScreen { to: None });
     on!(on_show_in_call, || Action::ShowInCall);
@@ -1801,6 +1818,9 @@ impl Screen {
             api.set_asks_for(v.asked_for.1.as_str().into());
         }
         // Not anew each time, or a click could get lost.
+        if v.along.others != old.along.others {
+            api.set_along_others(model(v.along.others.iter().map(|(id, name, on)| AlongRow { id: id.into(), name: name.into(), on: *on }).collect()));
+        }
         if v.lenses != old.lenses {
             api.set_lenses(model(v.lenses.iter().map(|l| LensRow { id: (&l.id).into(), name: (&l.name).into(), used: l.used }).collect()));
         }
@@ -1832,6 +1852,9 @@ impl Screen {
             api.set_microphone_of(microphone.device.into());
         }
         api.set_microphone_state(microphone.state.into());
+        api.set_along_with(v.along.with.as_str().into());
+        api.set_along_on(v.along.on);
+        api.set_along_joins(v.along.joins);
         api.set_desktop_asks(v.desktop_asks);
         let seen = seen_by(&v);
         // Under Wayland the sign goes below any window that is clicked.

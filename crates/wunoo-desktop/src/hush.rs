@@ -1,8 +1,34 @@
 //! While another device hears this computer, it is silent itself.
 
 use parking_lot::Mutex;
+use wunoo_core::{Choir, Voice};
 
 use crate::system::volume;
+
+/// Where the sound of this computer goes: to one device, or to several at the same moment.
+pub trait Says: Send + Sync {
+    /// See [`Voice::say`].
+    fn say(&self, samples: Vec<u8>) -> bool;
+    fn is_heard(&self) -> bool;
+}
+
+impl Says for Voice {
+    fn say(&self, samples: Vec<u8>) -> bool {
+        self.say(samples)
+    }
+    fn is_heard(&self) -> bool {
+        self.is_heard()
+    }
+}
+
+impl Says for Choir {
+    fn say(&self, samples: Vec<u8>) -> bool {
+        self.say(samples)
+    }
+    fn is_heard(&self) -> bool {
+        self.is_heard()
+    }
+}
 
 /// The loudspeaker that was silenced, and how many want that.
 static HUSH: Mutex<(usize, Option<volume::Silenced>)> = Mutex::new((0, None));

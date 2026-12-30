@@ -136,7 +136,7 @@ pub fn start(config: &str, on: impl Fn(String) + Send + Sync + 'static) -> Resul
     let c: Config = serde_json::from_str(config).context("this is no configuration")?;
     let cfg = NodeConfig {
         data_dir: c.data_dir, download_dir: c.download_dir, name: c.name, kind: c.kind, os: c.os, port: c.port,
-        discovery: true, on_battery: true, camera: false, microphone: false,
+        discovery: true, on_battery: true, camera: false, microphone: false, along: false,
     };
     let tell: Tell = Arc::new(on);
     Ok(Core { node: Node::start(cfg, Arc::new(Sink(tell.clone())))?, tell, sights: Sights::default() })

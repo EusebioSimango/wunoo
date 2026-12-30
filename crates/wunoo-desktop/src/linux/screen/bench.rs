@@ -251,7 +251,7 @@ pub(in crate::linux) fn node(name: &str, dir: &std::path::Path) -> (Arc<Node>, m
         discovery: false,
         on_battery: false,
         camera: false,
-        microphone: false,
+        microphone: false, along: true,
     };
     (Node::start(cfg, Arc::new(Sink(Mutex::new(tx)))).unwrap(), rx)
 }

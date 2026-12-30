@@ -252,7 +252,7 @@ mod tests {
     /// Two devices, and a phone that is only two programs. What it says is to be heard on the
     /// other device, and not here, and the other way round.
     #[test]
-    #[ignore = "needs a sound system of its own, see scripts/call-relay-try.sh"]
+    #[ignore = "needs a sound system of its own, see scripts/sound-try.sh"]
     fn a_call_goes_through() {
         use std::{fs, process::{Child, Stdio}, time::{Duration, Instant}};
         use wunoo_core::Event;

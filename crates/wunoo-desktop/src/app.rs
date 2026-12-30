@@ -40,6 +40,7 @@ use crate::{
     view::{self, *},
 };
 
+mod along;
 mod camera;
 mod carry;
 mod display;
@@ -51,6 +52,7 @@ mod radio;
 mod reach;
 mod screens;
 pub mod shelves;
+use along::Along;
 use camera::Camera;
 use carry::Carries;
 use microphone::Microphones;
@@ -226,6 +228,11 @@ pub enum Action {
     /// For all programs that have not chosen one themselves.
     UseMicrophone { of: String, on: bool },
     ToggleMicrophones,
+    /// What this computer plays is heard on that device as well at the same moment, or on all of
+    /// them. Or no longer.
+    PlayAlong { on: Option<String>, yes: bool },
+    /// This computer no longer plays what another one does.
+    NoLongerAlong,
     /// Shows this one there.
     ShowScreen { to: Option<String> },
     /// Or it is none any more.
@@ -337,6 +344,8 @@ pub enum Input {
     Ways(Vec<String>),
     /// About the microphone of this device for the programs here.
     Microphone(String, microphone::News),
+    /// About one sound on several devices.
+    Along(along::News),
     /// About what the Wi-Fi radio does besides.
     Radio(radio::News),
 }
@@ -411,6 +420,7 @@ struct App {
     display: display::Display,
     camera: Camera,
     microphones: Microphones,
+    along: Along,
     reaching: Reaching,
     radio: radio::Radio,
     shelves: Shelves,
@@ -552,6 +562,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
             // Somebody has to be able to agree. More about it in `on_lens`.
             camera: !headless && has_camera(),
             microphone: false,
+            along: true,
         },
         Arc::new(Sink(tx.clone(), hands.clone())),
     )?;
@@ -581,6 +592,7 @@ pub fn run(headless: bool, hidden: bool) -> Result<()> {
         display: Default::default(),
         camera: Camera::default(),
         microphones: Microphones::default(),
+        along: Along::default(),
         reaching: Reaching::default(),
         radio: Default::default(),
         shelves: Shelves::default(),
@@ -707,6 +719,7 @@ impl App {
         self.go_on_keeping_photos();
         tokio::task::spawn_blocking(volume::undo_silence);
         tokio::spawn(volume::usual_microphone());
+        tokio::task::spawn_blocking(volume::usual_loudspeaker);
         match Notifier::start(self.tx.clone()).await {
             Ok(n) => self.notifier = Some(n),
             Err(e) => tracing::warn!("desktop notifications are off: {e:#}"),
@@ -963,6 +976,9 @@ impl App {
 
     async fn quit(&mut self) {
         self.stop_showing();
+        self.no_longer_with();
+        self.end_along();
+        let _ = tokio::task::spawn_blocking(volume::usual_loudspeaker).await;
         self.clear_shelves().await;
         // A call goes on without this app, and so does the microphone.
         if self.calls.iter().any(|c| c.1.unmute) {
@@ -1443,6 +1459,7 @@ impl App {
             Input::Carry(id, n) => self.on_carry(id, n),
             Input::Ways(phones) => self.tell_ways(phones),
             Input::Microphone(of, n) => self.on_microphone(of, n),
+            Input::Along(n) => self.on_along(n),
             Input::Say(text) => self.toast(text),
             Input::BluetoothNews => {
                 self.keep_sound_on_phones();
@@ -1925,6 +1942,8 @@ impl App {
             Msg::ScreenHands { id, on } => self.on_screen_hands(&peer, &id, on),
             Msg::ScreenSound { id, may, on } => self.on_screen_sound(&peer, &id, may, on),
             Msg::ScreenSoundAsk { id, on } => self.on_sound_ask(&peer, &id, on),
+            Msg::PlayAlong { id } => self.on_play_along(peer, id),
+            Msg::PlaysAlong { id } => self.on_plays_along(&peer, &id),
             Msg::Beside { side } => self.on_beside(&peer, &side),
             Msg::Shares { files, changes } => self.on_shares(peer, files, changes),
             Msg::Visit { id } => self.on_visit(peer, id),
@@ -3190,6 +3209,8 @@ impl App {
             Action::MicrophoneOn => self.microphone_on(),
             Action::MicrophoneOff => self.microphone_off(),
             Action::UseMicrophone { of, on } => self.use_microphone(of, on)?,
+            Action::PlayAlong { on, yes } => self.play_along(on, yes)?,
+            Action::NoLongerAlong => self.no_longer_with(),
             Action::ToggleMicrophones => {
                 self.toggle(|s| &mut s.microphones);
                 self.look_at_microphones();
@@ -3392,6 +3413,8 @@ impl App {
                     }
                 }),
                 Request::Photo { name } => Action::GetPhoto { name },
+                Request::Everywhere { on: None, off: true } if !self.along_view().with.is_empty() => Action::NoLongerAlong,
+                Request::Everywhere { on, off } => Action::PlayAlong { on: on.map(|o| self.peer_named(Some(&o))).transpose()?, yes: !off },
                 Request::Volume { percent, on } => Action::SetVolume { on: self.peer_named(on.as_deref())?, percent },
                 Request::Quit => {
                     let _ = self.tx.send(Input::Ui(Action::Quit));
@@ -3555,6 +3578,7 @@ impl App {
             display: self.display_view(),
             camera: self.camera_use(),
             microphone: self.microphone_use(),
+            along: self.along_view(),
             settings: SettingsView {
                 language: self.settings.language.clone(),
                 spoken: wunoo_core::words::spoken(),
@@ -3841,7 +3865,7 @@ mod tests {
     use super::*;
 
     fn peer(name: &str, kind: DeviceKind, status: PeerStatus) -> Peer {
-        Peer { id: format!("id-{name}"), name: name.into(), kind, os: String::new(), status, battery: None, charging: false, signal: None, camera: false, microphone: false, bluetooth: false }
+        Peer { id: format!("id-{name}"), name: name.into(), kind, os: String::new(), status, battery: None, charging: false, signal: None, camera: false, along: false, microphone: false, bluetooth: false }
     }
 
     fn home() -> Vec<Peer> {

@@ -31,6 +31,7 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.wunoo.device.Along
 import app.wunoo.device.Abilities
 import app.wunoo.device.Cameras
 import app.wunoo.device.Keep
@@ -352,6 +353,10 @@ class ActionReceiver : BroadcastReceiver() {
         }
         if (intent.action == STOP_SHOWING) return ScreenService.stop(context)
         if (intent.action == HEAR_HERE) return ScreenService.sound(context, false)
+        if (intent.action == STOP_ALONG) {
+            Along.stop(context)
+            return AlongService.stop(context)
+        }
         if (intent.action == STOP_LENDING) return Cameras.stop(context)
         if (intent.action == STOP_HEARING) return Microphones.stop(context)
         if (intent.action == MUTE || intent.action == UNMUTE) return Microphones.mute(intent.action == MUTE)
@@ -411,6 +416,7 @@ class ActionReceiver : BroadcastReceiver() {
         const val STOP_SHOWING = "stop_showing"
         const val HEAR_HERE = "hear_here"
         const val STOP_LENDING = "stop_lending"
+        const val STOP_ALONG = "stop_along"
         const val STOP_HEARING = "stop_hearing"
         const val MUTE = "mute"
         const val UNMUTE = "unmute"

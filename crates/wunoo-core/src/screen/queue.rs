@@ -221,6 +221,18 @@ fn ms(d: Duration) -> f64 {
 }
 
 #[cfg(test)]
+/// Chance, for tests: the same numbers each time.
+pub(super) fn dice() -> impl FnMut() -> f64 {
+    let mut x = 0x2545_f491_4f6c_dd1du64;
+    move || {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        (x >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -288,17 +300,6 @@ mod tests {
             now += PART_MS / speed / (1.0 + ppm / 1e6);
         }
         r
-    }
-
-    /// The same numbers each time.
-    fn dice() -> impl FnMut() -> f64 {
-        let mut x = 0x2545_f491_4f6c_dd1du64;
-        move || {
-            x ^= x << 13;
-            x ^= x >> 7;
-            x ^= x << 17;
-            (x >> 11) as f64 / (1u64 << 53) as f64
-        }
     }
 
     fn mean(v: impl Iterator<Item = f64>) -> f64 {

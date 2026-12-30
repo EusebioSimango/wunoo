@@ -910,7 +910,7 @@ impl App {
 
     /// Refused or ended by the other side, whichever of the two it was.
     pub(super) fn on_screen_end(&mut self, peer: &str, id: &str, reason: String) {
-        if self.camera_ended(peer, id, &reason) || self.microphone_ended(peer, id, &reason) {
+        if self.camera_ended(peer, id, &reason) || self.microphone_ended(peer, id, &reason) || self.along_ended(peer, id, &reason) {
             return;
         }
         let s = &mut self.screens;

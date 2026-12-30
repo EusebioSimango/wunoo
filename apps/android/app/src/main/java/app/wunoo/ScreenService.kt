@@ -21,6 +21,7 @@ import android.util.Log
 import android.view.WindowManager
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import app.wunoo.device.Heard
 import app.wunoo.device.Heat
 import app.wunoo.device.Hurry
 import app.wunoo.device.Notices
@@ -130,7 +131,7 @@ class ScreenService : Service() {
     /** What this phone plays is heard there, or no longer. */
     private fun sound(on: Boolean) {
         hush()
-        val s = if (on) Says(this, projection ?: return, video?.voice() ?: return) else return Screens.says(false)
+        val s = if (on) Says(this, projection ?: return, Heard.By(video?.voice() ?: return), Screens::unheard) else return Screens.says(false)
         if (s.begin()) {
             says = s
             allowed = true

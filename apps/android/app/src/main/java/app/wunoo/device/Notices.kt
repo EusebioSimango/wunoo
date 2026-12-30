@@ -48,6 +48,7 @@ object Notices {
     private const val ID_KEEPS = 8
     const val ID_MICROPHONE = 9
     const val ID_TALK = 10
+    const val ID_ALONG = 11
     private const val LINK = "status"
     private const val ELSEWHERE = "elsewhere"
     private const val ARRIVAL = "arrival"
@@ -241,6 +242,16 @@ object Notices {
             if (muted) say("Unmute") to ActionReceiver.UNMUTE else say("Mute") to ActionReceiver.MUTE,
         )
     }
+
+    /** What this phone plays is heard on others. */
+    fun plays(c: Context): Notification =
+        seen(c, R.drawable.ic_everywhere, say("What plays here is heard on other devices, too"), say("This {} is silent meanwhile", mine), app(c), ActionReceiver.STOP_ALONG)
+
+    /** Or this phone plays what another one does. */
+    fun along(c: Context, title: String) =
+        manager(c).notify(ID_ALONG, seen(c, R.drawable.ic_everywhere, title, say("At the same moment, until you stop"), app(c), ActionReceiver.STOP_ALONG))
+
+    fun cancelAlong(c: Context) = manager(c).cancel(ID_ALONG)
 
     private fun act(c: Context, what: String) =
         PendingIntent.getBroadcast(c, what.hashCode(), Intent(c, ActionReceiver::class.java).setAction(what), FLAGS)

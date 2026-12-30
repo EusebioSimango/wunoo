@@ -25,6 +25,16 @@ const SCENES: &[(&str, Page, bool, Fill)] = &[
         (v.here, v.alerts, v.transfers) = (vec![], vec![], vec![]);
     }),
     ("several", Page::Now, false, |_| ()),
+    // One sound on all of them, and this computer among them. Or it plays what another one does.
+    ("along", Page::Now, false, |v| {
+        v.transfers.clear();
+        let others = v.devices.iter().filter(|d| d.online).enumerate().map(|(i, d)| (d.id.clone(), d.name.clone(), i == 0)).collect();
+        v.along = Along { on: true, joins: true, others, ..Default::default() };
+    }),
+    ("along-with", Page::Now, false, |v| {
+        v.transfers.clear();
+        v.along = Along { with: v.devices[0].name.clone(), ..Default::default() };
+    }),
     ("rings", Page::Now, false, |v| v.call = Some(Call { ringing: true, ..call() })),
     ("call", Page::Now, true, |v| v.call = Some(Call { here: true, ..call() })),
     ("call-there", Page::Now, true, |v| v.call = Some(call())),

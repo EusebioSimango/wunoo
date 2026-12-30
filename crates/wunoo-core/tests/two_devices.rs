@@ -67,6 +67,7 @@ impl Dev {
             on_battery: false,
             camera: name == "phone",
             microphone: name == "phone",
+            along: true,
         };
         change(&mut cfg);
         let node = Node::start(cfg, Arc::new(Sink(parking_lot::Mutex::new(tx)))).unwrap();
@@ -1895,6 +1896,77 @@ fn what_is_heard_goes_on_as_soon_as_the_link_does() {
     assert!(gone.len() == 2 && gone.iter().all(|g| (3000..3900).contains(&g.as_millis())), "{gone:?}");
     drop(mic);
     let _ = says.join();
+}
+
+/// A loudspeaker with a clock of its own, on which each sample is heard `takes` after it was
+/// handed over. When short tones began there, since `begin`, in milliseconds.
+fn loudspeaker(ear: Arc<wunoo_core::Ear>, begin: Instant, takes: Duration, ppm: f64) -> std::thread::JoinHandle<Vec<f64>> {
+    std::thread::spawn(move || {
+        let (mut heard, mut starts, mut quiet) = (0u64, vec![], 0u64);
+        let first = Instant::now() + takes;
+        let hz = 48_000.0 * (1.0 + ppm / 1e6);
+        while begin.elapsed() < Duration::from_secs(8) {
+            let at = first + Duration::from_secs_f64(heard as f64 / hz);
+            let left = at.saturating_duration_since(Instant::now());
+            if left > takes {
+                std::thread::sleep(left - takes);
+                continue;
+            }
+            for s in ear.next_in(left.as_micros() as u32).chunks_exact(4) {
+                if i16::from_le_bytes([s[0], s[1]]).unsigned_abs() > 3000 {
+                    if quiet > 4800 {
+                        starts.push(((first - begin).as_secs_f64() + heard as f64 / hz) * 1000.0);
+                    }
+                    quiet = 0;
+                } else {
+                    quiet += 1;
+                }
+                heard += 1;
+            }
+        }
+        println!("{}", ear.about());
+        starts
+    })
+}
+
+#[test]
+fn several_devices_play_the_same_thing_at_the_same_moment() {
+    // It takes a computer that gives each loudspeaker its turn in time, and all other tests run beside this one.
+    assert!((0..3).any(|_| they_play_together()), "never at the same moment");
+}
+
+fn they_play_together() -> bool {
+    let (a, b) = paired();
+    let c = Dev::new("tablet");
+    c.node.pair_with_link(a.link()).unwrap();
+    c.wait_connected();
+    a.wait_connected();
+    let (begin, choir) = (Instant::now(), a.node.choir());
+    let own = loudspeaker(choir.own(), begin, Duration::from_millis(40), 0.0);
+    let others = [(&b, 25, 90.0), (&c, 180, -90.0)].map(|(d, takes, ppm)| {
+        d.node.watch_screen(a.node.id(), "p1".into(), eyes(0).0);
+        let ear = d.node.play_along(a.node.id());
+        choir.join(d.node.id(), a.node.show_screen(d.node.id(), "p1".into(), true, stage().0).unwrap());
+        loudspeaker(ear, begin, Duration::from_millis(takes), ppm)
+    });
+    // A tone of a tenth of a second twice a second, on a computer that is a little uneven itself.
+    let v = |i: usize| if i % 24_000 < 4800 { (10_000.0 * (i as f64 * 1000.0 * std::f64::consts::TAU / 48_000.0).cos()) as i16 } else { 0 };
+    for i in 0..750 {
+        std::thread::sleep((begin + Duration::from_millis(i as u64 * 10 + i as u64 % 3 * 2)).saturating_duration_since(Instant::now()));
+        assert!(choir.say((i * 480..(i + 1) * 480).flat_map(|i| [v(i); 2]).flat_map(i16::to_le_bytes).collect()));
+    }
+    let own = own.join().unwrap();
+    println!("{} ms later; {own:.1?}", choir.later());
+    // The computers that test it for other systems are busy.
+    let close = if cfg!(target_os = "linux") { 5.0 } else { 20.0 };
+    let good = others.into_iter().filter_map(|o| {
+        let o = o.join().unwrap();
+        println!("{o:.1?}");
+        let off: Vec<f64> = o.iter().filter_map(|t| own.iter().map(|w| t - w).min_by(|x, y| x.abs().total_cmp(&y.abs()))).collect();
+        println!("{off:.1?}");
+        (off.iter().filter(|d| d.abs() < close).count() >= 9).then_some(())
+    });
+    good.count() == 2
 }
 
 #[test]

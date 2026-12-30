@@ -22,6 +22,8 @@ export struct ProgramRow { id: string, title: string, detail: string, picture: i
 export struct Device { id: string, name: string, kind: string, online: bool, status: string, bars: int, network: string, has-media: bool, media: Media, volume: int, camera: bool, microphone: bool, hears: bool, bluetooth: bool, abilities: [Ability], side: string, monitor: bool }
 /* `name` is for asking, with the folders above it. `on` if it was looked for on all devices, and `lends` if it can be opened there. */
 // A camera of this computer.
+// A device that could play along, and whether it does.
+export struct AlongRow { id: string, name: string, on: bool }
 export struct LensRow { id: string, name: string, used: bool }
 export struct FolderRow { on: string, here: bool, lends: bool, name: string, title: string, within: string, folder: bool, detail: string, seen: bool, preview: image }
 export struct PhotoRow { on: string, device: string, id: string, name: string, thumb: image }
@@ -79,6 +81,12 @@ export global Api {
     in property <string> microphone-state;
     in property <string> microphone-app;
     in property <string> microphone-of;
+    // One sound on several devices at the same moment: whose this computer plays, or whether its own
+    // is heard elsewhere, and here as well.
+    in property <string> along-with;
+    in property <bool> along-on;
+    in property <bool> along-joins: true;
+    in property <[AlongRow]> along-others;
     // This computer as a wireless display: "starts", "password", "taken", "visible", "asks", "links", "shows" or nothing.
     in property <string> display-state;
     in property <string> display-name;
@@ -243,6 +251,9 @@ export global Api {
     callback turn-microphone(/* on */ bool);
     // For all programs that have not chosen one themselves.
     callback use-microphone(/* device */ string, /* on */ bool);
+    // On that device, or on all of them if it is empty.
+    callback play-along(/* device */ string, /* on */ bool);
+    callback no-longer-along();
     callback show-screen();
     // To those one talks to.
     callback show-in-call();
@@ -1139,6 +1150,20 @@ component Slab inherits Card {
                 VerticalLayout { alignment: center; RoundBtn { icon: root.skips ? @image-url("icons/ahead10.svg") : @image-url("icons/next.svg"); label: root.skips ? @tr("Ahead 10 seconds") : @tr("Next"); ink: root.ink; enabled: root.skips || root.media.can-next; clicked => { Api.media(root.id, root.media.id, root.skips ? "ahead" : "next"); } } }
                 if root.remote && Api.device.volume >= 0: VerticalLayout { alignment: center; horizontal-stretch: 1; Loudness { d: Api.device; ink: root.ink; } }
                 if !root.remote || Api.device.volume < 0: Rectangle { horizontal-stretch: 1; }
+                if !root.remote && (Api.along-others.length > 0 || Api.along-on): VerticalLayout {
+                    alignment: center;
+                    RoundBtn {
+                        icon: @image-url("icons/everywhere.svg");
+                        label: Api.along-on ? @tr("Play it only here") : Api.along-others.length > 1 ? @tr("Play it on all devices") : @tr("Play it on {}, too", Api.along-others[0].name);
+                        ink: root.ink;
+                        solid: Api.along-on;
+                        on-ink: root.fill;
+                        accessible-checkable: true;
+                        accessible-checked: Api.along-on;
+                        changed meant => { root.hint = !self.meant ? "" : Api.along-on ? @tr("Only here") : Api.along-others.length > 1 ? @tr("On all devices") : @tr("On both devices"); }
+                        clicked => { Api.play-along("", !Api.along-on); }
+                    }
+                }
             }
             Btn {
                 height: 48px;
@@ -1395,6 +1420,58 @@ component MicrophoneItem inherits LentItem {
     turn(on) => { Api.turn-microphone(on); }
 }
 
+// One device that plays along, or does not.
+component AlongChip inherits Rectangle {
+    in property <AlongRow> d;
+    width: row.preferred-width;
+    height: 36px;
+    border-radius: 18px;
+    background: d.on ? (touch.has-hover ? Theme.there.darker(6%) : Theme.there) : touch.has-hover ? Theme.ink.with-alpha(0.12) : Theme.raised;
+    animate background { duration: Theme.quick; }
+    accessible-role: checkbox;
+    accessible-label: d.name;
+    accessible-checkable: true;
+    accessible-checked: d.on;
+    accessible-action-default => { it(); }
+    function it() { Api.play-along(d.id, !d.on); }
+    row := HorizontalLayout {
+        padding-left: root.d.on ? 10px : 14px;
+        padding-right: 14px;
+        spacing: 6px;
+        if root.d.on: VerticalLayout { alignment: center; Icon { source: @image-url("icons/check.svg"); tint: Theme.on-there; width: 18px; height: 18px; } }
+        Txt { text: root.d.name; color: root.d.on ? Theme.on-there : Theme.ink; font-weight: 600; }
+    }
+    Reach { corner: 18px; does => { root.it(); } }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.it(); } }
+}
+
+// One sound on several devices at the same moment.
+component AlongItem inherits VerticalLayout {
+    property <bool> on: Api.along-on || Api.along-with != "";
+    property <float> chips: Api.along-on && Api.along-others.length > 1 ? 1 : 0;
+    animate chips { duration: Theme.calm; easing: ease-out; }
+    LentItem {
+        sign: @image-url("icons/everywhere.svg");
+        now: root.on ? "on" : "";
+        title: Api.along-with != "" ? @tr("This computer plays along with {}", Api.along-with) : @tr("What plays here is heard on other devices, too");
+        detail: Api.along-with != "" ? @tr("At the same moment, until you stop it here or there.") : Api.along-joins ? @tr("On all of them at the same moment.") : @tr("On all of them at the same moment. This computer is silent meanwhile.");
+        turn(on) => { if (Api.along-with != "") { Api.no-longer-along(); } else { Api.play-along("", false); } }
+    }
+    if root.chips > 0: Flickable {
+        height: 44px * root.chips;
+        opacity: root.chips;
+        content-width: max(self.width, all.preferred-width);
+        all := HorizontalLayout {
+            // Under the words, not under the sign.
+            padding-left: 54px;
+            padding-bottom: 8px;
+            spacing: 6px;
+            alignment: start;
+            for d in Api.along-others: AlongChip { d: d; }
+        }
+    }
+}
+
 // This computer, and what it plays.
 component HereSlab inherits Slab {
     kind: Api.kind;
@@ -1451,6 +1528,7 @@ component Goings inherits VerticalLayout {
     CameraItem { }
     LensItem { }
     MicrophoneItem { }
+    AlongItem { }
     for t[i] in Api.transfers: Rectangle {
         property <float> shown: i < 2 && !t.leaves && (t.state == "active" || t.state == "paused" || t.state == "waiting") ? 1 : 0;
         property <float> came: t.fresh ? 0 : 1;
@@ -2597,7 +2675,7 @@ component WishItem inherits Rectangle {
                     height: 20px;
                     tint: w.there ? Theme.on-there : Theme.on-here;
                     source: w.sign == "play" ? @image-url("icons/play.svg") : w.sign == "pause" ? @image-url("icons/pause.svg")
-                        : w.sign == "next" ? @image-url("icons/next.svg") : w.sign == "call" ? @image-url("icons/call.svg")
+                        : w.sign == "next" ? @image-url("icons/next.svg") : w.sign == "everywhere" ? @image-url("icons/everywhere.svg") : w.sign == "call" ? @image-url("icons/call.svg")
                         : w.sign == "hangup" ? @image-url("icons/hangup.svg") : w.sign == "message" ? @image-url("icons/message.svg")
                         : w.sign == "bell" ? @image-url("icons/bell.svg") : w.sign == "see" ? @image-url("icons/see.svg")
                         : w.sign == "camera" ? @image-url("icons/camera.svg") : w.sign == "show" ? @image-url("icons/show.svg") : w.sign == "monitor" ? @image-url("icons/monitor.svg")

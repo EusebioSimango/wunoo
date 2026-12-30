@@ -54,6 +54,7 @@ import app.wunoo.R
 import app.wunoo.Wunoo
 import app.wunoo.WunooState
 import app.wunoo.Files
+import app.wunoo.device.Along
 import app.wunoo.device.Screens
 import uniffi.wunoo.Around
 import uniffi.wunoo.Can
@@ -75,6 +76,7 @@ private fun around(s: WunooState, pages: List<Can>): Around {
         plays = s.online.mapNotNull { d -> s.best(d.id)?.let { plays(d.id, it) } } + s.here.take(1).map { plays("", it) },
         // A phone has those itself.
         people = emptyList(), chats = emptyList(), phone = null, inCall = false, addsMonitors = false,
+        along = Along.state(s),
         pages = pages,
     )
 }
@@ -83,6 +85,7 @@ private fun iconOf(sign: String) = when (sign) {
     "play" -> R.drawable.ic_play
     "pause" -> R.drawable.ic_pause
     "next" -> R.drawable.ic_next
+    "everywhere" -> R.drawable.ic_everywhere
     "bell" -> R.drawable.ic_bell
     "see" -> R.drawable.ic_see
     "camera" -> R.drawable.ic_camera
@@ -139,6 +142,7 @@ fun WishSheet(s: WunooState, open: Boolean, pages: List<Can>, begins: String = "
         when (w.does) {
             Does.CONTINUE_THERE -> s.here.find { it.id == w.what }?.let { Wunoo.offer(Parcel.Playing(it, null), on) }
             Does.CONTINUE_HERE -> Wunoo.continueHere(w.what.substringBefore(' '), w.what.substringAfter(' '))
+            Does.EVERYWHERE -> Along.play(context, null, w.what.isEmpty())
             Does.PLAY_PAUSE -> Wunoo.control(on, w.what, MediaAction.PlayPause)
             Does.NEXT -> Wunoo.control(on, w.what, MediaAction.Next)
             Does.RING -> if (!Wunoo.send(Msg.Ring(true), w.on)) Wunoo.toast(say("{} is not reachable right now", Wunoo.nameOf(w.on)))

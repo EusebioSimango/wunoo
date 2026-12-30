@@ -175,6 +175,15 @@
             android:taskAffinity=""
             android:theme="@style/Theme.Wunoo.Invisible" />
 
+        <!-- Asks before what this phone plays is heard on others -->
+        <activity
+            android:name=".AlongActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Wunoo.Invisible" />
+
         <!-- Asks before another device can see through a camera of this one, and shows what it sees -->
         <activity
             android:name=".CameraActivity"
@@ -241,6 +250,11 @@
 
         <service
             android:name=".ScreenService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
+        <service
+            android:name=".AlongService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
 

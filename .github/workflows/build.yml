@@ -45,7 +45,7 @@ jobs:
         with: { name: wunoo-linux-pages, path: pages, retention-days: 7 }
       # A call that goes on to another device, in a sound system of its own.
       - run: sudo apt-get install -y --no-install-recommends pipewire pipewire-bin wireplumber dbus
-      - run: scripts/call-relay-try.sh "$(cargo test --locked --no-run -p wunoo-desktop --bin wunoo 2>&1 | sed -n 's/.*(\(target.*\))/\1/p')"
+      - run: scripts/sound-try.sh "$(cargo test --locked --no-run -p wunoo-desktop --bin wunoo 2>&1 | sed -n 's/.*(\(target.*\))/\1/p')"
         timeout-minutes: 3
 
   deb:

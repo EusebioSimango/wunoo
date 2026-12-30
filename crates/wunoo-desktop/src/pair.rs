@@ -50,7 +50,7 @@ fn device(dir: &Path, name: &str) -> (Arc<Node>, mpsc::Receiver<Event>) {
         discovery: false,
         on_battery: false,
         camera: false,
-        microphone: false,
+        microphone: false, along: false,
     };
     (Node::start(cfg, Arc::new(Sink(Mutex::new(tx)))).unwrap(), rx)
 }

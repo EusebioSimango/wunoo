@@ -8,6 +8,7 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
+import android.media.AudioTimestamp
 import android.media.AudioTrack
 import android.media.projection.MediaProjection
 import android.os.Build
@@ -84,10 +85,12 @@ class Hears(c: Context, private val ear: Ear, private val call: Boolean = false,
             track.play()
             var (late, parts) = 0 to 0
             var now = 1f
+            var written = 0L
             while (on) {
-                val part = ear.next()
+                val part = ear.nextIn(takes(track, written).toUInt())
                 if (now != loud) track.setVolume(loud.also { now = it })
                 if (track.write(part, 0, part.size) < 0) break
+                written += part.size / 4
                 if (++parts % 25 == 0 && track.underrunCount != late) {
                     late = track.underrunCount
                     waits = track.setBufferSizeInFrames(waits + 10 * FRAMES)
@@ -99,14 +102,41 @@ class Hears(c: Context, private val ear: Ear, private val call: Boolean = false,
         }
     }
 
+    private val stamp = AudioTimestamp()
+
+    /**
+     * How long it takes until something is heard that is written after so many samples, in
+     * microseconds. It matters where several devices play the same thing.
+     */
+    private fun takes(track: AudioTrack, written: Long): Long {
+        val heard = if (track.getTimestamp(stamp)) stamp.framePosition + (System.nanoTime() - stamp.nanoTime) * HZ / 1_000_000_000
+        // Not known yet: what has left for the loudspeaker, and what that takes about.
+        else (track.playbackHeadPosition.toLong() and 0xffffffffL) - HZ / 25
+        return ((written - heard) * 1_000_000 / HZ).coerceIn(0, 5_000_000)
+    }
+
     private companion object {
         const val FEW = 40
         const val MOST = 160
     }
 }
 
-/** Lets whoever sees this screen hear what this phone plays, which is then silent itself. */
-class Says(private val c: Context, projection: MediaProjection, private val voice: Voice) {
+/** Where the sound of this phone goes: to the one that sees its screen, or to several devices. */
+interface Heard {
+    /** False if nobody hears it any more. */
+    fun say(b: ByteArray): Boolean
+    fun isHeard(): Boolean
+    fun close()
+
+    class By(private val voice: Voice) : Heard {
+        override fun say(b: ByteArray) = voice.say(b)
+        override fun isHeard() = voice.isHeard()
+        override fun close() = voice.close()
+    }
+}
+
+/** Lets others hear what this phone plays, which is then silent itself. [unheard]: this app lets nobody hear it. */
+class Says(private val c: Context, projection: MediaProjection, private val voice: Heard, private val unheard: (String) -> Unit) {
     private val audio = audio(c)
     private val record: AudioRecord?
     @Volatile private var on = true
@@ -192,7 +222,7 @@ class Says(private val c: Context, projection: MediaProjection, private val voic
         val app = Wunoo.state.value.here.firstOrNull { it.playing }?.app ?: return
         if (silent > 2000 * MS && told != app) {
             told = app
-            Screens.unheard(app)
+            unheard(app)
         }
     }
 

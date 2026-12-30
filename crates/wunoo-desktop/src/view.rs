@@ -67,6 +67,7 @@ pub struct View {
     /// What programs here have of other devices.
     pub camera: Option<Lent>,
     pub microphone: Option<Lent>,
+    pub along: Along,
     pub settings: SettingsView,
 }
 
@@ -130,6 +131,19 @@ pub struct Ability {
     pub sure: bool,
     #[serde(skip)]
     pub picture: Option<Arc<Vec<u8>>>,
+}
+
+/// One sound on several devices at the same moment.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct Along {
+    /// This computer plays what that one does. Empty if not.
+    pub with: String,
+    /// What this one plays is heard on others.
+    pub on: bool,
+    /// And here as well.
+    pub joins: bool,
+    /// Those that could, by id and name, and whether they do.
+    pub others: Vec<(String, String, bool)>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]

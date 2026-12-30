@@ -72,7 +72,7 @@ class GalleryActivity : ComponentActivity() {
 
     private fun peer(id: String, name: String, kind: DeviceKind, battery: Int?) = Peer(
         id = id, name = name, kind = kind, os = "", status = PeerStatus.CONNECTED, battery = battery?.toUByte(),
-        charging = false, signal = null, camera = true, microphone = true, bluetooth = false,
+        charging = false, signal = null, camera = true, microphone = true, along = true, bluetooth = false,
     )
 
     private fun player(id: String, app: String, title: String, artist: String, art: ByteArray) = Player(

@@ -119,6 +119,9 @@ enum Cmd {
     Allow { name: Option<String>, /// Not a program from the menu, but this, as in a terminal
         #[arg(long)] command: Option<String>, /// Not any more
         #[arg(long)] no: bool },
+    /// Play what plays here on all devices at the same moment, or on one more
+    Everywhere { #[arg(long)] on: Option<String>, /// No longer
+        #[arg(long)] off: bool },
     /// How loud another device is, 0 to 100
     Volume { #[arg(value_parser = clap::value_parser!(u8).range(0..=100))] percent: u8, #[arg(long)] on: Option<String> },
     /// Hang up or decline
@@ -256,6 +259,7 @@ fn main() -> Result<()> {
         Cmd::Share { dir, changes } => Request::Share { dir: dir.map(std::path::absolute).transpose()?, changes },
         Cmd::Allow { name, command, no } => Request::Allow { name, command, no },
         Cmd::Photo { name } => Request::Photo { name },
+        Cmd::Everywhere { on, off } => Request::Everywhere { on, off },
         Cmd::Volume { percent, on } => Request::Volume { percent, on },
         Cmd::Talk { back } => Request::Talk { back },
         Cmd::Mute => Request::Mute,

@@ -115,6 +115,41 @@ All of this was measured in a GNOME of its own without a real monitor
 ([`cast.rs`](../crates/wunoo-desktop/src/linux/screen/cast.rs),
 [`straight.rs`](../crates/wunoo-desktop/src/linux/straight.rs)).
 
+## Many loudspeakers, one moment
+
+Two devices that play the same song a tenth of a second apart are worse than one of them. From about 30 ms on one hears two
+of them, and most loudspeakers are later than that by themselves: a cable takes a few milliseconds, the loudspeaker of a phone
+some tens, and headphones without a cable may take 200. There are systems that solve this for devices of one maker. We
+wanted it between any two, over a network that is not good, and without anything to set up.
+
+What each part needs is the time when it is to be heard, not when it is to be played. So:
+
+- **One clock.** Each device asks the one that plays for its time, and draws a straight line through the answers. An answer
+  that was quick is worth much more than one that was held up. The slope of that line is how much faster one clock runs than
+  the other, and that adds up: 40 millionths are 9 ms after four minutes.
+- **The real loudspeaker.** Each asks its own system when a sample that is written now will be heard, and hands it over so
+  much earlier.
+- **No jumps.** If one is off by a little, it plays at most half a percent faster or slower until it is right again. Only if it
+  is off by more than 30 ms for a while, as with headphones that were just put on, does it begin anew, to the sample.
+- **All wait for the slowest.** Each says how much time was left when the parts came. Sound begins a quarter of a second late,
+  and if the link of one device needs more, all of them are heard later, together.
+- **Opus is late as well.** It holds back 312 samples, or 6.5 ms. We found that as a gap that was always the same.
+
+On Linux the device that plays joins in. Programs play to a loudspeaker that Wunoo makes for that time. It tells them how late it
+is, and a player that asks, such as one for films, holds its pictures back by as much. In our trial the
+program was told 285 ms.
+
+| Tried with | Apart |
+| --- | --- |
+| Three devices in one program, loudspeakers that take 25, 40 and 180 ms, clocks 90 millionths too fast and too slow | about 0.2 ms |
+| A made-up link that holds parts up by up to 60 ms and loses one in a hundred, for one minute | below 1.5 ms |
+| Two loudspeakers in a real sound system (PipeWire) without a sound card | 1 to 10 ms |
+
+Nobody has measured it with a microphone in a real room yet, and there it is up to what each device says of its own
+loudspeaker. Code: [`choir.rs`](../crates/wunoo-core/src/screen/choir.rs),
+[`clock.rs`](../crates/wunoo-core/src/screen/clock.rs), [`steps.rs`](../crates/wunoo-core/src/screen/steps.rs).
+Trial: `scripts/sound-try.sh`.
+
 ## Windows sometimes copies zeros
 
 Windows has a way to show files that are somewhere else (Cloud Files, made for OneDrive). A program there may let it fetch

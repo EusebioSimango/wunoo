@@ -72,6 +72,8 @@ pub async fn use_microphone(_: &str) -> bool {
 
 pub async fn usual_microphone() {}
 
+pub fn usual_loudspeaker() {}
+
 /// A loudspeaker that Wunoo has silenced.
 pub struct Silenced(IAudioEndpointVolume);
 // SAFETY: all threads may use it.

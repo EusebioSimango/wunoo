@@ -8,7 +8,7 @@
 use std::{
     collections::HashMap,
     ptr,
-    sync::{Arc, Weak},
+    sync::{Arc, Weak, atomic::{AtomicU32, Ordering::Relaxed}},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -18,8 +18,10 @@ use unsafe_libopus as opus;
 
 use super::{
     AGAIN, Link, Show,
+    clock::{Clock, here},
     pace::Pace,
     queue::{Next, PART_MS, Queue},
+    steps::Steps,
 };
 use crate::{
     flow::Nudge,
@@ -29,7 +31,7 @@ use crate::{
 
 const HZ: u32 = 48_000;
 /// So many samples are one part.
-const PART: usize = 960;
+pub(super) const PART: usize = 960;
 
 /// It says so often that silence begins, as some get lost.
 const SILENCE: u32 = 3;
@@ -58,6 +60,26 @@ pub struct Ear {
     queue: Mutex<Queue>,
     /// Whoever brings something new never waits for this one.
     form: Mutex<Form>,
+    /// It is heard at the same moment as on other devices, instead of as soon as it can be.
+    along: Option<Along>,
+}
+
+struct Along {
+    steps: Mutex<Steps>,
+    /// Of the device it comes from.
+    clock: Arc<Mutex<Clock>>,
+    /// How long it took from here to the loudspeaker when that was asked last, in microseconds.
+    takes: AtomicU32,
+}
+
+/// Whoever does not say it gets this, in microseconds.
+const TAKES: u32 = 60_000;
+
+impl Along {
+    /// When it is heard if it leaves here now, by the clock there.
+    fn heard_at(&self) -> Option<f64> {
+        self.clock.lock().there(here(Instant::now()) + f64::from(self.takes.load(Relaxed)))
+    }
 }
 
 impl Ear {
@@ -67,17 +89,47 @@ impl Ear {
     /// For sound that does not come from one of the user's devices, and that somebody else has
     /// made sense of: each part is as long as those of [`Ear::next`], and in the same form.
     pub fn plain() -> Arc<Self> {
-        Arc::new(Self { queue: Mutex::new(Queue::new(Instant::now())), form: Mutex::new(Form { sense: Sense::Plain(Plain::default()), ..Default::default() }) })
+        Arc::new(Self { queue: Mutex::new(Queue::new(Instant::now())), form: Mutex::new(Form::plain()), along: None })
+    }
+
+    /// See [`Node::play_along`]. `plain`: nobody has made it smaller.
+    pub(super) fn along(clock: Arc<Mutex<Clock>>, plain: bool) -> Self {
+        let form = if plain { Form::plain() } else { Form::default() };
+        let along = Along { steps: Mutex::new(Steps::new()), clock, takes: TAKES.into() };
+        Self { queue: Mutex::new(Queue::new(Instant::now())), form: Mutex::new(form), along: Some(along) }
+    }
+
+    /// The part with this number has come, to be heard at that time there.
+    pub(super) fn bring_at(&self, n: u32, at: f64, part: Vec<u8>) {
+        self.heard(n, at, part, vec![]);
+    }
+
+    fn heard(&self, n: u32, at: f64, data: Vec<u8>, before: Vec<u8>) {
+        match &self.along {
+            Some(a) => {
+                let now = a.heard_at();
+                a.steps.lock().heard(n, at, data, before, now);
+            }
+            None => self.queue.lock().heard(Instant::now(), n, data, before),
+        }
+    }
+
+    /// How many milliseconds the latest part had left, now and then: whether that is known yet.
+    pub(super) fn spare(&self, asked: u32) -> Option<i32> {
+        self.along.as_ref().filter(|_| asked.is_multiple_of(4)).and_then(|a| a.steps.lock().spare())
     }
 
     /// The part with this number has come.
     pub fn bring(&self, n: u32, part: Vec<u8>) {
-        self.queue.lock().heard(Instant::now(), n, part, vec![]);
+        self.heard(n, 0.0, part, vec![]);
     }
 
     /// When something came from there last. While it is silent there, that is said once a second.
     pub fn came(&self) -> Option<Instant> {
-        self.queue.lock().came
+        match &self.along {
+            Some(a) => a.steps.lock().came,
+            None => self.queue.lock().came,
+        }
     }
 }
 
@@ -87,6 +139,9 @@ impl Ear {
     /// right in turns, 16 bits each, little-endian. To be called when there is room for it: if
     /// that is too early, something may be missing.
     pub fn next(&self) -> Vec<u8> {
+        if let Some(a) = &self.along {
+            return self.next_in(a.takes.load(Relaxed));
+        }
         loop {
             let (next, data, speed) = {
                 let mut q = self.queue.lock();
@@ -99,25 +154,54 @@ impl Ear {
         }
     }
 
+    /// The same for whoever knows how long it takes from now until the first sample of it is
+    /// heard, in microseconds: with all that waits before it, and as long as the loudspeaker
+    /// itself takes. It matters where several devices play the same thing, see
+    /// [`Node::play_along`]. There may be less of it, but never nothing.
+    pub fn next_in(&self, takes: u32) -> Vec<u8> {
+        let Some(a) = &self.along else { return self.next() };
+        a.takes.store(takes, Relaxed);
+        let now = a.heard_at();
+        let t = a.steps.lock().next(now);
+        let mut form = self.form.lock();
+        if t.next == Next::Silence && t.samples < PART {
+            form.instead = vec![[0.0; 2]; SOFT];
+            return vec![0; t.samples * 4];
+        }
+        form.make(t.next, &t.data, t.speed).unwrap_or_else(|| vec![0; PART * 4])
+    }
+
     /// How long it waits, and what was missing. For logs.
     pub fn about(&self) -> String {
-        self.queue.lock().about()
+        match &self.along {
+            Some(a) => a.steps.lock().about(),
+            None => self.queue.lock().about(),
+        }
     }
 }
 
-/// Who is heard here: what they play, and what they hear by their microphone.
+/// Who is heard here: what they play, what they hear by their microphone, and what several
+/// devices play at the same moment.
 #[derive(Default)]
-pub(crate) struct Ears([Mutex<HashMap<String, Weak<Ear>>>; 2]);
+pub(crate) struct Ears([Mutex<HashMap<String, Weak<Ear>>>; 3]);
+
+const ALONG: usize = 2;
 
 impl Ears {
-    pub(crate) fn heard(&self, peer: &str, mic: bool, n: u32, data: Vec<u8>, before: Vec<u8>) {
-        if let Some(e) = self.0[usize::from(mic)].lock().get(peer).and_then(Weak::upgrade) {
-            e.queue.lock().heard(Instant::now(), n, data, before);
+    pub(crate) fn heard(&self, peer: &str, mic: bool, at: u64, n: u32, data: Vec<u8>, before: Vec<u8>) {
+        let which = if at == 0 { usize::from(mic) } else { ALONG };
+        let ear = self.0[which].lock().get(peer).and_then(Weak::upgrade);
+        if let Some(e) = ear {
+            e.heard(n, at as f64, data, before);
         }
     }
 
+    pub(super) fn put(&self, peer: &str, ear: &Arc<Ear>) {
+        self.0[ALONG].lock().insert(peer.into(), Arc::downgrade(ear));
+    }
+
     fn open(&self, peer: String, mic: bool) -> Arc<Ear> {
-        let e = Arc::new(Ear { queue: Mutex::new(Queue::new(Instant::now())), form: Default::default() });
+        let e = Arc::new(Ear { queue: Mutex::new(Queue::new(Instant::now())), form: Default::default(), along: None });
         let mut ears = self.0[usize::from(mic)].lock();
         ears.retain(|_, e| e.strong_count() > 0);
         ears.insert(peer, Arc::downgrade(&e));
@@ -221,6 +305,10 @@ struct Form {
 }
 
 impl Form {
+    fn plain() -> Self {
+        Self { sense: Sense::Plain(Plain::default()), ..Default::default() }
+    }
+
     /// What to play for it. Nothing if the next one follows at once.
     fn make(&mut self, next: Next, data: &[u8], speed: f64) -> Option<Vec<u8>> {
         let mut part = match next {
@@ -397,7 +485,7 @@ impl Voice {
         s.rest.extend(samples.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])));
         while s.rest.len() >= PART * 2 {
             let part: Vec<i16> = s.rest.drain(..PART * 2).collect();
-            self.part(&mut s, &part);
+            self.part(&mut s, &part, 0);
         }
         !self.stop.is_cancelled()
     }
@@ -410,7 +498,16 @@ impl Voice {
 }
 
 impl Voice {
-    fn part(&self, s: &mut Speaks, part: &[i16]) {
+    pub(super) fn is_over(&self) -> bool {
+        self.stop.is_cancelled()
+    }
+
+    /// A whole part, that is to be heard there at that time.
+    pub(super) fn say_at(&self, part: &[i16], at: u64) {
+        self.part(&mut self.speaks.lock(), part, at);
+    }
+
+    fn part(&self, s: &mut Speaks, part: &[i16], at: u64) {
         let now = Instant::now();
         let conn = self.link.conn.lock().clone();
         let link = conn.stats();
@@ -431,7 +528,7 @@ impl Voice {
         if self.room.saturating_sub(conn.datagram_send_buffer_space()) > STUCK {
             return;
         }
-        let packet = |data, before| encode(&Msg::Sound { n, data, before, mic: self.mic }).unwrap_or_default();
+        let packet = |data, before| encode(&Msg::Sound { n, data, before, mic: self.mic, at }).unwrap_or_default();
         let mut b = packet(data.clone(), before);
         if conn.max_datagram_size().is_none_or(|most| b.len() > most) {
             b = packet(data, vec![]);

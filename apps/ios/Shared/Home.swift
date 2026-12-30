@@ -34,7 +34,7 @@ enum Home {
     static func start(_ name: String, _ kind: DeviceKind, _ os: String, port: UInt16, _ sink: EventSink) throws -> Node {
         try Node.start(cfg: NodeConfig(
             dataDir: node.path, downloadDir: arrives.path, name: name, kind: kind, os: os, port: port,
-            discovery: false, onBattery: true, camera: false, microphone: false
+            discovery: false, onBattery: true, camera: false, microphone: false, along: false
         ), sink: sink)
     }
 }

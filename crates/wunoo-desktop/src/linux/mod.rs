@@ -42,6 +42,7 @@ pub mod relay;
 pub mod sound;
 mod straight;
 pub mod thumbs;
+pub mod together;
 pub mod tray;
 pub mod volume;
 pub mod webcam;

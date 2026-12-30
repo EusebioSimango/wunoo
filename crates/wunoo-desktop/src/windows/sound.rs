@@ -13,11 +13,12 @@ use windows::{
         Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0},
         Media::Audio::{
             AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_LOOPBACK,
-            AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioCaptureClient, IAudioClient, IAudioRenderClient, IAudioSessionControl, IMMDevice, IMMDeviceEnumerator,
+            AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioCaptureClient, IAudioClient, IAudioClock, IAudioRenderClient, IAudioSessionControl, IMMDevice, IMMDeviceEnumerator,
             MMDeviceEnumerator, WAVE_FORMAT_PCM, WAVEFORMATEX, eCapture, eConsole, eRender,
         },
         System::{
             Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree},
+            Performance::{QueryPerformanceCounter, QueryPerformanceFrequency},
             Threading::{AvSetMmThreadCharacteristicsW, CreateEventW, WaitForSingleObject},
         },
     },
@@ -27,7 +28,7 @@ use parking_lot::Mutex;
 use wunoo_core::{Ear, Voice, say};
 
 use super::wide;
-use crate::hush::Hush;
+use crate::hush::{Hush, Says};
 
 /// Bytes of a sample, left and right.
 const SAMPLE: u32 = 4;
@@ -69,6 +70,9 @@ fn form() -> WAVEFORMATEX {
 struct Loud {
     client: IAudioClient,
     to: IAudioRenderClient,
+    clock: IAudioClock,
+    /// How many of its steps make a second.
+    hz: f64,
     /// Windows wants something to play.
     hungry: Event,
     size: u32,
@@ -89,14 +93,32 @@ impl Loud {
             if let Ok(s) = client.GetService::<IAudioSessionControl>() {
                 let _ = s.SetDisplayName(&wide(name), std::ptr::null());
             }
-            let (to, size) = (client.GetService()?, client.GetBufferSize()?);
-            Ok(Self { client, to, hungry, size })
+            let (to, size, clock) = (client.GetService()?, client.GetBufferSize()?, client.GetService::<IAudioClock>()?);
+            let hz = clock.GetFrequency()?.max(1) as f64;
+            Ok(Self { client, to, clock, hz, hungry, size })
         }
     }
 
-    /// Plays until nobody wants it any more.
-    fn play(&self, mut next: impl FnMut() -> Vec<u8>, on: &AtomicBool) -> Result<()> {
-        let mut rest: Vec<u8> = vec![];
+    /// How long it takes until something is heard that is written after so many samples, in microseconds.
+    fn takes(&self, written: u64) -> u32 {
+        let (mut at, mut then, mut now) = (0, 0, 0);
+        // SAFETY: only asks. `then` is when it was so, in tenths of a millionth of a second.
+        let heard = unsafe {
+            if self.clock.GetPosition(&mut at, Some(&mut then)).is_err() || QueryPerformanceCounter(&mut now).is_err() {
+                return 50_000;
+            }
+            let mut each = 0;
+            let _ = QueryPerformanceFrequency(&mut each);
+            let since = now as f64 / each.max(1) as f64 - then as f64 / 1e7;
+            // Before anything was played, it stands still.
+            at as f64 / self.hz + if at == 0 { 0.0 } else { since.clamp(0.0, 0.2) }
+        };
+        ((written as f64 / f64::from(Ear::HZ) - heard).clamp(0.0, 5.0) * 1e6) as u32
+    }
+
+    /// Plays until nobody wants it any more. `next` is told how long it takes until that is heard.
+    fn play(&self, mut next: impl FnMut(u32) -> Vec<u8>, on: &AtomicBool) -> Result<()> {
+        let (mut rest, mut written): (Vec<u8>, u64) = (vec![], 0);
         // SAFETY: only as much is written as there is room for.
         unsafe {
             self.client.Start()?;
@@ -107,7 +129,7 @@ impl Loud {
                         if room < PART {
                             break;
                         }
-                        rest = next();
+                        rest = next(self.takes(written));
                     }
                     let n = room.min(rest.len() as u32 / SAMPLE);
                     if n == 0 {
@@ -117,6 +139,7 @@ impl Loud {
                     let p = self.to.GetBuffer(n)?;
                     p.copy_from_nonoverlapping(rest.as_ptr(), bytes);
                     self.to.ReleaseBuffer(n, 0)?;
+                    written += u64::from(n);
                     rest.drain(..bytes);
                     room -= n;
                 }
@@ -139,14 +162,20 @@ impl Drop for Going {
     }
 }
 
+/// Plays what is heard on `device`, at the moment at which all others play it, see
+/// [`wunoo_core::Node::play_along`].
+pub fn hear_along(ear: Arc<Ear>, device: &str, failed: impl FnOnce(String) + Send + 'static) -> Going {
+    hear(ear, device, failed)
+}
+
 /// Plays what is heard on `device`.
 pub fn hear(ear: Arc<Ear>, device: &str, failed: impl FnOnce(String) + Send + 'static) -> Going {
     let (name, parts) = (device.to_string(), AtomicU32::new(1));
-    let next = move || {
+    let next = move |takes| {
         if parts.fetch_add(1, Relaxed).is_multiple_of(500) {
             tracing::debug!("sound: {}", ear.about());
         }
-        ear.next()
+        ear.next_in(takes)
     };
     start(move |on| Loud::open(&name)?.play(&next, on).map(|()| true), failed)
 }
@@ -341,7 +370,7 @@ impl Drop for Said {
 }
 
 /// Lets others hear what this computer plays, which is then silent itself.
-pub fn say(voice: Arc<Voice>, failed: impl FnOnce(String) + Send + 'static) -> Said {
+pub fn say(voice: Arc<dyn Says>, failed: impl FnOnce(String) + Send + 'static) -> Said {
     record(voice, false, failed)
 }
 
@@ -350,7 +379,7 @@ pub fn lend(voice: Arc<Voice>, failed: impl FnOnce(String) + Send + 'static) -> 
     record(voice, true, failed)
 }
 
-fn record(voice: Arc<Voice>, mic: bool, failed: impl FnOnce(String) + Send + 'static) -> Said {
+fn record(voice: Arc<dyn Says>, mic: bool, failed: impl FnOnce(String) + Send + 'static) -> Said {
     let hush = Arc::new(Mutex::new((!mic).then(Silent::default)));
     let here = hush.clone();
     let going = start(move |on| Heard::open(mic)?.go(|b| voice.say(b), || voice.is_heard(), on, &here), failed);
@@ -412,7 +441,7 @@ mod tests {
             let (heard, loud, on, hush, got) = (&heard, &loud, &on, &hush, &got);
             s.spawn(move || {
                 let mut n = 0u32;
-                let next = || {
+                let next = |_| {
                     n += PART;
                     let of = |i: u32| ((i as f32 / Ear::HZ as f32 * TONE * std::f32::consts::TAU).sin() * 8000.0) as i16;
                     (n - PART..n).flat_map(|i| [of(i), of(i)]).flat_map(i16::to_le_bytes).collect()

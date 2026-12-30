@@ -26,6 +26,8 @@ pub struct Around {
     pub in_call: bool,
     /// The others can be monitors of this one.
     pub adds_monitors: bool,
+    /// What this one plays can be heard on others at the same moment, and whether it is.
+    pub along: Option<bool>,
     /// The pages of the app itself.
     pub pages: Vec<Can>,
 }
@@ -83,6 +85,8 @@ pub struct Talk {
 pub enum Does {
     ContinueThere,
     ContinueHere,
+    /// On all devices at the same moment, or no longer if it is `off`.
+    Everywhere,
     PlayPause,
     Next,
     Call,
@@ -198,6 +202,12 @@ fn all(a: &Around) -> Vec<(Wish, u32, String)> {
                 add(Does::Next, &p.on, &p.id, say!("Next on {}", name), "next", 0, also!("next skip") + &format!(" {about}"));
             }
         }
+    }
+    let here = a.plays.iter().any(|p| p.on.is_empty() && p.playing);
+    match a.along {
+        Some(true) => add(Does::Everywhere, "", "off", say!("Play it only here"), "everywhere", 6, also!("only here stop everywhere all devices speakers")),
+        Some(false) => add(Does::Everywhere, "", "", say!("Play it on all devices"), "everywhere", if here { 5 } else { 0 }, also!("play everywhere all devices speakers rooms house party together")),
+        None => {}
     }
     for c in &a.chats {
         add(Does::Chat, "", &c.id, say!("Write to {}", c.title), "message", 1, also!("write message chat answer reply open") + " " + &c.app);
@@ -415,6 +425,7 @@ mod tests {
             phone: Some("p".into()),
             in_call: false,
             adds_monitors: true,
+            along: Some(false),
             pages: vec![can("settings", "Settings", false)],
         }
     }
@@ -430,6 +441,8 @@ mod tests {
 
     #[test]
     fn a_few_letters_are_enough() {
+        is("everywhere", Does::Everywhere, "", "");
+        is("play everywhere", Does::Everywhere, "", "");
         is("ring", Does::Ring, "p", "");
         is("ring work", Does::Ring, "w", "");
         is("lock", Does::Do, "w", "lock");

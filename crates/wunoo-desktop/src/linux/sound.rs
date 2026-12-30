@@ -14,7 +14,7 @@ use parking_lot::Mutex;
 use wunoo_core::{Ear, Voice, say};
 
 use super::load::functions;
-use crate::hush::Hush;
+use crate::hush::{Hush, Says};
 
 functions! {
     "libpulse-simple.so.0" {
@@ -22,6 +22,7 @@ functions! {
         pa_simple_free(*mut c_void) -> ();
         pa_simple_write(*mut c_void, *const c_void, usize, *mut c_int) -> c_int;
         pa_simple_read(*mut c_void, *mut c_void, usize, *mut c_int) -> c_int;
+        pa_simple_get_latency(*mut c_void, *mut c_int) -> u64;
     }
     "libpulse.so.0" {
         pa_strerror(c_int) -> *const c_char;
@@ -93,6 +94,12 @@ impl Stream {
             bail!("the sound system says: {}", why(self.1, e));
         }
         Ok(())
+    }
+
+    /// How long what is written now takes until it is heard, in microseconds.
+    fn takes(&self) -> u32 {
+        // SAFETY: it only asks. If it does not know, that is as good as nothing.
+        unsafe { (self.1.pa_simple_get_latency)(self.0, ptr::null_mut()) }.min(5_000_000) as u32
     }
 
     /// Waits until there is so much.
@@ -170,6 +177,35 @@ pub fn hear_calmly(ear: Arc<Ear>, from: &str, failed: impl FnOnce(String) + Send
     play(ear, from.to_string(), Sizes { max: ANY, target: 100 * MS, before: 60 * MS, least: 20 * MS, part: ANY }, failed)
 }
 
+/// The same at the moment at which all others play it, see [`wunoo_core::Node::play_along`].
+/// `on`: the loudspeaker, instead of the one that all programs use.
+pub fn hear_on(ear: Arc<Ear>, from: &str, on: &str, failed: impl FnOnce(String) + Send + 'static) -> Going {
+    along(ear, from.to_string(), CString::new(on.replace('\0', "")).ok(), failed)
+}
+
+/// The same on the usual one.
+pub fn hear_along(ear: Arc<Ear>, from: &str, failed: impl FnOnce(String) + Send + 'static) -> Going {
+    along(ear, from.to_string(), None, failed)
+}
+
+fn along(ear: Arc<Ear>, name: String, on: Option<CString>, failed: impl FnOnce(String) + Send + 'static) -> Going {
+    // There is time enough, and it only has to go on evenly.
+    let sizes = Sizes { max: ANY, target: 80 * MS, before: 20 * MS, least: 20 * MS, part: ANY };
+    let mut parts = 0u32;
+    Going::start(
+        move || Stream::open(PLAY, on.as_deref(), &name, sizes),
+        move |s| {
+            s.write(&ear.next_in(s.takes()))?;
+            parts += 1;
+            if parts.is_multiple_of(500) {
+                tracing::debug!("along: {}", ear.about());
+            }
+            Ok(true)
+        },
+        failed,
+    )
+}
+
 fn play(ear: Arc<Ear>, name: String, sizes: Sizes, failed: impl FnOnce(String) + Send + 'static) -> Going {
     let mut parts = 0u32;
     Going::start(
@@ -187,7 +223,7 @@ fn play(ear: Arc<Ear>, name: String, sizes: Sizes, failed: impl FnOnce(String) +
 }
 
 /// Lets others hear what this computer plays, which is then silent itself.
-pub fn say(voice: Arc<Voice>, failed: impl FnOnce(String) + Send + 'static) -> Said {
+pub fn say(voice: Arc<dyn Says>, failed: impl FnOnce(String) + Send + 'static) -> Said {
     record(voice, Some(HEARD), "What this computer plays", failed)
 }
 
@@ -197,7 +233,7 @@ pub fn lend(voice: Arc<Voice>, failed: impl FnOnce(String) + Send + 'static) -> 
 }
 
 /// `from`: the usual microphone if there is none.
-fn record(voice: Arc<Voice>, from: Option<&'static CStr>, name: &'static str, failed: impl FnOnce(String) + Send + 'static) -> Said {
+fn record(voice: Arc<dyn Says>, from: Option<&'static CStr>, name: &'static str, failed: impl FnOnce(String) + Send + 'static) -> Said {
     let sizes = Sizes { max: ANY, target: ANY, before: ANY, least: ANY, part: 10 * MS };
     let hush = Arc::new(Mutex::new(from.map(|_| None)));
     let (here, mut b) = (hush.clone(), vec![0; (10 * MS) as usize]);
@@ -233,4 +269,31 @@ impl Drop for Said {
         // The other thread may still wait for sound.
         *self.hush.lock() = None;
     }
+}
+
+/// Hands over what is recorded from there and how late it is, in milliseconds, for as long as that is wanted.
+#[cfg(test)]
+pub fn record_raw(from: &CStr, mut each: impl FnMut(&[u8], f64) -> bool) {
+    let sizes = Sizes { max: ANY, target: ANY, before: ANY, least: ANY, part: 10 * MS };
+    let s = Stream::open(RECORD, Some(from), "test", sizes).unwrap();
+    let mut b = vec![0; (10 * MS) as usize];
+    loop {
+        s.read(&mut b).unwrap();
+        if !each(&b, f64::from(s.takes()) / 1000.0) {
+            return;
+        }
+    }
+}
+
+/// Plays that for so many seconds, as any program does. How late it was told that this is heard.
+#[cfg(test)]
+pub fn play_raw(seconds: u32, of: impl Fn(u32) -> i16) -> f64 {
+    let sizes = Sizes { max: ANY, target: 40 * MS, before: ANY, least: ANY, part: ANY };
+    let s = Stream::open(PLAY, None, "a program", sizes).unwrap();
+    let mut late = 0.0f64;
+    for i in 0..seconds * 100 {
+        s.write(&(i * 480..(i + 1) * 480).flat_map(|i| [of(i); 2]).flat_map(i16::to_le_bytes).collect::<Vec<_>>()).unwrap();
+        late = late.max(f64::from(s.takes()) / 1000.0);
+    }
+    late
 }

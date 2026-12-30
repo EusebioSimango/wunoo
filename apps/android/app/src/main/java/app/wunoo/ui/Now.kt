@@ -120,6 +120,7 @@ import app.wunoo.R
 import app.wunoo.ScreenService
 import app.wunoo.Wunoo
 import app.wunoo.WunooState
+import app.wunoo.device.Along
 import app.wunoo.device.Hands
 import app.wunoo.device.Microphones
 import app.wunoo.device.Media
@@ -150,6 +151,9 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
     }
     val others = s.paired
     val heard by Microphones.lent.collectAsStateWithLifecycle()
+    val with by Along.with.collectAsStateWithLifecycle()
+    val along by Along.others.collectAsStateWithLifecycle()
+    val joined = along.filterValues { it.joined }.keys
     val several = others.size > 1
     val plays = others.filter { d -> d.isOnline && !s.there[d.id]?.players.isNullOrEmpty() }
     val busy = plays.size + if (s.here.isEmpty()) 0 else 1
@@ -188,6 +192,8 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
             },
             onScreen = if (d.isOnline) ({ Screens.see(context, d.id, from = it) }) else null,
             onCamera = if (d.camera) ({ Screens.see(context, d.id, camera = true, from = it) }) else null,
+            along = d.id in along,
+            onAlong = if (d.along && d.isOnline && (s.here.isNotEmpty() || along.isNotEmpty())) ({ Along.play(context, d.id, d.id !in along) }) else null,
             onPass = if (s.online.size > 1) ({ p -> Wunoo.offer(Parcel.Playing(p, d.id)) }) else null,
         ) { Wunoo.continueHere(d.id, it.id) }
     }
@@ -200,7 +206,7 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
         status = s.shownTo?.let {
             val name = Wunoo.nameOf(it)
             if (s.shownAway) say("Waiting for {} to come back", name) else if (Hands.on) say("{} sees this screen and can use it", name) else say("{} sees this screen", name)
-        } ?: heard?.let { say("{} hears this microphone", Wunoo.nameOf(it.peer)) }.orEmpty(),
+        } ?: with?.let { say("Playing along with {}", Wunoo.nameOf(it.peer)) } ?: joined.singleOrNull()?.let { say("Also heard on {}", Wunoo.nameOf(it)) } ?: joined.size.takeIf { it > 1 }?.let { say("Also heard on {} devices", it) } ?: heard?.let { say("{} hears this microphone", Wunoo.nameOf(it.peer)) }.orEmpty(),
         online = true,
         player = s.here.firstOrNull(),
         readAt = Media.clock(),
@@ -218,6 +224,10 @@ fun NowScreen(s: WunooState, modifier: Modifier = Modifier) {
         onScreen = if (s.online.isEmpty() && s.shownTo == null) null else ({
             if (s.shownTo != null) ScreenService.stop(context) else Wunoo.offer(Parcel.Screen)
         }),
+        // It plays along itself, or others do with it.
+        along = with != null || along.isNotEmpty(),
+        onAlong = if (with != null) ({ Along.stop(context) }) else if (along.isEmpty() && (s.here.isEmpty() || Along.could(s).isEmpty())) null
+        else ({ Along.play(context, null, along.isEmpty()) }),
     ) { Wunoo.continueThere(it.id) }
 
     // It stays the same card, wherever it is on the page, and grows from a line to all it has.
@@ -358,6 +368,9 @@ private fun Slab(
     onScreen: ((Bundle?) -> Unit)? = null,
     /** To see through the camera there, if it has one. */
     onCamera: ((Bundle?) -> Unit)? = null,
+    /** What this phone plays is heard there at the same moment, or it could be. */
+    along: Boolean = false,
+    onAlong: (() -> Unit)? = null,
     onPass: ((Player) -> Unit)? = null,
     onMove: (Player) -> Unit,
 ) {
@@ -525,6 +538,10 @@ private fun Slab(
             }
             // The edge of the buttons reaches to the edge of the card.
             Row(Modifier.offset(x = 8.dp)) {
+                if (onAlong != null && !there) Round(
+                    R.drawable.ic_everywhere, if (along) say("Play it only here") else say("Play it on all devices"),
+                    if (along) fill else ink, solid = if (along) ink else null, onClick = onAlong,
+                )
                 if (onScreen != null) Round(
                     if (there) R.drawable.ic_see else if (shown) R.drawable.ic_close else R.drawable.ic_show,
                     if (there) say("See the screen of {}", device) else if (shown) say("Stop showing this screen") else say("Show this screen on another device"),
@@ -534,7 +551,7 @@ private fun Slab(
             }
         }
         if (on != null && (holds || (opens && more))) Tray(
-            on, device, can, ink, fill, onCamera?.let { see -> { see(opening()) } },
+            on, device, can, ink, fill, onCamera?.let { see -> { see(opening()) } }, along, onAlong,
             Modifier.fades(opens && more) { tray },
         )
         if (shows != null) DisposableEffect(Unit) {
@@ -578,7 +595,7 @@ private fun Modifier.fades(there: Boolean, seen: () -> Float) = layout { m, c ->
 
 /** What else can be done with a device. It says itself what there is. */
 @Composable
-private fun Tray(on: String, device: String, can: List<Ability>, ink: Color, fill: Color, onCamera: (() -> Unit)?, modifier: Modifier) {
+private fun Tray(on: String, device: String, can: List<Ability>, ink: Color, fill: Color, onCamera: (() -> Unit)?, along: Boolean, onAlong: (() -> Unit)?, modifier: Modifier) {
     val activity = LocalContext.current as? Activity
     // To be asked for once more, by its id.
     var asks by remember { mutableStateOf("") }
@@ -589,6 +606,7 @@ private fun Tray(on: String, device: String, can: List<Ability>, ink: Color, fil
     FlowRow(modifier.padding(top = 6.dp, bottom = 10.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
         val soft = ink.copy(alpha = .12f)
         if (onCamera != null) Pill(say("Its camera"), fill = soft, ink = ink, icon = R.drawable.ic_camera, onClick = onCamera)
+        if (onAlong != null) Pill(say("Play along"), fill = if (along) ink else soft, ink = if (along) fill else ink, icon = R.drawable.ic_everywhere, onClick = onAlong)
         for (a in can) key(a.id) {
             val sure = asks == a.id
             val picture = remember(a.picture) { a.picture.takeIf { it.isNotEmpty() }?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap() }

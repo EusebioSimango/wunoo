@@ -32,6 +32,7 @@ pub mod shortcut;
 pub mod sound;
 pub mod thumbs;
 pub mod tray;
+pub mod together;
 pub mod volume;
 pub mod webcam;
 

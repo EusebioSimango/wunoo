@@ -68,6 +68,9 @@ The installer needs a certificate, or Windows warns everybody who opens it.
 
 ## Next
 - Phone to phone on two real phones.
+- One sound on several devices at the same moment: to be heard in a real room, with a real phone, and with headphones. Windows
+  and Macs are silent themselves while others play for them, so they are to join in, as Linux does. iPhones and HarmonyOS
+  are to play along.
 - How far a file is, in the status bar of phones with Android 16 and later: to be seen on a real one, as
   on HyperOS in its island.
 - Calls on another phone go through a computer with Linux that is near the first one. To be tried with two

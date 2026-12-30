@@ -178,6 +178,24 @@ msgstr "Avançar 10 segundos"
 msgid "Next"
 msgstr "Seguinte"
 
+msgid "Play it only here"
+msgstr "Tocar só aqui"
+
+msgid "Play it on all devices"
+msgstr "Tocar em todos os dispositivos"
+
+msgid "Play it on {}, too"
+msgstr "Tocar também em {}"
+
+msgid "Only here"
+msgstr "Só aqui"
+
+msgid "On all devices"
+msgstr "Em todos os dispositivos"
+
+msgid "On both devices"
+msgstr "Nos dois dispositivos"
+
 msgid "Open its files"
 msgstr "Abrir os seus ficheiros"
 
@@ -270,6 +288,21 @@ msgstr "Está desligado."
 
 msgid "It is out of reach. It goes on when it is back."
 msgstr "Está fora de alcance. Continua quando voltar."
+
+msgid "This computer plays along with {}"
+msgstr "Este computador toca em conjunto com {}"
+
+msgid "What plays here is heard on other devices, too"
+msgstr "O que toca aqui também se ouve noutros dispositivos"
+
+msgid "At the same moment, until you stop it here or there."
+msgstr "No mesmo instante, até parar aqui ou lá."
+
+msgid "On all of them at the same moment."
+msgstr "Em todos no mesmo instante."
+
+msgid "On all of them at the same moment. This computer is silent meanwhile."
+msgstr "Em todos no mesmo instante. Entretanto, este computador fica em silêncio."
 
 msgid "Nothing playing here"
 msgstr "Nada a tocar aqui"
@@ -1146,6 +1179,12 @@ msgstr "Seguinte em {}"
 msgid "next skip"
 msgstr "seguinte saltar"
 
+msgid "only here stop everywhere all devices speakers"
+msgstr "só aqui parar em todo o lado todos os dispositivos colunas"
+
+msgid "play everywhere all devices speakers rooms house party together"
+msgstr "tocar em todo o lado todos os dispositivos colunas salas casa festa juntos"
+
 msgid "Write to {}"
 msgstr "Escrever a {}"
 
@@ -1236,10 +1275,20 @@ msgstr "Procurar “{}” em {}"
 msgid "to on in"
 msgstr "para em no na ao"
 
-#: crates/wunoo-desktop/src/app/camera.rs
+#: crates/wunoo-desktop/src/app/along.rs
+msgid "{} cannot play along right now"
+msgstr "{} não pode tocar em conjunto neste momento"
+
+msgid "No other device can play along right now"
+msgstr "Nenhum outro dispositivo pode tocar em conjunto neste momento"
+
 msgid "{} did not answer"
 msgstr "{} não respondeu"
 
+msgid "What this computer plays cannot be heard elsewhere right now"
+msgstr "O que este computador toca não pode ouvir-se noutro lado neste momento"
+
+#: crates/wunoo-desktop/src/app/camera.rs
 msgid "A program still uses that camera. It is gone when this computer starts again"
 msgstr "Um programa ainda usa essa câmara. Desaparece quando este computador reiniciar"
 
@@ -1953,6 +2002,13 @@ msgstr "Não se desliga"
 msgid "This computer has no sound system that Wunoo knows"
 msgstr "Este computador não tem um sistema de som que o Wunoo conheça"
 
+#: crates/wunoo-desktop/src/linux/together.rs
+msgid "This computer has nothing to play sound with"
+msgstr "Este computador não tem nada com que tocar som"
+
+msgid "All devices"
+msgstr "Todos os dispositivos"
+
 #: crates/wunoo-desktop/src/linux/volume.rs
 msgid "This computer has no microphone, so callers would not hear you"
 msgstr "Este computador não tem microfone, por isso não o iam ouvir"
@@ -2174,9 +2230,6 @@ msgid "It cannot be unlocked from elsewhere, as Windows does not allow it"
 msgstr "Não pode ser desbloqueado de outro lado, pois o Windows não o permite"
 
 #: crates/wunoo-desktop/src/windows/sound.rs
-msgid "This computer has nothing to play sound with"
-msgstr "Este computador não tem nada com que tocar som"
-
 msgid "Windows does not play this"
 msgstr "O Windows não toca isto"
 
@@ -2239,6 +2292,20 @@ msgstr "{}, aos {}"
 
 msgid "Your devices are out of reach"
 msgstr "Os seus dispositivos estão fora de alcance"
+
+#: apps/android/app/src/main/java/app/wunoo/AlongActivity.kt
+msgid "Allow the microphone there. That is Android's word for all sound, and Wunoo only takes what this {} plays"
+msgstr "Permita lá o microfone. É assim que o Android chama a todo o som, e o Wunoo só leva o que este {} toca"
+
+msgid "Play it on all devices?"
+msgstr "Tocar em todos os dispositivos?"
+
+msgid "Android asks about the screen, but Wunoo only takes the sound. Nobody sees anything."
+msgstr "O Android pergunta pelo ecrã, mas o Wunoo só usa o som. Ninguém vê nada."
+
+#: apps/android/app/src/main/java/app/wunoo/AlongService.kt
+msgid "{} does not let its sound be heard elsewhere"
+msgstr "{} não deixa o seu som ser ouvido noutro lado"
 
 #: apps/android/app/src/main/java/app/wunoo/CallActivity.kt
 msgid "Allow the microphone there, and come back"
@@ -2466,10 +2533,6 @@ msgstr "Nenhuma aplicação daqui mostra imagens"
 msgid "Share the screen in {}, then come back to Wunoo"
 msgstr "Partilhe o ecrã em {}, e depois volte ao Wunoo"
 
-#: apps/android/app/src/main/java/app/wunoo/ScreenService.kt
-msgid "{} does not let its sound be heard elsewhere"
-msgstr "{} não deixa o seu som ser ouvido noutro lado"
-
 #: apps/android/app/src/main/java/app/wunoo/Shortcuts.kt
 msgid "That could not be read"
 msgstr "Não foi possível ler isso"
@@ -2488,9 +2551,6 @@ msgid "All of it can be seen there, messages too, until you stop."
 msgstr "Tudo pode ser visto lá, mensagens também, até parar."
 
 #: apps/android/app/src/main/java/app/wunoo/SoundActivity.kt
-msgid "Allow the microphone there. That is Android's word for all sound, and Wunoo only takes what this {} plays"
-msgstr "Permita lá o microfone. É assim que o Android chama a todo o som, e o Wunoo só leva o que este {} toca"
-
 msgid "Let {} hear this {}?"
 msgstr "Deixar {} ouvir este {}?"
 
@@ -2593,6 +2653,16 @@ msgstr "Defina primeiro um bloqueio de ecrã neste {}"
 
 msgid "That did not work"
 msgstr "Isso não funcionou"
+
+#: apps/android/app/src/main/java/app/wunoo/device/Along.kt
+msgid "Something else is heard on {} now"
+msgstr "Em {} ouve-se agora outra coisa"
+
+msgid "Playing along with {}"
+msgstr "A tocar em conjunto com {}"
+
+msgid "{} is only heard on this {}: it does not let other apps hear it"
+msgstr "{} só se ouve neste {}: não deixa outras aplicações ouvi-lo"
 
 #: apps/android/app/src/main/java/app/wunoo/device/AppCalls.kt
 msgid "{} has to be answered on the phone this time"
@@ -2788,6 +2858,12 @@ msgstr "Silenciou este microfone"
 
 msgid "Another app has the microphone for now"
 msgstr "Outra aplicação tem agora o microfone"
+
+msgid "This {} is silent meanwhile"
+msgstr "Entretanto, este {} fica em silêncio"
+
+msgid "At the same moment, until you stop"
+msgstr "No mesmo instante, até parar"
 
 msgid "{} is looking for this {}"
 msgstr "{} está à procura deste {}"
@@ -2993,6 +3069,12 @@ msgstr "Comece lá um vídeo e continue-o aqui."
 msgid "This {}"
 msgstr "Este {}"
 
+msgid "Also heard on {}"
+msgstr "Também se ouve em {}"
+
+msgid "Also heard on {} devices"
+msgstr "Também se ouve em {} dispositivos"
+
 msgid "{} hears this microphone"
 msgstr "{} ouve este microfone"
 
@@ -3019,6 +3101,9 @@ msgstr "Por Bluetooth"
 
 msgid "Its camera"
 msgstr "A sua câmara"
+
+msgid "Play along"
+msgstr "Tocar em conjunto"
 
 #: apps/android/app/src/main/java/app/wunoo/ui/Send.kt
 msgid "Open the link on"
