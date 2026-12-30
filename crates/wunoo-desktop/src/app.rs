@@ -2288,6 +2288,13 @@ impl App {
                 self.ringing = false;
                 Ok(())
             }
+            along::ALONG => {
+                match action.as_str() {
+                    "stop" => self.no_longer_with(),
+                    _ => self.show(),
+                }
+                Ok(())
+            }
             "may" => {
                 self.let_go_over();
                 Ok(())

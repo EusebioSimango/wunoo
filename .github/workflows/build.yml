@@ -44,7 +44,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: wunoo-linux-pages, path: pages, retention-days: 7 }
       # A call that goes on to another device, in a sound system of its own.
-      - run: sudo apt-get install -y --no-install-recommends pipewire pipewire-bin wireplumber dbus
+      - run: sudo apt-get install -y --no-install-recommends pipewire pipewire-bin pipewire-pulse wireplumber dbus
       - run: scripts/sound-try.sh "$(cargo test --locked --no-run -p wunoo-desktop --bin wunoo 2>&1 | sed -n 's/.*(\(target.*\))/\1/p')"
         timeout-minutes: 3
 

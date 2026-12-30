@@ -72,9 +72,11 @@ impl Drop for Low {
     }
 }
 
-/// Those that Wunoo did not get to give their volume back get it now, or once they are there.
+/// Those that Wunoo did not get to give their volume back get it now, or once they are there. Also for
+/// when Wunoo ends, as whatever still turns them down may not get to that.
 pub fn give_back() {
-    if !NOW.lock().down && !owed().is_empty() {
+    let down = NOW.lock().down;
+    if down || !owed().is_empty() {
         turn(false);
     }
 }

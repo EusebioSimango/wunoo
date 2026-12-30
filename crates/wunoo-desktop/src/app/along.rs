@@ -8,6 +8,9 @@ use wunoo_core::{Choir, say};
 use super::{microphone::Blind, *};
 use crate::system::{sound, together::Together};
 
+/// The message that this computer plays along.
+pub(super) const ALONG: &str = "along";
+
 /// Another device answers at once, or not at all.
 const PATIENCE: Duration = Duration::from_secs(12);
 
@@ -130,7 +133,9 @@ impl App {
             }
             News::Over(id) => {
                 self.along.others.retain(|o| o.id != id);
-                self.along.with.take_if(|w| w.id == id);
+                if self.along.with.take_if(|w| w.id == id).is_some() {
+                    self.close_popup(ALONG.into());
+                }
                 self.nobody_along();
             }
             News::Deaf(id, why) => {
@@ -163,6 +168,13 @@ impl App {
         let (tx, deaf) = (self.tx.clone(), id.clone());
         let going = sound::hear_along(ear, &self.name_of(&peer), move |why| drop(tx.send(Input::Along(News::Deaf(deaf, why)))));
         self.along.with = Some(With { id: id.clone(), peer: peer.clone(), _going: going });
+        self.popup(Popup {
+            tag: ALONG.into(),
+            title: say!("This computer plays along with {}", self.name_of(&peer)),
+            body: say!("At the same moment, until you stop it here or there."),
+            actions: vec![("stop".into(), say!("Stop"))],
+            ..Default::default()
+        });
         self.node.send(peer, Msg::PlaysAlong { id });
     }
 
@@ -212,6 +224,7 @@ impl App {
 
     pub(super) fn no_longer_with(&mut self) {
         if let Some(w) = self.along.with.take() {
+            self.close_popup(ALONG.into());
             self.node.stop_watching(w.id.clone());
             self.node.send(w.peer, Msg::ScreenEnd { id: w.id, reason: String::new() });
         }
