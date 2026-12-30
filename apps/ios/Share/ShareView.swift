@@ -215,7 +215,7 @@ private struct SharePage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(title).font(.heading).lineLimit(2).accessibilityAddTraits(.isHeader)
+                Text(title).font(.heading).lines(2).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button(parcel.to != nil && parcel.far < 1 ? say("Cancel") : say("Done")) { parcel.cancel() }.font(.strong).frame(minHeight: 44)
             }
@@ -248,7 +248,7 @@ private struct SharePage: View {
             HStack(spacing: 14) {
                 Image(systemName: kindIcon(d.kind)).font(.system(size: 20, weight: .medium)).frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(d.name).font(.strong).lineLimit(1)
+                    Text(d.name).font(.strong).lines(1)
                     if !on { Text(chosen ? say("It goes over once {} is back and Wunoo is open here.", d.name) : say("Out of reach")).font(.little) }
                 }
                 Spacer()

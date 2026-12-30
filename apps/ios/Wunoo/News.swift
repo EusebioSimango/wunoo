@@ -186,16 +186,16 @@ struct MessagesPage: View {
             Face(chat: c, side: 48)
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
-                    Text(c.news.title).font(.strong).lineLimit(1)
+                    Text(c.news.title).font(.strong).lines(1)
                     Spacer(minLength: 8)
                     Text(Date(timeIntervalSince1970: Double(c.news.timeMs) / 1000), style: .time).font(.little).foregroundStyle(p.muted)
                 }
                 HStack(spacing: 8) {
-                    Text(c.lost.map { say("Not sent") + ": " + $0 } ?? c.last).font(c.new ? .strong : .plain).foregroundStyle(c.lost != nil ? p.danger : c.new ? p.ink : p.muted).lineLimit(2)
+                    Text(c.lost.map { say("Not sent") + ": " + $0 } ?? c.last).font(c.new ? .strong : .plain).foregroundStyle(c.lost != nil ? p.danger : c.new ? p.ink : p.muted).lines(2)
                     Spacer(minLength: 0)
                     if c.new { Circle().fill(p.mark).frame(width: 10, height: 10).accessibilityLabel(say("New")) }
                 }
-                Text(say("{} on {}", c.news.app, w.nameOf(c.peer))).font(.little).foregroundStyle(p.muted).lineLimit(1)
+                Text(say("{} on {}", c.news.app, w.nameOf(c.peer))).font(.little).foregroundStyle(p.muted).lines(1)
             }
         }
         .padding(.vertical, 4).contentShape(Rectangle())
@@ -230,8 +230,8 @@ private struct ChatView: View {
                 if let back { Round(icon: "chevron.backward", label: say("Back"), ink: p.ink) { withAnimation(.spring(response: 0.35, dampingFraction: 0.9), back) } }
                 Face(chat: chat, side: 40)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(chat.news.title).font(.strong).lineLimit(1)
-                    Text(say("{} on {}", chat.news.app, w.nameOf(chat.peer))).font(.little).foregroundStyle(p.muted).lineLimit(1)
+                    Text(chat.news.title).font(.strong).lines(1)
+                    Text(say("{} on {}", chat.news.app, w.nameOf(chat.peer))).font(.little).foregroundStyle(p.muted).lines(1)
                 }
                 Spacer(minLength: 0)
             }
@@ -299,8 +299,8 @@ struct CallCard: View {
                     Image(systemName: "phone.fill").font(.system(size: 20)).frame(width: 46, height: 46)
                 }
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(call.rings ? say("{} is calling", call.who) : call.who).font(.heading).lineLimit(1)
-                    Text(call.app.isEmpty ? say("On {}", w.nameOf(on)) : say("{} on {}", call.app, w.nameOf(on))).font(.little).lineLimit(1)
+                    Text(call.rings ? say("{} is calling", call.who) : call.who).font(.heading).lines(1)
+                    Text(call.app.isEmpty ? say("On {}", w.nameOf(on)) : say("{} on {}", call.app, w.nameOf(on))).font(.little).lines(1)
                 }
             }
             HStack(spacing: 8) {

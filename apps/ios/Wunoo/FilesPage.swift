@@ -26,7 +26,7 @@ struct FilesPage: View {
                         } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: kindIcon(d.kind)).font(.system(size: 18)).frame(width: 28)
-                                Text(d.name).lineLimit(4).multilineTextAlignment(.leading)
+                                Text(d.name).lines(2).multilineTextAlignment(.leading)
                                 Spacer()
                                 Image(systemName: "arrow.up.to.line").font(.system(size: 18))
                             }
@@ -81,9 +81,9 @@ private struct Moves: View {
                 .frame(width: 46, height: 46).background(there ? p.there : p.here, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
                 .foregroundStyle(there ? p.onThere : p.onHere).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(t.title).font(.strong).lineLimit(1).truncationMode(.middle)
+                Text(t.title).font(.strong).lines(1).truncationMode(.middle)
                 if !t.isOver { ProgressView(value: Double(t.doneBytes), total: Double(max(t.totalBytes, t.doneBytes, 1))).tint(there ? p.there : p.here) }
-                Text(word).font(.little).foregroundStyle(t.state == .failed ? p.danger : p.muted).lineLimit(2)
+                Text(word).font(.little).foregroundStyle(t.state == .failed ? p.danger : p.muted).lines(2)
             }
             if !t.isOver { Round(icon: "xmark", label: say("Cancel"), ink: p.ink) { w.cancel(t) } }
         }
@@ -115,7 +115,7 @@ private struct FolderPage: View {
             HStack(spacing: 4) {
                 Round(icon: "chevron.backward", label: f.path.isEmpty && f.find.isEmpty ? say("Back to files") : say("Up one folder"), ink: p.ink) { up(f) }
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(f.path.isEmpty ? w.nameOf(f.on) : (f.path as NSString).lastPathComponent).font(.heading).lineLimit(1)
+                    Text(f.path.isEmpty ? w.nameOf(f.on) : (f.path as NSString).lastPathComponent).font(.heading).lines(1)
                     if !f.path.isEmpty { Text(say("On {}", w.nameOf(f.on))).font(.little).foregroundStyle(p.muted) }
                 }
                 Spacer()
@@ -165,7 +165,7 @@ private struct FolderPage: View {
                 }
                 .frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text((e.name as NSString).lastPathComponent).font(.strong).lineLimit(1).truncationMode(.middle)
+                    Text((e.name as NSString).lastPathComponent).font(.strong).lines(1).truncationMode(.middle)
                     if !e.folder { Text(amount(e.size)).font(.little).foregroundStyle(p.muted) }
                 }
                 Spacer(minLength: 0)

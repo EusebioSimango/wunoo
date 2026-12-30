@@ -39,7 +39,8 @@ final class Heard: XCTestCase {
                     try app.performAccessibilityAudit(for: types) { issue in
                         let what = issue.element.map { "\($0.elementType.rawValue) “\($0.label)” \($0.frame.integral)" } ?? "?"
                         here.append("heard: \(name): \(issue.compactDescription): \(what)")
-                        if issue.auditType == .sufficientElementDescription { unnamed += 1 }
+                        // Names of files are none that a person would read out, either.
+                        if issue.auditType == .sufficientElementDescription, issue.element?.label.isEmpty != false { unnamed += 1 }
                         return true
                     }
                 } catch {

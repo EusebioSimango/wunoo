@@ -74,6 +74,18 @@ struct Themed: ViewModifier {
     }
 }
 
+/// So many lines, and more of them for whoever needs very large letters: nothing is cut off then.
+private struct Lines: ViewModifier {
+    let most: Int
+    @Environment(\.dynamicTypeSize) private var letters
+
+    func body(content: Content) -> some View { content.lineLimit(letters >= .xxxLarge ? most * 3 : most) }
+}
+
+extension View {
+    func lines(_ most: Int) -> some View { modifier(Lines(most: most)) }
+}
+
 /// The button of the app: a word in a full round shape. It gives way a little under the finger.
 struct PillStyle: ButtonStyle {
     var fill: Color
@@ -81,14 +93,12 @@ struct PillStyle: ButtonStyle {
     var wide = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.palette) private var p
-    @Environment(\.dynamicTypeSize) private var letters
 
     // As round as a pill, but with more lines it stays a box.
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 28, style: .continuous) }
 
     func makeBody(configuration: Configuration) -> some View {
-        // Very large letters take more than one line.
-        configuration.label.font(.strong).lineLimit(letters.isAccessibilitySize ? 3 : 1).minimumScaleFactor(0.8).multilineTextAlignment(.center)
+        configuration.label.font(.strong).lines(1).minimumScaleFactor(0.8).multilineTextAlignment(.center)
             .padding(.horizontal, 20).padding(.vertical, 10)
             .frame(maxWidth: wide ? .infinity : nil, minHeight: 48)
             .background(fill, in: shape).foregroundStyle(ink)

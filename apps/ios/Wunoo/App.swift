@@ -127,7 +127,7 @@ struct Root: View {
             if let a = w.arrival {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading) {
-                        Text(a.item.title.isEmpty ? a.item.url : a.item.title).font(.strong).lineLimit(1)
+                        Text(a.item.title.isEmpty ? a.item.url : a.item.title).font(.strong).lines(1)
                         Text(say("From {}", a.item.from.isEmpty ? w.nameOf(a.from) : a.item.from)).font(.little)
                     }
                     Spacer(minLength: 0)
