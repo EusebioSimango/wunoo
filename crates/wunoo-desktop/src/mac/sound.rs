@@ -163,7 +163,8 @@ extern "C" fn more(own: *mut c_void, q: Queue, p: *mut Piece) {
 }
 
 /// It is heard until this is dropped.
-pub struct Going(#[allow(dead_code, reason = "what counts is that it is there")] Option<Runs<Plays>>);
+/// The lock is for the compiler: it goes from one thread to another.
+pub struct Going(#[allow(dead_code, reason = "what counts is that it is there")] Mutex<Option<Runs<Plays>>>);
 
 /// Plays what is heard on `device`, at the moment at which all others play it, see
 /// [`wunoo_core::Node::play_along`].
@@ -178,7 +179,7 @@ pub fn hear(ear: Arc<Ear>, device: &str, failed: impl FnOnce(String) + Send + 's
         // SAFETY: a form that is there until it returns, and a function of the kind that it wants.
         Runs::new(Plays { ear, rest: vec![], parts: 0, written: 0, loud: volume::takes(on) }, |own, q| unsafe { AudioQueueNewOutput(&form(), more, own, std::ptr::null(), std::ptr::null(), 0, q) }, more)
     };
-    Going(play().map_err(|e| { tracing::warn!("{device} is not heard here: {e:#}"); failed(format!("{e:#}")) }).ok())
+    Going(Mutex::new(play().map_err(|e| { tracing::warn!("{device} is not heard here: {e:#}"); failed(format!("{e:#}")) }).ok()))
 }
 
 struct Speaks {
@@ -294,7 +295,7 @@ mod tests {
             Ok(why) => println!("no sound here: {why}"),
             Err(_) => {
                 println!("it plays: {}", ear.about());
-                assert!(going.0.is_some());
+                assert!(going.0.lock().is_some());
             }
         }
         drop(going);

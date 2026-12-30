@@ -283,16 +283,17 @@ mod tests {
         let choir = node.choir();
         // A program that this one has not begun itself, or it would count as a part of it.
         let wav = dir.join("tones.wav");
-        fs::write(&wav, tones(20)).unwrap();
+        fs::write(&wav, crate::pair::tones(20)).unwrap();
         let play = format!("powershell -NoProfile -WindowStyle Hidden -Command (New-Object Media.SoundPlayer '{}').PlaySync()", wav.display());
         let begin = |line: &str| {
-            let ask = format!("Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{ CommandLine = \"{line}\" }} | Out-Null");
-            assert!(Command::new("powershell").args(["-NoProfile", "-Command", &ask]).status().unwrap().success());
+            let ask = format!("(Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{ CommandLine = \"{line}\" }}).ProcessId");
+            let said = Command::new("powershell").args(["-NoProfile", "-Command", &ask]).output().unwrap().stdout;
+            String::from_utf8_lossy(&said).trim().to_string()
         };
 
         let together = Together::start(choir.clone(), |why| panic!("{why}")).unwrap();
         assert!(together.joins(), "it is silent instead");
-        begin(&play);
+        let program = begin(&play);
         // It begins while others are to be turned down already.
         let others = Others::open().unwrap();
         // SAFETY: only begins.
@@ -325,27 +326,12 @@ mod tests {
         let (a, b) = (a.starts(), b.starts());
         let slower = b.iter().filter_map(|b| a.iter().map(|a| b - a).min_by(|x, y| x.abs().total_cmp(&y.abs()))).last().expect("the program is heard again");
         println!("then at {after:?}; {slower:.1} ms are from listening");
+        // Others listen after this.
+        assert!(Command::new("taskkill").args(["/f", "/pid", &program]).status().unwrap().success());
         let _ = fs::remove_dir_all(&dir);
         let meant = f64::from(choir.later()) + HOLD.as_secs_f64() * 1000.0 + slower;
         assert!(late.iter().filter(|l| (*l - meant).abs() < 40.0).count() >= 8, "it should be {meant} ms late");
         assert!((most - 0.3).abs() < 0.05, "{most}");
         assert!(after.iter().all(|v| *v > 0.5), "they are as loud as before");
-    }
-
-    /// A tenth of a second of it, twice a second.
-    fn tones(seconds: u32) -> Vec<u8> {
-        let n = seconds * 48_000;
-        let mut b = b"RIFF".to_vec();
-        b.extend((36 + n * 4).to_le_bytes());
-        b.extend(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
-        b.extend(48_000u32.to_le_bytes());
-        b.extend(192_000u32.to_le_bytes());
-        b.extend(b"\x04\0\x10\0data");
-        b.extend((n * 4).to_le_bytes());
-        for i in 0..n {
-            let v = if i % 24_000 < 4800 { ((f64::from(i) * 1000.0 * std::f64::consts::TAU / 48_000.0).cos() * 9830.0) as i16 } else { 0 };
-            b.extend([v, v].iter().flat_map(|v| v.to_le_bytes()));
-        }
-        b
     }
 }

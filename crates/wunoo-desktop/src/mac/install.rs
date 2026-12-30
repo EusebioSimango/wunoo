@@ -126,8 +126,9 @@ pub fn package(root: &Path) -> Result<()> {
 }
 
 /// What the Mac says when it asks the user.
-const ASKS: [(&str, &str); 3] = [
+const ASKS: [(&str, &str); 4] = [
     ("NSAppleEventsUsageDescription", "Your other devices can then control what plays here, and turn this Mac off when you ask for it."),
+    ("NSAudioCaptureUsageDescription", "What this Mac plays can then be heard on your other devices, too, at the same moment. Nothing is recorded."),
     ("NSLocalNetworkUsageDescription", "Your devices find each other on your own network, and talk to each other directly."),
     ("NSMicrophoneUsageDescription", "Another device can then hear you, when you talk to it from here."),
 ];

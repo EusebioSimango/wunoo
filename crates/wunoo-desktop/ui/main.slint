@@ -2295,6 +2295,8 @@ component PairPanel inherits Rectangle {
 // What can be done with a device in the list of all.
 component DeviceDoes inherits HorizontalLayout {
     in property <Device> d;
+    // Without signs all of them fit into a small window.
+    in property <bool> plain;
     property <bool> sure;
     callback came(length, length);
     spacing: 8px;
@@ -2303,12 +2305,12 @@ component DeviceDoes inherits HorizontalLayout {
         alignment: center;
         Btn {
             text: d.side == "" ? @tr("Share mouse") : Api.may == "no" ? @tr("Allow the mouse") : d.side == "left" ? @tr("Mouse to the left") : d.side == "right" ? @tr("Mouse to the right") : d.side == "above" ? @tr("Mouse upwards") : @tr("Mouse downwards");
-            icon: @image-url("icons/pointer.svg");
+            icon: root.plain ? @image-url("") : @image-url("icons/pointer.svg");
             clicked => { Api.put = d; Api.puts = true; }
             came => { root.came(self.absolute-position.x, self.width); }
         }
     }
-    VerticalLayout { alignment: center; Btn { text: @tr("Ring"); icon: @image-url("icons/bell.svg"); enabled: d.online; clicked => { Api.ring(d.id); } came => { root.came(self.absolute-position.x, self.width); } } }
+    VerticalLayout { alignment: center; Btn { text: @tr("Ring"); icon: root.plain ? @image-url("") : @image-url("icons/bell.svg"); enabled: d.online; clicked => { Api.ring(d.id); } came => { root.came(self.absolute-position.x, self.width); } } }
     VerticalLayout { alignment: center; Btn { text: root.sure ? @tr("From all your devices?") : @tr("Remove"); ink: Theme.danger; clicked => { if (root.sure) { Api.unpair(d.id); } else { root.sure = true; } } came => { root.came(self.absolute-position.x, self.width); } } }
 }
 
@@ -2349,7 +2351,7 @@ component DevicesPage inherits Rectangle {
                 width: parent.width - 24px;
                 height: 44px;
                 content-width: max(self.width, does.preferred-width);
-                does := DeviceDoes { d: d; came(x, w) => { does-row.content-x = Seen.into(does-row.content-x, x, w, does-row.absolute-position.x, does-row.width, does-row.content-width); } }
+                does := DeviceDoes { d: d; plain: Room.narrow; came(x, w) => { does-row.content-x = Seen.into(does-row.content-x, x, w, does-row.absolute-position.x, does-row.width, does-row.content-width); } }
             }
         }
         HorizontalLayout {

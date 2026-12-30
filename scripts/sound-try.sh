@@ -6,14 +6,14 @@
 set -euo pipefail
 test=$(realpath "$1") d=$(mktemp -d); shift
 [ $# -gt 0 ] || set -- linux::relay::tests::a_call_goes_through linux::together::tests::all_are_heard_at_the_same_moment
-mkdir -p "$d"/{run,state,config}; chmod 700 "$d/run"
+mkdir -p "$d"/{run,state,config,wunoo}; chmod 700 "$d/run"
 cp -r /usr/share/wireplumber "$d/wp"
 # No devices of this computer: neither its sound cards, nor its cameras, nor Bluetooth.
 rm -rf "$d/wp/bluetooth.lua.d"
 sed -i '/bluetooth.lua/d' "$d/wp/wireplumber.conf"
 sed -i -E 's/^(alsa|v4l2|libcamera)_monitor.enable\(\)/-- &/' "$d/wp/main.lua.d/90-enable-all.lua"
 export XDG_RUNTIME_DIR=$d/run PIPEWIRE_RUNTIME_DIR=$d/run PULSE_SERVER=unix:$d/run/pulse/native \
-  XDG_STATE_HOME=$d/state XDG_CONFIG_HOME=$d/config WIREPLUMBER_CONFIG_DIR=$d/wp WIREPLUMBER_DATA_DIR=$d/wp
+  WUNOO_HOME=$d/wunoo XDG_STATE_HOME=$d/state XDG_CONFIG_HOME=$d/config WIREPLUMBER_CONFIG_DIR=$d/wp WIREPLUMBER_DATA_DIR=$d/wp
 unset PIPEWIRE_REMOTE
 dbus-run-session -- bash -c '
   pipewire & a=$!; sleep .5; wireplumber & b=$!; pipewire-pulse & c=$!; sleep 1.5

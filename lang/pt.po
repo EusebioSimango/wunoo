@@ -3423,6 +3423,9 @@ msgstr "Encontrei-o"
 msgid "Your other devices can then control what plays here, and turn this Mac off when you ask for it."
 msgstr "Os seus outros dispositivos podem então controlar o que toca aqui, e desligar este Mac quando o pedir."
 
+msgid "What this Mac plays can then be heard on your other devices, too, at the same moment. Nothing is recorded."
+msgstr "O que toca neste Mac pode então ouvir-se também nos seus outros dispositivos, no mesmo momento. Nada é gravado."
+
 msgid "Your devices find each other on your own network, and talk to each other directly."
 msgstr "Os seus dispositivos encontram-se na sua própria rede e falam diretamente entre si."
 

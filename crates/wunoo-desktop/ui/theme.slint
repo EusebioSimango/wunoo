@@ -146,8 +146,12 @@ export component Follow inherits Rectangle {
     in property <length> content;
     in-out property <length> moves;
     property <int> seen: Seen.times;
+    // As far down as there is something.
+    property <length> lowest: min(0px, tall - content);
     width: 0;
     height: 0;
+    // The window has become larger, or there is less in it.
+    changed lowest => { if (root.moves < root.lowest) { root.moves = root.lowest; } }
     changed seen => {
         // There may be more than one side by side.
         if (Seen.at.x >= root.pane.x && Seen.at.x < root.pane.x + root.wide) {

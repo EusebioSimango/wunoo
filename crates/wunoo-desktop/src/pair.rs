@@ -65,3 +65,21 @@ pub fn two(t: &Path, changes: bool) -> (Arc<Node>, Arc<Node>) {
     while !matches!(heard.recv_timeout(Duration::from_secs(20)).unwrap(), Event::Connected { .. }) {}
     (a, b)
 }
+
+/// A file with short tones, a tenth of a second twice a second.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub fn tones(seconds: u32) -> Vec<u8> {
+    let n = seconds * 48_000;
+    let mut b = b"RIFF".to_vec();
+    b.extend((36 + n * 4).to_le_bytes());
+    b.extend(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
+    b.extend(48_000u32.to_le_bytes());
+    b.extend(192_000u32.to_le_bytes());
+    b.extend(b"\x04\0\x10\0data");
+    b.extend((n * 4).to_le_bytes());
+    for i in 0..n {
+        let v = if i % 24_000 < 4800 { ((f64::from(i) * 1000.0 * std::f64::consts::TAU / 48_000.0).cos() * 9830.0) as i16 } else { 0 };
+        b.extend([v, v].iter().flat_map(|v| v.to_le_bytes()));
+    }
+    b
+}

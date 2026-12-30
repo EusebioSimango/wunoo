@@ -7,7 +7,7 @@ use wunoo_core::say;
 
 /// What is asked of a device: what, in which direction, and of which channel.
 #[repr(C)]
-struct About(u32, u32, u32);
+pub(super) struct About(u32, u32, u32);
 
 #[link(name = "CoreAudio", kind = "framework")]
 unsafe extern "C" {
@@ -15,30 +15,35 @@ unsafe extern "C" {
     fn AudioObjectSetPropertyData(of: u32, what: *const About, more: u32, with: *const c_void, size: u32, from: *const c_void) -> i32;
 }
 
-const fn four(name: &[u8; 4]) -> u32 {
+pub(super) const fn four(name: &[u8; 4]) -> u32 {
     u32::from_be_bytes(*name)
 }
 
 /// The one that knows all others.
-const SYSTEM: u32 = 1;
-const ALL: u32 = four(b"glob");
+pub(super) const SYSTEM: u32 = 1;
+pub(super) const ALL: u32 = four(b"glob");
 const OUT: u32 = four(b"outp");
 const IN: u32 = four(b"inpt");
 /// Of all channels together, as the keys for it have it.
 const LOUD: u32 = four(b"vmvc");
 const MUTE: u32 = four(b"mute");
 
-fn ask_for<T: Default + Copy>(of: u32, what: u32, way: u32) -> Result<T> {
+pub(super) fn ask_for<T: Default + Copy>(of: u32, what: u32, way: u32) -> Result<T> {
+    ask_with(of, what, way, &[])
+}
+
+/// The same about something, such as a program.
+pub(super) fn ask_with<T: Default + Copy>(of: u32, what: u32, way: u32, about: &[i32]) -> Result<T> {
     let (mut v, mut size) = (T::default(), size_of::<T>() as u32);
     // SAFETY: writes no more than there is room for, and only numbers are asked for.
-    let e = unsafe { AudioObjectGetPropertyData(of, &About(what, way, 0), 0, std::ptr::null(), &mut size, (&raw mut v).cast()) };
+    let e = unsafe { AudioObjectGetPropertyData(of, &About(what, way, 0), size_of_val(about) as u32, about.as_ptr().cast(), &mut size, (&raw mut v).cast()) };
     if e != 0 || size as usize != size_of::<T>() {
         bail!("the Mac does not say it: {e}");
     }
     Ok(v)
 }
 
-fn tell<T: Copy>(of: u32, what: u32, way: u32, v: T) -> Result<()> {
+pub(super) fn tell<T: Copy>(of: u32, what: u32, way: u32, v: T) -> Result<()> {
     // SAFETY: reads that number.
     let e = unsafe { AudioObjectSetPropertyData(of, &About(what, way, 0), 0, std::ptr::null(), size_of::<T>() as u32, (&raw const v).cast()) };
     if e != 0 {

@@ -66,7 +66,7 @@ pub fn all(here: Option<u32>, there: Option<u32>, dark: bool) -> Colours {
     };
     let (ground_here, ground_there) = (ground(here), ground(there));
     // Cobalt and marigold themselves would shout beside a cover, so they become as quiet as it is.
-    let (idle, on_idle) = if dark { (rgb(0.36, 0.06, 62.0), plain.ink) } else { (rgb(0.89, 0.075, MARIGOLD), plain.on_there) };
+    let (idle, on_idle) = if dark { (rgb(0.36, 0.06, 62.0), rgb(0.95, 0.035, MARIGOLD)) } else { (rgb(0.89, 0.075, MARIGOLD), plain.on_there) };
     let (hc, h) = here.map_or((0.14, COBALT), lends);
     let (tc, t) = there.map_or((0.11, MARIGOLD), lends);
     let (here, here_low) = (rgb(CARD, hc, h), rgb(LOW, hc * 0.8, h));

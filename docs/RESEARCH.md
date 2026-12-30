@@ -146,6 +146,11 @@ louder again. Nothing gets lost by that: a tone at 0.25 of full volume came as 0
 before, and our own sound was not in it. Windows remembers the volumes of programs, so Wunoo writes down whom it owes theirs, and
 gives them back even if one of the two ended meanwhile.
 
+A Mac has what this takes since 14.2: a tap on all programs but our own, which mutes them for as long as somebody listens. On a
+loudspeaker that can be listened to, a program at 0.25 and ours at 0.1 came as 0.1 alone, also from programs that began later, and the
+program was back at once when the tap was gone, whatever ended it. Whoever is not allowed to do that gets silence and no error, and
+starting it waits for as long as its user takes to answer. So nobody is muted before something was heard.
+
 | Tried with | Apart |
 | --- | --- |
 | Three devices in one program, loudspeakers that take 25, 40 and 180 ms, clocks 90 millionths too fast and too slow | about 0.2 ms |
