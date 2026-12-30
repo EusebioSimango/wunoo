@@ -180,6 +180,19 @@ pub mod portal {
         false
     }
 
+    pub fn has_hands() -> Option<bool> {
+        None
+    }
+
+    #[derive(Debug)]
+    pub struct NoHands;
+    impl std::fmt::Display for NoHands {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("no portal")
+        }
+    }
+    impl std::error::Error for NoHands {}
+
     pub fn adds() -> bool {
         false
     }

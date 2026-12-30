@@ -26,6 +26,7 @@ functions! {
         xkb_context_unref(Ptr) -> ();
         xkb_keymap_new_from_names(Ptr, *const Names, i32) -> Ptr;
         xkb_keymap_new_from_string(Ptr, *const c_char, i32, i32) -> Ptr;
+        xkb_keymap_get_as_string(Ptr, i32) -> *mut c_char;
         xkb_keymap_unref(Ptr) -> ();
         xkb_state_new(Ptr) -> Ptr;
         xkb_state_unref(Ptr) -> ();
@@ -141,6 +142,36 @@ impl Keyboard {
         let text = CString::new(map.split(|b| *b == 0).next().unwrap_or_default())?;
         // SAFETY: the text is there until `make` is done with it. 1 is the only kind of text there is.
         Self::make(|lib, context| unsafe { (lib.xkb_keymap_new_from_string)(context, text.as_ptr(), 1, 0) })
+    }
+
+    /// Serializes the default XKB keymap as NUL-terminated text, for virtual keyboards when no
+    /// compositor keymap was received.
+    pub fn default_text() -> Result<Vec<u8>> {
+        let me = Self::make(|lib, context| unsafe { (lib.xkb_keymap_new_from_names)(context, null(), 0) })?;
+        // SAFETY: `me.keymap` is valid; `xkb_keymap_get_as_string` returns a malloc'd C string.
+        let ptr = unsafe { (me.lib.xkb_keymap_get_as_string)(me.keymap, 1) };
+        anyhow::ensure!(!ptr.is_null(), "cannot serialize keymap");
+        // SAFETY: NUL-terminated C string from libxkbcommon, freed with libc::free.
+        let mut bytes = unsafe { CStr::from_ptr(ptr) }.to_bytes_with_nul().to_vec();
+        unsafe { libc::free(ptr.cast()) };
+        if bytes.last() != Some(&0) {
+            bytes.push(0);
+        }
+        Ok(bytes)
+    }
+
+    /// Updates the modifier state for key `code` and returns `(depressed, latched, locked, layout)`.
+    pub fn step(&mut self, code: u32, down: bool) -> (u32, u32, u32, u32) {
+        // SAFETY: `self.now` is valid for the lifetime of `self`.
+        unsafe {
+            (self.lib.xkb_state_update_key)(self.now, code, i32::from(down));
+            (
+                (self.lib.xkb_state_serialize_mods)(self.now, 1),
+                (self.lib.xkb_state_serialize_mods)(self.now, 2),
+                (self.lib.xkb_state_serialize_mods)(self.now, 4),
+                (self.lib.xkb_state_serialize_layout)(self.now, LAYOUT),
+            )
+        }
     }
 
     fn make(map: impl FnOnce(&Lib, Ptr) -> Ptr) -> Result<Self> {
@@ -412,5 +443,17 @@ mod tests {
         assert_eq!(k.key(51, true), None);
         k.told(0, 0, 0, 0);
         assert_eq!(k.key(A, true), Some(Stroke::Text("ã".into())));
+    }
+
+    #[test]
+    fn default_keymap_serializes_and_tracks_modifiers() {
+        let Ok(raw) = Keyboard::default_text() else { return };
+        assert_eq!(raw.last(), Some(&0));
+        let mut k = Keyboard::from_text(&raw).unwrap();
+        // Left Shift (X11 keycode 50) updates depressed modifiers, then clears on release.
+        let down = k.step(50, true);
+        assert_ne!(down.0, 0);
+        let up = k.step(50, false);
+        assert_eq!(up.0, 0);
     }
 }

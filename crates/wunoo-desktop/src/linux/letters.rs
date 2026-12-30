@@ -37,9 +37,13 @@ const OLD: Duration = Duration::from_secs(5);
 
 /// What the keyboard has, nothing if nobody tells, and since when that is known.
 #[derive(Default)]
-pub struct Letters(HashSet<u32>, Option<Instant>);
+pub struct Letters(HashSet<u32>, Option<Instant>, bool);
 
 impl Letters {
+    pub fn set(&mut self, keys: HashSet<u32>) {
+        self.0 = keys;
+        self.2 = true;
+    }
     /// For what X11 calls `sym`: what to press, one after the other.
     pub fn strokes(&mut self, sym: u32) -> Vec<u32> {
         let c = match sym {
@@ -59,7 +63,7 @@ impl Letters {
     }
 
     fn look(&mut self) {
-        if self.1.is_none_or(|t| t.elapsed() > OLD) {
+        if !self.2 && self.1.is_none_or(|t| t.elapsed() > OLD) {
             self.0 = has().inspect_err(|e| tracing::debug!("nobody knows the keyboard: {e:#}")).unwrap_or_default();
             self.1 = Some(Instant::now());
         }
@@ -103,7 +107,7 @@ mod tests {
 
     #[test]
     fn an_accent_comes_before_its_letter() {
-        let on = |all: &[u32]| Letters(all.iter().copied().collect(), Some(Instant::now()));
+        let on = |all: &[u32]| Letters(all.iter().copied().collect(), Some(Instant::now()), false);
         // As in Portugal: one key has the tilde, and one the letter with its cedilla.
         let mut l = on(&[0xfe53, 0xfe51, 0xe7, 'a' as u32, 'e' as u32]);
         let sym = keysym;

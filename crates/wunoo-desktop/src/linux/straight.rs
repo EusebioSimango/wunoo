@@ -42,7 +42,7 @@ struct State {
 }
 
 /// What to press for what.
-struct Keys {
+pub(super) struct Keys {
     board: Keyboard,
     /// Caps Lock, and which layout.
     now: (u16, u32),
@@ -180,14 +180,22 @@ impl State {
 }
 
 impl Keys {
-    fn new(board: Keyboard) -> Self {
+    pub(super) fn new(board: Keyboard) -> Self {
         let mut me = Self { board, now: (0, u32::MAX), all: HashMap::new(), held: HashSet::new(), along: HashMap::new() };
         me.look((0, 0));
         me
     }
 
+    pub(super) fn board(&mut self) -> &mut Keyboard {
+        &mut self.board
+    }
+
+    pub(super) fn syms(&self) -> HashSet<u32> {
+        self.all.keys().copied().collect()
+    }
+
     /// The same keys make something else with Caps Lock, or in another layout.
-    fn look(&mut self, now: (u16, u32)) {
+    pub(super) fn look(&mut self, now: (u16, u32)) {
         if now == self.now {
             return;
         }
@@ -207,7 +215,7 @@ impl Keys {
     }
 
     /// Which keys go down or up for it, one after the other.
-    fn strokes(&mut self, sym: u32, down: bool) -> Vec<(u32, bool)> {
+    pub(super) fn strokes(&mut self, sym: u32, down: bool) -> Vec<(u32, bool)> {
         let Some(&(code, with)) = self.all.get(&sym) else { return vec![] };
         if !down {
             self.held.remove(&code);
