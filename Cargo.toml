@@ -59,3 +59,24 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.openh264-sys2]
 opt-level = 3
+
+# Drawing without a graphics chip, and packing pictures: most of the time that the pictures of every
+# page take, see `ui/gallery.rs`.
+[profile.dev.package.i-slint-renderer-software]
+opt-level = 3
+[profile.dev.package.zeno]
+opt-level = 3
+[profile.dev.package.swash]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3
+[profile.dev.package.flate2]
+opt-level = 3
+[profile.dev.package.crc32fast]
+opt-level = 3
+[profile.dev.package.simd-adler32]
+opt-level = 3
+[profile.dev.package.image]
+opt-level = 3
