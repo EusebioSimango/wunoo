@@ -14,6 +14,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.widthIn
@@ -420,9 +421,10 @@ private fun Line(title: String, what: String, modifier: Modifier = Modifier, end
 @Composable
 private fun Choice(title: String, what: String, on: Boolean, set: (Boolean) -> Unit) {
     val p = palette
-    Line(title, what, Modifier.toggleable(on, remember { MutableInteractionSource() }, null, role = Role.Switch, onValueChange = set)) {
+    val keys = remember { MutableInteractionSource() }
+    Line(title, what, Modifier.toggleable(on, keys, null, role = Role.Switch, onValueChange = set)) {
         Switch(
-            on, null,
+            on, null, Modifier.indication(keys, Ringed()),
             // With something in it, it is as large as when it is on.
             thumbContent = {},
             colors = SwitchDefaults.colors(

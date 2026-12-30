@@ -511,7 +511,7 @@ private fun Slab(
             val press = remember { MutableInteractionSource() }
             Row(
                 Modifier.weight(1f).heightIn(min = 48.dp).then(
-                    if (more) Modifier.clickable(press, null, onClickLabel = say("More for {}", device), role = Role.Button) { opens = !opens } else Modifier,
+                    if (more) Modifier.clickable(press, Ringed(12.dp), onClickLabel = say("More for {}", device), role = Role.Button) { opens = !opens } else Modifier,
                 ),
                 Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
             ) {

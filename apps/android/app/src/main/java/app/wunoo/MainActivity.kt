@@ -25,6 +25,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,6 +68,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -170,6 +173,8 @@ internal fun App(made: WunooState? = null, first: Int = 0, wish: String? = null)
     val s = made ?: real
     var tab by rememberSaveable { mutableStateOf(Tab.entries[first]) }
     var adding by rememberSaveable { mutableStateOf(false) }
+    // Of the sheet that asks where something is to go.
+    val keys = remember { FocusRequester() }
     var wishing by rememberSaveable { mutableStateOf(wish != null) }
     val context = LocalContext.current
     var missing by remember { mutableIntStateOf(missingAbilities(context)) }
@@ -197,8 +202,9 @@ internal fun App(made: WunooState? = null, first: Int = 0, wish: String? = null)
     CompositionLocalProvider(LocalAir provides air) { Ambient(tintsOf(s)) {
         // Again, for what it changed.
         val p = palette
-        // Whoever hears the page instead of seeing it does not get to what lies behind a sheet.
-        val behind = if (wishing || s.sending != null) Modifier.clearAndSetSemantics { } else Modifier
+        // Whoever hears the page, or has a keyboard, does not get to what lies behind a sheet.
+        val behind = if (!wishing && s.sending == null) Modifier else Modifier.clearAndSetSemantics { }
+            .focusProperties { onEnter = { if (wishing) cancelFocusChange() else keys.requestFocus() } }.focusGroup()
         BoxWithConstraints(Modifier.fillMaxSize().then(behind).statusBarsPadding().navigationBarsPadding().imePadding()) {
         // On a tablet, or a phone that lies on its side, the pages are named beside them.
         val wide = maxWidth >= 600.dp
@@ -244,7 +250,7 @@ internal fun App(made: WunooState? = null, first: Int = 0, wish: String? = null)
         }
         }
         WishSheet(s, wishing, pages, wish.orEmpty(), { wishing = false }) { to -> Tab.entries.find { it.name.lowercase() == to }?.let { tab = it } }
-        SendSheet(s)
+        SendSheet(s, keys)
         Flights(air)
         AnimatedVisibility(
             s.toast != null, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(16.dp, 4.dp),

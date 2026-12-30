@@ -6,6 +6,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,6 +38,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -70,9 +73,9 @@ private fun question(p: Parcel) = when (p) {
     Parcel.Screen -> say("Show this screen on")
 }
 
-/** "Send to". The devices look the way they do everywhere else. */
+/** "Send to". The devices look the way they do everywhere else. [keys] is where a keyboard goes first. */
 @Composable
-fun SendSheet(s: WunooState) {
+fun SendSheet(s: WunooState, keys: FocusRequester = remember { FocusRequester() }) {
     // Still to be seen while it leaves.
     var last by remember { mutableStateOf(s.sending) }
     if (s.sending != null) last = s.sending
@@ -99,6 +102,7 @@ fun SendSheet(s: WunooState) {
             Modifier.statusBarsPadding().padding(top = 24.dp).fillMaxWidth()
                 .graphicsLayer { translationY = rise.value * size.height }
                 .semantics { paneTitle = question(parcel) }
+                .focusRequester(keys).focusGroup()
                 .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                 .background(p.ground)
                 .pointerInput(Unit) { detectTapGestures { } }

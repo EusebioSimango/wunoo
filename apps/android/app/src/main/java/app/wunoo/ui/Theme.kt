@@ -9,9 +9,13 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.FocusInteraction
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -39,10 +44,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.IntrinsicMeasureScope
@@ -50,6 +59,10 @@ import androidx.compose.ui.layout.LayoutModifier
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.DelegatingNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -61,11 +74,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.wunoo.R
 import app.wunoo.say
+import kotlinx.coroutines.launch
 import uniffi.wunoo.colours
 
 /**
@@ -185,7 +200,57 @@ fun WunooTheme(content: @Composable () -> Unit) {
         surfaceVariant = p.raised, outline = p.line, error = p.danger,
     )
     MaterialTheme(colorScheme = scheme) {
-        CompositionLocalProvider(LocalPalette provides p, LocalTextStyle provides Type.body, content = content)
+        CompositionLocalProvider(LocalPalette provides p, LocalTextStyle provides Type.body, LocalIndication provides Reached, content = content)
+    }
+}
+
+/** What can be pressed has a ring once the keys of a keyboard are there, and gives way under a finger as elsewhere. */
+private data object Reached : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode = object : DelegatingNode() {
+        init {
+            delegate(ripple().create(interactionSource))
+            delegate(Ring(interactionSource, own = false))
+        }
+    }
+}
+
+/** Only the ring, for what would look odd in a shade. It may go [beside] it, where there is no room within. */
+data class Ringed(val beside: Dp = 0.dp) : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode = Ring(interactionSource, beside)
+}
+
+private class Ring(
+    private val source: InteractionSource,
+    private val beside: Dp = 0.dp,
+    /** Or something else has drawn what is within before this. */
+    private val own: Boolean = true,
+) : Modifier.Node(), DrawModifierNode {
+    private var there = false
+
+    override fun onAttach() {
+        coroutineScope.launch {
+            source.interactions.collect {
+                when (it) {
+                    is FocusInteraction.Focus -> there = true
+                    is FocusInteraction.Unfocus -> there = false
+                    else -> return@collect
+                }
+                invalidateDraw()
+            }
+        }
+    }
+
+    override fun ContentDrawScope.draw() {
+        if (own) drawContent()
+        if (!there) return
+        // Two of them, so that one is to be seen on any colour.
+        fun ring(at: Float, color: Color) {
+            val r = (size.minDimension / 2).coerceAtMost(26.dp.toPx()) - at
+            val x = at - beside.toPx()
+            drawRoundRect(color, Offset(x, at), Size(size.width - 2 * x, size.height - 2 * at), CornerRadius(r), Stroke(2.dp.toPx()))
+        }
+        ring(1.dp.toPx(), Color(0xFF14172E))
+        ring(3.dp.toPx(), Color.White)
     }
 }
 
