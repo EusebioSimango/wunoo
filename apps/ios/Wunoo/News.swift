@@ -136,6 +136,7 @@ struct MessagesPage: View {
     @ObservedObject private var news = Wunoo.shared.news
     @Environment(\.palette) private var p
     @Environment(\.horizontalSizeClass) private var wide
+    @Environment(\.dynamicTypeSize) private var letters
 
     var body: some View {
         if !news.on { off } else if news.chats.isEmpty { empty } else if wide == .regular {
@@ -182,12 +183,15 @@ struct MessagesPage: View {
     }
 
     private func row(_ c: News.Chat) -> some View {
-        HStack(spacing: 14) {
+        // With very large letters a name needs all of the width, or it breaks within a word.
+        let large = letters.isAccessibilitySize
+        let line = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout())
+        return HStack(alignment: large ? .top : .center, spacing: 14) {
             Face(chat: c, side: 48)
             VStack(alignment: .leading, spacing: 2) {
-                HStack {
+                line {
                     Text(c.news.title).font(.strong).lines(1)
-                    Spacer(minLength: 8)
+                    if !large { Spacer(minLength: 8) }
                     Text(Date(timeIntervalSince1970: Double(c.news.timeMs) / 1000), style: .time).font(.little).foregroundStyle(p.muted)
                 }
                 HStack(spacing: 8) {
@@ -210,7 +214,7 @@ private struct Face: View {
     var body: some View {
         Group {
             if let i = chat.news.icon.flatMap(UIImage.init(data:)) { Image(uiImage: i).resizable().aspectRatio(contentMode: .fill) } else {
-                Text(chat.news.title.prefix(1).uppercased()).font(.heading).frame(maxWidth: .infinity, maxHeight: .infinity).background(p.idle).foregroundStyle(p.onIdle)
+                Text(chat.news.title.prefix(1).uppercased()).font(.heading).dynamicTypeSize(...DynamicTypeSize.xxxLarge).frame(maxWidth: .infinity, maxHeight: .infinity).background(p.idle).foregroundStyle(p.onIdle)
             }
         }
         .frame(width: side, height: side).clipShape(Circle()).accessibilityHidden(true)
