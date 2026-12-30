@@ -17,7 +17,8 @@ foreach ($page in 'Now', 'Messages', 'Calls', 'Files', 'Devices', 'Settings') {
     # With something new on it, its name says how much.
     $tab = Parts | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::TabItem -and $_.Current.Name -match "^$page(, |$)" } | Select-Object -First 1
     if (-not $tab) { throw "no way to the page $page" }
-    $tab.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    # One of several, of which one is chosen.
+    $tab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
     Start-Sleep 2
     $lines = foreach ($e in Parts) {
         $c = $e.Current
