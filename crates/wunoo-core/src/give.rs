@@ -293,6 +293,7 @@ impl Shop {
         // An iPad says that it is a Mac.
         if ["iPhone", "iPad", "Macintosh", "Windows NT", "X11", "OpenHarmony"].iter().any(|k| a.agent.contains(k)) {
             rest += &format!("<p>{}</p>", safe(also!("What is here is the app for Android. This device needs another one.", w)));
+            rest += "<p><a href=\"https://github.com/Tnsor-Labs/wunoo\">github.com/Tnsor-Labs/wunoo</a></p>";
         } else {
             let size = format!("{:.0} MB", (self.total as f64 / 1e6).max(1.0));
             rest += &format!("<a class=get href=\"/{}/wunoo.apk\">{}<small>{}</small></a>", self.word, safe(also!("Get Wunoo", w)), size);
