@@ -55,9 +55,9 @@ jobs:
       - if: always()
         run: scripts/mac-tries.sh target/Wunoo.app/Contents/MacOS/wunoo
         timeout-minutes: 6
-      # The pages look the same on both, and the one with Intel is slow.
+      # The pages look the same on both, and the one with Intel is slow. All of them are seen on Windows and Linux.
       - if: always() && matrix.keep == 'wunoo-mac'
-        run: cargo build --locked -p wunoo-desktop --bin wunoo && target/debug/wunoo gallery seen/pages
+        run: cargo build --locked -p wunoo-desktop --bin wunoo && target/debug/wunoo gallery seen/pages 1080
         timeout-minutes: 12
       # Last, as it changes what this Mac plays on.
       - if: always()

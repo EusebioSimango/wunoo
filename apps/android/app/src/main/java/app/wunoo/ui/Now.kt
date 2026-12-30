@@ -525,7 +525,8 @@ private fun Slab(
                     else Icon(painterResource(kindIcon(kind ?: if (isTablet) DeviceKind.TABLET else DeviceKind.PHONE)), null, Modifier.size(24.dp), ink)
                 }
                 Column(Modifier.weight(1f, false).animateContentSize(tween(ROOM))) {
-                    Txt(device, style = Type.title, color = ink, lines = 1, fits = true)
+                    // Whoever needs large letters wants to read all of a long name.
+                    Txt(device, style = Type.title, color = ink, lines = if (device.length > 14 && LocalDensity.current.fontScale > 1.15f) 2 else 1, fits = true)
                     val word = if (guest != null && !begun) if (there) say("Opening it there") else say("Opening it here")
                     else if (fills || !online) status else status.ifEmpty { say("Nothing playing") }
                     if (word.isNotEmpty() || near) Row(Modifier, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
