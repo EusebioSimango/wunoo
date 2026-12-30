@@ -97,6 +97,12 @@ own. A tablet has the pages at the side.
 with made-up devices. `scripts/android-pictures.sh` does it on Android, for a phone, a small phone with
 large letters and a tablet. GitHub's machines take them all with each change, on Linux, Windows and Android.
 
+Whoever does not see the screen hears it, and a page that looks right says nothing about that. So the systems
+themselves are asked what a screen reader would find, with each change: `scripts/windows-heard.ps1` walks through the
+window on Windows, `scripts/android-heard.py` through all pages on Android. Something that can be pressed and has no
+name makes the build fail. On an iPhone it is Apple's own audit that looks (`apps/ios/Heard`), at colours, sizes and
+words that are cut off, too.
+
 ## Just type
 
 `wishes` gets what was typed and what there is: devices and what they can do, what plays, conversations,

@@ -81,14 +81,19 @@ struct PillStyle: ButtonStyle {
     var wide = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.palette) private var p
+    @Environment(\.dynamicTypeSize) private var letters
+
+    // As round as a pill, but with more lines it stays a box.
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 28, style: .continuous) }
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.strong).lineLimit(1).minimumScaleFactor(0.8)
+        // Very large letters take more than one line.
+        configuration.label.font(.strong).lineLimit(letters.isAccessibilitySize ? 3 : 1).minimumScaleFactor(0.8).multilineTextAlignment(.center)
             .padding(.horizontal, 20).padding(.vertical, 10)
             .frame(maxWidth: wide ? .infinity : nil, minHeight: 48)
-            .background(fill, in: Capsule()).foregroundStyle(ink)
-            .overlay { if p.strong { Capsule().strokeBorder(ink, lineWidth: 1) } }
-            .contentShape(Capsule())
+            .background(fill, in: shape).foregroundStyle(ink)
+            .overlay { if p.strong { shape.strokeBorder(ink, lineWidth: 1) } }
+            .contentShape(shape)
             .opacity(enabled ? 1 : 0.45)
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
             .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
