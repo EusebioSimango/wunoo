@@ -63,7 +63,7 @@ one() {
     rm -f "$dir/seen.log"
 }
 one phone "iPhone 16 Pro" now cover-now dark-now first messages chat touchpad files settings fr-now strong-now strong-messages
-one small "iPhone SE (3rd generation)" now fr-files large-now large-files
+one small "iPhone SE (3rd generation)" now fr-files large-now large-files large-settings large-messages
 one tablet "iPad Air 11-inch (M2)" now chat dark-files settings
 # One that is missing is no reason to stop, but many are.
 n=$(ls "$dir" | grep -c '^\(phone\|small\|tablet\)-')
