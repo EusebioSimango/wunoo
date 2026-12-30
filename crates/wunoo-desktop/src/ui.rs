@@ -665,6 +665,8 @@ fn show_shown(who: Option<String>, tx: &UnboundedSender<Input>) {
         Timer::single_shot(Duration::from_millis(60), move || {
             let Some(w) = weak.upgrade() else { return };
             size::settle_small(w.window());
+            #[cfg(windows)]
+            w.window().with_winit_window(crate::system::frame::round);
             let size = w.window().size();
             let room = w.window().with_winit_window(|w| w.current_monitor().map(|m| (m.position(), m.size())));
             if let Some((at, room)) = room.flatten() {

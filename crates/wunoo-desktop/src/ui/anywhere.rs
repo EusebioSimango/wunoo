@@ -210,6 +210,11 @@ fn make(main: &MainWindow) -> Result<WishWindow> {
 fn place(w: &WishWindow) {
     let size = w.window().size();
     let at = shortcut::pointer();
+    // With a graphics chip it has round ones of its own, and a shadow.
+    #[cfg(windows)]
+    if w.global::<Theme>().get_flat() {
+        w.window().with_winit_window(crate::system::frame::round);
+    }
     let to = w.window().with_winit_window(|w| {
         let on = |m: &slint::winit_030::winit::monitor::MonitorHandle| {
             let (p, s) = (m.position(), m.size());
