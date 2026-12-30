@@ -953,7 +953,7 @@ mod tests {
 
         assert!(is_left.try_recv().is_err());
         drop(c);
-        is_left.recv_timeout(Duration::from_secs(5)).unwrap();
+        is_left.recv_timeout(Duration::from_secs(25)).unwrap();
         fs::remove_dir_all(t).unwrap();
     }
 

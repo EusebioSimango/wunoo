@@ -6,6 +6,8 @@ cd "$(dirname "$0")/.."
 dir=$1; mkdir -p "$dir"; dir=$(cd "$dir" && pwd)
 app=target/ios/Wunoo.app
 runtime=$(scripts/ios-runtime.sh)
+# At most so many seconds. A simulator can stop to answer, and then it never does again.
+within() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 one() {
     local what=$1 kind=$2 id words page
     shift 2
@@ -19,13 +21,13 @@ one() {
     sleep 10
     shot() {
         local name=$1; shift
-        xcrun simctl terminate "$id" app.wunoo 2> /dev/null || true
+        within 60 xcrun simctl terminate "$id" app.wunoo 2> /dev/null || true
         : > "$dir/seen.log"
-        env SIMCTL_CHILD_WUNOO_PRETEND=1 "$@" xcrun simctl launch --stderr="$dir/seen.log" "$id" app.wunoo "${words[@]}" > /dev/null
+        env SIMCTL_CHILD_WUNOO_PRETEND=1 "$@" perl -e 'alarm shift; exec @ARGV' 90 xcrun simctl launch --stderr="$dir/seen.log" "$id" app.wunoo "${words[@]}" > /dev/null || { echo "$what $name does not begin"; return 0; }
         # It says when its first page is there.
         for _ in $(seq 60); do grep -q seen "$dir/seen.log" && break; sleep 0.5; done
         sleep 1
-        xcrun simctl io "$id" screenshot "$dir/$what-$name.png" 2> /dev/null
+        within 60 xcrun simctl io "$id" screenshot "$dir/$what-$name.png" 2> /dev/null || { echo "$what $name cannot be seen"; return 0; }
         echo "$what $name"
     }
     for page in "$@"; do
@@ -34,23 +36,26 @@ one() {
             first) shot first SIMCTL_CHILD_WUNOO_PRETEND=first ;;
             chat) shot chat SIMCTL_CHILD_WUNOO_PAGE=messages SIMCTL_CHILD_WUNOO_CHAT=1 ;;
             dark-*)
-                xcrun simctl ui "$id" appearance dark
+                within 60 xcrun simctl ui "$id" appearance dark || true
                 shot "$page" SIMCTL_CHILD_WUNOO_PAGE="${page#dark-}"
-                xcrun simctl ui "$id" appearance light ;;
+                within 60 xcrun simctl ui "$id" appearance light || true ;;
             large-*)
                 words=(-AppleLanguages '(fr)')
-                xcrun simctl ui "$id" content_size accessibility-extra-large
+                within 60 xcrun simctl ui "$id" content_size accessibility-extra-large || true
                 shot "$page" SIMCTL_CHILD_WUNOO_PAGE="${page#large-}"
-                xcrun simctl ui "$id" content_size large ;;
+                within 60 xcrun simctl ui "$id" content_size large || true ;;
             fr-*)
                 words=(-AppleLanguages '(fr)')
                 shot "$page" SIMCTL_CHILD_WUNOO_PAGE="${page#fr-}" ;;
             *) shot "$page" SIMCTL_CHILD_WUNOO_PAGE="$page" ;;
         esac
     done
-    xcrun simctl shutdown "$id"
+    within 90 xcrun simctl shutdown "$id" || true
     rm -f "$dir/seen.log"
 }
 one phone "iPhone 16 Pro" now dark-now first messages chat touchpad files settings fr-now
 one small "iPhone SE (3rd generation)" now fr-files large-now large-files
 one tablet "iPad Air 11-inch (M2)" now chat dark-files settings
+# One that is missing is no reason to stop, but many are.
+n=$(ls "$dir" | grep -c '^\(phone\|small\|tablet\)-')
+[ "$n" -ge 14 ] || { echo "only $n pictures"; exit 1; }

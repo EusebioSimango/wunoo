@@ -283,7 +283,7 @@ mod tests {
         let choir = node.choir();
         // A program that this one has not begun itself, or it would count as a part of it.
         let wav = dir.join("tones.wav");
-        fs::write(&wav, tones(14)).unwrap();
+        fs::write(&wav, tones(20)).unwrap();
         let play = format!("powershell -NoProfile -WindowStyle Hidden -Command (New-Object Media.SoundPlayer '{}').PlaySync()", wav.display());
         let begin = |line: &str| {
             let ask = format!("Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{ CommandLine = \"{line}\" }} | Out-Null");
@@ -298,16 +298,21 @@ mod tests {
         // SAFETY: only begins.
         unsafe { (others.client.Start().unwrap(), all.client.Start().unwrap()) };
         let begun = Instant::now();
-        let (mut low, mut loud) = (Tones::new(BY * 0.05), Tones::new(0.05));
-        while begun.elapsed() < Duration::from_secs(10) {
-            for (t, b) in [(&mut low, others.next().unwrap()), (&mut loud, all.next().unwrap())] {
-                if !b.is_empty() {
-                    t.heard(&b, begun.elapsed().as_secs_f64() * 1000.0);
+        let listen = |above: f32, seconds| {
+            let end = begun.elapsed() + Duration::from_secs(seconds);
+            let (mut a, mut b) = (Tones::new(above), Tones::new(0.05));
+            while begun.elapsed() < end {
+                for (t, b) in [(&mut a, others.next().unwrap()), (&mut b, all.next().unwrap())] {
+                    if !b.is_empty() {
+                        t.heard(&b, begun.elapsed().as_secs_f64() * 1000.0);
+                    }
                 }
             }
-        }
-        println!("programs are at {:?}; theirs at most {:.2e}, ours {:.3}; {} ms", low::volumes(), low.most, loud.most, choir.later());
-        let (first, most) = (low.starts(), loud.most);
+            (a, b)
+        };
+        let (theirs, loud) = listen(BY * 0.05, 9);
+        println!("programs are at {:?}; theirs at most {:.2e}, ours {:.3}; {} ms", low::volumes(), theirs.most, loud.most, choir.later());
+        let (first, most) = (theirs.starts(), loud.most);
         let copy = loud.starts();
         println!("{first:.1?}\n{copy:.1?}");
         let late: Vec<f64> = copy.iter().filter_map(|c| first.iter().rev().map(|f| c - f).find(|d| *d > 150.0)).collect();
@@ -315,9 +320,13 @@ mod tests {
         drop(together);
         thread::sleep(Duration::from_millis(300));
         let after = low::volumes();
-        println!("then at {after:?}");
+        // Now both hear the same, but one of them is a little slower with it.
+        let (a, b) = listen(0.05, 4);
+        let (a, b) = (a.starts(), b.starts());
+        let slower = b.iter().filter_map(|b| a.iter().map(|a| b - a).min_by(|x, y| x.abs().total_cmp(&y.abs()))).last().expect("the program is heard again");
+        println!("then at {after:?}; {slower:.1} ms are from listening");
         let _ = fs::remove_dir_all(&dir);
-        let meant = f64::from(choir.later()) + HOLD.as_secs_f64() * 1000.0;
+        let meant = f64::from(choir.later()) + HOLD.as_secs_f64() * 1000.0 + slower;
         assert!(late.iter().filter(|l| (*l - meant).abs() < 40.0).count() >= 8, "it should be {meant} ms late");
         assert!((most - 0.3).abs() < 0.05, "{most}");
         assert!(after.iter().all(|v| *v > 0.5), "they are as loud as before");

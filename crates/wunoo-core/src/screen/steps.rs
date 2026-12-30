@@ -25,6 +25,11 @@ const EVEN: f64 = 25.0;
 /// Bending would take too long for so much, if it stays that way for so many parts.
 const FAR: f64 = 30_000.0;
 const STAYS: u32 = 8;
+/// While a loudspeaker begins, what it says about itself jumps. It is believed once it was as good
+/// as even for so many turns, or in any case after so many.
+const JUMPS: f64 = 10_000.0;
+const SETTLED: u32 = 8;
+const PATIENCE: u32 = 75;
 /// If nothing came for so many turns, it begins anew with what comes next.
 const LOST: u32 = 5;
 /// More never wait: four seconds.
@@ -55,6 +60,9 @@ pub(super) struct Steps {
     due: f64,
     plays: bool,
     empty: u32,
+    /// The loudspeaker may still jump. Then how many turns that has lasted, for how many of them it
+    /// was even, and what it should say next.
+    unsure: Option<(u32, u32, f64)>,
     /// How much too early it was lately, and how often in a row it was far off.
     off: f64,
     far: u32,
@@ -70,7 +78,7 @@ const NONE: f64 = f64::INFINITY;
 
 impl Steps {
     pub fn new() -> Self {
-        Self { wait: BTreeMap::new(), next: 0, due: 0.0, plays: false, empty: 0, off: 0.0, far: 0, spare: NONE, came: None, played: 0, missing: 0, begun: 0 }
+        Self { wait: BTreeMap::new(), next: 0, due: 0.0, plays: false, empty: 0, unsure: Some((0, 0, 0.0)), off: 0.0, far: 0, spare: NONE, came: None, played: 0, missing: 0, begun: 0 }
     }
 
     /// `now`: when it would be heard if it was played at once, if that is known by now.
@@ -105,6 +113,9 @@ impl Steps {
     pub fn next(&mut self, now: Option<f64>) -> Turn {
         let Some(now) = now else { return Turn::silence(SAMPLES) };
         if !self.plays && let Some(wait) = self.begin(now) {
+            if let Some((_, _, then)) = &mut self.unsure {
+                *then = now + wait.samples as f64 * SAMPLE;
+            }
             return wait;
         }
         let it = self.wait.remove(&self.next);
@@ -113,6 +124,8 @@ impl Steps {
         self.off += (early - self.off) / EVEN;
         self.far = if early.abs() > FAR { self.far + 1 } else { 0 };
         if self.far > STAYS {
+            // With what was heard until then.
+            self.unsure = Some((0, 0, now + PART));
             return self.ends();
         }
         // Once it is off it goes all the way back.
@@ -144,6 +157,14 @@ impl Steps {
 
     /// Begins with the next one that is not too late. Until then, there is so much silence.
     fn begin(&mut self, now: f64) -> Option<Turn> {
+        if let Some((turns, even, then)) = &mut self.unsure {
+            *turns += 1;
+            *even = if (now - *then).abs() < JUMPS { *even + 1 } else { 0 };
+            if *even < SETTLED && *turns < PATIENCE {
+                return Some(Turn::silence(SAMPLES));
+            }
+            self.unsure = None;
+        }
         while let Some((&n, (at, data))) = self.wait.first_key_value() {
             let early = at - now;
             if data.is_empty() || early < -SHARP {
@@ -251,6 +272,27 @@ mod tests {
     }
 
     #[test]
+    fn waits_until_the_loudspeaker_knows_itself() {
+        // It says 60 ms before it knows, then what waits in it grows, and from then on it is 140.
+        let says = |turn: u32| match turn { 0..=6 => 60_000.0, 7..=16 => f64::from(turn) * 8_000.0 + 12_000.0, _ => 140_000.0 };
+        let (mut s, mut now, mut turn, mut off) = (Steps::new(), 0.0, 0, vec![]);
+        for n in 0..200 {
+            s.heard(n, f64::from(n) * PART + 200_000.0, vec![1], vec![], None);
+        }
+        while now < 3e6 {
+            let takes = says(turn);
+            let t = s.next(Some(now + takes));
+            if t.next == Next::Sound {
+                off.push((now, now + takes - s.due));
+            }
+            now += t.samples as f64 * SAMPLE / t.speed;
+            turn += 1;
+        }
+        assert_eq!(s.begun, 1, "{}", s.about());
+        assert!(off[0].0 < 600_000.0 && most(&off, 0.0) < 600.0, "{:?}", off[0]);
+    }
+
+    #[test]
     fn says_how_early_they_come() {
         let mut s = Steps::new();
         s.heard(5, 500_000.0, vec![1], vec![1], Some(420_000.0));
@@ -267,6 +309,8 @@ mod tests {
         s.heard(1, 120_000.0, vec![], vec![], None);
         s.heard(90, 1_905_000.0, vec![1], vec![], None);
         assert_eq!(s.next(None).next, Next::Silence);
+        // Until then it was even.
+        s.unsure = None;
         assert_eq!(s.next(Some(100_000.0)).next, Next::Sound);
         assert_eq!(s.next(Some(120_000.0)).next, Next::Silence);
         let t = s.next(Some(1_900_000.0));

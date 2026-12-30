@@ -252,6 +252,7 @@ fn owed() -> BTreeSet<String> {
 }
 
 fn write(owes: &BTreeSet<String>) {
+    let _ = file().parent().map(fs::create_dir_all);
     let r = if owes.is_empty() { fs::remove_file(file()) } else { fs::write(file(), owes.iter().map(|o| format!("{o}\n")).collect::<String>()) };
     if let Err(e) = r {
         tracing::warn!("cannot remember whose volume was changed: {e}");

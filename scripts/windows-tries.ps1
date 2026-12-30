@@ -66,14 +66,23 @@ try {
     Note 'paired'
 
     # A shortcut, a few letters and Enter, with the keys of the keyboard, over what is in front.
-    [System.Windows.Forms.SendKeys]::SendWait('^% ')
-    Start-Sleep 2
-    Shot 'type'
-    [System.Windows.Forms.SendKeys]::SendWait('ring')
-    Start-Sleep 1
-    Shot 'type-ring'
-    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
-    Until 'what is typed anywhere is done' { Select-String -Quiet 'wished for: Ring' "$PWD/seen/Anna.log", "$PWD/seen/Ben.log" }
+    $heard = { Select-String -Quiet 'wished for: Ring' "$PWD/seen/Anna.log", "$PWD/seen/Ben.log" }
+    foreach ($pause in 2, 6, 15) {
+        # On a computer that has a lot to do, keys can come before there is anything to type into.
+        [System.Windows.Forms.SendKeys]::SendWait('^% ')
+        Start-Sleep $pause
+        Shot 'type'
+        [System.Windows.Forms.SendKeys]::SendWait('ring')
+        Start-Sleep ($pause / 2)
+        Shot 'type-ring'
+        [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+        Start-Sleep ($pause * 2)
+        if (& $heard) { break }
+        "not yet, after a pause of $pause s"
+        [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+        Start-Sleep 1
+    }
+    Until 'what is typed anywhere is done' $heard
     Start-Sleep 1
     Shot 'type-done'
     Note 'rung'
