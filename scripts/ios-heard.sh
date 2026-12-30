@@ -9,9 +9,14 @@ trap 'xcrun simctl shutdown "$id" || true; xcrun simctl delete "$id" || true' EX
 xcrun simctl bootstatus "$id" -b > /dev/null
 xcrun simctl install "$id" "$here/target/ios/Wunoo.app"
 r=0
-xcodebuild test -project "$here/apps/ios/Heard/Heard.xcodeproj" -scheme Heard -destination "id=$id" \
-    -derivedDataPath "$here/target/ios/heard" > "$list.log" 2>&1 || r=$?
-grep -a '^heard: ' "$list.log" > "$list" || true
+# On a Mac that is slow today the simulator is not ready to be looked at in time. Then once more; what is found counts at once.
+for _ in 1 2; do
+    r=0
+    xcodebuild test -project "$here/apps/ios/Heard/Heard.xcodeproj" -scheme Heard -destination "id=$id" \
+        -derivedDataPath "$here/target/ios/heard" > "$list.log" 2>&1 || r=$?
+    grep -a '^heard: ' "$list.log" > "$list" || true
+    [ $r != 0 ] && grep -aq 'failed to initialize for UI testing' "$list.log" || break
+done
 cat "$list"
 # It could not even look.
 [ -s "$list" ] || tail -n 60 "$list.log"
