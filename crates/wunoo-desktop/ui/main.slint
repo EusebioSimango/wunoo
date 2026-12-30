@@ -415,6 +415,9 @@ component NavItem inherits Rectangle {
     if root.tall: VerticalLayout {
         alignment: center;
         spacing: 3px;
+        // So that long names do not touch the next one.
+        padding-left: 3px;
+        padding-right: 3px;
         Rectangle {
             height: 22px;
             Icon { source: root.icon; tint: root.current ? Theme.ink : Theme.muted; width: 22px; height: 22px; }
@@ -835,21 +838,27 @@ component SendSheet inherits Rectangle {
             spacing: 6px;
             Txt { text: Api.sending-title; font-size: 22px; font-weight: 700; wrap: word-wrap; max-height: 58px; }
             Rectangle { height: 8px; }
-            for d in Api.targets: Rectangle {
+            for d in Api.targets: row := Rectangle {
                 property <color> ink: d.online ? Theme.on-there : Theme.ink;
+                property <string> says: d.online ? d.status : @tr("When it is back");
                 height: 60px;
                 border-radius: 20px;
                 background: d.online ? (touch.has-hover ? Theme.there.darker(6%) : Theme.there) : Theme.raised;
                 accessible-role: button;
-                accessible-label: d.name + ", " + (d.online ? d.status : @tr("When it is back"));
+                accessible-label: d.name + ", " + says;
                 accessible-action-default => { pick.it(); }
                 HorizontalLayout {
                     padding-left: 18px;
                     padding-right: 18px;
                     spacing: 14px;
                     VerticalLayout { alignment: center; KindIcon { kind: d.kind; tint: ink; width: 24px; height: 24px; } }
-                    Txt { text: d.name; color: ink; font-size: 17px; font-weight: 700; horizontal-stretch: 1; }
-                    Txt { text: d.online ? d.status : @tr("When it is back"); color: ink; horizontal-stretch: 0; }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Fit { text: d.name; ink: row.ink; font-size: 17px; font-weight: 700; }
+                        if Room.width < 480px && says != "": Txt { text: says; color: ink; font-size: Theme.small; }
+                    }
+                    if Room.width >= 480px: Txt { text: says; color: ink; horizontal-stretch: 0; }
                 }
                 pick := FocusScope {
                     // Not while the sheet leaves.
@@ -2366,6 +2375,8 @@ component DeviceDoes inherits HorizontalLayout {
     in property <Device> d;
     // Without signs all of them fit into a small window.
     in property <bool> plain;
+    // In the smallest one the words of the others need the room of this one. A bell is understood without.
+    property <bool> bell: Room.width < 430px;
     property <bool> sure;
     callback came(length, length);
     spacing: 8px;
@@ -2380,7 +2391,7 @@ component DeviceDoes inherits HorizontalLayout {
             came => { root.came(self.absolute-position.x, self.width); }
         }
     }
-    VerticalLayout { alignment: center; Btn { text: @tr("Ring"); says: @tr("Ring {}", d.name); icon: root.plain ? @image-url("") : @image-url("icons/bell.svg"); enabled: d.online; clicked => { Api.ring(d.id); } came => { root.came(self.absolute-position.x, self.width); } } }
+    VerticalLayout { alignment: center; Btn { text: root.bell ? "" : @tr("Ring"); says: @tr("Ring {}", d.name); icon: root.plain && !root.bell ? @image-url("") : @image-url("icons/bell.svg"); enabled: d.online; clicked => { Api.ring(d.id); } came => { root.came(self.absolute-position.x, self.width); } } }
     VerticalLayout { alignment: center; Btn { text: root.sure ? @tr("From all your devices?") : @tr("Remove"); says: self.text + ", " + d.name; ink: Theme.danger; clicked => { if (root.sure) { Api.unpair(d.id); } else { root.sure = true; } } came => { root.came(self.absolute-position.x, self.width); } } }
 }
 
