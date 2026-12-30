@@ -27,6 +27,14 @@ if (Test-Path target/wunoo.apk) {
     $says = & "$app\wunoo.exe" status | Out-String | ConvertFrom-Json
     Must 'it has the app for phones' ($says.pairing.can_give -eq $true)
 }
+# It is there all day, so it may take next to nothing while nothing happens.
+Start-Sleep 15
+$p = Get-Process wunoo | Select-Object -First 1
+$before = $p.TotalProcessorTime.TotalMilliseconds
+Start-Sleep 20
+$p.Refresh()
+$ms = $p.TotalProcessorTime.TotalMilliseconds - $before
+Must ('it takes {0:n2} % of a processor and {1:n0} MB of memory, {2:n0} MB of them its own, while nothing happens' -f ($ms / 200), ($p.WorkingSet64 / 1MB), ($p.PrivateMemorySize64 / 1MB)) ($ms -lt 600)
 # Over the one that runs, as an update does.
 Run (Resolve-Path $Setup).Path '/VERYSILENT', '/SUPPRESSMSGBOXES'
 Run "$app\unins000.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES'
