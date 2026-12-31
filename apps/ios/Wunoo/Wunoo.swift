@@ -74,7 +74,7 @@ import UserNotifications
     @AppStorage("clipboard") var takesClipboard = true
     @AppStorage("files") var showsFiles = false
     /// Cards take the colour of the cover, not of where it plays.
-    @AppStorage("coverColours") var coverColours = false
+    @AppStorage("coverColours") var coverColours = true
     @AppStorage("computer") private var chosen = ""
 
     let news = News()
