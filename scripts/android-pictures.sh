@@ -52,7 +52,16 @@ for size in "phone 1080x2400 420 1.0" "small 720x1280 320 1.3" "large 720x1600 3
     take "$1-files" several 2 no
     take "$1-find" find 2 no
     take "$1-settings" several 3 no
+    take "$1-call" call-rings 0 no
+    take "$1-call-here" call-here 0 no
 done
+# Whoever holds it on its side has to find the button that ends the call, too.
+dpi=320
+adb shell wm size 1280x720; adb shell wm density 320; adb shell settings put system font_scale 1.3
+sleep 2
+take side-call call 0 no
+take side-call-here call-here 0 no
+take side-call-rings call-rings 0 yes
 # French has the longest words: once more on the small one with large letters. Android 13 knows how.
 if adb shell cmd locale set-app-locales app.wunoo --locales fr-FR >/dev/null 2>&1; then
     dpi=320

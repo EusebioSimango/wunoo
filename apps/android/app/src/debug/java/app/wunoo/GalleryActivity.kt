@@ -13,9 +13,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.ui.Modifier
 import app.wunoo.device.Media
+import app.wunoo.device.Talks
 import app.wunoo.ui.GivePage
 import app.wunoo.ui.WunooTheme
 import app.wunoo.ui.palette
+import kotlinx.coroutines.flow.MutableStateFlow
 import uniffi.wunoo.DeviceKind
 import uniffi.wunoo.Direction
 import uniffi.wunoo.Entry
@@ -37,6 +39,10 @@ class GalleryActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(state)
         val what = intent.getStringExtra("what").orEmpty()
+        if (what.startsWith("call")) {
+            call(what)
+            return finish()
+        }
         val made = day(what)
         // The script that takes the pictures stops it each time.
         if (what != "stopped") app.wunoo.device.Stopped.known = 0
@@ -49,6 +55,20 @@ class GalleryActivity : ComponentActivity() {
                 else App(made, intent.getIntExtra("tab", 0), intent.getStringExtra("wish"))
             }
         }
+    }
+
+    /** The page of a call of another phone: `call` is on it, `call-rings` there, and `call-here` has come over. */
+    private fun call(what: String) {
+        fun set(name: String, value: Any) {
+            val f = Talks::class.java.getDeclaredField(name).apply { isAccessible = true }
+            @Suppress("UNCHECKED_CAST") (f.get(Talks) as MutableStateFlow<Any>).value = value
+        }
+        val rings = what == "call-rings"
+        set("_calls", mapOf("p" to Talks.Call("p", "Marta Sousa", "WhatsApp", rings, null, if (rings) null else Media.clock() - 83_000)))
+        // Aloud, or it would be dark near anything.
+        Talks.loud.value = true
+        if (what == "call-here") set("_now", Talks.Talk("x", "p", "d", ready = true, on = true))
+        startActivity(CallActivity.intent(this, "p"))
     }
 
     private fun day(what: String): WunooState {

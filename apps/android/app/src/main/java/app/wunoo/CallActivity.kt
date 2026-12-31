@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -52,7 +53,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -167,12 +172,11 @@ class CallActivity : ComponentActivity() {
                 delay(1000 - (clock - call.since).mod(1000L))
             }
         }
-        Column(
-            Modifier.fillMaxSize().background(fill).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
-            Arrangement.SpaceBetween, Alignment.CenterHorizontally,
-        ) {
-            Column(Modifier.padding(top = 40.dp), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
-                Face(call, ink, moves = talk != null && !here)
+        // A phone on its side: there it would be too low for one below the other, and what ends the call out of sight.
+        val low = LocalConfiguration.current.run { screenHeightDp < 480 && screenWidthDp > screenHeightDp }
+        val who = @Composable { at: Modifier ->
+            Column(at, Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
+                Face(call, ink, moves = talk != null && !here, side = if (low) 96.dp else 132.dp)
                 Spacer(Modifier.size(12.dp))
                 Txt(call.who, Modifier, Type.display.copy(textAlign = TextAlign.Center), ink, 2)
                 val time = call.since?.takeIf { !call.rings }?.let { time(clock - it) + "   " }.orEmpty()
@@ -182,49 +186,62 @@ class CallActivity : ComponentActivity() {
                         here -> time + if (muted) say("They cannot hear you") else say("You are talking on this {}", mine)
                         talk != null && call.rings -> say("Answering")
                         talk != null -> say("Bringing it here through {}", Wunoo.nameOf(talk.via))
-                        call.rings -> say("Calling {} on {}", call.app.ifEmpty { say("you") }, name)
+                        call.rings -> if (call.app.isEmpty()) say("Calling {}", name) else say("Calling {} on {}", name, call.app)
                         else -> time + say("On {}", call.at?.let(Wunoo::nameOf) ?: name)
                     },
                     style = Type.body.copy(textAlign = TextAlign.Center), color = ink,
                 )
             }
-            Column(Modifier.padding(top = 32.dp).widthIn(max = 420.dp), Arrangement.spacedBy(28.dp), Alignment.CenterHorizontally) {
+        }
+        val does = @Composable { at: Modifier ->
+            Column(at.widthIn(max = 420.dp), Arrangement.spacedBy(if (low) 20.dp else 28.dp), Alignment.CenterHorizontally) {
                 if (talk == null && way == null) Txt(
                     say("To talk here, a computer with Wunoo and Linux has to be near {}, and paired with it by Bluetooth.", name),
                     style = Type.small.copy(textAlign = TextAlign.Center), color = ink,
                 )
-                Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+                    val each = Modifier.weight(1f)
                     if (talk != null) {
-                        Does(if (muted) R.drawable.ic_muted else R.drawable.ic_mic, if (muted) say("Unmute") else say("Mute"), ink, fill, on = muted) { Talks.muted.value = !muted }
-                        Does(R.drawable.ic_volume, say("Loudspeaker"), ink, fill, on = loud) { Talks.loud.value = !loud }
+                        Does(each, if (muted) R.drawable.ic_muted else R.drawable.ic_mic, if (muted) say("Unmute") else say("Mute"), ink, fill, on = muted) { Talks.muted.value = !muted }
+                        Does(each, R.drawable.ic_volume, say("Loudspeaker"), ink, fill, on = loud) { Talks.loud.value = !loud }
                     } else if (call.rings) {
-                        Does(R.drawable.ic_silence, say("Silence"), ink, fill) { tell(Msg.CallSilence) }
+                        Does(each, R.drawable.ic_silence, say("Silence"), ink, fill) { tell(Msg.CallSilence) }
                     }
-                    Does(R.drawable.ic_hangup, if (call.rings) say("Decline") else say("Hang up"), ink, if (here) END else Color.White, solid = if (here) Color.White else END) { tell(Msg.CallEnd) }
-                    if (talk == null && call.rings) Does(R.drawable.ic_call, say("Answer there"), ink, Color.White, solid = ANSWER) { tell(Msg.CallAnswer) }
+                    Does(each, R.drawable.ic_hangup, if (call.rings) say("Decline") else say("Hang up"), ink, if (here) END else Color.White, solid = if (here) Color.White else END) { tell(Msg.CallEnd) }
+                    if (talk == null && call.rings) Does(each, R.drawable.ic_call, say("Answer there"), ink, Color.White, solid = ANSWER) { tell(Msg.CallAnswer) }
                 }
                 if (talk != null) Pill(say("Talk on {}", name), Modifier.fillMaxWidth(), under.copy(alpha = .14f), under, R.drawable.ic_phone) { Talks.end() }
                 else if (way != null) Pill(if (call.rings) say("Answer here") else say("Talk here"), Modifier.fillMaxWidth(), p.here, p.onHere, R.drawable.ic_here) { take() }
             }
         }
+        val page = Modifier.fillMaxSize().background(fill).safeDrawingPadding()
+        if (low) Row(page.padding(horizontal = 24.dp), Arrangement.spacedBy(24.dp), Alignment.CenterVertically) {
+            for (side in listOf(who, does)) Box(Modifier.weight(1f).fillMaxHeight(), Alignment.Center) {
+                Box(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 16.dp), Alignment.Center) { side(Modifier) }
+            }
+        } else Column(page.verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.SpaceBetween, Alignment.CenterHorizontally) {
+            who(Modifier.padding(top = 40.dp))
+            does(Modifier.padding(top = 32.dp))
+        }
     }
 
     @Composable
-    private fun Does(icon: Int, label: String, ink: Color, inner: Color, on: Boolean = false, solid: Color? = null, act: () -> Unit) =
-        Column(Modifier.widthIn(min = 72.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+    private fun Does(at: Modifier, icon: Int, label: String, ink: Color, inner: Color, on: Boolean = false, solid: Color? = null, act: () -> Unit) =
+        Column(at, Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
             Round(icon, label, if (on || solid != null) inner else ink, Modifier.size(64.dp), large = true, solid = solid ?: if (on) ink else null, onClick = act)
-            Txt(label, style = Type.small, color = ink)
+            // With large letters one word is longer than its share.
+            Txt(label, style = Type.small.copy(textAlign = TextAlign.Center, hyphens = Hyphens.Auto, lineBreak = LineBreak.Paragraph), color = ink, lines = 2)
         }
 
     /** Rings go out from it while the call is on its way. */
     @Composable
-    private fun Face(call: Talks.Call, ink: Color, moves: Boolean) {
+    private fun Face(call: Talks.Call, ink: Color, moves: Boolean, side: Dp) {
         val picture = remember(call.photo) { call.photo?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap() }
         val goes = rememberInfiniteTransition(label = "goes")
         val t by goes.animateFloat(0f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Restart), label = "t")
         val waves = moves || call.rings
         Box(
-            Modifier.size(132.dp).drawBehind {
+            Modifier.size(side).drawBehind {
                 if (waves) for (i in 0..1) {
                     val at = (t + i / 2f) % 1f
                     drawCircle(ink.copy(alpha = .22f * (1 - at)), size.minDimension / 2 * (1 + .42f * at))
