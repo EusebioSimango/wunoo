@@ -64,6 +64,7 @@ import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DelegatingNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -259,6 +260,10 @@ private class Ring(
 /** So large that a line holds two or three words. Then names get all of its width, and more lines instead of an end cut off. */
 val largeLetters: Boolean
     @Composable @ReadOnlyComposable get() = LocalDensity.current.fontScale >= 1.5f
+
+/** A phone on its side: there is room beside things, and hardly any below them. */
+val onItsSide: Boolean
+    @Composable @ReadOnlyComposable get() = LocalConfiguration.current.run { screenHeightDp < 480 && screenWidthDp > screenHeightDp }
 
 @Composable
 fun Txt(

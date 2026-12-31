@@ -59,6 +59,8 @@ done
 dpi=320
 adb shell wm size 1280x720; adb shell wm density 320; adb shell settings put system font_scale 1.3
 sleep 2
+take side-now several 0 no
+take side-touchpad several 1 no
 take side-call call 0 no
 take side-call-here call-here 0 no
 take side-call-rings call-rings 0 yes

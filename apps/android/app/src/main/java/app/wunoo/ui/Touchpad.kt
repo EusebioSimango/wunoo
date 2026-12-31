@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -83,17 +85,27 @@ fun TouchpadScreen(s: WunooState, modifier: Modifier = Modifier) {
         Wunoo.toComputer(Msg.PointerButton(b, false))
     }
 
-    Column(modifier.fillMaxSize().padding(horizontal = 12.dp), Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-            for ((label, on) in listOf(say("Pointer") to !slides, say("Slides") to slides)) Pill(
-                label, Modifier.weight(1f), if (on) p.ink else p.surface, if (on) p.ground else p.ink,
-            ) { slides = label == say("Slides") }
+    val low = onItsSide
+    val kinds = @Composable { at: Modifier ->
+        for ((label, on) in listOf(say("Pointer") to !slides, say("Slides") to slides)) Pill(
+            label, at, if (on) p.ink else p.surface, if (on) p.ground else p.ink,
+        ) { slides = label == say("Slides") }
+    }
+    val computers = @Composable {
+        if (s.computers.size > 1) for (c in s.computers) {
+            val on = c.id == pc.id
+            Pill(c.name, fill = if (on) p.idle else p.surface, ink = if (on) p.onIdle else p.ink, enabled = c.isOnline) { Wunoo.select(c.id) }
         }
-        if (s.computers.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-            for (c in s.computers) {
-                val on = c.id == pc.id
-                Pill(c.name, fill = if (on) p.idle else p.surface, ink = if (on) p.onIdle else p.ink, enabled = c.isOnline) { Wunoo.select(c.id) }
-            }
+    }
+    Column(modifier.fillMaxSize().padding(horizontal = 12.dp), Arrangement.spacedBy(8.dp)) {
+        // On its side all of that is in one line, as the height is for the fingers.
+        if (low) Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+            kinds(Modifier)
+            if (s.computers.size > 1) Spacer(Modifier.width(12.dp))
+            computers()
+        } else {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { kinds(Modifier.weight(1f)) }
+            if (s.computers.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { computers() }
         }
         if (slides) return@Column Slides(name, online)
         Box(
@@ -102,7 +114,7 @@ fun TouchpadScreen(s: WunooState, modifier: Modifier = Modifier) {
         ) {
             Column(Modifier.align(Alignment.BottomStart).padding(20.dp)) {
                 Txt(if (online) say("Move the pointer on {}", name) else say("{} is out of reach", name), style = Type.title, color = p.onIdle)
-                Txt(say("Tap to click, two fingers to right-click or scroll. Hold, then move, to drag."), color = p.onIdle)
+                if (!low || !largeLetters) Txt(say("Tap to click, two fingers to right-click or scroll. Hold, then move, to drag."), color = p.onIdle)
             }
         }
         val typing = @Composable { modifier: Modifier ->
@@ -111,7 +123,7 @@ fun TouchpadScreen(s: WunooState, modifier: Modifier = Modifier) {
                 { Wunoo.toComputer(Msg.KeyPress(SpecialKey.BACKSPACE)) }, { Wunoo.toComputer(Msg.KeyPress(SpecialKey.ENTER)) },
             )
         }
-        val large = largeLetters
+        val large = largeLetters && !low
         // Large letters have a line of their own.
         if (large) typing(Modifier.fillMaxWidth())
         Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), Arrangement.spacedBy(8.dp)) {
@@ -150,22 +162,31 @@ private fun ColumnScope.Slides(name: String, online: Boolean) {
             delay(500)
         }
     }
-    Column(
-        Modifier.weight(3f).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(p.idle)
+    val hints = !onItsSide || !largeLetters
+    val next = @Composable { at: Modifier -> Column(
+        at.clip(RoundedCornerShape(28.dp)).background(p.idle)
             .clickable(online, say("Next slide"), Role.Button) { turn(SpecialKey.RIGHT) }.padding(20.dp),
     ) {
         Txt(time(seconds * 1000), style = Type.display, color = p.onIdle)
         Spacer(Modifier.weight(1f))
         Txt(if (online) say("Next slide") else say("{} is out of reach", name), style = Type.title, color = p.onIdle)
-        Txt(say("Tap anywhere here, or press volume down."), color = p.onIdle)
-    }
-    Column(
-        Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(p.surface)
+        if (hints) Txt(say("Tap anywhere here, or press volume down."), color = p.onIdle)
+    } }
+    val before = @Composable { at: Modifier -> Column(
+        at.clip(RoundedCornerShape(28.dp)).background(p.surface)
             .clickable(online, say("Slide before"), Role.Button) { turn(SpecialKey.LEFT) }.padding(20.dp),
         Arrangement.Bottom,
     ) {
         Txt(say("Slide before"), style = Type.title)
-        Txt(say("Or volume up."), color = p.muted)
+        if (hints) Txt(say("Or volume up."), color = p.muted)
+    } }
+    // As one turns the pages of a book, where there is room beside it.
+    if (onItsSide) Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+        before(Modifier.weight(1f).fillMaxHeight())
+        next(Modifier.weight(2f).fillMaxHeight())
+    } else {
+        next(Modifier.weight(3f).fillMaxWidth())
+        before(Modifier.weight(1f).fillMaxWidth())
     }
     Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), Arrangement.spacedBy(8.dp)) {
         Pill(say("Start the show"), Modifier.weight(1f), p.here, p.onHere, enabled = online) {

@@ -53,7 +53,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
@@ -74,6 +73,7 @@ import app.wunoo.ui.Round
 import app.wunoo.ui.Txt
 import app.wunoo.ui.Type
 import app.wunoo.ui.WunooTheme
+import app.wunoo.ui.onItsSide
 import app.wunoo.ui.palette
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -172,8 +172,8 @@ class CallActivity : ComponentActivity() {
                 delay(1000 - (clock - call.since).mod(1000L))
             }
         }
-        // A phone on its side: there it would be too low for one below the other, and what ends the call out of sight.
-        val low = LocalConfiguration.current.run { screenHeightDp < 480 && screenWidthDp > screenHeightDp }
+        // One below the other, what ends the call would be out of sight there.
+        val low = onItsSide
         val who = @Composable { at: Modifier ->
             Column(at, Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
                 Face(call, ink, moves = talk != null && !here, side = if (low) 96.dp else 132.dp)
