@@ -3329,6 +3329,8 @@ component CallStage inherits CallInk {
 // The same in one line, above whichever page is open. It grows when it is clicked.
 component CallBanner inherits CallInk {
     property <bool> small: Room.width < 480px;
+    // The buttons leave little room for words.
+    property <bool> brief: Room.width < 960px;
     TouchArea { mouse-cursor: pointer; clicked => { Api.call-big = true; } }
     // With more room there is a button for it.
     if Room.narrow: Reach {
@@ -3348,7 +3350,8 @@ component CallBanner inherits CallInk {
             alignment: center;
             horizontal-stretch: 1;
             Txt { text: Api.caller; color: root.ink; font-size: Theme.title; font-weight: 700; }
-            Txt { text: Api.ringing ? Api.calling : (Api.call-time == "" ? "" : Api.call-time + "   ") + (Api.call-muted ? @tr("They cannot hear you") : Api.call-here ? @tr("You are talking on this computer") : Api.call-at != "" ? @tr("On {}", Api.call-at) : @tr("On {}", Api.caller-device)); color: root.ink; }
+            // In the smallest window there is no room for the time too. It is there once the bar is made large.
+            Txt { text: Api.ringing ? Api.calling : (Api.call-time == "" || root.small ? "" : Api.call-time + "   ") + (Api.call-muted ? @tr("They cannot hear you") : Api.call-here ? (root.brief ? @tr("On this computer") : @tr("You are talking on this computer")) : Api.call-at != "" ? @tr("On {}", Api.call-at) : @tr("On {}", Api.caller-device)); color: root.ink; font-size: root.brief ? Theme.small : Theme.body; }
         }
         if !Room.narrow: VerticalLayout { alignment: center; RoundBtn { icon: @image-url("icons/expand.svg"); label: @tr("Make it large"); ink: root.ink; clicked => { Api.call-big = true; } } }
         if Api.ringing && !Room.narrow: VerticalLayout { alignment: center; RoundBtn { large: true; icon: @image-url("icons/silence.svg"); label: @tr("Silence"); ink: root.ink; clicked => { Api.silence(); } } }
