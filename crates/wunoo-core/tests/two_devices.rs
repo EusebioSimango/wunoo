@@ -1635,18 +1635,26 @@ fn a_picture_waits_no_longer_than_the_link_does() {
     let (eyes, seen) = eyes(0);
     b.node.watch_screen(a.node.id(), "s1".into(), eyes);
     let show = a.node.show_screen(b.node.id(), "s1".into(), true, stage().0).unwrap();
+    // After two seconds it is told that nothing is heard, and a busy computer sleeps longer than it is asked to.
+    let quiet = |s: &Option<(bool, Vec<u8>)>| s.as_ref().is_some_and(|s| s.1 == b"quiet");
+    let next = || loop {
+        let s = seen.recv_timeout(WAIT).unwrap();
+        if !quiet(&s) {
+            break s;
+        }
+    };
     // Small ones, and then one that is more than may be on its way at once.
     for (n, size) in [(1, 300), (2, 300), (3, 300), (4, 400_000)] {
         show.send(picture(true, vec![n; 300]));
-        assert_eq!(seen.recv_timeout(WAIT).unwrap(), Some((true, vec![n; 300])));
+        assert_eq!(next(), Some((true, vec![n; 300])));
         std::thread::sleep(Duration::from_millis(300));
         open.store(false, Relaxed);
         show.send(picture(true, vec![n; size]));
         std::thread::sleep(Duration::from_millis(1900));
-        assert!(seen.try_recv().is_err());
+        assert!(seen.try_iter().all(|s| quiet(&s)));
         open.store(true, Relaxed);
         let since = Instant::now();
-        assert_eq!(seen.recv_timeout(WAIT).unwrap(), Some((true, vec![n; size])));
+        assert_eq!(next(), Some((true, vec![n; size])));
         println!("{size} bytes: {:?} after the link was back", since.elapsed());
         assert!(since.elapsed() < Duration::from_millis(600), "{:?}", since.elapsed());
     }
