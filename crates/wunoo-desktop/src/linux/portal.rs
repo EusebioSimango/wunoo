@@ -151,9 +151,14 @@ pub fn has_hands() -> Option<bool> {
 /// Asks the desktop what it can do.
 pub async fn look() {
     if is_needed() && let Ok(bus) = Connection::session().await {
-        ADDS.store(number(&bus, SCREEN, "AvailableSourceTypes").await.unwrap_or(0) & NEW_MONITOR != 0, Relaxed);
-        let hands = number(&bus, HANDS, "AvailableDeviceTypes").await.unwrap_or(0) & (KEYBOARD | POINTER);
-        HANDS_PORTAL.store(if hands != 0 { 2 } else { 1 }, Relaxed);
+        let sources = number(&bus, SCREEN, "AvailableSourceTypes").await;
+        ADDS.store(sources.unwrap_or(0) & NEW_MONITOR != 0, Relaxed);
+        match number(&bus, HANDS, "AvailableDeviceTypes").await {
+            Some(hands) => HANDS_PORTAL.store(if hands & (KEYBOARD | POINTER) != 0 { 2 } else { 1 }, Relaxed),
+            // Only conclude RemoteDesktop is missing if the portal actually answered ScreenCast.
+            None if sources.is_some() => HANDS_PORTAL.store(1, Relaxed),
+            None => {}
+        }
     }
 }
 
@@ -254,13 +259,22 @@ fn text(v: &OwnedValue) -> Option<String> {
 async fn ask_for(screen: Option<(u32, bool)>, again: Option<String>) -> Result<Allowed> {
     let bus = Connection::session().await?;
     // Not every desktop lets others use it.
-    let hands = number(&bus, HANDS, "AvailableDeviceTypes").await.unwrap_or(0) & (KEYBOARD | POINTER);
-    HANDS_PORTAL.store(if hands != 0 { 2 } else { 1 }, Relaxed);
+    let got_hands = number(&bus, HANDS, "AvailableDeviceTypes").await;
+    let sources = number(&bus, SCREEN, "AvailableSourceTypes").await;
+    let hands = got_hands.unwrap_or(0) & (KEYBOARD | POINTER);
+    if got_hands.is_some() {
+        HANDS_PORTAL.store(if hands != 0 { 2 } else { 1 }, Relaxed);
+    } else if sources.is_some() {
+        HANDS_PORTAL.store(1, Relaxed);
+    }
     let through = if hands != 0 { HANDS } else { SCREEN };
     if screen.is_none() && hands == 0 {
-        return Err(NoHands.into());
+        if got_hands.is_some() || sources.is_some() {
+            return Err(NoHands.into());
+        }
+        bail!(say!("This desktop does not let other devices use it"));
     }
-    let kinds = number(&bus, SCREEN, "AvailableSourceTypes").await.unwrap_or(0);
+    let kinds = sources.unwrap_or(0);
     if screen.is_some_and(|(kind, _)| kinds & kind == 0) {
         bail!(say!("This desktop does not let programs show the screen"));
     }

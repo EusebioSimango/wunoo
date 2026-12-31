@@ -311,6 +311,7 @@ struct Wayland {
     letters: Letters,
     lend: Lend,
     clicks: Steps,
+    last_keymap: Vec<u8>,
     mods: (u32, u32, u32, u32),
     since: Instant,
 }
@@ -356,6 +357,7 @@ impl Wayland {
             letters: Letters::default(),
             lend,
             clicks: Steps::default(),
+            last_keymap: vec![],
             mods: (0, 0, 0, 0),
             since: Instant::now(),
         };
@@ -378,6 +380,7 @@ impl Wayland {
         self.letters.set(self.keys.syms());
         let fd = memfd(&raw)?;
         self.keyboard.keymap(KeymapFormat::XkbV1.into(), fd.as_fd(), raw.len() as u32);
+        self.last_keymap = raw;
         self.mods = (0, 0, 0, group);
         if group != 0 {
             self.keyboard.modifiers(0, 0, 0, group);
@@ -400,7 +403,10 @@ impl Wayland {
             }
         }
         if let Some(raw) = self.state.keymap.take() {
-            if let Err(e) = self.install_keymap(raw) {
+            let raw = nul_terminated(raw);
+            if raw != self.last_keymap
+                && let Err(e) = self.install_keymap(raw)
+            {
                 tracing::debug!("ignoring invalid compositor keymap update: {e:#}");
             }
         } else if self.state.group != self.mods.3 && self.mods.0 == 0 && self.mods.1 == 0 {
