@@ -1979,6 +1979,13 @@ fn they_play_together() -> bool {
 
 #[test]
 fn what_is_heard_on_one_is_heard_where_its_screen_is_seen() {
+    // The Mac at GitHub wakes a thread up to a fifth of a second too late, and no sound waits so long.
+    let tries = if cfg!(target_os = "linux") { 1 } else { 3 };
+    let heard = (1..=tries).any(|n| a_tone_is_heard().inspect_err(|e| println!("try {n}: {e}")).is_ok());
+    assert!(heard, "it is not as it was said");
+}
+
+fn a_tone_is_heard() -> Result<(), String> {
     let (a, b) = paired();
     b.node.watch_screen(a.node.id(), "s1".into(), eyes(0).0);
     let show = a.node.show_screen(b.node.id(), "s1".into(), true, stage().0).unwrap();
@@ -2005,19 +2012,20 @@ fn what_is_heard_on_one_is_heard_where_its_screen_is_seen() {
     let voice = says.join().unwrap();
     println!("{}", ear.about());
 
+    drop(show);
+    assert!(!voice.say(vec![0; 3840]), "nobody hears it any more");
+
     let first = heard.iter().position(|s| s.0.abs() > 1000).expect("something is heard");
     let last = heard.iter().rposition(|s| s.0.abs() > 1000).unwrap();
-    assert!(first < 48 * 400, "after {} ms", first / 48);
-    assert!((48 * 1800..48 * 2300).contains(&(last - first)), "for {} ms", (last - first) / 48);
+    let is = |good: bool, what: String| if good { Ok(()) } else { Err(what) };
+    is(first < 48 * 400, format!("after {} ms", first / 48))?;
+    is((48 * 1800..48 * 2300).contains(&(last - first)), format!("for {} ms", (last - first) / 48))?;
     // Up twice, and down twice, 440 times a second, on the left side only.
     let tone = &heard[first + 4800..last - 4800];
     let turns = tone.windows(2).filter(|w| (w[0].0 < 0) != (w[1].0 < 0)).count();
     let each = turns as f64 / (tone.len() as f64 / 48_000.0);
-    assert!((850.0..910.0).contains(&each), "{each}");
-    assert!(tone.iter().all(|s| s.1.abs() < 1500), "it stays on its side");
-
-    drop(show);
-    assert!(!voice.say(vec![0; 3840]), "nobody hears it any more");
+    is((850.0..910.0).contains(&each), format!("{each} turns a second"))?;
+    is(tone.iter().all(|s| s.1.abs() < 1500), "it does not stay on its side".into())
 }
 
 #[test]

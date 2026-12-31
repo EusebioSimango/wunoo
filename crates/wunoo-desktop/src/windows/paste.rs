@@ -530,7 +530,7 @@ impl IStream_Impl for Reading_Impl {
 mod tests {
     use std::fs;
 
-    use windows::Win32::System::Ole::{OleGetClipboard, ReleaseStgMedium};
+    use windows::Win32::{Foundation::CLIPBRD_E_CANT_OPEN, System::Ole::{OleGetClipboard, ReleaseStgMedium}};
 
     use super::*;
     use crate::pair::two;
@@ -569,7 +569,14 @@ mod tests {
                 assert!(std::time::Instant::now() < end, "nothing to paste");
                 thread::sleep(AGAIN);
             };
-            let mut m = o.GetData(&ask(f.names, TYMED_HGLOBAL.0, -1)).unwrap();
+            // Another program may just be looking at it. Everybody asks again then.
+            let get = |what: &FORMATETC| loop {
+                match o.GetData(what) {
+                    Err(e) if e.code() == CLIPBRD_E_CANT_OPEN && std::time::Instant::now() < end => thread::sleep(AGAIN),
+                    m => break m.unwrap(),
+                }
+            };
+            let mut m = get(&ask(f.names, TYMED_HGLOBAL.0, -1));
             let p = GlobalLock(m.u.hGlobal).cast::<u8>();
             let n = p.cast::<u32>().read_unaligned() as usize;
             let all: Vec<_> = (0..n)
@@ -590,7 +597,7 @@ mod tests {
             let at = |name: &str| all.iter().position(|a| a.0 == name).unwrap();
             assert!(at("work") < at("work\\in") && at("work\\in") < at("work\\in\\deep"));
 
-            let mut m = o.GetData(&ask(f.contents, TYMED_ISTREAM.0, at("work\\in\\a ä b.bin") as i32)).unwrap();
+            let mut m = get(&ask(f.contents, TYMED_ISTREAM.0, at("work\\in\\a ä b.bin") as i32));
             let s = (*m.u.pstm).clone().unwrap();
             let mut got = vec![];
             let mut room = vec![0u8; 700_000];
