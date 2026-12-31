@@ -53,11 +53,10 @@ pub fn can_add() -> bool {
     }
     let Ok(conn) = Connection::connect_to_env() else { return false };
     let Ok((globals, _)) = registry_queue_init::<Probe>(&conn) else { return false };
-    let qh_ok = globals.contents().with_list(|list| {
+    globals.contents().with_list(|list| {
         let has = |iface: &str| list.iter().any(|g| g.interface == iface);
         has("wl_shm") && has("zwlr_output_manager_v1") && has("zwlr_screencopy_manager_v1")
-    });
-    qh_ok
+    })
 }
 
 struct Probe;
@@ -312,7 +311,7 @@ impl Headless {
         }
         let _ = self.conn.flush();
         if let Some(guard) = self.conn.prepare_read() {
-            let ms = wait.as_millis().min(i32::MAX as u128) as i32;
+            let ms = if wait.is_zero() { 0 } else { wait.as_micros().div_ceil(1000).min(i32::MAX as u128) as i32 };
             let mut pfd = libc::pollfd { fd: self.conn.as_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 };
             // SAFETY: `pfd` holds a live fd for `self.conn`.
             let ready = unsafe { libc::poll(&mut pfd, 1, ms) } > 0 && (pfd.revents & libc::POLLIN) != 0;
@@ -420,6 +419,7 @@ fn configure_headless(
                 ch.set_mode(m);
             }
             ch.set_position(h.pos.0, h.pos.1);
+            ch.set_transform(h.transform);
             ch.set_scale(h.scale);
         }
         let ch = cfg.enable_head(&head, qh, ());

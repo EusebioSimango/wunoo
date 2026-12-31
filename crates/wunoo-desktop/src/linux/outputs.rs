@@ -31,7 +31,7 @@ pub struct Head {
     pub enabled: bool,
     pub pos: (i32, i32),
     pub scale: f64,
-    pub transform: i32,
+    pub transform: Transform,
     pub current_mode: Option<ObjectId>,
     pub modes: HashMap<ObjectId, HeadMode>,
 }
@@ -57,7 +57,7 @@ pub struct BoundOutput {
     pub pos: (i32, i32),
     pub size: (i32, i32),
     pub scale: i32,
-    pub transform: i32,
+    pub transform: Transform,
 }
 
 impl BoundOutput {
@@ -83,7 +83,7 @@ impl Outputs {
         match interface {
             "wl_output" => {
                 let proxy = reg.bind::<WlOutput, _, _>(name, version.min(4), qh, name);
-                self.wl.insert(name, BoundOutput { proxy, name: None, pos: (0, 0), size: (0, 0), scale: 1, transform: 0 });
+                self.wl.insert(name, BoundOutput { proxy, name: None, pos: (0, 0), size: (0, 0), scale: 1, transform: Transform::Normal });
             }
             "zwlr_output_manager_v1" if self.manager.is_none() => {
                 self.manager = Some(reg.bind::<ZwlrOutputManagerV1, _, _>(name, version.min(4), qh, ()));
@@ -122,7 +122,7 @@ impl Outputs {
                     enabled: false,
                     pos: (0, 0),
                     scale: 1.0,
-                    transform: 0,
+                    transform: Transform::Normal,
                     current_mode: None,
                     modes: HashMap::new(),
                 });
@@ -157,7 +157,7 @@ impl Outputs {
             zwlr_output_head_v1::Event::Scale { scale } => h.scale = scale.max(0.1),
             zwlr_output_head_v1::Event::Transform { transform } => {
                 if let WEnum::Value(t) = transform {
-                    h.transform = t as i32;
+                    h.transform = t;
                 }
             }
             zwlr_output_head_v1::Event::Mode { mode } => {
@@ -197,7 +197,7 @@ impl Outputs {
             wl_output::Event::Geometry { x, y, transform, .. } => {
                 o.pos = (x, y);
                 if let WEnum::Value(t) = transform {
-                    o.transform = t as i32;
+                    o.transform = t;
                 }
             }
             wl_output::Event::Mode { flags, width, height, .. } => {
@@ -265,14 +265,8 @@ impl Outputs {
     }
 }
 
-pub fn logical_area(pos: (i32, i32), mode: (i32, i32), scale: f64, transform: i32) -> Area {
-    let rotated = matches!(
-        transform,
-        x if x == Transform::_90 as i32
-            || x == Transform::_270 as i32
-            || x == Transform::Flipped90 as i32
-            || x == Transform::Flipped270 as i32
-    );
+pub fn logical_area(pos: (i32, i32), mode: (i32, i32), scale: f64, transform: Transform) -> Area {
+    let rotated = matches!(transform, Transform::_90 | Transform::_270 | Transform::Flipped90 | Transform::Flipped270);
     let (w, h) = if rotated { (mode.1, mode.0) } else { mode };
     let scale = scale.max(0.1);
     let lw = ((f64::from(w) / scale).round() as i32).clamp(1, i32::from(u16::MAX)) as u16;
@@ -298,9 +292,9 @@ mod tests {
 
     #[test]
     fn logical_area_accounts_for_scale_and_rotation() {
-        assert_eq!(logical_area((1920, 0), (1440, 648), 1.0, Transform::Normal as i32), (1920, 0, 1440, 648));
-        assert_eq!(logical_area((0, 0), (3840, 2160), 1.5, Transform::Normal as i32), (0, 0, 2560, 1440));
-        assert_eq!(logical_area((0, 0), (1920, 1080), 1.0, Transform::_90 as i32), (0, 0, 1080, 1920));
+        assert_eq!(logical_area((1920, 0), (1440, 648), 1.0, Transform::Normal), (1920, 0, 1440, 648));
+        assert_eq!(logical_area((0, 0), (3840, 2160), 1.5, Transform::Normal), (0, 0, 2560, 1440));
+        assert_eq!(logical_area((0, 0), (1920, 1080), 1.0, Transform::_90), (0, 0, 1080, 1920));
     }
 
     #[test]

@@ -461,8 +461,16 @@ impl Wayland {
     fn pointer_for_area(&mut self, area: Area) -> Result<()> {
         self.sync()?;
         if area.2 > 0 && area.3 > 0 && self.pointer_mgr.version() >= 2 {
-            if self.state.outputs.match_area(area).is_none() && self.queue.roundtrip(&mut self.state).is_ok() {
-                self.apply_state()?;
+            if self.state.outputs.match_area(area).is_none() {
+                // Newly added outputs arrive on roundtrip 1 (wl_registry.global) and report geometry/name on roundtrip 2.
+                for _ in 0..2 {
+                    if self.queue.roundtrip(&mut self.state).is_ok() {
+                        self.apply_state()?;
+                    }
+                    if self.state.outputs.match_area(area).is_some() {
+                        break;
+                    }
+                }
             }
             if let Some(id) = self.state.outputs.match_area(area) {
                 if !self.output_pointers.contains_key(&id)
