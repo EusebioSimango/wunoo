@@ -36,10 +36,14 @@ enum Of {
 pub(super) type Sight = (bool, bool);
 
 /// What the desktop gives away with Wayland once somebody has allowed it, and its pictures.
-pub struct Given(Arc<Allowed>, Cast);
+pub struct Given(Option<Arc<Allowed>>, Cast);
 
 impl Given {
     async fn ask(pointer: bool, added: Option<(u32, u32)>) -> Result<Self> {
+        if let Some(size) = added && portal::adds_headless() {
+            let cast = tokio::task::spawn_blocking(move || Cast::headless(size)).await??;
+            return Ok(Self(None, cast));
+        }
         let a = Arc::new(if added.is_some() { portal::added(pointer).await? } else { portal::screen(pointer).await? });
         let cast = match Self::open(&a, added).await {
             Ok(cast) => cast,
@@ -56,7 +60,7 @@ impl Given {
                 tracing::warn!("the new monitor can only be seen: {e:#}");
             }
         }
-        Ok(Self(a, cast))
+        Ok(Self(Some(a), cast))
     }
 
     async fn open(a: &Allowed, added: Option<(u32, u32)>) -> Result<Cast> {
@@ -856,7 +860,7 @@ impl App {
             Shows::Camera(lens) => (None, Showing::camera(&self.node, &peer, &id, sight.0, lens, tell)),
             Shows::Screen(given) => {
                 let (allowed, cast) = given.map(|Given(a, c)| (a, c)).unzip();
-                (allowed, Showing::start(&self.node, &peer, &id, sight, cast, tell))
+                (allowed.flatten(), Showing::start(&self.node, &peer, &id, sight, cast, tell))
             }
         };
         match live {

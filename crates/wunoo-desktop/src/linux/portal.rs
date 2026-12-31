@@ -136,12 +136,18 @@ pub fn forget_added() {
 }
 
 static ADDS: AtomicBool = AtomicBool::new(false);
+static ADDS_HEADLESS: AtomicBool = AtomicBool::new(false);
 /// 0: unknown, 1: no RemoteDesktop hands, 2: RemoteDesktop has keyboard and pointer.
 static HANDS_PORTAL: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 /// Whether this desktop can add a monitor, as far as is known. See [`look`].
 pub fn adds() -> bool {
     ADDS.load(Relaxed)
+}
+
+/// Whether added monitors should use a wlroots headless output instead of the portal.
+pub fn adds_headless() -> bool {
+    ADDS_HEADLESS.load(Relaxed)
 }
 
 fn adds_for(desktop: Option<&str>, sources: Option<u32>) -> bool {
@@ -165,7 +171,10 @@ pub async fn look() {
     if is_needed() && let Ok(bus) = Connection::session().await {
         let sources = number(&bus, SCREEN, "AvailableSourceTypes").await;
         let desktop = std::env::var("XDG_CURRENT_DESKTOP").ok();
-        ADDS.store(adds_for(desktop.as_deref(), sources), Relaxed);
+        let via_portal = adds_for(desktop.as_deref(), sources);
+        let headless = !via_portal && tokio::task::spawn_blocking(super::screen::can_add_headless).await.unwrap_or(false);
+        ADDS_HEADLESS.store(headless, Relaxed);
+        ADDS.store(via_portal || headless, Relaxed);
         match number(&bus, HANDS, "AvailableDeviceTypes").await {
             Some(hands) => HANDS_PORTAL.store(if hands & (KEYBOARD | POINTER) != 0 { 2 } else { 1 }, Relaxed),
             // Only conclude RemoteDesktop is missing if the portal actually answered ScreenCast.

@@ -199,6 +199,10 @@ pub mod portal {
         false
     }
 
+    pub fn adds_headless() -> bool {
+        false
+    }
+
     pub fn forget_added() {}
 
     pub async fn look() {}
