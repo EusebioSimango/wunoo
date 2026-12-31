@@ -3282,13 +3282,32 @@ component CallStage inherits CallInk {
                     for o in Api.call-others: OtherSide { o: o; small: sides.small; horizontal-stretch: 1; preferred-width: 0; }
                     ComputerSide { small: sides.small; phone-first: root.phone-first; can-talk-here: root.can-talk-here; horizontal-stretch: 1; preferred-width: 0; }
                 }
-                if !parent.beside: Flickable {
+                if !parent.beside: list := Flickable {
+                    // Where not all have room, the one you talk on is to be seen, with a bit of the one above it.
+                    property <int> talks: 0;
+                    property <length> lowest: min(0px, self.height - self.content-height);
+                    function show() { self.content-y = clamp(-sides.each * (self.talks - 0.4), self.lowest, 0px); }
+                    changed talks => { self.show(); }
+                    changed lowest => { self.show(); }
                     content-height: sides.each * sides.many;
                     VerticalLayout {
                         spacing: 3px;
-                        PhoneSide { below: true; vertical-stretch: 1; }
-                        for o in Api.call-others: OtherSide { below: true; o: o; vertical-stretch: 1; }
-                        ComputerSide { below: true; phone-first: root.phone-first; can-talk-here: root.can-talk-here; vertical-stretch: 1; }
+                        PhoneSide { below: true; vertical-stretch: 1; changed on => { if (self.on) { list.talks = 0; } } }
+                        for o[i] in Api.call-others: OtherSide {
+                            below: true;
+                            o: o;
+                            vertical-stretch: 1;
+                            init => { if (self.on) { list.talks = i + 1; } }
+                            changed on => { if (self.on) { list.talks = i + 1; } }
+                        }
+                        ComputerSide {
+                            below: true;
+                            phone-first: root.phone-first;
+                            can-talk-here: root.can-talk-here;
+                            vertical-stretch: 1;
+                            init => { if (self.on) { list.talks = sides.many - 1; } }
+                            changed on => { if (self.on) { list.talks = sides.many - 1; } }
+                        }
                     }
                 }
             }
