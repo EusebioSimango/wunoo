@@ -15,8 +15,15 @@ one() {
     shift 2
     [ -z "$only" ] || [ "$only" = "$what" ] || return 0
     wanted=$((wanted + $#))
-    id=$(xcrun simctl create "wunoo $what" "$kind" "$runtime") || { echo "no $kind here"; return 0; }
-    time within 300 xcrun simctl bootstatus "$id" -b > /dev/null || { echo "$kind does not start"; return 0; }
+    # Now and then one never starts, and the next one does.
+    for _ in 1 2; do
+        id=$(xcrun simctl create "wunoo $what" "$kind" "$runtime") || { echo "no $kind here"; return 0; }
+        time within 300 xcrun simctl bootstatus "$id" -b > /dev/null && break
+        echo "$kind does not start"
+        within 60 xcrun simctl shutdown "$id" || true
+        id=
+    done
+    [ -n "$id" ] || return 0
     within 60 xcrun simctl status_bar "$id" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
     within 180 xcrun simctl install "$id" $app || { echo "$kind does not take it"; return 0; }
     # Something that can be given to another device.
