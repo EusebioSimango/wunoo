@@ -161,7 +161,7 @@ data class WunooState(
     /** What comes in on the other devices is shown here, too. */
     val showNews: Boolean = false,
     /** Cards take the colour of the cover, not of where it plays. */
-    val coverColors: Boolean = false,
+    val coverColors: Boolean = true,
     /** Something waits for the user to choose a device. */
     val sending: Parcel? = null,
     /** The device that sees the screen of this one. */
@@ -317,7 +317,7 @@ object Wunoo {
                 name = prefs.getString("name", null) ?: defaultName(),
                 syncClipboard = prefs.getBoolean("clipboard", true),
                 showNews = prefs.getBoolean("news", false),
-                coverColors = prefs.getBoolean("coverColors", false),
+                coverColors = prefs.getBoolean("coverColors", true),
                 letsChange = prefs.getBoolean("letsChange", false),
             )
         }

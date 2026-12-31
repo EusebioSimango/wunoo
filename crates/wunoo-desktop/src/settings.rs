@@ -92,7 +92,7 @@ impl Default for Settings {
             locks_without: BTreeSet::new(),
             phone_speaker: false,
             hear_screens: false,
-            cover_colors: false,
+            cover_colors: true,
             size: 100,
             wifi_sleeps: false,
             shared_folder: None,
