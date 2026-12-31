@@ -83,6 +83,10 @@ const SCENES: &[(&str, Page, bool, Fill)] = &[
     ("keys-devices", Page::Devices, false, |v| {
         v.devices = (0..12).map(|i| device(&format!("d{i}"), &format!("Tablet {i}"), "tablet")).collect();
     }),
+    ("keys-call", Page::Now, true, |v| {
+        let one = |i| view::CallPlace { id: format!("d{i}"), name: format!("Tablet {i}"), kind: "tablet".into(), on: false };
+        v.call = Some(Call { others: (0..30).map(one).collect(), ..call() });
+    }),
     ("keys-photos", Page::Files, false, |_| ()),
     ("keys-folder", Page::Files, false, |v| {
         let one = |i| FolderEntry { name: format!("Letter {i}.txt"), detail: "2 kB".into(), ..Default::default() };

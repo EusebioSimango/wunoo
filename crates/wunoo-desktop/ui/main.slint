@@ -3162,13 +3162,22 @@ component CallSide inherits Rectangle {
         }
     }
     keys := FocusScope {
+        changed has-focus => { if (self.has-focus) { Seen.show(root.absolute-position, root.height); } }
         key-pressed(e) => {
             if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; }
             reject
         }
     }
     touch := TouchArea { mouse-cursor: root.on ? default : pointer; clicked => { root.clicked(); } }
-    if keys.has-focus: Rectangle { x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px; border-radius: 14px; border-width: 2px; border-color: root.ink; }
+    // Along the edge, as there is no room between it and the words where many share the height.
+    if keys.has-focus: Rectangle {
+        border-top-left-radius: root.border-top-left-radius;
+        border-top-right-radius: root.border-top-right-radius;
+        border-bottom-left-radius: root.border-bottom-left-radius;
+        border-bottom-right-radius: root.border-bottom-right-radius;
+        border-width: 3px;
+        border-color: root.ink;
+    }
 }
 
 // Where a call can be: on its phone, on another device through this computer, or here.
@@ -3266,9 +3275,9 @@ component CallStage inherits CallInk {
             // In a narrow window one below the other.
             property <int> many: 2 + Api.call-others.length;
             property <bool> beside: self.width >= (root.height < 600px ? 144px : 170px) * many;
-            // What the name, the buttons and the space around them leave.
             property <bool> small: beside && self.width < 190px * many;
-            property <length> free: max(88px, root.height - 260px);
+            // What the photo, the name, the buttons and the space around them leave.
+            property <length> free: max(88px, root.height - 260px - slot.min-height);
             property <length> each: max(44px, min(58px, free / many));
             height: beside ? 72px : min(free, each * many);
             Rectangle {
@@ -3290,6 +3299,7 @@ component CallStage inherits CallInk {
                     changed talks => { self.show(); }
                     changed lowest => { self.show(); }
                     content-height: sides.each * sides.many;
+                    Follow { pane: list.absolute-position; wide: list.width; tall: list.height; content: list.content-height; moves <=> list.content-y; }
                     VerticalLayout {
                         spacing: 3px;
                         PhoneSide { below: true; vertical-stretch: 1; changed on => { if (self.on) { list.talks = 0; } } }
