@@ -16,6 +16,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -31,7 +32,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -84,6 +84,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.wunoo.device.AppCalls
 import app.wunoo.device.Opener
 import app.wunoo.device.Screens
+import app.wunoo.ui.onItsSide
 import uniffi.wunoo.Can
 import app.wunoo.ui.WishSheet
 import app.wunoo.ui.FilesScreen
@@ -291,7 +292,7 @@ private fun Tabs(tab: Tab, side: Boolean, wish: () -> Unit, choose: (Tab) -> Uni
 
     @Composable
     fun One(t: Tab, modifier: Modifier) = Column(
-        modifier.clip(RoundedCornerShape(18.dp)).selectable(t == tab, role = Role.Tab) { choose(t) }.padding(vertical = 8.dp),
+        modifier.clip(RoundedCornerShape(18.dp)).selectable(t == tab, role = Role.Tab) { choose(t) }.padding(vertical = if (side) 2.dp else 8.dp),
         Arrangement.Center, Alignment.CenterHorizontally,
     ) {
         val ink = if (t == tab) p.ink else p.muted
@@ -302,9 +303,12 @@ private fun Tabs(tab: Tab, side: Boolean, wish: () -> Unit, choose: (Tab) -> Uni
     fun Wish(modifier: Modifier) = Box(modifier.clip(RoundedCornerShape(18.dp)).background(p.here).clickable(role = Role.Button) { wish() }, Alignment.Center) {
         Icon(painterResource(R.drawable.ic_keys), say("What would you like to do?"), Modifier.size(24.dp), p.onHere)
     }
-    if (side) Column(Modifier.fillMaxHeight().padding(start = 12.dp), Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+    if (side) Column(Modifier.fillMaxHeight().padding(start = 12.dp), Arrangement.spacedBy(if (onItsSide) 8.dp else 12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
         Wish(Modifier.size(56.dp))
-        Column(under.width(84.dp)) { for (t in Tab.entries) One(t, Modifier.fillMaxWidth().height(68.dp)) }
+        // They share what a phone on its side has left, or the last one would lose its name.
+        Column(Modifier.weight(1f, fill = false).heightIn(max = 68.dp * Tab.entries.size).then(under).width(84.dp)) {
+            for (t in Tab.entries) One(t, Modifier.fillMaxWidth().weight(1f))
+        }
     } else Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         Row(under.weight(1f)) { for (t in Tab.entries) One(t, Modifier.weight(1f)) }
         Wish(Modifier.size(52.dp))
