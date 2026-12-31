@@ -48,7 +48,7 @@ jobs:
         run: cargo test --locked --no-fail-fast -p wunoo-core -- --test-threads 2 --skip several_devices_play
         # Only those that fail show it.
         env: { RUST_LOG: wunoo_core=debug }
-      # By itself, as it plays on three devices to within 20 ms, and these computers are easily late by more.
+      # By itself, as it plays on three devices to within 20 ms.
       - if: always() && matrix.keep == 'wunoo-mac'
         run: cargo test --locked -p wunoo-core --test two_devices several_devices_play
         env: { RUST_LOG: wunoo_core=debug }

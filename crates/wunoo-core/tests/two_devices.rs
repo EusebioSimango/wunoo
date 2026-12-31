@@ -1903,6 +1903,7 @@ fn what_is_heard_goes_on_as_soon_as_the_link_does() {
 fn loudspeaker(ear: Arc<wunoo_core::Ear>, begin: Instant, takes: Duration, ppm: f64) -> std::thread::JoinHandle<Vec<f64>> {
     std::thread::spawn(move || {
         let (mut heard, mut starts, mut quiet) = (0u64, vec![], 0u64);
+        let (mut dry, mut worst) = (0, Duration::ZERO);
         let first = Instant::now() + takes;
         let hz = 48_000.0 * (1.0 + ppm / 1e6);
         while begin.elapsed() < Duration::from_secs(8) {
@@ -1911,6 +1912,10 @@ fn loudspeaker(ear: Arc<wunoo_core::Ear>, begin: Instant, takes: Duration, ppm: 
             if left > takes {
                 std::thread::sleep(left - takes);
                 continue;
+            }
+            let late = Instant::now().saturating_duration_since(at);
+            if !late.is_zero() {
+                (dry, worst) = (dry + 1, worst.max(late));
             }
             for s in ear.next_in(left.as_micros() as u32).chunks_exact(4) {
                 if i16::from_le_bytes([s[0], s[1]]).unsigned_abs() > 3000 {
@@ -1924,7 +1929,7 @@ fn loudspeaker(ear: Arc<wunoo_core::Ear>, begin: Instant, takes: Duration, ppm: 
                 heard += 1;
             }
         }
-        println!("{}", ear.about());
+        println!("{}; takes {takes:?}, ran dry {dry} times, by {worst:?} at most", ear.about());
         starts
     })
 }
@@ -1942,8 +1947,11 @@ fn they_play_together() -> bool {
     c.wait_connected();
     a.wait_connected();
     let (begin, choir) = (Instant::now(), a.node.choir());
-    let own = loudspeaker(choir.own(), begin, Duration::from_millis(40), 0.0);
-    let others = [(&b, 25, 90.0), (&c, 180, -90.0)].map(|(d, takes, ppm)| {
+    // The Mac at GitHub wakes a thread up to 60 ms too late, many times in a second. A loudspeaker that holds
+    // less runs dry then, and what it says about time is wrong. Programs that play are woken in another way.
+    let more = if cfg!(target_os = "linux") { 0 } else { 60 };
+    let own = loudspeaker(choir.own(), begin, Duration::from_millis(40 + more), 0.0);
+    let others = [(&b, 25 + more, 90.0), (&c, 180, -90.0)].map(|(d, takes, ppm)| {
         d.node.watch_screen(a.node.id(), "p1".into(), eyes(0).0);
         let ear = d.node.play_along(a.node.id());
         choir.join(d.node.id(), a.node.show_screen(d.node.id(), "p1".into(), true, stage().0).unwrap());
