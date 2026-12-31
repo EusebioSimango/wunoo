@@ -126,7 +126,10 @@ extension News {
             one("2", "Signal", "Climbing on Friday", [("Joel", "Who has the rope?"), ("Ines", "I do")], 4000),
         ]
         chats[0].new = true
-        if ProcessInfo.processInfo.environment["WUNOO_CHAT"] != nil { open = chats[0].id }
+        if ProcessInfo.processInfo.environment["WUNOO_CHAT"] != nil {
+            open = chats[0].id
+            (chats[0].sending, chats[0].lost) = (["It is in the bag"], "And the tripod?")
+        }
     }
 }
 #endif
@@ -243,11 +246,11 @@ private struct ChatView: View {
             ScrollViewReader { r in
                 ScrollView {
                     LazyVStack(spacing: 6) {
-                        ForEach(Array(chat.lines.enumerated()), id: \.offset) { _, l in bubble(l.text, l.sender, false) }
-                        ForEach(Array(chat.sending.enumerated()), id: \.offset) { _, t in bubble(t, nil, true) }
+                        ForEach(Array(chat.lines.enumerated()), id: \.offset) { _, l in bubble(l.text, l.sender) }
+                        ForEach(Array(chat.sending.enumerated()), id: \.offset) { _, t in bubble(t, nil, p.hereWords) }
                         if let lost = chat.lost {
                             VStack(alignment: .trailing, spacing: 4) {
-                                bubble(lost, nil, true)
+                                bubble(lost, nil, p.danger)
                                 Button(say("Not sent") + ". " + say("Send again")) { w.news.answer(chat, lost) }.font(.little).foregroundStyle(p.danger).frame(minHeight: 44)
                             }
                         }
@@ -275,14 +278,17 @@ private struct ChatView: View {
     }
 
     /// What was written here has the colour of this device, what came the one of the others.
-    private func bubble(_ t: String, _ who: String?, _ pale: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+    /// `edge`: it is not there yet, so it is only an outline, which is filled once it is.
+    private func bubble(_ t: String, _ who: String?, _ edge: Color? = nil) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        return VStack(alignment: .leading, spacing: 2) {
             if let who, who != chat.news.title { Text(who).font(.little.weight(.semibold)) }
             Text(t).textSelection(.enabled)
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
-        .background(who == nil ? p.here : p.idle, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .foregroundStyle(who == nil ? p.onHere : p.onIdle).opacity(pale ? 0.6 : 1)
+        .background(edge != nil ? p.surface : who == nil ? p.here : p.idle, in: shape)
+        .overlay { if let edge { shape.strokeBorder(edge, lineWidth: 2) } }
+        .foregroundStyle(edge != nil ? p.ink : who == nil ? p.onHere : p.onIdle)
         .frame(maxWidth: 520, alignment: who == nil ? .trailing : .leading)
         .frame(maxWidth: .infinity, alignment: who == nil ? .trailing : .leading)
         .padding(who == nil ? .leading : .trailing, 40)

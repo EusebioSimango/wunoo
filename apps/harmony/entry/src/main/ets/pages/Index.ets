@@ -327,22 +327,25 @@ struct ChatView {
   @Local w: Wunoo = wunoo;
   @Local text: string = '';
 
-  /** What was written here has the colour of this device, what came the one of the others. */
+  /**
+   * What was written here has the colour of this device, what came the one of the others.
+   * `edge`: it is not there yet, so it is only an outline, which is filled once it is.
+   */
   @Builder
-  bubble(text: string, who: string | null, pale: boolean) {
+  bubble(text: string, who: string | null, edge: Resource | null) {
     Column() {
       Column({ space: 2 }) {
         if (who !== null && who !== this.chat.news.title) {
           Text(who).small().fontWeight(FontWeight.Medium).fontColor($r('app.color.on_there'))
         }
-        Text(text).plain().fontColor(who === null ? $r('app.color.on_here') : $r('app.color.on_there')).copyOption(CopyOptions.LocalDevice)
+        Text(text).plain().fontColor(edge !== null ? $r('app.color.ink') : who === null ? $r('app.color.on_here') : $r('app.color.on_there')).copyOption(CopyOptions.LocalDevice)
       }
       .alignItems(HorizontalAlign.Start)
       .constraintSize({ maxWidth: '82%' })
       .padding({ left: 16, right: 16, top: 10, bottom: 10 })
       .borderRadius(20)
-      .backgroundColor(who === null ? $r('app.color.here') : $r('app.color.there'))
-      .opacity(pale ? 0.6 : 1)
+      .backgroundColor(edge !== null ? $r('app.color.surface') : who === null ? $r('app.color.here') : $r('app.color.there'))
+      .border({ width: edge !== null ? 2 : 0, color: edge ?? Color.Transparent, radius: 20 })
     }
     .alignItems(who === null ? HorizontalAlign.End : HorizontalAlign.Start)
     .width('100%')
@@ -373,13 +376,13 @@ struct ChatView {
       Scroll() {
         Column({ space: 6 }) {
           ForEach(this.chat.lines, (l: Line) => {
-            this.bubble(l.text, l.sender, false)
+            this.bubble(l.text, l.sender, null)
           }, (l: Line, i: number) => `${i} ${l.text}`)
           ForEach(this.chat.sending, (t: string) => {
-            this.bubble(t, null, true)
+            this.bubble(t, null, $r('app.color.here_words'))
           }, (t: string, i: number) => `${i} ${t}`)
           if (this.chat.lost !== '') {
-            this.bubble(this.chat.lost, null, true)
+            this.bubble(this.chat.lost, null, $r('app.color.danger'))
             Pill({ text: say("Not sent") + '. ' + say("Send again"), ink: $r('app.color.danger'), does: () => this.w.chats.answer(this.chat, this.chat.lost) })
           }
         }
