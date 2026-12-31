@@ -247,7 +247,8 @@ private struct ChatView: View {
                 ScrollView {
                     LazyVStack(spacing: 6) {
                         ForEach(Array(chat.lines.enumerated()), id: \.offset) { _, l in bubble(l.text, l.sender) }
-                        ForEach(Array(chat.sending.enumerated()), id: \.offset) { _, t in bubble(t, nil, p.hereWords) }
+                        // Counted down from -1: with a number that a line above has too, there is only a gap.
+                        ForEach(chat.sending.enumerated().map { (-1 - $0.offset, $0.element) }, id: \.0) { _, t in bubble(t, nil, p.hereWords) }
                         if let lost = chat.lost {
                             VStack(alignment: .trailing, spacing: 4) {
                                 bubble(lost, nil, p.danger)
