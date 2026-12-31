@@ -409,7 +409,8 @@ impl Wayland {
             {
                 tracing::debug!("ignoring invalid compositor keymap update: {e:#}");
             }
-        } else if self.state.group != self.mods.3 && self.mods.0 == 0 && self.mods.1 == 0 {
+        }
+        if self.state.group != self.mods.3 && self.mods.0 == 0 && self.mods.1 == 0 {
             self.keys.board().told(0, 0, self.mods.2, self.state.group);
             self.keys.look((self.mods.2 as u16, self.state.group));
             self.letters.set(self.keys.syms());
