@@ -10,7 +10,7 @@ use std::{
 
 use anyhow::Result;
 use parking_lot::Mutex;
-use tokio::sync::mpsc::UnboundedSender;
+use tokio::{sync::mpsc::UnboundedSender, task::JoinHandle};
 use windows::{
     Foundation::{TimeSpan, TypedEventHandler},
     Media::{
@@ -27,6 +27,11 @@ use crate::app::{Action, Input, LocalPlayer};
 
 /// Something paused may be picked up again; something forgotten should not linger.
 const LINGER: Duration = Duration::from_secs(600);
+/// While it plays, Windows is told so often where it is, as Microsoft asks for. What it is told only
+/// once it may miss, and then it shows neither how long it is nor where it is.
+const AGAIN: Duration = Duration::from_secs(5);
+/// The first time.
+const SOON: Duration = Duration::from_secs(1);
 
 /// One player that plays nothing itself: Windows only wants to know whose keys they are.
 struct Slot {
@@ -37,6 +42,8 @@ struct Slot {
     /// What Windows was told last.
     told: Option<LocalPlayer>,
     last_played: Instant,
+    /// Tells it the times again and again.
+    times: Option<JoinHandle<()>>,
 }
 
 pub struct Elsewhere {
@@ -83,6 +90,25 @@ fn span(ms: u64) -> TimeSpan {
     TimeSpan { Duration: ms as i64 * 10_000 }
 }
 
+fn place(p: &LocalPlayer) -> u64 {
+    p.now().position_ms.unwrap_or(0)
+}
+
+/// How long it is, and where it is now.
+fn tell_times(c: &Controls, p: &LocalPlayer) -> windows::core::Result<()> {
+    let long = p.player.duration_ms.unwrap_or(0);
+    let at = place(p).min(long);
+    let t = Times::new()?;
+    t.SetStartTime(span(0))?;
+    t.SetEndTime(span(long))?;
+    t.SetPosition(span(at))?;
+    // Where nobody can seek, there is only one place to go to.
+    let (from, to) = if p.player.can_seek { (0, long) } else { (at, at) };
+    t.SetMinSeekTime(span(from))?;
+    t.SetMaxSeekTime(span(to))?;
+    c.UpdateTimelineProperties(&t)
+}
+
 impl Slot {
     fn new(device: &str, tx: &UnboundedSender<Input>) -> Result<Self> {
         let player = MediaPlayer::new()?;
@@ -116,7 +142,7 @@ impl Slot {
         controls.SetIsEnabled(true)?;
         controls.SetIsPlayEnabled(true)?;
         controls.SetIsPauseEnabled(true)?;
-        Ok(Self { player, controls, is, told: None, last_played: Instant::now() })
+        Ok(Self { player, controls, is, told: None, last_played: Instant::now(), times: None })
     }
 
     async fn refresh(&mut self, name: &str, p: &LocalPlayer) -> Result<()> {
@@ -152,22 +178,31 @@ impl Slot {
         }
         c.SetIsNextEnabled(now.can_next)?;
         c.SetIsPreviousEnabled(now.can_previous)?;
-        let at = |p: &LocalPlayer| p.now().position_ms.unwrap_or(0);
         let turned = old.map(|o| o.playing) != Some(now.playing);
-        if turned || old.map(|o| o.duration_ms) != Some(now.duration_ms) || was.as_ref().is_none_or(|w| at(w).abs_diff(at(p)) > 2000) {
-            let t = Times::new()?;
-            let long = now.duration_ms.unwrap_or(0);
-            t.SetStartTime(span(0))?;
-            t.SetEndTime(span(long))?;
-            t.SetPosition(span(at(p).min(long)))?;
-            // Where nobody can seek, there is only one place to go to.
-            let (from, to) = if now.can_seek { (0, long) } else { (at(p).min(long), at(p).min(long)) };
-            t.SetMinSeekTime(span(from))?;
-            t.SetMaxSeekTime(span(to))?;
-            c.UpdateTimelineProperties(&t)?;
-        }
         if turned {
             c.SetPlaybackStatus(if now.playing { MediaPlaybackStatus::Playing } else { MediaPlaybackStatus::Paused })?;
+        }
+        if turned || old.map(|o| o.duration_ms) != Some(now.duration_ms) || was.as_ref().is_none_or(|w| place(w).abs_diff(place(p)) > 2000) {
+            if let Some(t) = self.times.take() {
+                t.abort();
+            }
+            tell_times(c, p)?;
+            // Whoever does not say where it is would begin again each time.
+            if now.playing && now.position_ms.is_some() {
+                // Without its cover, which may be large.
+                let (c, mut p) = (c.clone(), p.clone());
+                p.player.art = None;
+                self.times = Some(tokio::spawn(async move {
+                    let mut wait = SOON;
+                    loop {
+                        tokio::time::sleep(wait).await;
+                        if tell_times(&c, &p).is_err() {
+                            return;
+                        }
+                        wait = AGAIN;
+                    }
+                }));
+            }
         }
         Ok(())
     }
@@ -175,6 +210,9 @@ impl Slot {
 
 impl Drop for Slot {
     fn drop(&mut self) {
+        if let Some(t) = self.times.take() {
+            t.abort();
+        }
         let _ = self.controls.SetIsEnabled(false);
         let _ = self.player.Close();
     }
@@ -229,9 +267,9 @@ mod tests {
         let is = s.TryGetMediaPropertiesAsync().unwrap().await.unwrap();
         assert_eq!((is.Artist().unwrap(), is.AlbumTitle().unwrap()), ("Marta".into(), "Spotify on Ana's phone".into()));
         assert!(is.Thumbnail().is_ok(), "no cover");
-        // Windows passes on the times on their own, and a little later.
+        // Windows passes on the times on their own, and a little later. Now and then it misses the first ones.
         let ends = || s.GetTimelineProperties().unwrap().EndTime().unwrap().Duration;
-        for _ in 0..50 {
+        for _ in 0..100 {
             if ends() != 0 {
                 break;
             }
