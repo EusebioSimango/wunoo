@@ -281,7 +281,7 @@ mod tests {
     #[test]
     fn the_pointer_goes_where_it_is_told() {
         let _mouse = super::super::MOUSE.lock();
-        let mut h = everybody().unwrap();
+        let mut h = everybody(Arc::new(|_| None)).unwrap();
         let (area, _) = super::super::reach::desk().unwrap();
         println!("the monitor is {area:?}");
         h.to(area, 0.5, 0.25).unwrap();

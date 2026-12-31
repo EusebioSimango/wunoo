@@ -368,7 +368,7 @@ mod tests {
     #[test]
     fn what_is_done_elsewhere_happens_here() {
         let _mouse = super::super::MOUSE.lock();
-        let mut h = everybody().unwrap();
+        let mut h = everybody(Arc::new(|_| None)).unwrap();
         // SAFETY: a window of this thread, that is gone at the end.
         unsafe {
             let style = WS_POPUP | WS_VISIBLE | WINDOW_STYLE((ES_MULTILINE | ES_AUTOVSCROLL) as u32);

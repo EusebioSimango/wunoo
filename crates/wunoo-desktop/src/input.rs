@@ -160,6 +160,10 @@ struct Work<F> {
 
 impl<F: Fn(News)> Work<F> {
     fn run(mut self, rx: &mpsc::Receiver<Do>) {
+        self.run_with(rx, system::everybody);
+    }
+
+    fn run_with(&mut self, rx: &mpsc::Receiver<Do>, mut everybody: impl FnMut(Lend) -> Result<Box<dyn Fake>>) {
         loop {
             let what = match rx.recv_timeout(UNUSED) {
                 Ok(w) => w,
@@ -172,63 +176,66 @@ impl<F: Fn(News)> Work<F> {
                 }
                 Err(RecvTimeoutError::Disconnected) => return,
             };
-            match what {
-                Do::Shown(s) => {
-                    let asked = matches!(self.common, Common::Asks);
-                    if let Some(why) = s.only_seen.clone() {
-                        self.cannot(s.peer.clone(), why.into());
-                    }
-                    let usable = s.own.is_some() || s.only_seen.is_none() && match self.ready(&s.peer) {
-                        Ok(r) => r.map(|r| r.fake.begin()).is_some(),
-                        Err(e) => {
-                            let why = format!("{e:#}");
-                            tracing::info!("this screen can only be seen: {why}");
-                            self.common = Common::Refused(Instant::now(), why.clone());
-                            self.cannot(s.peer.clone(), why);
-                            false
-                        }
-                    };
-                    if usable {
-                        (self.news)(News::Usable { peer: s.peer.clone(), id: s.id.clone() });
-                    } else if s.is_common() {
-                        // Others may have been told already, but not this one.
-                        match &self.common {
-                            Common::Asks if asked => self.cannot(s.peer.clone(), asks()),
-                            Common::Refused(_, why) => self.cannot(s.peer.clone(), why.clone()),
-                            _ => {}
-                        }
-                    }
-                    self.screens.push(s);
+            self.step(what, &mut everybody);
+        }
+    }
+
+    fn step(&mut self, what: Do, everybody: impl FnOnce(Lend) -> Result<Box<dyn Fake>>) {
+        match what {
+            Do::Shown(s) => {
+                let asked = matches!(self.common, Common::Asks);
+                if let Some(why) = s.only_seen.clone() {
+                    self.cannot(s.peer.clone(), why.into());
                 }
-                Do::Hidden(id) => {
-                    self.let_go();
-                    self.screens.retain(|s| s.id != id);
-                }
-                // It may be back soon, and still see the screen.
-                Do::Gone => self.let_go(),
-                Do::Msg(peer, msg) => self.msg(&peer, &msg),
-                Do::Waits(peer) => {
-                    if matches!(self.common, Common::Asks) {
-                        self.cannot(peer, asks());
+                let usable = s.own.is_some() || s.only_seen.is_none() && match self.ready(&s.peer, everybody) {
+                    Ok(r) => r.map(|r| r.fake.begin()).is_some(),
+                    Err(e) => {
+                        let why = format!("{e:#}");
+                        tracing::info!("this screen can only be seen: {why}");
+                        self.common = Common::Refused(Instant::now(), why);
+                        false
+                    }
+                };
+                if usable {
+                    (self.news)(News::Usable { peer: s.peer.clone(), id: s.id.clone() });
+                } else if s.is_common() {
+                    // Others may have been told already, but not this one.
+                    match &self.common {
+                        Common::Asks if asked => self.cannot(s.peer.clone(), asks()),
+                        Common::Refused(_, why) => self.cannot(s.peer.clone(), why.clone()),
+                        _ => {}
                     }
                 }
-                Do::Said(_, Ok(a)) => {
-                    self.common = Common::Ready(Remote::new(system::given(Arc::new(a), self.lend.clone())));
-                    // Those who came meanwhile wait for that.
+                self.screens.push(s);
+            }
+            Do::Hidden(id) => {
+                self.let_go();
+                self.screens.retain(|s| s.id != id);
+            }
+            // It may be back soon, and still see the screen.
+            Do::Gone => self.let_go(),
+            Do::Msg(peer, msg) => self.msg(&peer, &msg, everybody),
+            Do::Waits(peer) => {
+                if matches!(self.common, Common::Asks) {
+                    self.cannot(peer, asks());
+                }
+            }
+            Do::Said(_, Ok(a)) => {
+                self.common = Common::Ready(Remote::new(system::given(Arc::new(a), self.lend.clone())));
+                // Those who came meanwhile wait for that.
+                for s in self.screens.iter().filter(|s| s.is_common()) {
+                    (self.news)(News::Usable { peer: s.peer.clone(), id: s.id.clone() });
+                }
+            }
+            Do::Said(peer, Err(e)) => {
+                if e.is::<portal::NoHands>()
+                    && let Ok(fake) = everybody(self.lend.clone())
+                {
+                    self.common = Common::Ready(Remote::new(fake));
                     for s in self.screens.iter().filter(|s| s.is_common()) {
                         (self.news)(News::Usable { peer: s.peer.clone(), id: s.id.clone() });
                     }
-                }
-                Do::Said(peer, Err(e)) => {
-                    if e.is::<portal::NoHands>()
-                        && let Ok(fake) = system::everybody(self.lend.clone())
-                    {
-                        self.common = Common::Ready(Remote::new(fake));
-                        for s in self.screens.iter().filter(|s| s.is_common()) {
-                            (self.news)(News::Usable { peer: s.peer.clone(), id: s.id.clone() });
-                        }
-                        return;
-                    }
+                } else {
                     let why = format!("{e:#}");
                     self.common = Common::Refused(Instant::now(), why.clone());
                     self.cannot(peer, why);
@@ -242,7 +249,7 @@ impl<F: Fn(News)> Work<F> {
     }
 
     /// What everybody uses. None if it is not to be had now.
-    fn ready(&mut self, peer: &str) -> Result<Option<&mut Remote>> {
+    fn ready(&mut self, peer: &str, everybody: impl FnOnce(Lend) -> Result<Box<dyn Fake>>) -> Result<Option<&mut Remote>> {
         let begin = match &self.common {
             Common::Nothing => true,
             Common::Refused(since, _) => since.elapsed() > NOT_AGAIN,
@@ -263,7 +270,7 @@ impl<F: Fn(News)> Work<F> {
             });
             self.common = Common::Asks;
         } else if begin {
-            self.common = Common::Ready(Remote::new(system::everybody(self.lend.clone())?));
+            self.common = Common::Ready(Remote::new(everybody(self.lend.clone())?));
         }
         Ok(if let Common::Ready(r) = &mut self.common { Some(r) } else { None })
     }
@@ -278,7 +285,7 @@ impl<F: Fn(News)> Work<F> {
         }
     }
 
-    fn msg(&mut self, peer: &str, msg: &Msg) {
+    fn msg(&mut self, peer: &str, msg: &Msg, everybody: impl FnOnce(Lend) -> Result<Box<dyn Fake>>) {
         let (mut i, mut area) = (None, None);
         if let Some(id) = msg.used_screen() {
             // Otherwise it is no longer shown there.
@@ -300,7 +307,7 @@ impl<F: Fn(News)> Work<F> {
         }
         let r = match i {
             Some(i) => self.screens[i].own.as_mut(),
-            None => match self.ready(peer) {
+            None => match self.ready(peer, everybody) {
                 Ok(r) => r,
                 Err(e) => {
                     // Once per gesture, not once per pixel.
@@ -532,5 +539,52 @@ mod tests {
         // Ctrl and Tab, and Ctrl and Left with Shift.
         assert_eq!((here(2, 0xff09, true), here(3, 0xff51, true), here(3, 0xff51, false)), (8, 5, 3));
         assert_eq!(here(2 | MAC, 0xff51, true), 2);
+    }
+
+    #[test]
+    fn work_continues_after_portal_fallback() {
+        struct Recording(Arc<Mutex<Vec<(f32, f32)>>>);
+        impl Fake for Recording {
+            fn to(&mut self, _: Area, _: f32, _: f32) -> Result<()> { Ok(()) }
+            fn by(&mut self, dx: f32, dy: f32) -> Result<()> {
+                self.0.lock().push((dx, dy));
+                Ok(())
+            }
+            fn button(&mut self, _: MouseButton, _: bool) -> Result<()> { Ok(()) }
+            fn wheel(&mut self, _: f32, _: f32, _: bool) -> Result<()> { Ok(()) }
+            fn hold(&mut self, _: u32, _: bool) -> Result<()> { Ok(()) }
+            fn stroke(&mut self, _: u32, _: &[u32]) -> Result<()> { Ok(()) }
+        }
+
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let (tx, rx) = mpsc::channel();
+        let (work_tx, _work_rx) = mpsc::channel();
+        let (news_tx, news_rx) = mpsc::channel();
+        let moves = Arc::new(Mutex::new(Vec::new()));
+        let mut work = Work {
+            tx: work_tx,
+            news: move |n| drop(news_tx.send(n)),
+            rt: rt.handle().clone(),
+            lend: Arc::new(|_| None),
+            common: Common::Asks,
+            screens: vec![],
+        };
+        tx.send(Do::Shown(Screen {
+            id: "s1".into(),
+            peer: "phone".into(),
+            area: Arc::new(Mutex::new((0, 0, 100, 100))),
+            n: None,
+            own: None,
+            only_seen: None,
+        })).unwrap();
+        tx.send(Do::Said("phone".into(), Err(portal::NoHands.into()))).unwrap();
+        tx.send(Do::Msg("phone".into(), Msg::PointerMove { dx: 3.0, dy: 4.0 })).unwrap();
+        drop(tx);
+
+        let recorded = moves.clone();
+        work.run_with(&rx, move |_| Ok(Box::new(Recording(recorded.clone()))));
+
+        assert!(news_rx.try_iter().any(|n| matches!(n, News::Usable { peer, id } if peer == "phone" && id == "s1")));
+        assert_eq!(*moves.lock(), vec![(3.0, 4.0)]);
     }
 }
