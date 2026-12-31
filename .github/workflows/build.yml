@@ -58,14 +58,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nasm pkg-config libfontconfig-dev dpkg-dev rpm
+      - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       # It gives that to phones. Without it there is just nothing to give.
+      # After the cache, as that empties target if it is not the very same.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         continue-on-error: true
         with: { name: wunoo-android-apk, path: target/phone }
       - run: "[ ! -d target/phone ] || mv target/phone/*.apk target/wunoo.apk"
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nasm pkg-config libfontconfig-dev dpkg-dev rpm
-      - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: scripts/deb.sh
       - run: scripts/rpm.sh --no-build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -136,15 +137,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      - run: rustup toolchain install ${{ env.RUST }} --profile minimal && rustup default ${{ env.RUST }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { cache-on-failure: true }
       # It gives that to phones. Without it there is just nothing to give.
+      # After the cache, as that empties target if it is not the very same.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         continue-on-error: true
         with: { name: wunoo-android-apk, path: target/phone }
       - run: "[ ! -d target/phone ] || mv target/phone/*.apk target/wunoo.apk"
         shell: bash
-      - run: rustup toolchain install ${{ env.RUST }} --profile minimal && rustup default ${{ env.RUST }}
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with: { cache-on-failure: true }
       - run: cargo build --release --locked -p wunoo-desktop -p wunoo-calls --bin wunoo --bin wunoo-calls
       - run: cargo build --release --locked -p wunoo-camera
       - run: scripts/windows-calls.ps1
@@ -173,15 +175,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      - run: rustup toolchain install ${{ env.RUST }} --profile minimal && rustup default ${{ env.RUST }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { cache-on-failure: true }
       # It gives that to phones. Without it there is just nothing to give.
+      # After the cache, as that empties target if it is not the very same.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         continue-on-error: true
         with: { name: wunoo-android-apk, path: target/phone }
       - run: "[ ! -d target/phone ] || mv target/phone/*.apk target/wunoo.apk"
         shell: bash
-      - run: rustup toolchain install ${{ env.RUST }} --profile minimal && rustup default ${{ env.RUST }}
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with: { cache-on-failure: true }
       - run: cargo build --release --locked -p wunoo-desktop -p wunoo-calls --bin wunoo --bin wunoo-calls
       - run: cargo build --release --locked -p wunoo-camera
       - run: scripts/windows-calls.ps1 -For arm64
