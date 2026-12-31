@@ -687,28 +687,45 @@ mod tests {
         let run = tokio::runtime::Runtime::new().unwrap();
         let (tx, news) = mpsc::channel();
         let r = Reach::new(move |n| drop(tx.send(n))).unwrap();
-        let next = || news.recv_timeout(Duration::from_secs(5)).expect("no news");
+        let next = |what: &str| news.recv_timeout(Duration::from_secs(5)).unwrap_or_else(|_| panic!("no news: {what}"));
         r.sides(vec![Side::Right], vec![Side::Right]);
-        assert!(matches!(next(), News::May(May::Yes)));
+        assert!(matches!(next("whether it may"), News::May(May::Yes)));
         let rests = || thread::sleep(Duration::from_millis(250));
         rests();
         let end = CGPoint { x: f64::from(x) + f64::from(w) - 1.0, y: f64::from(y) + f64::from(h) / 2.0 };
+        // One that comes in pieces, as the Mac has a lot to do, is none. Then one pushes again.
         let push = || {
-            mouse(CGPoint { x: end.x - 20.0, y: end.y }, 0, 0);
-            rests();
-            for _ in 0..60 {
-                mouse(end, 8, 0);
-                thread::sleep(Duration::from_millis(8));
+            for n in 1..=3 {
+                mouse(CGPoint { x: end.x - 20.0, y: end.y }, 0, 0);
+                rests();
+                for _ in 0..60 {
+                    mouse(end, 8, 0);
+                    thread::sleep(Duration::from_millis(8));
+                }
+                match news.recv_timeout(Duration::from_secs(2)) {
+                    Ok(News::Pushed(Side::Right)) => return,
+                    Ok(_) => panic!("something else"),
+                    Err(_) => println!("push {n} was not noticed"),
+                }
             }
+            panic!("no push is noticed");
         };
         push();
-        let News::Pushed(Side::Right) = next() else { panic!("something else") };
 
         let said = Arc::new(Mutex::new(vec![]));
         let to = said.clone();
         let hand = Arc::new(Hand::elsewhere(run.handle().clone(), move |m| to.lock().push(m)));
+        // Until then what is pressed is meant for this Mac.
+        let is_over = || {
+            let until = Instant::now() + Duration::from_secs(10);
+            while said.lock().is_empty() {
+                assert!(Instant::now() < until, "it does not go over");
+                thread::sleep(Duration::from_millis(20));
+            }
+            rests();
+        };
         r.go(Visit { id: "v".into(), hand: hand.clone(), size: (300.0, 200.0), fingers: false });
-        rests();
+        is_over();
         for _ in 0..10 {
             mouse(end, 10, 4);
             thread::sleep(Duration::from_millis(5));
@@ -741,20 +758,20 @@ mod tests {
             mouse(end, -20, 0);
             thread::sleep(Duration::from_millis(2));
         }
-        let News::Back(id) = next() else { panic!("something else") };
+        let News::Back(id) = next("back by the mouse") else { panic!("something else") };
         assert_eq!(id, "v");
 
         // Command alone leads home. Nobody waits for a device that is slow.
         thread::sleep(ARRIVES);
         push();
-        let News::Pushed(Side::Right) = next() else { panic!("something else") };
+        said.lock().clear();
         r.go(Visit { id: "again".into(), hand: hand.clone(), size: (300.0, 200.0), fingers: false });
-        rests();
+        is_over();
         key(55, true, command);
         key(55, false, none);
-        assert!(matches!(next(), News::Back(id) if id == "again"));
+        assert!(matches!(next("back by the key"), News::Back(id) if id == "again"));
         r.go(Visit { id: "late".into(), hand, size: (300.0, 200.0), fingers: false });
-        assert!(matches!(next(), News::Back(id) if id == "late"));
+        assert!(matches!(next("too late"), News::Back(id) if id == "late"));
         r.sides(vec![], vec![]);
         rests();
     }
